@@ -1373,6 +1373,10 @@ class Runtime(unittest.TestCase):
             page = "images-journey.html"
         if self._testMethodName in ("test_frames", "test_browser_frames"):
             page = "frames.html"
+        if self._testMethodName in ("test_modes", "test_browser_modes"):
+            page = "modes-quirks.html"
+        if self._testMethodName in ("test_modes_standards", "test_browser_modes_standards"):
+            page = "modes-standards.html"
         if self._testMethodName in ("test_fragment_scroll", "test_browser_fragment_scroll"):
             page = "fragment-scroll.html#initial"
         resources = self._testMethodName in ("test_media_resources", "test_browser_media_resources")
@@ -1521,6 +1525,20 @@ class Runtime(unittest.TestCase):
                 return session, batches, elements
             self.call("detach", {"session": session})
             time.sleep(0.3)
+
+    def modes(self, frames):
+        """The snapshot's document modes (task 32304): the page's "mode" op, each frame spec's q."""
+        a, batches, elements = self.frame_snapshot(lambda e: all("f" in e.get(name, {}) for name in frames))
+        modes = [op[1] for op in batches[0]["ops"] if op[0] == "mode"]
+        self.call("detach", {"session": a})
+        return modes, {name: elements[name]["f"].get("q") for name in frames}
+
+    def test_modes(self):
+        # a quirks page (no doctype) with a standards frame
+        self.assertEqual(self.modes(["child"]), ([2], {"child": 0}))
+
+    def test_modes_standards(self):
+        self.assertEqual(self.modes(["child"]), ([0], {"child": 2}))
 
     def test_frames(self):
         text = lambda elements, name: "".join(c.get("t", "") for c in elements[name]["c"] if isinstance(c, dict))
@@ -2370,6 +2388,75 @@ class Runtime(unittest.TestCase):
         self.assertEqual(result["js_errors"], 0, result)
         self.assertFalse(result["unsupported_ops"], result)
         self.assertEqual(result["bridge_tab"], {"made": False})
+
+    def browser_modes(self, page, frames, follow=None):
+        """Each document of the copy has the mode and the mode-dependent layout (an image's line box, a
+        height:100% table) of the same document in Firefox (task 32304); `follow`, a link the copy
+        follows, to a page of the other mode, checked the same way."""
+        from marionette_driver.marionette import Marionette
+        import firefox_exit
+        browser = Marionette(bin=os.environ["FIREFOX_BIN"], prefs={"marionette.allowSystemAccess": True,
+            "browser.aboutwelcome.enabled": False, "browser.shell.checkDefaultBrowser": False})
+        browser.start_session()
+        # (a height:100% table in a quirks document fills the viewport, smaller in the viewer: its
+        # height is given from the viewport's)
+        measure = """const box = id => Math.round(document.getElementById(id)?.getBoundingClientRect().height * 100) / 100;
+            const grid = box("grid");
+            return [document.compatMode, box("inl"), grid > innerHeight / 2 ? "viewport " + (grid - innerHeight) : grid];"""
+        def into(viewer, *path):
+            browser.switch_to_frame()
+            if viewer:
+                browser.switch_to_frame(browser.find_element("id", "page"))
+            for id in path:
+                browser.switch_to_frame(browser.find_element("id", id))
+        def documents(viewer, page_frames):
+            values = {}
+            for path in [()] + [(f,) for f in page_frames]:
+                into(viewer, *path)
+                values[path] = browser.execute_script(measure)
+            return values
+        def copy(page_frames, reference):
+            def check():
+                try:
+                    return documents(True, page_frames) == reference
+                except Exception:
+                    return False
+            end = time.monotonic() + 15
+            while not check() and time.monotonic() < end:
+                time.sleep(0.2)
+            self.assertEqual(documents(True, page_frames), reference)
+        connected = lambda: browser.execute_script('return document.getElementById("status").textContent.startsWith("Connected")')
+        base = f"http://localhost:{self.server.server_port}/"
+        try:
+            browser.set_context("content")
+            pages = [(page, frames)] + ([follow] if follow else [])
+            reference = {}
+            for name, names in pages:
+                browser.navigate(base + name)
+                time.sleep(0.5)
+                reference[name] = documents(False, names)
+            browser.navigate(self.viewer_url)
+            self.until(connected)
+            copy(frames, reference[page])
+            if follow:
+                into(True)
+                browser.find_element("id", "go").click()
+                browser.switch_to_frame()
+                self.until(lambda: connected() and browser.execute_script('return document.getElementById("status").textContent').endswith(follow[0]))
+                copy(follow[1], reference[follow[0]])
+            return reference
+        finally:
+            firefox_exit.close(browser)
+
+    @unittest.skipUnless(os.environ.get("VIEWER_BROWSER") == "1", "set VIEWER_BROWSER=1 to drive Firefox")
+    def test_browser_modes(self):
+        reference = self.browser_modes("modes-quirks.html", ["child"])
+        self.assertEqual([v[0] for v in reference["modes-quirks.html"].values()], ["BackCompat", "CSS1Compat"])
+
+    @unittest.skipUnless(os.environ.get("VIEWER_BROWSER") == "1", "set VIEWER_BROWSER=1 to drive Firefox")
+    def test_browser_modes_standards(self):
+        reference = self.browser_modes("modes-standards.html", ["child"], ("modes-quirks.html", ["child"]))
+        self.assertEqual([v[0] for v in reference["modes-standards.html"].values()], ["CSS1Compat", "BackCompat"])
 
     @unittest.skipUnless(os.environ.get("VIEWER_BROWSER") == "1", "set VIEWER_BROWSER=1 with the pinned Python environment to drive Firefox")
     def test_browser_shadow_adopted(self):

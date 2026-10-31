@@ -9331,6 +9331,9 @@
     if (!isFrameWindow || pageURL.protocol !== "about:") return pageURL.href;
     try { return global.parent.__mrt.mirrorBase(); } catch (e) { return pageURL.href; }
   };
+  // the document's mode for the copy (task 32304): 2 quirks, else 0; limited quirks is not told
+  // apart (compatMode reads CSS1Compat for it, as in Gecko)
+  const mirrorMode = () => (document.compatMode === "BackCompat" ? 2 : 0);
   const adoptedText = () => (document.adoptedStyleSheets || []).map(sh => Array.from(sh.cssRules, r => r.cssText).join("\n")).join("\n");
   // what changed since the last flush, sent to the bridge tab; at most every 100 ms unless `force`
   function mirrorFlush(force) {
@@ -9369,6 +9372,9 @@
     }
     if (pageURL.href !== mirror.href) { mirror.href = pageURL.href; ops.push(["u", pageURL.href]); }
     if (env.httpViewer) {
+      // the page's mode, with each snapshot: the viewer serves its copy in the same one
+      const mode = mirrorMode();
+      if (mirror.snapshot || mode !== mirror.mode) { mirror.mode = mode; ops.push(["mode", mode]); }
       const count = historyEntries().length;
       const state = JSON.stringify([historyState.index, count, mirror.historyAck]);
       if (mirror.snapshot || state !== mirror.history) {
@@ -10167,7 +10173,7 @@
       mirror.byId.set(i, doc);
       const kids = Array.from(childNodes(doc)).filter(k => k.nodeType === 1 || k.nodeType === 8).map(k => mirrorSpec(k, ops));
       rec.k = kids.map(k => (typeof k === "number" ? k : k.i)).join(",");
-      return { i, u: rec.u, c: kids, adopted: rec.adopted };
+      return { i, u: rec.u, c: kids, adopted: rec.adopted, q: mirrorMode() };
     },
     mirrorBase,
     // (HTTP viewer) an input event on a node of this frame's document, from the page's window's

@@ -1142,7 +1142,9 @@ class Service:
                     elif path == "/viewer.js":
                         self.reply(200, (ASSETS / "viewer.js").read_bytes(), "text/javascript; charset=utf-8")
                     elif path == "/frame":
-                        self.reply(200, b"<!doctype html><html><head></head><body></body></html>", "text/html; charset=utf-8")
+                        # the copy in the page's mode (task 32304): ?mode=quirks without a doctype
+                        quirks = parse_qs(urlsplit(self.path).query).get("mode") == ["quirks"]
+                        self.reply(200, (b"" if quirks else b"<!doctype html>") + b"<html><head></head><body></body></html>", "text/html; charset=utf-8")
                     elif path == "/api/runtimes":
                         self.reply(200, [{"id": service.viewer.name, "url": service.viewer.page_url, "pid": service.viewer.runtime_pid}])
                     elif path == "/api/poll":

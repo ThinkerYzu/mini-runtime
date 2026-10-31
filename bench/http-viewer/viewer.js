@@ -261,6 +261,10 @@ function adoptedStyle(doc, text) {
 // navigation) and the service's origin, so this page builds it. A frame document's spec is built in
 // a document of its own until its element is in the copy (attachFrames), then its nodes move into the
 // frame's document; if the browser replaces that document, they move again.
+// The frame's document has the mode of the runtime's (spec.q, 2 quirks, task 32304): a standards one
+// is an empty srcdoc document (about:srcdoc is never in quirks mode, whatever its doctype), a quirks
+// one the frame's about:blank. Until the frame has a document of that mode (frameReady) the nodes
+// wait in their own; its load moves them. A <frame> has no srcdoc and is always in quirks mode.
 let frameStates = new WeakMap(), docStates = new Map(), pendingFrames = new Set();
 function frameDocument(el, spec) {
   const old = frameStates.get(el);
@@ -277,21 +281,34 @@ function frameDocument(el, spec) {
     holder.replaceChildren();
     docBases.set(holder, spec.u);
     nodes.set(spec.i, holder); ids.set(holder, spec.i);
-    state = {el, id: spec.i, doc: holder, url: spec.u, adopted: spec.adopted || ""};
+    state = {el, id: spec.i, doc: holder, url: spec.u, adopted: spec.adopted || "", q: spec.q === 2 ? 2 : 0};
     docStates.set(spec.i, state);
     holder.append(...spec.c.map(c => build(c, holder)));
   }
   frameStates.set(el, state);
   pendingFrames.add(state);
+  if (el.localName === "iframe") {
+    if (state.q === 2) el.removeAttribute("srcdoc");
+    else if (!el.hasAttribute("srcdoc")) el.setAttribute("srcdoc", "");
+  }
+  watchFrameLoad(el);
+}
+const frameReady = (state, doc) => !!doc && (state.el.localName !== "iframe" || doc.compatMode === (state.q === 2 ? "BackCompat" : "CSS1Compat"));
+// Moving a stylesheet reparses it; restore script-inserted rules after moves.
+function restoreRules() {
+  for (const [id, list] of rules) if (nodes.get(id)?.isConnected) setRules(nodes.get(id), list);
 }
 function moveFrameDocument(state, doc) {
-  // (a document's replaceChildren() refuses a second root element before it removes the first)
+  // The state is the new document's first: inserting a frame element loads its about:blank at once,
+  // and that load (watchFrameLoad) attaches pending frames meanwhile.
   const moved = Array.from(state.doc.childNodes);
-  doc.replaceChildren();
-  doc.append(...moved);
+  pendingFrames.delete(state);
   docBases.set(doc, state.url);
   nodes.set(state.id, doc); ids.set(doc, state.id);
   state.doc = doc;
+  // (a document's replaceChildren() refuses a second root element before it removes the first)
+  doc.replaceChildren();
+  doc.append(...moved);
   if (doc.head) resourceBase(doc.head);
   adoptedStyle(doc, state.adopted);
   if (doc.defaultView) listen(doc.defaultView);
@@ -303,22 +320,24 @@ function attachFrames() {
     moved = false;
     for (const state of pendingFrames) {
       const doc = state.el.isConnected ? state.el.contentDocument : null;
-      if (!doc) continue;
+      if (!frameReady(state, doc)) continue;
       if (doc !== state.doc) moveFrameDocument(state, doc);
-      pendingFrames.delete(state);
+      else pendingFrames.delete(state);
       moved = true;
-      watchFrameLoad(state);
     }
   }
 }
 const frameLoads = new WeakSet();
-function watchFrameLoad(state) {
-  const el = state.el;
+function watchFrameLoad(el) {
   if (frameLoads.has(el)) return;
   frameLoads.add(el);
   el.addEventListener("load", () => {
     const current = frameStates.get(el), doc = el.contentDocument;
-    if (current && doc && doc !== current.doc) moveFrameDocument(current, doc);
+    if (!current || !frameReady(current, doc)) return;
+    if (doc !== current.doc) moveFrameDocument(current, doc);
+    else pendingFrames.delete(current);
+    attachFrames();
+    restoreRules();
   });
 }
 // Stylesheets are inserted by the mirror after the frame's own load event.
@@ -386,7 +405,8 @@ function attrs(node, list) {
   const allowed = list.filter(([name]) => !name.toLowerCase().startsWith("on") && !["srcdoc", "sandbox", "http-equiv"].includes(name.toLowerCase()) &&
     !(frameEl && name.toLowerCase() === "src"));
   const want = new Set(allowed.map(([name]) => name));
-  for (const name of node.getAttributeNames()) if (!want.has(name)) node.removeAttribute(name);
+  // (a frame's srcdoc is the viewer's, frameDocument)
+  for (const name of node.getAttributeNames()) if (!want.has(name) && !(frameEl && name === "srcdoc")) node.removeAttribute(name);
   for (const [name, value] of allowed) {
     if (name === "src" && value.startsWith("blob:") && ["video", "audio"].includes(node.localName)) continue;
     if (["href", "src", "action", "formaction", "xlink:href"].includes(name.toLowerCase()) && /^\s*(javascript|vbscript):/i.test(value)) continue;
@@ -521,6 +541,7 @@ function apply(batch) {
     if (kind === "img") { preload(doc, id, arg, fourth); continue; }
     if (kind === "focus") { focusSeq = arg; focusWanted = id ? nodes.get(id) ?? null : null; pageFocus(); continue; }
     if (kind === "kc") { undoKey(id); continue; }
+    if (kind === "mode") continue;
     const node = nodes.get(id);
     if (!node) throw new Error("Unknown mirror node " + id);
     if (kind === "c") {
@@ -559,8 +580,7 @@ function apply(batch) {
   if (focusWanted) pageFocus();
   if (doc.head) resourceBase(doc.head);
   attachFrames();
-  // Moving a stylesheet reparses it; restore script-inserted rules after moves.
-  for (const [id, list] of rules) if (nodes.get(id)?.isConnected) setRules(nodes.get(id), list);
+  restoreRules();
   restoreEditableSelection(doc, caret);
   after = batch.seq;
 }
@@ -685,7 +705,18 @@ async function attach() {
       if (reply.notice && reply.notice.seq !== noticeSeq) { noticeSeq = reply.notice.seq; notice = reply.notice.text; }
       if (navigating) { ready = false; discardInput(); historyControls(); frame.style.pointerEvents = "none"; status.textContent = "Loading " + navigating + "…"; }
       if (reply.mediaType) await api("media-type", {session: current, id: reply.mediaType.id, reply: media.capabilities(reply.mediaType.type)});
-      for (const batch of reply.batches) apply(batch);
+      for (const batch of reply.batches) {
+        const mode = batch.ops.find(op => op[0] === "mode");
+        if (mode && copyMode(mode[1]) !== frame.contentDocument.compatMode) {
+          await reloadCopy(mode[1]);
+          if (session !== current) break;
+          // (the media and WebGL players are the old window's; a snapshot starts them anew, as attach)
+          if (!batch.snapshot) { api("detach", {session: current}).catch(() => {}); session = null; ready = false; events = []; attach(); break; }
+          newGPU(); newMedia(mediaEpoch);
+        }
+        apply(batch);
+      }
+      if (session !== current) break;
       if (reply.webgl) {
         const executor = gpu;
         const result = await executor.execute(reply.webgl.request);
@@ -699,6 +730,25 @@ async function attach() {
     }
   } catch (e) { failed(e, current); }
 }
+// The copy is served in the page's mode (task 32304): /frame has a doctype, /frame?mode=quirks has
+// none ("mode" op, 2 quirks). A page of the other mode loads the other one; the copy's nodes move
+// into it, so that they keep their ids.
+const copyMode = q => q === 2 ? "BackCompat" : "CSS1Compat";
+async function reloadCopy(q) {
+  ready = false; discardInput(); historyControls(); frame.style.pointerEvents = "none";
+  const old = frame.contentDocument;
+  await new Promise(resolve => {
+    frame.addEventListener("load", resolve, {once: true});
+    frame.src = q === 2 ? "/frame?mode=quirks" : "/frame";
+  });
+  const doc = frame.contentDocument;
+  for (const child of Array.from(doc.childNodes)) if (child.nodeType !== 10) child.remove();
+  doc.append(...Array.from(old.childNodes).filter(n => n.nodeType !== 10));
+  nodes.set(0, doc); ids.set(doc, 0);
+  listen(frame.contentWindow);
+  attachFrames();
+  restoreRules();
+}
 connect.onclick = attach;
 disconnect.onclick = () => { const current = session; disconnected("Disconnected; the runtime is still running"); if (current) api("detach", {session: current}).catch(() => {}); };
 window.addEventListener("pagehide", () => { if (session) fetch("/api/detach", {method: "POST", keepalive: true,
@@ -710,8 +760,7 @@ setInterval(sendMedia, 100);
 setInterval(send, 1000); // Keep the lease alive during asynchronous texture loads.
 (async () => {
   if (!frame.contentDocument?.body) await new Promise(resolve => frame.addEventListener("load", resolve, {once: true}));
-  const doc = frame.contentDocument, win = frame.contentWindow;
-  for (const type of TYPES) win.addEventListener(type, capture, true);
+  listen(frame.contentWindow);
   try {
     for (const rt of await api("runtimes")) { const option = document.createElement("option"); option.value = rt.id; option.textContent = rt.id; select.append(option); }
     const chosen = new URL(location.href).searchParams.get("runtime");
