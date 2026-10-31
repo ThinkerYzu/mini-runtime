@@ -36,6 +36,8 @@ from a local server, and the two logs it writes to `window.__log` are diffed. Th
   frame-layout  the frames' layout (DESIGN "The frames' layout (S5)"): each frame's document at its frame
                 element's content box, innerWidth, client sizes, boxes, matchMedia inside it, resize
                 events, a cross-origin frame's size
+  frame-changes  a frame document's layout after script changes it (GAPS B231): style, class, insertions,
+                text and removals in a src frame and a written frame, read at once and from the parent
   message-ports MessagePorts from Gecko's dom/messagechannel (GAPS D97): holding, the clone, transfers and
                 their errors, close(), and ports to, from and between workers and a shared worker
   frame-transfers  cross-window MessagePort and ArrayBuffer transfer, queue/reply delivery and invalid transfers

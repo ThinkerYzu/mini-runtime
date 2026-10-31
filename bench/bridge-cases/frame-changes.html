@@ -1,0 +1,63 @@
+<!doctype html>
+<!-- A frame document's layout after script changes it (GAPS B231, task 8fe70): reCAPTCHA's challenge, a
+     frame of the page's origin, sets its header's width and font size after load and reads the height.
+     The runtime dropped every change made in a frame document after its first layout (style, class,
+     insertions, text, removals: its frame changes kept only nodes of the top document), so the frame's
+     boxes stayed as first laid out. Each change below is read back at once, in a frame loaded from its
+     src and in one written by document.write, and once more from the parent. -->
+<html><head><title>frame-changes</title><meta charset="utf-8">
+<style>body { margin: 0; } iframe { border: 0; width: 400px; height: 200px; display: block; }</style></head>
+<body>
+<script>
+  window.__log = [];
+  const log = (...a) => window.__log.push(a.join(" "));
+  const box = (el) => { const r = el.getBoundingClientRect(); return [r.x, r.y, r.width, r.height].join(","); };
+
+  function changes(name, d) {
+    const b = d.getElementById("box"), t = d.getElementById("text");
+    log(name, "first", box(b), box(t));
+    b.style.width = "300px";
+    log(name, "style width", box(b), b.offsetWidth);
+    t.style.fontSize = "24px";
+    log(name, "style font-size", box(t), t.offsetHeight);
+    b.style.width = "";
+    b.className = "wide";
+    log(name, "class", box(b));
+    const p = d.createElement("div");
+    p.style.height = "30px";
+    b.appendChild(p);
+    log(name, "inserted", box(p), box(b));
+    t.firstChild.data = "x y z";
+    t.style.width = "10px";
+    log(name, "text", box(t));
+    d.getElementById("bar").remove();
+    log(name, "removed", box(b));
+    b.setAttribute("style", "padding: 10px");
+    log(name, "attribute", box(b));
+  }
+
+  // 1. a frame loaded from its src, changed after its load
+  const a = document.createElement("iframe");
+  a.src = "frame-changes-child.html";
+  // 2. a frame written by document.write, laid out once, then changed in a later task
+  const w = document.createElement("iframe");
+  document.body.append(a, w);
+  const wd = w.contentDocument;
+  wd.open();
+  wd.write('<!doctype html><html><head><style>body { margin: 0; font: 16px/1.25 sans-serif; } #box { position: relative; width: 120px; padding: 4px; } #box.wide { width: 220px; } .bar { height: 10px; }</style></head>' +
+           '<body><div id="box"><div id="text">x</div><div class="bar" id="bar"></div></div></body></html>');
+  wd.close();
+  log("written laid out", box(wd.getElementById("box")));
+  a.onload = () => {
+    changes("src", a.contentDocument);
+    setTimeout(() => {
+      changes("written", wd);
+      // the parent reads both frames' boxes in a later task
+      setTimeout(() => {
+        log("parent src", box(a.contentDocument.getElementById("box")), box(a.contentDocument.getElementById("text")));
+        log("parent written", box(wd.getElementById("box")), box(wd.getElementById("text")));
+        log("done");
+      }, 50);
+    }, 50);
+  };
+</script></body></html>

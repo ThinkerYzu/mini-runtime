@@ -1461,8 +1461,11 @@ fn form_control_ancestor(dom: &Dom, node: NodeId) -> Option<NodeId> {
 
 /// The changes of a flush applied to the kept frames, after the restyle: what RestyleManager::
 /// ProcessPostTraversal gives Gecko's frame constructor, in tree order, the descendants of a node that
-/// is reframed left out (its reframe rebuilds them). `damaged`: the elements whose style changed.
-fn apply_frame_changes(frames: &mut PresShellFrames, dom: &Dom, frame_ops: &[FrameOp], damaged: &[(NodeId, u16)]) {
+/// is reframed left out (its reframe rebuilds them). `doc`: the document being flushed, whose tree the
+/// changed nodes must be in (a frame document's nodes are not connected to the page's; B231).
+/// `damaged`: the elements whose style changed.
+fn apply_frame_changes(frames: &mut PresShellFrames, dom: &Dom, doc: NodeId, frame_ops: &[FrameOp], damaged: &[(NodeId, u16)]) {
+    let connected = |n: NodeId| dom.is_connected_to(n, doc);
     // Damage of the repaint or stacking-context bits only (ServoRestyleDamage REPAINT,
     // REBUILD_STACKING_CONTEXT) needs no layout: such an element keeps its frames and gets its new style
     // on them, as Gecko's change hints without reflow or reconstruct do (task 8facd). Anything else
@@ -1494,7 +1497,7 @@ fn apply_frame_changes(frames: &mut PresShellFrames, dom: &Dom, frame_ops: &[Fra
                 }
             }
             FrameOp::Removed(r) => {
-                if r.mContainer != NONE && dom.is_connected(r.mContainer) {
+                if r.mContainer != NONE && connected(r.mContainer) {
                     if let Some(c) = form_control_ancestor(dom, r.mContainer) {
                         reframe.insert(c);
                     }
@@ -1515,7 +1518,7 @@ fn apply_frame_changes(frames: &mut PresShellFrames, dom: &Dom, frame_ops: &[Fra
     // Order does not matter: each element's frames get styles derived from its own old and new style.
     let mut in_place = 0;
     for &(n, _) in &restyled {
-        if reframe.contains(&n) || !dom.is_connected(n) || covered(&reframe, n) {
+        if reframe.contains(&n) || !connected(n) || covered(&reframe, n) {
             continue;
         }
         if frames.RestyleFramesInPlace(n) {
@@ -1528,17 +1531,17 @@ fn apply_frame_changes(frames: &mut PresShellFrames, dom: &Dom, frame_ops: &[Fra
         eprintln!("FLUSHRESTYLE in place {in_place} of {} without layout damage", restyled.len());
     }
     let covered = |n: NodeId| covered(&reframe, n);
-    let mut work: Vec<(NodeId, bool)> = reframe.iter().filter(|&&n| dom.is_connected(n) && !covered(n)).map(|&n| (n, true)).collect();
+    let mut work: Vec<(NodeId, bool)> = reframe.iter().filter(|&&n| connected(n) && !covered(n)).map(|&n| (n, true)).collect();
     text_changed.sort();
     text_changed.dedup();
-    work.extend(text_changed.into_iter().filter(|&n| dom.is_connected(n) && !reframe.contains(&n) && !covered(n)).map(|n| (n, false)));
+    work.extend(text_changed.into_iter().filter(|&n| connected(n) && !reframe.contains(&n) && !covered(n)).map(|n| (n, false)));
     if work.is_empty() {
         frames.ProcessPendingReconstructs();
         return;
     }
-    // tree order (a shadow tree before the light children, as the flattened tree has them)
+    // tree order of the document (a shadow tree before the light children, as the flattened tree has them)
     let mut order: HashMap<NodeId, usize> = HashMap::with_capacity(dom.nodes.len());
-    let mut stack = vec![mrt_style::mrt_dom::DOCUMENT];
+    let mut stack = vec![doc];
     while let Some(n) = stack.pop() {
         order.insert(n, order.len());
         let kids: Vec<NodeId> = dom.children(n).collect();
@@ -1651,7 +1654,7 @@ fn layout_flush(state: &mut LayoutState, request: LayoutRequest) -> (LayoutReply
             }
             *frames = Some(PresShellFrames::new(sd, width, height));
         } else {
-            apply_frame_changes(frames.as_mut().unwrap(), &sd.tree.dom, &request.frame_ops, &damaged);
+            apply_frame_changes(frames.as_mut().unwrap(), &sd.tree.dom, doc, &request.frame_ops, &damaged);
         }
         let f = frames.as_mut().unwrap();
         // (applied by ReflowDirty, after the reflow)
