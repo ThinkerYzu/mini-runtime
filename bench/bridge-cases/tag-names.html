@@ -1,0 +1,63 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>tag-names</title>
+<!-- getElementsByTagName by qualified name (GAPS B233, task 90edc): YouTube's iframe API scans the page
+     with getElementsByTagName('yt:player') at load, a name that is not a valid CSS type selector.
+     Logged: the count and ids for names with a colon, mixed case, digits and other characters, '*',
+     HTML and SVG names in each case, from the document and from an element, elements made by
+     createElement, the collection's interface, and whether any call threw. -->
+<div id="root">
+  <yt:player id="p1"></yt:player>
+  <YT:Player id="p2"></YT:Player>
+  <svg id="s"><clipPath id="c"></clipPath><rect id="r"/><svg:rect id="sr"/><foreignObject id="f"><div id="fd"></div></foreignObject></svg>
+  <div id="d"><span id="sp"></span><DIV id="d2"></DIV></div>
+  <svg:rect id="hsr"></svg:rect>
+  <math id="m"><mi id="mi">x</mi></math>
+  <x-widget id="xw"></x-widget>
+</div>
+<script>
+window.__log = [];
+const log = s => window.__log.push(s);
+const ids = list => Array.from(list).map(e => e.id || e.localName).join(",");
+const root = document.getElementById("root");
+const names = ["yt:player", "YT:PLAYER", "Yt:Player", "svg:rect", "SVG:RECT", "rect", "RECT", "clipPath", "clippath",
+               "CLIPPATH", "foreignObject", "foreignobject", "div", "DIV", "Div", "span", "math", "mi", "MI",
+               "x-widget", "X-WIDGET", "1x", "a b", "[x]", ":", "yt:", ":player", "", "*", "**", "svg", "SVG",
+               "script", "_x", "-x", "é"];
+for (const n of names) {
+  for (const [label, from] of [["document", document], ["root", root]]) {
+    try {
+      const l = from.getElementsByTagName(n);
+      log(`${label} ${JSON.stringify(n)}: ${l.length} ${n === "*" ? "" : ids(l)}`);
+    } catch (e) {
+      log(`${label} ${JSON.stringify(n)}: threw ${e.name}`);
+    }
+  }
+}
+// the whole document's '*' is every element, in tree order
+const all = document.getElementsByTagName("*");
+log(`* tree order: ${Array.from(all).every((e, i) => i === 0 || (all[i - 1].compareDocumentPosition(e) & Node.DOCUMENT_POSITION_FOLLOWING))}`);
+log(`* first: ${all[0].localName}, same as querySelectorAll: ${all.length === document.querySelectorAll("*").length}`);
+// elements made by script, in and out of the document
+const made = document.createElement("yt:player");
+made.id = "made";
+root.appendChild(made);
+const svgMade = document.createElementNS("http://www.w3.org/2000/svg", "clipPath");
+svgMade.id = "svgMade";
+document.getElementById("s").appendChild(svgMade);
+log(`after appends: ${ids(document.getElementsByTagName("yt:player"))} | ${ids(document.getElementsByTagName("clipPath"))} | ${ids(document.getElementsByTagName("clippath"))}`);
+const detached = document.createElement("div");
+detached.innerHTML = "<yt:player id=dp></yt:player><b id=db></b>";
+log(`detached: ${ids(detached.getElementsByTagName("yt:player"))} ${ids(detached.getElementsByTagName("B"))}`);
+// the interface and its methods
+const l = document.getElementsByTagName("yt:player");
+log(`interface: ${Object.prototype.toString.call(l)} ${l instanceof HTMLCollection} item0 ${l.item(0) && l.item(0).id} named ${l.namedItem("p2") && l.namedItem("p2").id}`);
+// the www-widgetapi.js scan: every yt:player with its attributes
+let threw = "no";
+try {
+  const players = document.getElementsByTagName("yt:player");
+  for (let i = 0; i < players.length; i++) players[i].getAttribute("videoid");
+} catch (e) { threw = e.name; }
+log(`widgetapi scan threw: ${threw}`);
+log("done");
+</script>

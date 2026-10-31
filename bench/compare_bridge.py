@@ -139,6 +139,8 @@ from a local server, and the two logs it writes to `window.__log` are diffed. Th
   text-selection  a text control's selection (GAPS B214, task 36009): selectionStart, selectionEnd and
                 selectionDirection, setSelectionRange, select() and its focus, the caret after a value is
                 set, the types with no text selection, the select and selectionchange events
+  tag-names     getElementsByTagName by qualified name (GAPS B233, task 90edc): names that are not CSS type
+                selectors ('yt:player', YouTube's iframe API) never throw, HTML names lowercased, others exact
 
 usage (from a Firefox source tree):
   FIREFOX_BIN=.../firefox xvfb-run -a ./mach python /path/to/bench/compare_bridge.py [CASE ...]

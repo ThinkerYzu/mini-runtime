@@ -2283,6 +2283,25 @@
   if (!isWorker) define(Document.prototype, "getAnimations", function () { return [...animations]; });
 
   const toNode = n => (typeof n === "object" && n !== null ? n : document.createTextNode(String(n)));
+
+  // getElementsByTagName's descendants of `root` with the qualified name `name`: never throws (GAPS B233).
+  //
+  // DOM's "list of elements with qualified name" (Gecko's NS_GetContentList, nsContentList::Match):
+  // '*' is every element; otherwise an HTML element (every document here is an HTML one) matches the
+  // ASCII-lowercased name and any other element the name as given. The arena keeps no prefixes
+  // (GAPS B18), so an element's qualified name is its localName: the parser's <yt:player> has the
+  // localName 'yt:player'. A plain identifier goes through the selector engine's type selector, which
+  // compares names the same way; any other name ('yt:player', which is not a valid selector, YouTube's
+  // iframe API scans for it) filters every element by name. A static list, not a live one (GAPS B11).
+  const PLAIN_TAG_NAME = /^[A-Za-z_][A-Za-z0-9_-]*$/;
+  const HTML_NS = "http://www.w3.org/1999/xhtml";
+  function byTagName(root, name) {
+    name = String(name);
+    if (name === "*" || PLAIN_TAG_NAME.test(name)) return root.querySelectorAll(name);
+    const lower = name.replace(/[A-Z]/g, c => c.toLowerCase());
+    return Array.prototype.filter.call(root.querySelectorAll("*"), el =>
+      el.localName === (el.namespaceURI === HTML_NS ? lower : name));
+  }
   if (!isWorker) for (const proto of [Element.prototype, Document.prototype, DocumentFragment.prototype]) {
     // one [CEReactions] method each: custom element reactions run once, at the end
     define(proto, "append", function (...nodes) { return __mrtCEReactions(function () { for (const n of nodes) this.appendChild(toNode(n)); }, this); });
@@ -2292,7 +2311,7 @@
         for (const n of nodes) this.insertBefore(toNode(n), first);
       }, this);
     });
-    define(proto, "getElementsByTagName", function (tag) { return this.querySelectorAll(tag); });
+    define(proto, "getElementsByTagName", function getElementsByTagName(qualifiedName) { return byTagName(this, qualifiedName); });
     define(proto, "getElementsByClassName", function (names) {
       return this.querySelectorAll(names.trim().split(/\s+/).map(c => "." + CSS.escape(c)).join(""));
     });

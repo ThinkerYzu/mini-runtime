@@ -164,6 +164,18 @@ const CASES: &[(&str, &str, &[&str])] = &[
         &["2 c", "2 b 2", "SyntaxError", "true false true null true true", "SyntaxError"],
     ),
     (
+        // GAPS B233: names that are not type selectors (YouTube's iframe API scans for 'yt:player')
+        "getElementsByTagName by qualified name",
+        r#"<div id=d><yt:player id=p></yt:player><svg><clipPath id=c></clipPath><rect/></svg><span></span></div><script>
+        const n = s => document.getElementsByTagName(s).length;
+        console.log(n("yt:player"), n("YT:PLAYER"), n("svg:rect"), n("1x"), n("a b"), n("[x]"), n(""));
+        console.log(n("DIV"), n("Span"), n("clipPath"), n("clippath"), n("CLIPPATH"), n("*") === document.querySelectorAll("*").length);
+        const d = document.getElementById("d");
+        console.log(d.getElementsByTagName("yt:player")[0].id, d.getElementsByTagName("*").length, d.getElementsByTagName("div").length);
+        </script>"#,
+        &["1 1 0 0 0 0 0", "1 1 1 0 0 true", "p 5 0"],
+    ),
+    (
         "style and layout reads",
         r#"<div id=b style="width:100px">x</div><script>
         const b = document.getElementById("b");
