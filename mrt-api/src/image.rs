@@ -475,10 +475,7 @@ fn load(req: &Value, get: impl FnOnce(&Value) -> Result<Value, String>) -> Resul
         request["mode"] = json!(mode);
         request["credentials"] = json!(credentials);
         request["bytes"] = json!(true);
-        request["headers"] = json!([[
-            "accept",
-            "image/webp,image/png,image/svg+xml,image/*;q=0.8,*/*;q=0.5"
-        ]]);
+        request["headers"] = json!([["accept", fetch::IMAGE_ACCEPT]]);
         let response = match get(&request) {
             Ok(response) => response,
             Err(_) => {

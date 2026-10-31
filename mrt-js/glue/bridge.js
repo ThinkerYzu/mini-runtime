@@ -8979,7 +8979,8 @@
   // `windows`: the window that mirrored each node, whose fireInput runs the input on it (a frame's).
   // Unlike `sent` it outlives a detach, so input queued before one still reaches its frame.)
   const mirror = share("viewerMirror", () => ({ on: false, next: 1, ids: new WeakMap(), windows: new WeakMap(), snapshot: null, pendingSnapshot: null, sent: new WeakMap(), byId: new Map(), last: -Infinity, href: "", adopted: "", history: "", historyAck: 0,
-    full: true, removed: [], controls: new Set(), frames: new Set(), roots: new Set(), resync: new Set(), templates: new WeakMap() }));
+    full: true, removed: [], controls: new Set(), frames: new Set(), roots: new Set(), resync: new Set(), templates: new WeakMap(),
+    images: new WeakMap(), imagesTouched: new Set() }));
   const XHTML = "http://www.w3.org/1999/xhtml";
   // the DOM's own methods, as they were before the page's scripts, which may wrap them
   const domOwn = (proto, name) => {
@@ -9031,15 +9032,16 @@
   const mediaResources = {
     held: new WeakMap(), released: [],
     finalizer: typeof FinalizationRegistry === "undefined" ? null : new FinalizationRegistry(h => mediaResources.released.push(h)),
-    url(el, value) {
-      const media = isMedia(el) ? el : el.parentNode;
+    url(el, value, image) {
+      const media = image || isMedia(el) ? el : el.parentNode;
       if (!/\S/.test(value) || (el._mediaSource && /^\s*blob:/i.test(value))) return value;
-      const crossOrigin = media.getAttribute("crossorigin"), kind = media.localName;
+      const crossOrigin = media.getAttribute("crossorigin"), kind = image ? "image" : media.localName;
       const held = this.held.get(el);
       if (held && held.value === value && held.crossOrigin === crossOrigin && held.kind === kind) return held.url;
       let url;
       try { url = new URL(value, document.baseURI).href; } catch (e) { return value; }
       const req = { url, crossOrigin, kind, release: this.released.splice(0) };
+      if (image) req.referrerPolicy = el.getAttribute("referrerpolicy") || "";
       if (held && held.handle) req.release.push(held.handle);
       if (isBlobURL(url)) {
         const taken = el._mediaBlob && el._mediaBlob.url === url ? el._mediaBlob.entry : null;
@@ -9057,6 +9059,14 @@
       if (r && this.finalizer) this.finalizer.register(el, r.handle, el);
       return next.url;
     },
+    // an element's handle given back (an <img> loaded directly again, GAPS B229)
+    drop(el) {
+      const held = this.held.get(el);
+      if (!held) return;
+      this.held.delete(el);
+      if (this.finalizer) this.finalizer.unregister(el);
+      if (held.handle) this.released.push(held.handle);
+    },
     // the handles of collected elements, given back at a flush
     flush() {
       if (this.released.length) { try { bridge("mediaResource", { release: this.released.splice(0) }); } catch (e) {} }
@@ -9064,10 +9074,65 @@
   };
   const isMediaSource = el => el.namespaceURI === XHTML && el.localName === "source" && el.parentNode &&
     el.parentNode.nodeType === 1 && isMedia(el.parentNode);
+  // An <img> the viewer's copy could not load itself (GAPS B229): its browser loads it as a document
+  // of the viewer service's origin, which a Cross-Origin-Resource-Policy refuses, as it would any
+  // CORP-protected image of another site. The viewer says which URL failed ("viewer-image" input);
+  // mirror.images keeps it for the element with the src and srcset it came from, and the copy gets
+  // that URL (the src, or its candidate in srcset) as one of the viewer service's (mediaResources,
+  // kind "image"), loaded through the API process with this document's origin, referrer and cookie
+  // jar, so its CORP, CORS and cookies are the page's. A changed src or srcset loads directly again.
+  // srcset's candidates with their places in it (HTML's srcset parsing, URLs only): [url, start, end]
+  function srcsetURLs(text) {
+    const out = [];
+    if (!text) return out;
+    let i = 0;
+    while (i < text.length) {
+      while (i < text.length && /[\s,]/.test(text[i])) i++;
+      const start = i;
+      while (i < text.length && !/\s/.test(text[i])) i++;
+      let end = i;
+      if (end === start) break;
+      if (text[end - 1] === ",") {
+        while (end > start && text[end - 1] === ",") end--;
+        out.push([text.slice(start, end), start, end]);
+        continue;
+      }
+      out.push([text.slice(start, end), start, end]);
+      // the descriptors, to the next comma outside parentheses
+      for (let depth = 0; i < text.length; i++) {
+        if (text[i] === "(") depth++;
+        else if (text[i] === ")") depth = Math.max(0, depth - 1);
+        else if (text[i] === "," && !depth) break;
+      }
+    }
+    return out;
+  }
+  // the record of the viewer's failed `url` for `el`, or null when neither its src nor a srcset
+  // candidate is that URL (as the copy resolves it, against mirrorBase, or as this document does)
+  function imageFailed(el, url) {
+    const src = el.getAttribute("src"), srcset = el.getAttribute("srcset");
+    const same = value => [document.baseURI, mirrorBase()].some(base => { try { return new URL(value, base).href === url; } catch (e) { return false; } });
+    if (src !== null && /\S/.test(src) && same(src.trim())) return { src, srcset, url, at: null };
+    const hit = srcsetURLs(srcset).find(([value]) => same(value));
+    return hit ? { src, srcset, url, at: [hit[1], hit[2]] } : null;
+  }
+  function imageAttrs(el, a) {
+    const r = mirror.images.get(el);
+    if (!r) return a;
+    if (r.src !== el.getAttribute("src") || r.srcset !== el.getAttribute("srcset")) {
+      mirror.images.delete(el);
+      mediaResources.drop(el);
+      return a;
+    }
+    const url = mediaResources.url(el, r.url, true);
+    return a.map(([k, v]) => (k === "src" && !r.at ? [k, url] : k === "srcset" && r.at ? [k, v.slice(0, r.at[0]) + url + v.slice(r.at[1])] : [k, v]));
+  }
   // an element's attributes as the copy has them
   const mirrorAttrs = el => {
     const a = attrList(el);
-    if (!env.httpViewer || el.namespaceURI !== XHTML || !(isMedia(el) || isMediaSource(el))) return a;
+    if (!env.httpViewer || el.namespaceURI !== XHTML) return a;
+    if (el.localName === "img") return imageAttrs(el, a);
+    if (!(isMedia(el) || isMediaSource(el))) return a;
     return a.map(([k, v]) => (k === "src" ? [k, mediaResources.url(el, v)] : [k, v]));
   };
   const sheetRules = el => { try { return Array.from(el.sheet ? el.sheet.cssRules : [], r => r.cssText); } catch (e) { return []; } };
@@ -9369,6 +9434,16 @@
       if (mirrorRootOf(host) !== document) continue;
       mirror.resync.delete(host);
       if (host.isConnected && mirror.sent.has(host)) mirrorResync(host, ops);
+    }
+    // images the viewer could not load itself, in any document of the copy (GAPS B229), with the
+    // attributes their own window gives them
+    for (const el of mirror.imagesTouched) {
+      mirror.imagesTouched.delete(el);
+      const rec = mirror.sent.get(el);
+      const win = mirror.windows.get(el);
+      if (!rec || !win || !mirror.sent.has(mirrorRootOf(el))) continue;
+      const a = win === global ? mirrorAttrs(el) : win.__mrt.mirrorAttrsOf(el), text = JSON.stringify(a);
+      if (text !== rec.a) { rec.a = text; ops.push(["a", rec.i, a]); }
     }
     if (pageURL.href !== mirror.href) { mirror.href = pageURL.href; ops.push(["u", pageURL.href]); }
     if (env.httpViewer) {
@@ -9800,6 +9875,14 @@
   // window keeps its own focus, which is not sent (focus).
   const tabHasFocus = ev => isFrameWindow || (ev.focusSeq ?? 0) === focus.seq;
   function fireInput(ev) {
+    // (not the owner's input: an <img> of the copy that its browser could not load, GAPS B229)
+    if (env.httpViewer && ev.type === "viewer-image") {
+      const el = mirror.byId.get(ev.target), win = el && mirror.windows.get(el);
+      if (!win || el.nodeType !== 1 || el.namespaceURI !== XHTML || el.localName !== "img" || typeof ev.url !== "string") return;
+      const failed = win === global ? imageFailed(el, ev.url) : win.__mrt.mirrorImageFailed(el, ev.url);
+      if (failed) { mirror.images.set(el, failed); mirror.imagesTouched.add(el); }
+      return;
+    }
     if (env.httpViewer && ev.type === "viewer-history") {
       if ((ev.delta !== -1 && ev.delta !== 1) || !Number.isSafeInteger(ev.task) || ev.task < 1) return;
       input.events++;
@@ -10176,6 +10259,9 @@
       return { i, u: rec.u, c: kids, adopted: rec.adopted, q: mirrorMode() };
     },
     mirrorBase,
+    // (HTTP viewer) an <img> of this window's document that the copy could not load (GAPS B229)
+    mirrorImageFailed: imageFailed,
+    mirrorAttrsOf: el => mirrorAttrs(el),
     // (HTTP viewer) an input event on a node of this frame's document, from the page's window's
     // queue (fireInput), run here as the page's window runs its own
     fireViewerInput(ev) { fireInput(ev); },

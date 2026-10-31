@@ -64,6 +64,8 @@ const MEDIA_LIMIT: u64 = 32 * 1024 * 1024;
 /// Accept, HTMLMediaElement::ChannelLoader)
 const MEDIA_ACCEPT_VIDEO: &[u8] = b"video/webm,video/ogg,video/*;q=0.9,application/ogg;q=0.7,audio/*;q=0.6,*/*;q=0.5";
 const MEDIA_ACCEPT_AUDIO: &[u8] = b"audio/webm,audio/ogg,audio/wav,audio/*;q=0.9,application/ogg;q=0.7,video/*;q=0.6,*/*;q=0.5";
+/// the Accept of an image load (image.rs, the image loader's)
+pub const IMAGE_ACCEPT: &str = "image/webp,image/png,image/svg+xml,image/*;q=0.8,*/*;q=0.5";
 /// nsPreflightCache: an answer without Access-Control-Max-Age is kept 5 s
 const PREFLIGHT_DEFAULT_S: u64 = 5;
 
@@ -662,18 +664,30 @@ pub fn live(req: &Value, net: &mut Net, stores: &mut impl CookieStores, timeout:
 /// "anonymous" (or any other value) is CORS with same-origin credentials, "use-credentials" CORS
 /// with credentials (HTMLMediaElement::ChannelLoader::LoadInternal). The reply is fetch's, with the
 /// body as bytes; a body over MEDIA_LIMIT is a network error.
+///
+/// kind "image" is an <img> the viewer's copy could not load itself (GAPS B229): the same modes,
+/// as an image load (destination image, the image loader's Accept, its referrerPolicy, no Range),
+/// so CORP, CORS and cookies are the page's and the copy shows what the page's image would.
 pub fn media(req: &Value, net: &mut Net, stores: &mut Stores) -> Result<Value, String> {
     let (mode, credentials) = match req.get("crossOrigin") {
         None | Some(Value::Null) => ("no-cors", "include"),
         Some(v) if v.as_str().is_some_and(|c| c.eq_ignore_ascii_case("use-credentials")) => ("cors", "include"),
         Some(_) => ("cors", "same-origin"),
     };
-    let dest = if req.get("kind").and_then(Value::as_str) == Some("audio") { "audio" } else { "video" };
+    let dest = match req.get("kind").and_then(Value::as_str) {
+        Some("audio") => "audio",
+        Some("image") => "image",
+        _ => "video",
+    };
     let mut r = req.clone();
     r["method"] = json!("GET");
     r["mode"] = json!(mode);
     r["credentials"] = json!(credentials);
-    r["headers"] = json!([]);
+    r["headers"] = if dest == "image" { json!([["accept", IMAGE_ACCEPT]]) } else { json!([]) };
+    if dest == "image" {
+        r["_viewerImage"] = json!(true);
+        r["range"] = Value::Null;
+    }
     r["bytes"] = json!(true);
     r["script"] = json!(false);
     r["body"] = Value::Null;
@@ -791,7 +805,7 @@ fn handle_with_destination(req: &Value, net: &mut Net, stores: &mut impl CookieS
         script,
         no_body: req.get("noBody").and_then(Value::as_bool).unwrap_or(false),
         want_bytes: req.get("bytes").is_some_and(|b| !b.is_null() && b != &json!(false)),
-        body_limit: if matches!(destination, "video" | "audio") { MEDIA_LIMIT } else if req["_liveJob"] == true { 16 * 1024 * 1024 } else { u64::MAX },
+        body_limit: if matches!(destination, "video" | "audio") || req["_viewerImage"] == true { MEDIA_LIMIT } else if req["_liveJob"] == true { 16 * 1024 * 1024 } else { u64::MAX },
         timeout,
         destination: destination.to_string(),
         cache,

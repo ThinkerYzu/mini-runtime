@@ -2270,9 +2270,10 @@ def run(name, url):
             frames.viewer.runtime_pid = proc.pid
             viewer_service = http_viewer.Service(VIEWER_HTTP, frames.viewer).start()
             if "fetch" in API_ROUTED:
-                # the page's media resources, as its origin and jar get them (GAPS B172)
+                # the page's media resources, and the images its copy could not load itself, as its
+                # origin and jar get them (GAPS B172, B229)
                 frames.viewer.media_fetch = lambda entry, rng: fetch_reply(api.call(entry["site"], entry["top"], {
-                    "op": "media", "range": rng, **{k: v for k, v in entry.items() if k in ("url", "crossOrigin", "kind", "origin", "referrer", "metaReferrer", "doc") and v is not None}}))
+                    "op": "media", "range": rng, **{k: v for k, v in entry.items() if k in ("url", "crossOrigin", "kind", "origin", "referrer", "metaReferrer", "referrerPolicy", "doc") and v is not None}}))
             print(f"VIEWER_URL {viewer_service.url}", flush=True)
         if TABLESS:
             frames.dropped = frames.tabless = True

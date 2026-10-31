@@ -1,0 +1,18 @@
+<!doctype html><meta charset="utf-8"><title>CORP images</title>
+<p>GAPS B229: images whose Cross-Origin-Resource-Policy lets the page's origin have them, not the viewer's</p>
+<img id="corp" src="corp-image.png?top">
+<img id="set" srcset="corp-image.png?set 2x">
+<img id="cookie" src="corp-image.png?cookie">
+<img id="refused">
+<img id="plain" src="corp-image.png?plain">
+<iframe id="child" src="image-corp-child.html" width="200" height="100"></iframe>
+<pre id="log"></pre>
+<script>
+// (corp-image.png answers with CORP same-origin, but for ?plain; ?cookie needs the page's cookie,
+// which its server set; ?refused is another origin's, refused to the page as well)
+function log(s){document.getElementById('log').textContent+=s+'\n';console.log(s);}
+document.getElementById('refused').src=location.protocol+'//127.0.0.1:'+location.port+'/corp-image.png?refused';
+for(const img of document.images)for(const t of ['load','error'])img.addEventListener(t,()=>log('IMG '+img.id+' '+t+' '+img.naturalWidth));
+document.addEventListener('click',e=>log('CLICK '+e.target.id));
+log('PAGE_READY');
+</script>

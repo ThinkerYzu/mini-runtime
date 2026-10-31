@@ -145,7 +145,7 @@ class Viewer:
         self.committed_at = None
         self.polled_notice = 0
         self.polled_navigating = None
-        self.stats = {"media_resources": 0, "media_resource_requests": 0, "media_resource_bytes": 0, "media_resource_chunks": 0, "media_resource_cancels": 0, "media_ops": 0, "media_replays": 0, "media_bytes": 0, "media_events": 0, "media_queries": 0, "media_attach_waits": 0, "media_cache_answers": 0, "media_resets": 0, "media_stale_events": 0, "webgl_jobs": 0, "webgl_timeouts": 0, "webgl_dummy": 0, "webgl_native": 0, "webgl_replays": 0, "webgl_overflows": 0, "attachments": 0, "snapshots": 0, "resyncs": 0, "events": 0,
+        self.stats = {"media_resources": 0, "media_resource_requests": 0, "media_resource_bytes": 0, "media_resource_chunks": 0, "media_resource_cancels": 0, "image_resource_fetches": 0, "image_resource_errors": 0, "media_ops": 0, "media_replays": 0, "media_bytes": 0, "media_events": 0, "media_queries": 0, "media_attach_waits": 0, "media_cache_answers": 0, "media_resets": 0, "media_stale_events": 0, "webgl_jobs": 0, "webgl_timeouts": 0, "webgl_dummy": 0, "webgl_native": 0, "webgl_replays": 0, "webgl_overflows": 0, "attachments": 0, "snapshots": 0, "resyncs": 0, "events": 0,
                       "navigations": 0, "navigation_failures": 0, "navigation_refusals": 0, "navigation_input_dropped": 0,
                       "resync_input": 0, "update_peak_bytes": 0, "journal_peak_bytes": 0, "journal_peak_batches": 0, "last_overflow": None,
                       "http_api_calls": 0, "http_api_bytes_in": 0, "http_api_bytes_out": 0,
@@ -500,8 +500,9 @@ class Viewer:
                 return {"ok": None}
             if len(self.resources) >= MAX_RESOURCES:
                 return {"err": "Too many media resources"}
-            entry = {k: req.get(k) for k in ("url", "crossOrigin", "origin", "referrer", "metaReferrer")}
-            entry["kind"] = "audio" if req.get("kind") == "audio" else "video"
+            entry = {k: req.get(k) for k in ("url", "crossOrigin", "origin", "referrer", "metaReferrer", "referrerPolicy")}
+            # (an <img> the copy could not load itself, GAPS B229, is "image")
+            entry["kind"] = req.get("kind") if req.get("kind") in ("audio", "image") else "video"
             entry.update(context)
             if req.get("b64") is not None:
                 data = base64.b64decode(req["b64"])
@@ -852,10 +853,15 @@ class Service:
                 if not entry:
                     self.media_reply(404)
                     return
-                if not viewer.streams.acquire(blocking=False):
+                # (an image does not ask again after a 503, as the media cache does: it waits its turn)
+                image = entry.get("kind") == "image"
+                if not (viewer.streams.acquire(timeout=30) if image else viewer.streams.acquire(blocking=False)):
                     self.media_reply(503, [("Retry-After", "1")])
                     return
                 try:
+                    if image:
+                        self.image_stream(viewer, entry, media_range(self.headers.get("Range")))
+                        return
                     self.media_stream(viewer, handle, session, entry, media_range(self.headers.get("Range")))
                 except (BrokenPipeError, ConnectionResetError):
                     viewer.stats["media_resource_cancels"] += 1
@@ -878,6 +884,35 @@ class Service:
                 self.media_reply(206, [("Content-Type", kind), ("Accept-Ranges", "bytes"),
                                        ("Content-Range", f"bytes {start}-{end}/{total}")], data[start:end + 1])
                 viewer.stats["media_resource_bytes"] += end + 1 - start
+
+            def image_stream(self, viewer, entry, wanted):
+                """An <img>'s resource (GAPS B229): one API request without Range, its whole answer
+                kept for the copy's next load of it. The status and type are the server's (Gecko
+                shows an image body whatever the status); a network error, a refusal by the page's
+                CORP or CORS among them, is a 502, so the copy's image fails as the page's does."""
+                if entry.get("data") is None:
+                    if viewer.media_fetch is None:
+                        self.media_reply(502, body=b"No API process")
+                        return
+                    reply = viewer.media_fetch(entry, None)
+                    viewer.stats["image_resource_fetches"] += 1
+                    ok = reply.get("ok")
+                    if not isinstance(ok, dict) or ok.get("pending"):
+                        viewer.stats["image_resource_errors"] += 1
+                        self.media_reply(504 if isinstance(ok, dict) else 502, body=str(reply.get("err", "pending"))[:500].encode())
+                        return
+                    headers = {k.lower(): v for k, v in ok.get("headers") or []}
+                    data = base64.b64decode(ok.get("bodyBase64") or "")
+                    status = ok.get("status") if isinstance(ok.get("status"), int) and 200 <= ok.get("status") < 600 else 502
+                    if status != 200:
+                        self.media_reply(status, [("Content-Type", headers.get("content-type", ""))], data)
+                        viewer.stats["media_resource_bytes"] += len(data)
+                        return
+                    viewer.resource_keep(entry, data, headers.get("content-type", ""))
+                    if entry.get("data") is None:
+                        self.media_held(viewer, data, headers.get("content-type", ""), wanted)
+                        return
+                self.media_held(viewer, entry["data"], entry.get("type") or "", wanted)
 
             def media_stream(self, viewer, handle, session, entry, wanted):
                 if entry.get("data") is not None:

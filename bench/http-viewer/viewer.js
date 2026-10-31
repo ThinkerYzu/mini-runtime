@@ -20,7 +20,30 @@ function historyControls() {
 }
 function discardInput() {
   if (events.some(e => e.type === "viewer-history" && e.task === historyPending)) historyPending = null;
+  // (an image's failure is no input captured in the old geometry: it is sent once the copy is ready)
+  for (const e of events) if (e.type === "viewer-image") imageFailures.push({target: e.target, url: e.url});
   events = []; hover = {};
+}
+// Images of the copy that its browser could not load (GAPS B229): it loads them as documents of this
+// service's origin, and a Cross-Origin-Resource-Policy of the image's site refuses that where it
+// lets the page's own origin have them. The runtime is told which URL failed (a "viewer-image"
+// event, not the owner's input) and gives the copy that image as a URL of this service, loaded
+// through the API process as the page's. Once per element and URL; never for this service's URLs.
+let imageFailures = [];
+const imageTried = new WeakMap();
+function imageError(e) {
+  const img = e.target;
+  if (!img || img.localName !== "img" || img.namespaceURI !== XHTML) return;
+  const url = img.currentSrc || img.src, target = ids.get(img);
+  if (!url || target === undefined || url.startsWith(location.origin + "/") || imageTried.get(img) === url) return;
+  imageTried.set(img, url);
+  imageFailures.push({target, url});
+  sendImageFailures();
+}
+function sendImageFailures() {
+  if (!session || !ready || navigating || !imageFailures.length) return;
+  for (const f of imageFailures.splice(0)) events.push({type: "viewer-image", target: f.target, url: f.url, task: ++task});
+  urgent = true; sendSoon();
 }
 // The hover state the runtime has been told, per kind ("pointer", "mouse"): the nodes entered and
 // the last over target (task 52da0). A pause turns off the frame's hit testing, and its leave and
@@ -229,7 +252,7 @@ async function send() {
       const now = viewport();
       inputPending = !!result.inputPending || events.length >= INPUT_BATCH;
       ready = result.ready && !inputPending && !restoring && now[0] === size[0] && now[1] === size[1];
-      if (ready) syncedViewport = size;
+      if (ready) { syncedViewport = size; sendImageFailures(); }
       frame.style.pointerEvents = ready ? "auto" : "none";
       connectedStatus();
       historyControls();
@@ -671,20 +694,28 @@ function capture(e) {
     connectedStatus(); historyControls();
   }
 }
-// a frame document's window: its events are captured as the page's
+// a frame document's window: its events are captured as the page's. Listeners belong to the inner
+// window, which frame.contentWindow does not tell apart: it stays the same object when the copy is
+// reloaded in the other mode (task 32304, a new inner window without them, task 1e823), and Gecko
+// keeps the initial about:blank's inner window, listeners and all, for the first load of /frame.
+// So the mark is an expando of the inner window, which goes with it.
+const LISTENING = Symbol("mrt-listening");
 function listen(win) {
-  if (watched.has(win)) return;
-  watched.add(win);
+  if (win[LISTENING]) return;
+  win[LISTENING] = true;
   for (const type of TYPES) win.addEventListener(type, capture, true);
+  win.addEventListener("error", imageError, true);
 }
 function watch(root) {
   if (watched.has(root)) return;
   watched.add(root);
   for (const type of TYPES) root.addEventListener(type, e => { if (!e.composed) capture(e); }, true);
+  root.addEventListener("error", imageError, true);
 }
 async function attach() {
   if (session) await api("detach", {session}).catch(() => {});
   ready = false; inputPending = false; events = []; hover = {}; after = 0; syncedViewport = null; restoring = null; scrollEcho = null;
+  imageFailures = [];
   focusSeq = 0; focusWanted = null;
   navigating = null; notice = ""; noticeSeq = 0;
   historyState = null; historyPending = null; historyControls();

@@ -1167,6 +1167,9 @@ class Runtime(unittest.TestCase):
         self.beacon_release = threading.Event()
         # (B222) who asked for detached-image.gif, in order: "runtime" or "viewer"
         self.detached_requests = []
+        # (B229) corp-image.png's requests: who asked ("runtime" for the runtime's and the API
+        # process's, "viewer"), the query and the headers that matter
+        self.corp_requests = []
 
         class Quiet(http.server.SimpleHTTPRequestHandler):
             def navigation(self, body=b""):
@@ -1282,6 +1285,29 @@ class Runtime(unittest.TestCase):
                     try: self.wfile.write(gif)
                     except (BrokenPipeError, ConnectionResetError): pass
                     return
+                if self.path in ("/image-corp.html", "/image-corp-quirks.html"):
+                    # (B229) the page's cookie, for corp-image.png?cookie, from its server
+                    data = (HERE / "http-viewer" / self.path[1:]).read_bytes()
+                    self.send_response(200); self.send_header("Content-Type", "text/html; charset=utf-8")
+                    self.send_header("Set-Cookie", "imgauth=page; Path=/; SameSite=Lax")
+                    self.send_header("Content-Length", str(len(data))); self.end_headers(); self.wfile.write(data)
+                    return
+                if self.path.startswith("/corp-image.png?"):
+                    # (B229) a 60x40 PNG only the page's origin may have (CORP same-origin), but for
+                    # ?plain; ?cookie also needs the page's cookie
+                    query = self.path.partition("?")[2]
+                    runtime.corp_requests.append(dict({k: self.headers.get(k) for k in ("Cookie", "Sec-Fetch-Dest", "Sec-Fetch-Mode", "Accept", "Referer", "Range")},
+                                                      query=query, host=self.headers.get("Host"),
+                                                      by="runtime" if "MiniRuntime/" in self.headers.get("User-Agent", "") else "viewer"))
+                    if query == "cookie" and "imgauth=page" not in (self.headers.get("Cookie") or ""):
+                        self.send_response(403); self.send_header("Content-Length", "0"); self.end_headers()
+                        return
+                    data = (HERE / "http-viewer" / "corp-image.png").read_bytes()
+                    self.send_response(200); self.send_header("Content-Type", "image/png"); self.send_header("Cache-Control", "no-store")
+                    if query != "plain":
+                        self.send_header("Cross-Origin-Resource-Policy", "same-origin")
+                    self.send_header("Content-Length", str(len(data))); self.end_headers(); self.wfile.write(data)
+                    return
                 if self.path == "/detached-image.gif":
                     runtime.detached_requests.append("runtime" if "MiniRuntime/" in self.headers.get("User-Agent", "") else "viewer")
                     gif = base64.b64decode("R0lGODlhAwACAIAAAP///wAAACH5BAEAAAAALAAAAAADAAIAAAICjF8AOw==")
@@ -1377,6 +1403,10 @@ class Runtime(unittest.TestCase):
             page = "modes-quirks.html"
         if self._testMethodName in ("test_modes_standards", "test_browser_modes_standards"):
             page = "modes-standards.html"
+        if self._testMethodName in ("test_image_resources", "test_browser_image_resources"):
+            page = "image-corp.html"
+        if self._testMethodName == "test_browser_image_resources_quirks":
+            page = "image-corp-quirks.html"
         if self._testMethodName in ("test_fragment_scroll", "test_browser_fragment_scroll"):
             page = "fragment-scroll.html#initial"
         resources = self._testMethodName in ("test_media_resources", "test_browser_media_resources")
@@ -2696,11 +2726,59 @@ class Runtime(unittest.TestCase):
 
     def media_get(self, url, rng):
         try:
-            with urlopen(Request(url, headers={"Range": rng}), timeout=10) as response:
+            with urlopen(Request(url, headers={} if rng is None else {"Range": rng}), timeout=10) as response:
                 return response.status, dict(response.headers), response.read()
         except HTTPError as e:
             with e:
                 return e.code, dict(e.headers), e.read()
+
+    def test_image_resources(self):
+        """GAPS B229: an <img> the viewer reports it could not load gets a service URL, which loads
+        it through the API process as the page's image (its origin, cookies, CORP); one the page may
+        not have stays refused; a URL that is not the element's changes nothing."""
+        log = self.root / "logs" / "demo.log"
+        self.until(lambda: log.exists() and "PAGE_READY" in log.read_text())
+        a, batches, elements = self.frame_snapshot(lambda e: "framed" in e)
+        self.assertIn("framed", elements)
+        page = f"http://localhost:{self.server.server_port}/"
+        self.assertEqual(dict(elements["corp"]["a"])["src"], "corp-image.png?top")  # directly, until it fails
+        seq = batches[-1]["seq"]
+        self.call("input", {"session": a, "ack": seq, "events": []})
+        failed = {"corp": page + "corp-image.png?top", "set": page + "corp-image.png?set", "cookie": page + "corp-image.png?cookie",
+                  "refused": f"http://127.0.0.1:{self.server.server_port}/corp-image.png?refused", "framed": page + "corp-image.png?frame",
+                  "plain": page + "corp-image.png?other"}
+        events = [{"type": "viewer-image", "target": elements[name]["i"], "url": url, "task": n + 1} for n, (name, url) in enumerate(failed.items())]
+        self.call("input", {"session": a, "ack": seq, "events": events})
+        names = {elements[name]["i"]: name for name in failed}
+        changed, after, end = {}, seq, time.monotonic() + 10
+        while len(changed) < 5 and time.monotonic() < end:
+            for batch in self.call("poll?session=" + a + "&after=" + str(after))["batches"]:
+                after = batch["seq"]
+                for op in batch["ops"]:
+                    if op[0] == "a" and op[1] in names:
+                        changed[names[op[1]]] = dict(op[2])
+        self.assertEqual(sorted(changed), ["cookie", "corp", "framed", "refused", "set"])
+        for name in ("corp", "cookie", "framed", "refused"):
+            self.assertTrue(changed[name]["src"].startswith(self.origin + "/media/"), changed[name])
+        url, _, density = changed["set"]["srcset"].partition(" ")
+        self.assertTrue(url.startswith(self.origin + "/media/") and density == "2x", changed["set"])
+        self.assertNotIn("src", changed["set"])
+        png = (HERE / "http-viewer" / "corp-image.png").read_bytes()
+        for name, src in (("corp", changed["corp"]["src"]), ("set", url), ("cookie", changed["cookie"]["src"]), ("framed", changed["framed"]["src"])):
+            status, headers, body = self.media_get(src, None)
+            self.assertEqual((name, status, headers["Content-Type"], body), (name, 200, "image/png", png))
+        self.assertEqual(self.media_get(changed["refused"]["src"], None)[0], 502)  # the page's CORP check refuses it
+        fetched = {r["query"]: r for r in self.corp_requests if r["by"] == "runtime"}
+        for query in ("top", "set", "cookie", "frame", "refused"):
+            self.assertEqual((fetched[query]["Sec-Fetch-Dest"], fetched[query]["Sec-Fetch-Mode"], fetched[query]["Range"]), ("image", "no-cors", None), query)
+            self.assertTrue(fetched[query]["Accept"].startswith("image/webp"), fetched[query])
+        self.assertEqual(fetched["cookie"]["Cookie"], "imgauth=page")
+        self.assertTrue(fetched["frame"]["Referer"].endswith("/image-corp-child.html"), fetched["frame"])
+        # the copy's next load of it is served from what the service kept
+        count = len(self.corp_requests)
+        self.assertEqual(self.media_get(changed["corp"]["src"], None)[0], 200)
+        self.assertEqual(len(self.corp_requests), count)
+        self.call("detach", {"session": a})
 
     def test_media_resources(self):
         """GAPS B172: media srcs go to the viewer as service URLs, loaded with the page's cookies."""
@@ -2733,6 +2811,53 @@ class Runtime(unittest.TestCase):
         count = len(self.media_requests)
         self.assertEqual(self.media_get(videos["cookie"]["src"], "bytes=0-")[0], 409)
         self.assertEqual(len(self.media_requests), count)
+
+    @unittest.skipUnless(os.environ.get("VIEWER_BROWSER") == "1", "set VIEWER_BROWSER=1 with the pinned Python environment to drive Firefox")
+    def test_browser_image_resources_quirks(self):
+        """The same in a quirks page, whose copy the viewer reloads in quirks mode (task 32304)"""
+        self.test_browser_image_resources()
+
+    @unittest.skipUnless(os.environ.get("VIEWER_BROWSER") == "1", "set VIEWER_BROWSER=1 with the pinned Python environment to drive Firefox")
+    def test_browser_image_resources(self):
+        """GAPS B229 in Firefox: images whose CORP refuses the viewer's origin, or that need the
+        page's cookie, show in the copy (the page's and the frame's); one the page may not have
+        stays broken, and one the viewer loads itself stays a direct load; again after reconnect."""
+        from marionette_driver.marionette import Marionette
+        import firefox_exit
+        log = self.root / "logs" / "demo.log"
+        self.until(lambda: log.exists() and "PAGE_READY" in log.read_text())
+        browser = Marionette(bin=os.environ["FIREFOX_BIN"], prefs={"marionette.allowSystemAccess": True,
+            "browser.aboutwelcome.enabled": False, "browser.shell.checkDefaultBrowser": False})
+        browser.start_session()
+        state = """return Object.fromEntries(['corp','set','cookie','refused','plain'].map(id => {
+            const img = document.getElementById(id); return [id, [img.complete, img.naturalWidth, img.currentSrc.includes('/media/')]];
+          }).concat([['framed', (() => { const img = document.getElementById('child').contentDocument?.getElementById('framed');
+            return img ? [img.complete, img.naturalWidth, img.currentSrc.includes('/media/')] : null; })()]]));"""
+        want = {"corp": [True, 60, True], "set": [True, 30, True], "cookie": [True, 60, True], "refused": [True, 0, True],
+                "plain": [True, 60, False], "framed": [True, 60, True]}
+        seen = {}
+        try:
+            for attempt in range(2):
+                if attempt:
+                    spare = browser.open(type="tab", focus=True)["handle"]; browser.close(); browser.switch_to_window(spare)
+                browser.set_context("content"); browser.navigate(self.viewer_url)
+                self.until(lambda: browser.execute_script('return document.getElementById("status").textContent.startsWith("Connected")'))
+                browser.switch_to_frame(browser.find_element("id", "page"))
+                def shown():
+                    seen.update(browser.execute_script(state))
+                    return seen == want
+                self.until(shown, timeout=20)
+                # and the owner's input on the copy reaches the page
+                browser.find_element("id", "plain").click()
+                self.until(lambda: log.read_text().count("CLICK plain") == attempt + 1)
+                browser.switch_to_frame()
+            # the viewer's own loads of the CORP images were refused; the plain one was its own
+            self.assertTrue(any(r["by"] == "viewer" and r["query"] == "top" for r in self.corp_requests))
+            self.assertTrue(any(r["by"] == "viewer" and r["query"] == "plain" for r in self.corp_requests))
+        except Exception:
+            print("IMAGES", seen, self.corp_requests[-12:], log.read_text()[-3000:]); raise
+        finally:
+            firefox_exit.close(browser)
 
     @unittest.skipUnless(os.environ.get("VIEWER_BROWSER") == "1", "set VIEWER_BROWSER=1 with the pinned Python environment to drive Firefox")
     def test_browser_media_resources(self):
