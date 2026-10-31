@@ -8981,6 +8981,13 @@
   const mirror = share("viewerMirror", () => ({ on: false, next: 1, ids: new WeakMap(), windows: new WeakMap(), snapshot: null, pendingSnapshot: null, sent: new WeakMap(), byId: new Map(), last: -Infinity, href: "", adopted: "", history: "", historyAck: 0,
     full: true, removed: [], controls: new Set(), frames: new Set(), roots: new Set(), resync: new Set(), templates: new WeakMap(),
     images: new WeakMap(), imagesTouched: new Set() }));
+  // A frame runtime of the HTTP viewer (B201, task d0ea9; the driver's env `remoteFrame`, its frame
+  // id): its document is a frame of the page's copy, which has one id space for every runtime, so its
+  // ids start at its own base (http_viewer.py REMOTE_BASE), and its flush sends its document as
+  // ["rf", frame id, spec or id] in place of the page's top-level ops
+  const remoteFrame = !isWorker && env.httpViewer && env.remoteFrame ? env.remoteFrame : null;
+  const REMOTE_BASE = 1e9;
+  if (remoteFrame !== null && mirror.next < remoteFrame * REMOTE_BASE) mirror.next = remoteFrame * REMOTE_BASE + 1;
   const XHTML = "http://www.w3.org/1999/xhtml";
   // the DOM's own methods, as they were before the page's scripts, which may wrap them
   const domOwn = (proto, name) => {
@@ -9182,6 +9189,9 @@
       const doc = mirrorFrame(node, ops);
       rec.f = doc ? (typeof doc === "number" ? doc : doc.i) : 0;
       if (doc) spec.f = doc;
+      // a frame whose document is in another runtime: its frame id, which that runtime's "rf" names
+      rec.rf = crossFrameOf.get(node) ?? null;
+      if (rec.rf !== null) spec.rf = rec.rf;
       mirror.frames.add(node);
     }
     if (rec.e) ops.push(["s", i, sheetRules(node)]);
@@ -9242,6 +9252,7 @@
         const i = doc ? (typeof doc === "number" ? doc : doc.i) : 0;
         if (i !== rec.f || (doc && typeof doc === "object")) { rec.f = i; ops[at] = ["f", rec.i, doc]; }
         else ops.splice(at, 1);
+        mirrorRemoteFrame(node, rec, ops);
       }
       const root = shadowOf(node);
       if (root && !mirror.sent.has(root)) {
@@ -9349,6 +9360,7 @@
       const i = doc ? (typeof doc === "number" ? doc : doc.i) : 0;
       if (i !== rec.f || (doc && typeof doc === "object")) { rec.f = i; ops[at] = ["f", rec.i, doc]; }
       else ops.splice(at, 1);
+      mirrorRemoteFrame(el, rec, ops);
     }
     for (const root of mirror.roots) {
       const rec = mirror.sent.get(root);
@@ -9385,6 +9397,12 @@
   // its id, walked for what changed; null without a window here (a frame of another runtime's: the
   // copy's frame stays empty).
   const isFrameElement = el => el.namespaceURI === XHTML && (el.localName === "iframe" || el.localName === "frame");
+  // a frame element that got (or lost) a document in another runtime since the copy had it (frameOpen
+  // answers after the element was inserted): ["rfe", element id, frame id or null] (B201)
+  function mirrorRemoteFrame(el, rec, ops) {
+    const rf = crossFrameOf.get(el) ?? null;
+    if (rf !== (rec.rf ?? null)) { rec.rf = rf; ops.push(["rfe", rec.i, rf]); }
+  }
   function mirrorFrame(el, ops) {
     const win = frameWindowOf(el);
     if (!win || crossOriginWindowsHeld.has(win) || __mrtWindows(5, win)) return null;
@@ -9415,7 +9433,9 @@
     // What the DOM marked since the last flush; the whole document walked when the copy is new (a
     // snapshot, a restarted copy) or the marks overflowed (task 9caa0, GAPS A23: the whole walk
     // before every wait took 21-26 ms on Google Images, 1-17 ms on X)
+    crossFrameResizes();
     const dirty = __mrtMirrorTake();
+    if (remoteFrame !== null) return mirrorFlushRemote(dirty);
     if (mirror.full || dirty === null || !mirror.sent.has(document)) {
       mirror.full = false;
       mirror.removed.length = 0;
@@ -9482,6 +9502,60 @@
     // what the page asked of its media, once their elements are in the copy
     mediaLink.flush(ops);
     if (env.httpViewer) mediaResources.flush();
+    if (ops.length || mirror.snapshot) bridge("mirror", { ops, snapshot: mirror.snapshot });
+    mirror.snapshot = null;
+    return ops.length;
+  }
+
+  // A frame runtime's flush (B201): its document as a frame document of the page's copy, ["rf",
+  // frame id, spec] when the copy does not have it (a snapshot), else what changed in it (its base
+  // URL and adopted sheets as "fu" and "fadopted"); its own element scrolling, controls, images and
+  // media as the page's. Not sent: the page's URL, mode, history, root scroll and focus, which are
+  // the page's (the frame's own root scroll and focus are not mirrored, GAPS B201).
+  function mirrorFlushRemote(dirty) {
+    const ops = [];
+    if (mirror.full || dirty === null || !mirror.sent.has(document)) {
+      mirror.full = false;
+      mirror.removed.length = 0;
+      mirror.controls.clear(); mirror.frames.clear(); mirror.roots.clear();
+      cssomTouched.clear();
+      mirror.byId = new Map();
+      const at = ops.push(null) - 1;
+      ops[at] = ["rf", remoteFrame, global.__mrt.mirrorDocument(ops)];
+    } else {
+      mirrorChanges(dirty, ops);
+      const rec = mirror.sent.get(document);
+      const base = mirrorBase(), adopted = adoptedText();
+      if (base !== rec.u) { rec.u = base; ops.push(["fu", rec.i, base]); }
+      if (adopted !== rec.adopted) { rec.adopted = adopted; ops.push(["fadopted", rec.i, adopted]); }
+    }
+    if (mirror.keyCanceled) { ops.push(["kc", mirror.keyCanceled]); mirror.keyCanceled = 0; }
+    for (const host of mirror.resync) {
+      if (mirrorRootOf(host) !== document) continue;
+      mirror.resync.delete(host);
+      if (host.isConnected && mirror.sent.has(host)) mirrorResync(host, ops);
+    }
+    for (const el of mirror.imagesTouched) {
+      mirror.imagesTouched.delete(el);
+      const rec = mirror.sent.get(el);
+      const win = mirror.windows.get(el);
+      if (!rec || !win || !mirror.sent.has(mirrorRootOf(el))) continue;
+      const a = win === global ? mirrorAttrs(el) : win.__mrt.mirrorAttrsOf(el), text = JSON.stringify(a);
+      if (text !== rec.a) { rec.a = text; ops.push(["a", rec.i, a]); }
+    }
+    if (elementScroll.changed) {
+      elementScroll.changed = false;
+      for (const [el, state] of elementScroll.byElement) {
+        if (!el.isConnected) { elementScroll.byElement.delete(el); continue; }
+        const id = mirror.ids.get(el);
+        if (state.sent === state.seq || !id || !mirror.sent.has(el)) continue;
+        state.sent = state.seq;
+        ops.push(["escroll", id, state.x, state.y, state.seq]);
+      }
+    }
+    for (const [url, crossOrigin, referrerPolicy] of viewerPreloads.splice(0)) ops.push(["img", url, crossOrigin, referrerPolicy]);
+    mediaLink.flush(ops);
+    mediaResources.flush();
     if (ops.length || mirror.snapshot) bridge("mirror", { ops, snapshot: mirror.snapshot });
     mirror.snapshot = null;
     return ops.length;
@@ -9563,7 +9637,8 @@
       error._code = 1; error._message = message; el._error = error;
       queueEvent(el, "error"); queueEvent(el, "emptied");
     },
-    next: 1, objs: new Map(), queues: new Map(), plays: new Map(), seq: 0,
+    // (a frame runtime's MediaSource, SourceBuffer and play ids from its base, as its node ids)
+    next: remoteFrame !== null ? remoteFrame * REMOTE_BASE + 1 : 1, objs: new Map(), queues: new Map(), plays: new Map(), seq: 0,
     // each element sent ops by its copy id, held weakly: the tab's events still find one the page took
     // out of the document (Firefox pauses its copy then)
     els: new Map(),
@@ -10496,7 +10571,7 @@
     // (the size of its context's <iframe> in the bridge tab; the window's own comes from the layout)
     const width = parseInt(el.getAttribute("width"), 10) || 300, height = parseInt(el.getAttribute("height"), 10) || 150;
     let r;
-    try { r = bridge("frameContext", { url, width, height }); } catch (e) { unblock(); return; }
+    try { r = bridge("frameContext", { url, width, height, origin: global.origin, referrer: document.URL }); } catch (e) { unblock(); return; }
     if (!r || r.loaded === false) { unblock(); return; }
     const before = frameWindowOf(el);
     const win = __mrtWindows(10, el, r.body, r.origin, r.secure, r.isolated);
@@ -10655,6 +10730,20 @@
   }
   // the frame elements of the cross-origin frames this runtime opened, by the driver's id
   const crossFrames = new Map();
+  // (HTTP viewer, B201) each one's size as its runtime last had it: a frame element laid out anew
+  // (Google's video panel sizes its YouTube embed after inserting it) resizes its frame runtime's
+  // viewport, as BrowserParent::UpdateDimensions resizes a remote frame's
+  const crossFrameSizes = new Map();
+  function crossFrameResizes() {
+    if (!env.httpViewer || !crossFrames.size) return;
+    for (const [id, el] of crossFrames) {
+      if (!el.isConnected) continue;
+      const { width, height } = frameSize(el), last = crossFrameSizes.get(id);
+      if (width < 1 || height < 1 || (last && last[0] === width && last[1] === height)) continue;
+      crossFrameSizes.set(id, [width, height]);
+      try { bridge("frameResize", { to: id, width, height }); } catch (e) {}
+    }
+  }
   const crossFrameOf = new WeakMap();
   // the unblocking of this window's load for each cross-origin frame still loading, by the driver's id
   const crossFrameUnblocks = new Map();
@@ -10664,9 +10753,10 @@
     // Firefox did not load it (tracking protection refused it): the frame keeps its initial
     // about:blank, of this window's origin, and its element gets no load event
     let r;
-    try { r = bridge("frameOpen", { url, width, height, origin: global.origin, time }); } catch (e) { unblock(); return; }
+    try { r = bridge("frameOpen", { url, width, height, origin: global.origin, referrer: document.URL, time }); } catch (e) { unblock(); return; }
     if (r.loaded === false) { unblock(); return; }
     crossFrames.set(r.id, el);
+    crossFrameSizes.set(r.id, [width, height]);
     crossFrameUnblocks.set(r.id, unblock);
     crossFrameOf.set(el, r.id);
     // its messages are this window's (a frame opened by a same-origin frame's window is that
@@ -10722,6 +10812,12 @@
         else global.__mrt.queueAt(() => global.__mrt.queueTask(() => deliver(m)), m.time);
       }
       return r.finish ? 0 : 1;
+    },
+    // the messages of a wait's answer on the real clock (HTTP viewer, B201): the frame runtimes run
+    // beside this one, so each is a task from now, in the order they came
+    takeMessages(list) {
+      const now = clockNow();
+      global.__mrt.takeStep({ ok: { messages: list.map(m => Object.assign({}, m, { time: now })) } });
     },
     crossOriginView,
     // a message from another window of this runtime, as a task of this window: its source this

@@ -1,0 +1,25 @@
+<!doctype html>
+<meta charset="utf-8"><title>MSE in a cross-site frame</title>
+<button id="play">Play</button><button id="pause">Pause</button>
+<video id="mse" width="320" height="180"></video><pre id="state"></pre><pre id="log"></pre>
+<script>
+// YouTube's embed in a frame of another site, reduced: an audible MSE video (video and audio
+// buffers), played from a click in the frame (bench/test_http_viewer.py, test_browser_cross_origin_media)
+const video = document.getElementById("mse"), type = 'video/mp4; codecs="avc1.42c01e"';
+const log = s => { document.getElementById("log").textContent += s + "\n"; };
+const once = (o, t) => new Promise(resolve => o.addEventListener(t, resolve, {once: true}));
+(async () => {
+  const ms = new MediaSource();
+  video.src = URL.createObjectURL(ms);
+  await once(ms, "sourceopen");
+  for (const [kind, file] of [[type, "media-v.mp4"], ['audio/mp4; codecs="mp4a.40.2"', "media-a.mp4"]]) {
+    const sb = ms.addSourceBuffer(kind), bytes = await fetch(file).then(r => r.arrayBuffer());
+    const done = once(sb, "updateend"); sb.appendBuffer(bytes); await done;
+  }
+  if (video.readyState < 3) await once(video, "canplay");
+  log("MSE_READY");
+})().catch(e => log("BUILD_ERROR " + e));
+document.getElementById("play").onclick = () => video.play().then(() => { log("PLAY_OK"); parent.postMessage("playing", "*"); }, e => log("PLAY_ERROR " + e.name));
+document.getElementById("pause").onclick = () => video.pause();
+setInterval(() => { document.getElementById("state").textContent = [video.currentTime.toFixed(1), video.paused, video.muted, video.readyState].join(" "); }, 200);
+</script>

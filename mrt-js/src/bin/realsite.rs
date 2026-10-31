@@ -301,7 +301,9 @@ fn run_interactive_loop(page: &mut Page, hib: &mut Hibernation, upkeep: &mut Upk
             continue;
         }
         if !warned_frames && page.eval_number("__mrt.shared.crossFrames ? 1 : 0", "driver") == 1.0 {
-            eprintln!("interactive: the page has cross-origin frame runtimes, which get no turn on the real clock");
+            if std::env::var_os("VIEWER_HTTP").is_none() {
+                eprintln!("interactive: the page has cross-origin frame runtimes, which get no turn on the real clock");
+            }
             warned_frames = true;
         }
         profile.maybe_log(now);
@@ -638,6 +640,8 @@ fn take_input(page: &mut Page, reply: &str, hib: &mut Hibernation, upkeep: &mut 
     page.eval(&format!("{{ const v = ({reply}).ok || {{}}; if (v.mediaBackend) __mrt.viewerMedia(v.mediaBackend); if (v.webgl) __mrt.webglViewer?.(v.webgl); if ('mirror' in v) __mrt.viewerMirror(v.mirror); if (v.snapshot) {{ void document.documentElement?.offsetWidth; __mrt.mirrorSnapshot(v.snapshot); }} }}"), "driver");
     // the tab's media events and answers (task 753cc): not input, so they wake nothing
     page.eval(&format!("__mrt.mediaEvents((({reply}).ok || {{}}).media || [])"), "driver");
+    // messages and frame loads from the runtimes beside this one (HTTP viewer frames, B201)
+    page.eval(&format!("{{ const m = (({reply}).ok || {{}}).messages; if (m && m.length) __mrt.takeMessages(m); }}"), "driver");
     page.eval_number(&format!("(({reply}).ok || {{}}).stop ? 1 : 0"), "driver") == 1.0
 }
 
@@ -663,8 +667,12 @@ fn run(html: String, url: String, global: GlobalOptions, echo: bool, timer_limit
             page.eval("__mrt.mirrorStart()", "driver");
         }
     }
-    // a frame runtime's load is a task of the merged loop, at its parent's time when the frame opened
-    if let Some(start) = frame {
+    // a frame runtime's load is a task of the merged loop, at its parent's time when the frame opened;
+    // with --interactive (the HTTP viewer's frames, B201) it runs on the real clock beside the page's,
+    // as Firefox's frame process does, and its messages come with its waits' answers
+    if let (Some(_), true) = (frame, interactive) {
+        page.eval("__mrt.becomeFrameRuntime()", "driver");
+    } else if let Some(start) = frame {
         page.eval("__mrt.becomeFrameRuntime()", "driver");
         page.eval(&format!("__mrt.setClock({start})"), "driver");
         if !take_turn(&mut page, start, timer_limit) {
@@ -1019,8 +1027,8 @@ fn main() {
     // turn in the event loop the driver merges, from its parent's time when the frame opened
     let frame = text_opt("--frame").map(|v| v.parse::<f64>().expect(usage));
     // run on the real clock until the driver says stop, for a page used from the bridge tab (SPEC
-    // decision 25); a frame runtime is never interactive
-    let interactive = frame.is_none() && args.iter().any(|a| a == "--interactive");
+    // decision 25); a frame runtime is interactive only beside an HTTP viewer's page (B201)
+    let interactive = args.iter().any(|a| a == "--interactive") && (frame.is_none() || std::env::var_os("VIEWER_HTTP").is_some());
     let html = String::from_utf8_lossy(&std::fs::read(&file).unwrap()).into_owned();
     // a thread with a big stack, as jscount: the page nests deeply, and the JS context belongs to it
     std::thread::Builder::new().stack_size(2 << 30).spawn(move || run(html, url, global, echo, timer_limit, max_flushes, render, frame, interactive)).unwrap().join().unwrap();

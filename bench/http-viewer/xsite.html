@@ -1,0 +1,21 @@
+<!doctype html>
+<meta charset="utf-8"><title>Frames of other origins in the viewer</title>
+<style>body{font:15px system-ui;margin:16px}iframe{display:block;width:420px;height:150px;margin:8px 0;border:1px solid #888}</style>
+<p id="state">parent</p>
+<p>Got <output id="got">none</output> <button id="ping">Ping</button> <button id="grow">Grow</button></p>
+<iframe id="remote" src="http://127.0.0.1:@PORT@/xsite-child.html"></iframe>
+<iframe id="same" src="http://localhost:@PORT2@/xsite-same.html"></iframe>
+<script>
+// A cross-site frame (127.0.0.1, its own runtime) and a same-site frame of another origin (a second
+// localhost port, a window of this runtime); each posts here on a click, and Ping posts to the
+// cross-site one (bench/test_http_viewer.py, test_cross_origin_frames*).
+const remote = document.getElementById("remote"), same = document.getElementById("same");
+let loads = 0;
+for (const f of [remote, same]) f.addEventListener("load", () => { document.getElementById("state").textContent = "parent loads " + ++loads; });
+addEventListener("message", e => {
+  const from = e.source === remote.contentWindow ? "remote" : e.source === same.contentWindow ? "same" : "other";
+  document.getElementById("got").textContent = from + " " + e.origin + " " + JSON.stringify(e.data);
+});
+document.getElementById("grow").onclick = () => { remote.style.width = "500px"; remote.style.height = "180px"; };
+document.getElementById("ping").onclick = () => remote.contentWindow.postMessage({ping: 1}, "http://127.0.0.1:@PORT@");
+</script>

@@ -1,0 +1,10 @@
+<!doctype html>
+<meta charset="utf-8"><title>Same-site child of another origin</title>
+<p id="same-state">same</p>
+<button id="same-send">Send</button>
+<script>
+document.getElementById("same-state").textContent = "same " + location.origin + " " + (function () {
+  try { parent.document; return "open"; } catch (e) { return e.name; }
+})();
+document.getElementById("same-send").addEventListener("click", e => parent.postMessage({same: 1, trusted: e.isTrusted}, "*"));
+</script>

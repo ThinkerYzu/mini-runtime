@@ -289,6 +289,22 @@ function adoptedStyle(doc, text) {
 // one the frame's about:blank. Until the frame has a document of that mode (frameReady) the nodes
 // wait in their own; its load moves them. A <frame> has no srcdoc and is always in quirks mode.
 let frameStates = new WeakMap(), docStates = new Map(), pendingFrames = new Set();
+// Frames whose document is in another runtime (B201, task d0ea9): the page's frame element names the
+// frame id (spec.rf, "rfe" op) and the frame runtime sends its document under that id ("rf" op), in
+// either order. Until both are here the document waits in its own, on a stand-in element.
+let remoteEls = new Map(), remoteDocs = new Map();
+function bindRemoteFrame(fid) {
+  const el = remoteEls.get(fid), id = remoteDocs.get(fid);
+  if (!el || id === undefined || !docStates.has(id)) return;
+  if (frameStates.get(el) !== docStates.get(id)) frameDocument(el, id);
+}
+function remoteFrameDocument(fid, spec) {
+  if (typeof spec === "number") {
+    if (!docStates.has(spec)) throw new Error("Missing remote frame document " + spec);
+  } else frameDocument(remoteEls.get(fid) || frame.contentDocument.createElement("iframe"), spec);
+  remoteDocs.set(fid, typeof spec === "number" ? spec : spec.i);
+  bindRemoteFrame(fid);
+}
 function frameDocument(el, spec) {
   const old = frameStates.get(el);
   if (old) { pendingFrames.delete(old); frameStates.delete(el); }
@@ -455,6 +471,7 @@ function build(spec, doc = frame.contentDocument) {
     childrenOf(node).append(...spec.c.map(c => build(c, doc)));
     if (spec.r) shadow(node, spec.r);
     if (spec.f !== undefined && ["iframe", "frame"].includes(name) && node.namespaceURI === XHTML) frameDocument(node, spec.f);
+    if (spec.rf !== undefined && ["iframe", "frame"].includes(name) && node.namespaceURI === XHTML) { remoteEls.set(spec.rf, node); bindRemoteFrame(spec.rf); }
   }
   nodes.set(spec.i, node); ids.set(node, spec.i);
   if (node.localName === "video" || node.localName === "audio") media?.track(spec.i, node);
@@ -549,6 +566,7 @@ function apply(batch) {
     nodes = new Map([[0, doc]]); ids = new WeakMap([[doc, 0]]); rules = new Map();
     elementWanted = new Map();
     frameStates = new WeakMap(); docStates = new Map(); pendingFrames = new Set();
+    remoteEls = new Map(); remoteDocs = new Map();
   }
   for (const [kind, id, arg, fourth, fifth] of batch.ops) {
     if (kind === "u") { pageURL = id; continue; }
@@ -565,6 +583,7 @@ function apply(batch) {
     if (kind === "focus") { focusSeq = arg; focusWanted = id ? nodes.get(id) ?? null : null; pageFocus(); continue; }
     if (kind === "kc") { undoKey(id); continue; }
     if (kind === "mode") continue;
+    if (kind === "rf") { remoteFrameDocument(id, arg); continue; }
     const node = nodes.get(id);
     if (!node) throw new Error("Unknown mirror node " + id);
     if (kind === "c") {
@@ -575,6 +594,11 @@ function apply(batch) {
         node.append(...wanted);
       } else syncChildren(node, wanted);
     } else if (kind === "f") frameDocument(node, arg);
+    else if (kind === "rfe") {
+      for (const [fid, el] of remoteEls) if (el === node) remoteEls.delete(fid);
+      if (arg === null) frameDocument(node, null);
+      else { remoteEls.set(arg, node); bindRemoteFrame(arg); }
+    }
     else if (kind === "fu" || kind === "fadopted") {
       const state = docStates.get(id);
       if (!state) throw new Error("Unknown mirror document " + id);

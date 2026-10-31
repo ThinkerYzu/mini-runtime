@@ -1,0 +1,9 @@
+<!doctype html>
+<meta charset="utf-8"><title>Media in a cross-site frame</title>
+<style>body{font:15px system-ui;margin:16px}iframe{display:block;width:480px;height:320px;border:1px solid #888}</style>
+<p id="state">parent</p>
+<iframe id="remote" src="http://127.0.0.1:@PORT@/xsite-media-child.html" allow="autoplay"></iframe>
+<script>
+document.getElementById("remote").addEventListener("load", () => { document.getElementById("state").textContent = "parent loaded"; });
+addEventListener("message", e => { document.getElementById("state").textContent = "parent " + JSON.stringify(e.data); });
+</script>

@@ -638,6 +638,9 @@ fn list_header(headers: &[(String, String)], name: &str) -> Vec<String> {
 pub fn handle(req: &Value, net: &mut Net, stores: &mut impl CookieStores) -> Result<Value, String> {
     // a script source names its destination (bridge.js `dest`); anything else is fetch or XHR's
     let dest = match req.get("dest").and_then(Value::as_str) {
+        // a frame's document (mini_realsites.py Frames.open without Firefox): a navigation of an
+        // <iframe>, destination "iframe" (nsDocShell for a subdocument load)
+        _ if req.get("navigate").and_then(Value::as_bool) == Some(true) && req.get("frame").and_then(Value::as_bool) == Some(true) => "iframe",
         _ if req.get("navigate").and_then(Value::as_bool) == Some(true) => "document",
         Some("style") => "style",
         Some("worker") => "worker",
@@ -645,7 +648,7 @@ pub fn handle(req: &Value, net: &mut Net, stores: &mut impl CookieStores) -> Res
         _ => "empty",
     };
     // a document load has no runtime waiting to poll it: it ends with an answer or an error
-    let timeout = if dest == "document" { NAVIGATION_LIMIT } else { PENDING };
+    let timeout = if matches!(dest, "document" | "iframe") { NAVIGATION_LIMIT } else { PENDING };
     handle_with_destination(req, net, stores, dest, timeout)
 }
 
@@ -718,7 +721,7 @@ fn handle_with_destination(req: &Value, net: &mut Net, stores: &mut impl CookieS
     let method = if script { "GET".to_string() } else { Some(s("method")).filter(|m| !m.is_empty()).unwrap_or_else(|| "GET".into()) };
     // a classic script or a sheet: no-cors (ScriptLoader, css::Loader); a worker's own script:
     // same-origin (WorkerScriptLoader)
-    let navigate = destination == "document";
+    let navigate = matches!(destination, "document" | "iframe");
     let mode = if script {
         if destination == "worker" { "same-origin".to_string() } else { "no-cors".to_string() }
     } else if navigate {
@@ -823,7 +826,7 @@ fn handle_with_destination(req: &Value, net: &mut Net, stores: &mut impl CookieS
     match main_fetch(r, net, stores, &s("site"), &s("top"), ancestor) {
         Ok(v) => Ok(v),
         Err(Failure::Pending) if req["_liveJob"] == true => Err(format!("{NETWORK_ERROR} (live fetch timed out)")),
-        Err(Failure::Pending) if destination == "document" => Err(format!("{NETWORK_ERROR} (no answer in {} s)", NAVIGATION_LIMIT.as_secs())),
+        Err(Failure::Pending) if matches!(destination, "document" | "iframe") => Err(format!("{NETWORK_ERROR} (no answer in {} s)", NAVIGATION_LIMIT.as_secs())),
         Err(Failure::Pending) => Ok(json!({ "pending": true })),
         Err(Failure::Network(e)) => Err(e),
     }
@@ -974,7 +977,10 @@ fn main_fetch(mut r: Request, net: &mut Net, stores: &mut impl CookieStores, sit
         }
         // the cookies of the request's partition: the URL's site under the page's top-level site
         // (a navigation's hop is a top-level document of its own site: that site's first-party store)
-        let (store_site, store_top, foreign, store_ancestor) = if r.navigation.is_some() {
+        // (a frame's document is a navigation of a frame: its site's partition under the page's
+        // top-level site, its SameSite rules a subresource's, as Gecko's frame channel has them)
+        let frame_nav = r.navigation.is_some() && r.destination == "iframe";
+        let (store_site, store_top, foreign, store_ancestor) = if r.navigation.is_some() && !frame_nav {
             (url_site.clone(), url_site.clone(), false, false)
         } else {
             (url_site.clone(), top.to_string(), ancestor || url_site != top_site || site_of_str(site) != top_site, ancestor)
@@ -985,7 +991,8 @@ fn main_fetch(mut r: Request, net: &mut Net, stores: &mut impl CookieStores, sit
         if credentialed && !store_site.is_empty() {
             let safe = matches!(r.method.as_str(), "GET" | "HEAD");
             let c = stores.with_store(&store_site, &store_top, store_ancestor, |store| match &r.navigation {
-                Some(_) => cookie::for_navigation(store, url.as_str(), nav_same_site, safe),
+                Some(_) if !frame_nav => cookie::for_navigation(store, url.as_str(), nav_same_site, safe),
+                Some(_) => cookie::for_request(store, url.as_str(), foreign),
                 None => cookie::for_request(store, url.as_str(), foreign),
             }).unwrap_or_default();
             if !c.is_empty() { h.push(("cookie".into(), c.into_bytes())); }

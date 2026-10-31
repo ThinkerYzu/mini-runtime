@@ -1527,6 +1527,13 @@ class Frames:
         self.tabless = False         # the run began with no bridge tab (TABLESS)
         self.tab_made = None        # TABLESS: when the first tab was made, and for which request
         self.unsupported_ops = {}   # NO_FIREFOX: requests needing services outside mrt-api
+        # NO_FIREFOX with the HTTP viewer (B201, task d0ea9): a frame's document fetched through the
+        # API process, set by run(): (runtime, request, frame site, ancestor) -> the fetch reply
+        self.standalone_doc = None
+        # the frame runtimes on the real clock, each served by its own thread (open_standalone); the
+        # lock keeps the frame state (ids, hosts, queues) consistent between those threads
+        self.serving = threading.RLock()
+        self.threads = []
         self.viewer = None         # optional HTTP transport; runtime outlives viewer connections
         # an HTTP viewer navigation (DESIGN "Top-level navigation in the HTTP viewer"): run()'s
         # handler of the op, the destination's runtime once it is ready (until the old page has
@@ -1557,6 +1564,8 @@ class Frames:
         run where Firefox runs it (SPEC decision 19): in the runtime of its site if there is one, as a
         root window opened at that runtime's next turn; else in a new realsite of its own, run to its
         first step (its load is a task of the loop)."""
+        if NO_FIREFOX:
+            return self.open_standalone(parent, req)
         self.ensure_bridge(req)
         self.cookies_changed = True
         fid = self.next_frame
@@ -1629,6 +1638,8 @@ class Frames:
         """frameContext: a frame of the runtime's site but another origin is a window in the runtime
         (SPEC decision 19); its requests are served in an <iframe> of its URL in the bridge tab, from
         which its document is fetched. Not loaded by Firefox (tracking protection): loaded false."""
+        if NO_FIREFOX:
+            return self.open_context_standalone(rt, req)
         self.ensure_bridge(req)
         self.cookies_changed = True
         cid = len(self.contexts)
@@ -1650,6 +1661,122 @@ class Frames:
         origin, secure, isolated = self.m.execute_script("return [window.origin, window.isSecureContext, window.crossOriginIsolated];", sandbox="bridge")
         return {"ok": {"ctx": ctx, "url": document_url(doc["ok"]["url"], req["url"]), "body": doc["ok"]["body"] or "",
                        "origin": origin, "secure": bool(secure), "isolated": bool(isolated)}}
+
+    def open_context_standalone(self, rt, req):
+        """frameContext without Firefox (B201, task d0ea9): a frame of the runtime's site and another
+        origin. Its document comes from the API process, as a frame's navigation in the runtime's
+        partition; the window's later requests carry their own origin, and the context id only names
+        the window (no bridge tab to switch into)."""
+        cid = len(self.contexts)
+        self.contexts.append(req["url"])
+        doc = self.standalone_doc(rt, req, None, False)
+        if "err" in doc:
+            return {"ok": {"loaded": False, "error": doc["err"]}}
+        url = document_url(doc["ok"]["url"], req["url"])
+        origin, secure, isolated = document_global(url, doc["ok"].get("headers"))
+        self.context_loaded.add(cid)
+        return {"ok": {"ctx": f"mrt-ctx-{cid}", "url": url, "body": doc["ok"]["body"] or "",
+                       "origin": origin, "secure": bool(secure), "isolated": bool(isolated)}}
+
+    def open_standalone(self, parent, req):
+        """frameOpen without Firefox, with the HTTP viewer (B201, task d0ea9): the frame's document
+        from the API process (a frame navigation in the frame site's partition under the page's site),
+        run in a realsite of its own on the real clock (--interactive --frame), served by a thread of
+        its own as Firefox's frame process runs beside the page's. Its document is shown in the page's
+        viewer as a remote frame (http_viewer.py). Each frame gets a runtime of its own: the G3 grouping
+        of a site's frames into one runtime is not built here."""
+        if not self.viewer:
+            kind = req["op"]
+            self.unsupported_ops[kind] = self.unsupported_ops.get(kind, 0) + 1
+            return {"err": f"NO_FIREFOX=1: {kind} needs the HTTP viewer (VIEWER_HTTP) or the Firefox bridge"}
+        with self.serving:
+            fid = self.next_frame
+            self.next_frame += 1
+            self.frame_parent[fid] = parent
+            self.frame_opener_origin[fid] = req.get("origin") or parent.origin
+        w, h = max(1, int(req.get("width") or 300)), max(1, int(req.get("height") or 150))
+        site = self.site(req["url"])
+        top_site = self.page.site or (self.site(self.page_url) if self.page_url else None)
+        ancestor = (bool(req.get("ancestor")) or parent is not self.page) and top_site is not None and site == top_site
+        doc = self.standalone_doc(parent, req, site, ancestor)
+        if "err" in doc:
+            self.refused.append(req["url"])
+            return {"ok": {"id": fid, "loaded": False}}
+        url = document_url(doc["ok"]["url"], req["url"])
+        origin, secure, isolated = document_global(url, doc["ok"].get("headers"))
+        fetches = open(os.path.join(OUT_DIR, f"{self.name}-frame{fid}-requests.jsonl"), "w")
+        rt = Runtime(None, fid, origin, fetches, parent)
+        rt.url = url
+        rt.site = self.site(url) or origin
+        rt.frames.append((fid, url))
+        rt.viewport = [w, h]
+        rt.csp = trusted_types_of(csp_policies(doc["ok"].get("headers"), doc["ok"]["body"], url))
+        rt.doc = doc_policies(doc["ok"].get("headers"), doc["ok"]["body"], url)
+        html_file = os.path.join(OUT_DIR, f"{self.name}-frame{fid}.html")
+        open(html_file, "w").write(doc["ok"]["body"] or "")
+        args = [REALSITE, html_file, url, "--origin", origin, "--secure-context", str(int(bool(secure))),
+                "--cross-origin-isolated", str(int(bool(isolated))), "--viewport", str(w), str(h), "--frame", "0"]
+        args += shlex.split(os.environ.get("REALSITE_ARGS", "")) + ["--interactive"]
+        log = open(os.path.join(OUT_DIR, f"{self.name}-frame{fid}.log"), "w")
+        env = dict(os.environ, MRT_DUMP_CONSOLE=os.path.join(CONSOLE_DIR, f"{self.name}-mini-frame{fid}.json"))
+        with self.serving:
+            self.frame_origin[fid] = origin
+            self.frame_url[fid] = url
+            self.frame_host[fid] = rt
+            self.runtimes.append(rt)
+            self.viewer.add_frame(fid)
+            rt.proc = start_realsite(args, log, env)
+        thread = threading.Thread(target=self.serve_frame, args=(rt,), name=f"frame{fid}", daemon=True)
+        self.threads.append(thread)
+        thread.start()
+        return {"ok": {"id": fid}}
+
+    def serve_frame(self, rt):
+        """A frame runtime on the real clock (open_standalone): its requests served until it exits.
+        Its waits go to its own channel of the viewer, with the messages queued for it."""
+        try:
+            while True:
+                line = rt.proc.stdout.readline()
+                if not line:
+                    break
+                req = json.loads(line)
+                if req["op"] == "wait":
+                    rt.reply(self.wait_of(rt, req))
+                elif req["op"] == "step":
+                    # (a realsite without --interactive would step; this one never should)
+                    rt.reply({"ok": {"go": True, "messages": self.take_messages(rt)}})
+                else:
+                    rt.reply(self.handle(rt, req))
+        except (BrokenPipeError, OSError, ValueError) as e:
+            rt.error = rt.error or repr(e)[:300]
+        finally:
+            with self.serving:
+                rt.done = True
+                # the frames it ran that had not loaded no longer block their embedders' loads
+                for fid, _ in rt.frames:
+                    parent = self.frame_parent.get(fid)
+                    if fid not in self.frame_loaded and parent and not parent.done:
+                        parent.queue.append({"kind": "gone", "from": fid, "time": 0})
+            if self.viewer:
+                self.viewer.remove_frame(rt.id)
+                self.viewer.wake()
+
+    def take_messages(self, rt):
+        with self.serving:
+            messages, rt.queue = rt.queue, []
+        return messages
+
+    def wait_of(self, rt, req):
+        """A runtime's wait on the real clock with frame runtimes beside it: the viewer's answer (the
+        page's, or the frame's channel), with the messages queued for it since (frameMessage,
+        frameLoaded), which wake it."""
+        if rt.id is None:
+            reply = self.viewer.wait(req, pending=lambda: bool(rt.queue))
+        else:
+            reply = self.viewer.wait_frame(rt.id, req, pending=lambda: bool(rt.queue))
+        if "ok" in reply and rt.queue:
+            reply["ok"]["messages"] = self.take_messages(rt)
+        return reply
 
     def tab_pid(self):
         """The pid of the content process of the bridge tab (the selected one)."""
@@ -1753,6 +1880,10 @@ class Frames:
         new, self.pending_page, self.unloaded = self.pending_page, None, False
         old = self.page
         self.page = new
+        # the old document's frame runtimes go with it (their threads end with their processes)
+        for r in self.runtimes[1:]:
+            if r.proc and r.proc.poll() is None:
+                r.proc.kill()
         self.runtimes = [new]
         self.on_switch(old, new)
         request, new.first_request = new.first_request, None
@@ -1777,7 +1908,8 @@ class Frames:
     def handle(self, rt, req):
         """A request other than a step."""
         if NO_FIREFOX and req["op"] not in API_ROUTED and req["op"] not in (
-                "site", "report", "bridgeDrop", "frameMessage", "frameLoaded", "frameNavigate", "navigate", "navigateDone") and not (self.viewer and req["op"] in ("mirror", "mirrorCheck", "webgl", "mediaResource")):
+                "site", "report", "bridgeDrop", "frameMessage", "frameLoaded", "frameNavigate", "navigate", "navigateDone",
+                "frameOpen", "frameContext", "frameResize") and not (self.viewer and req["op"] in ("mirror", "mirrorCheck", "webgl", "mediaResource")):
             kind = req["op"]
             self.unsupported_ops[kind] = self.unsupported_ops.get(kind, 0) + 1
             return {"err": f"NO_FIREFOX=1: {kind} requires the Firefox bridge"}
@@ -1787,6 +1919,27 @@ class Frames:
             return self.open_context(rt, req)
         if req["op"] == "site":
             return {"ok": self.site(req["url"])}
+        if req["op"] == "frameResize":
+            # a frame element of another runtime laid out at a new size: that runtime's viewport, when
+            # the frame is its first window (B201; across the bridge's runtimes not built, GAPS B75)
+            with self.serving:
+                target = self.frame_host.get(req.get("to"))
+                if self.viewer and target is not None and target.id == req.get("to") and not target.done:
+                    target.viewport = [max(1, int(req["width"])), max(1, int(req["height"]))]
+                    self.viewer.frame_viewport(target.id, target.viewport)
+            return {"ok": None}
+        if req["op"] in ("frameMessage", "frameLoaded"):
+            # (a frame runtime's thread and the page's loop share the frame state; a message for a
+            # runtime on the real clock wakes its wait)
+            with self.serving:
+                reply = self.frame_event(rt, req)
+            if self.viewer:
+                self.viewer.wake()
+            return reply
+        return self.handle_rest(rt, req)
+
+    def frame_event(self, rt, req):
+        """frameMessage and frameLoaded: a message or a frame's load, queued for its runtime."""
         if req["op"] == "frameMessage":
             sender = req.get("frame") if req.get("frame") is not None else rt.id
             origin = req.get("origin") or rt.origin
@@ -1812,6 +1965,8 @@ class Frames:
             if parent and not parent.done:
                 parent.queue.append({"kind": "load", "from": fid, "time": rt.time})
             return {"ok": None}
+
+    def handle_rest(self, rt, req):
         if req["op"] == "frameNavigate":
             return {"ok": None}
         if req["op"] == "navigate":
@@ -1985,7 +2140,7 @@ class Frames:
         page first went idle. A busy page's wait (`busy`) is answered at once with what input there
         is. The first wait starts catching input in the tab, and does INPUT_ACTIONS there."""
         if self.viewer:
-            return self.viewer.wait(req)
+            return self.wait_of(self.page, req)
         if self.idle_since is None:
             self.idle_since = time.time()
             self.bridge_handle = self.m.current_window_handle
@@ -2075,6 +2230,9 @@ class Frames:
                 r.proc.kill()
                 r.proc.wait()
             r.done = True
+        for thread in self.threads:
+            thread.join(timeout=5)
+        for r in self.runtimes[1:]:
             # its request list: the script ends with os._exit, which would leave it unwritten
             r.fetches.close()
 
@@ -2287,6 +2445,26 @@ def run(name, url):
                 return fetch_reply(api.call(frames.site(req["url"]) or origin, doc_site, dict(req, origin=origin, referrer=url)))
             frames.doc_fetch = frame_doc
 
+        def standalone_doc(rt, req, frame_site, ancestor):
+            """A frame's document without Firefox (B201, task d0ea9): a navigation of the frame
+            (destination iframe), from the embedding window `rt`, in the frame site's partition
+            under the page's top-level site; `frame_site` None for a window of `rt`'s own site."""
+            fetch_req = {"op": "fetch", "navigate": True, "frame": True, "url": req["url"], "method": "GET", "headers": [], "body": None,
+                         "origin": req.get("origin") or rt.origin, "referrer": req.get("referrer") or rt.url or "",
+                         "referrerPolicy": req.get("referrerPolicy") or "", "initiatorSite": api_site(rt), "cache": "default",
+                         **({"ancestor": True} if ancestor else {})}
+            if rt.doc:
+                fetch_req["doc"] = rt.doc
+            reply = fetch_reply(api_of(rt).call(frame_site or api_site(rt), top_of(rt), fetch_req))
+            log_fetch(rt, fetch_req, reply)
+            if "err" in reply:
+                return reply
+            kind = {k.lower(): v for k, v in reply["ok"].get("headers") or []}.get("content-type", "").split(";")[0].strip().lower()
+            if kind and kind not in ("text/html", "application/xhtml+xml"):
+                return {"err": f"a {kind} document, which the runtime does not show in a frame"}
+            return reply
+        frames.standalone_doc = standalone_doc
+
         def serve_env(rt, req):
             """env from the API process (its recording, at the runtime's viewport), the Trusted Types
             directives of the runtime's document added; a kind of global not recorded yet is recorded
@@ -2307,6 +2485,10 @@ def run(name, url):
                 reply["ok"]["navigation"] = rt.navigation
             if frames.viewer:
                 reply["ok"]["httpViewer"] = True
+                # a frame runtime's document is a remote frame of the page's copy (B201): its mirror ids
+                # and media ids start at its own base
+                if rt.id is not None:
+                    reply["ok"]["remoteFrame"] = rt.id
                 reply["ok"]["fetchAsync"] = "fetch" in API_ROUTED
                 # (B218) images load in live jobs of the API process, as the page's fetches do
                 reply["ok"]["imageAsync"] = "image" in API_ROUTED and "fetch" in API_ROUTED
@@ -2389,7 +2571,7 @@ def run(name, url):
                 native = (lambda r: api_of(rt).call(api_site(rt), top_of(rt), dict(r, doc=rt.doc) if rt.doc else r)) if "webgl" in API_ROUTED else None
                 return frames.viewer.webgl(req, native=native)
             if frames.viewer and req["op"] == "mirror":
-                frames.viewer.publish(req["ops"], req.get("snapshot"))
+                frames.viewer.publish(req["ops"], req.get("snapshot"), frame=rt.id)
                 return {"ok": None}
             if frames.viewer and req["op"] == "mirrorCheck":
                 return {"ok": None}

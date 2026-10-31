@@ -1170,6 +1170,8 @@ class Runtime(unittest.TestCase):
         # (B229) corp-image.png's requests: who asked ("runtime" for the runtime's and the API
         # process's, "viewer"), the query and the headers that matter
         self.corp_requests = []
+        # (B201) the cross-origin frame fixtures' document requests: path, host and the headers that matter
+        self.xsite_requests = []
 
         class Quiet(http.server.SimpleHTTPRequestHandler):
             def navigation(self, body=b""):
@@ -1234,6 +1236,17 @@ class Runtime(unittest.TestCase):
 
             def do_GET(self):
                 if self.path.startswith("/nav-") and self.navigation():
+                    return
+                if self.path in ("/xsite.html", "/xsite-child.html", "/xsite-same.html", "/xsite-media.html", "/xsite-media-child.html"):
+                    # (B201) the page names both servers' ports; the cross-site child sets a cookie
+                    runtime.xsite_requests.append(dict({k: self.headers.get(k) for k in ("Cookie", "Referer", "Sec-Fetch-Dest", "Sec-Fetch-Mode", "Sec-Fetch-Site")},
+                                                       path=self.path, host=self.headers.get("Host")))
+                    data = (HERE / "http-viewer" / self.path[1:]).read_text().replace("@PORT@", str(runtime.server.server_port))
+                    data = data.replace("@PORT2@", str(runtime.server2.server_port if runtime.server2 else 0)).encode()
+                    self.send_response(200); self.send_header("Content-Type", "text/html; charset=utf-8")
+                    if self.path == "/xsite-child.html":
+                        self.send_header("Set-Cookie", "framed=1; Path=/; SameSite=None")
+                    self.send_header("Content-Length", str(len(data))); self.end_headers(); self.wfile.write(data)
                     return
                 media_file = self.path.rsplit("/", 1)[-1]
                 if media_file in ("media-auth.mp4", "media-cors.mp4"):
@@ -1399,6 +1412,14 @@ class Runtime(unittest.TestCase):
             page = "images-journey.html"
         if self._testMethodName in ("test_frames", "test_browser_frames"):
             page = "frames.html"
+        # (B201) a second server: another origin of the page's site (localhost on its own port)
+        self.server2 = None
+        if self._testMethodName == "test_browser_cross_origin_media":
+            page = "xsite-media.html"
+        if self._testMethodName in ("test_cross_origin_frames", "test_browser_cross_origin_frames"):
+            page = "xsite.html"
+            self.server2 = http.server.ThreadingHTTPServer(("127.0.0.1", 0), functools.partial(Quiet, directory=str(source)))
+            threading.Thread(target=self.server2.serve_forever, daemon=True).start()
         if self._testMethodName in ("test_modes", "test_browser_modes"):
             page = "modes-quirks.html"
         if self._testMethodName in ("test_modes_standards", "test_browser_modes_standards"):
@@ -1473,6 +1494,9 @@ class Runtime(unittest.TestCase):
         self.stderr.close()
         self.server.shutdown()
         self.server.server_close()
+        if self.server2:
+            self.server2.shutdown()
+            self.server2.server_close()
         self.thread.join()
         self.tmp.cleanup()
 
@@ -1506,6 +1530,9 @@ class Runtime(unittest.TestCase):
                 if op[0] == "c":
                     for spec in op[2]:
                         visit(spec)
+                # (B201) a frame runtime's document
+                if op[0] == "rf" and isinstance(op[2], dict):
+                    visit(op[2])
         return result
 
     def test_attach_input_and_reconnect(self):
@@ -1576,6 +1603,105 @@ class Runtime(unittest.TestCase):
 
     def test_modes_standards(self):
         self.assertEqual(self.modes({"child": "modes-quirks-child.html"}), ([0], {"child": 2}))
+
+    def collect(self, session, ready, batches=None, limit=15):
+        """The session's batches after `batches` (its earlier ones), polled until `ready(elements by
+        id)` holds over all of them (a frame runtime's document comes in its own batch after the
+        page's snapshot): (all batches, elements)."""
+        batches = list(batches or [])
+        after = batches[-1]["seq"] if batches else 0
+        end = time.monotonic() + limit
+        while True:
+            reply = self.call(f"poll?session={session}&after={after}")
+            batches += reply["batches"]
+            if reply["batches"]:
+                after = reply["batches"][-1]["seq"]
+                self.call("input", {"session": session, "ack": after, "events": []})
+            elements = self.elements(batches)
+            if ready(elements) or time.monotonic() > end:
+                return batches, elements
+
+    def elements(self, batches):
+        """Each element by its id attribute, as the batches' latest specs and updates have it (text
+        children by "c", "d" and "a" ops), for fixtures whose outputs change"""
+        specs = self.specs(batches)
+        for batch in batches:
+            for op in batch["ops"]:
+                if op[0] == "c" and op[1] in specs:
+                    specs[op[1]] = dict(specs[op[1]], c=[c if isinstance(c, dict) else specs.get(c, {"i": c}) for c in op[2]])
+                elif op[0] == "d" and op[1] in specs:
+                    specs[op[1]] = dict(specs[op[1]], t=op[2])
+        def text(spec):
+            return "".join(c.get("t", "") if "t" in c else text(specs.get(c["i"], c)) for c in spec.get("c", []) if isinstance(c, dict))
+        out = {}
+        for spec in specs.values():
+            if "n" in spec:
+                spec = dict(spec, text=text(spec))
+                out[dict(spec.get("a", [])).get("id")] = spec
+        return out
+
+    def test_cross_origin_frames(self):
+        """B201 (task d0ea9): standalone, a cross-site frame runs in a runtime of its own and its
+        document is a frame of the page's copy (["rf"], with ids from its own base); a same-site frame
+        of another origin is a window of the page's runtime. Input on each frame's nodes reaches its
+        window, messages go both ways, and a new viewer gets both again."""
+        port, port2 = self.server.server_port, self.server2.server_port
+        loaded = lambda e: e.get("child-state", {}).get("text", "").startswith("child http") and \
+            e.get("same-state", {}).get("text", "").startswith("same http") and e.get("state", {}).get("text") == "parent loads 2"
+        a = self.call("attach", {"runtime": "demo", "viewport": [800, 600]})["session"]
+        batches, elements = self.collect(a, loaded)
+        self.assertTrue(loaded(elements), {k: v.get("text") for k, v in elements.items() if k})
+        self.assertEqual(elements["child-state"]["text"], f"child http://127.0.0.1:{port} top true SecurityError")
+        self.assertEqual(elements["same-state"]["text"], f"same http://localhost:{port2} SecurityError")
+        # the cross-site frame's document: a remote frame of the page's element, ids from its base
+        fid = elements["remote"].get("rf")
+        rf = [op for b in batches for op in b["ops"] if op[0] == "rf"]
+        self.assertTrue(fid and rf and rf[0][1] == fid, (elements["remote"], rf[:1]))
+        self.assertGreaterEqual(elements["child-send"]["i"], fid * http_viewer.REMOTE_BASE)
+        self.assertNotIn("f", elements["remote"])
+        # the same-site one: a frame document of the page's runtime, as d6de7's
+        self.assertTrue(elements["same"]["f"]["u"].endswith("/xsite-same.html"), elements["same"])
+        self.assertLess(elements["same-send"]["i"], http_viewer.REMOTE_BASE)
+        # each frame document fetched as a frame's: destination iframe, partitioned cookies
+        docs = {r["path"]: r for r in self.xsite_requests}
+        self.assertEqual((docs["/xsite-child.html"]["Sec-Fetch-Dest"], docs["/xsite-child.html"]["host"]), ("iframe", f"127.0.0.1:{port}"))
+        self.assertEqual(docs["/xsite-same.html"]["Sec-Fetch-Dest"], "iframe")
+        # (the default policy, strict-origin-when-cross-origin: the page's origin only, as Firefox sends it)
+        self.assertEqual(docs["/xsite-child.html"]["Referer"], f"http://localhost:{port}/")
+        seq = batches[-1]["seq"]
+        def click(name, task, outer="remote"):
+            el = elements[name]["i"]
+            return {"type": "click", "iface": "MouseEvent", "target": el, "active": el, "outerActive": elements[outer]["i"],
+                    "task": task, "bubbles": True, "cancelable": True, "composed": True, "fields": {"button": 0}, "scroll": [0, 0]}
+        self.call("input", {"session": a, "ack": seq, "events": [click("child-send", 1)]})
+        got = lambda e: e.get("got", {}).get("text", "").startswith("remote ")
+        batches, elements = self.collect(a, got, batches)
+        self.assertEqual(elements["got"]["text"], f'remote http://127.0.0.1:{port} {{"clicks":1,"trusted":true,"own":true}}')
+        self.call("input", {"session": a, "ack": batches[-1]["seq"], "events": [click("ping", 2, "ping"), click("same-send", 3, "same")]})
+        pinged = lambda e: e.get("child-got", {}).get("text", "") != "none" and e.get("got", {}).get("text", "").startswith("same ")
+        batches, elements = self.collect(a, pinged, batches)
+        self.assertEqual(elements["child-got"]["text"], f'http://localhost:{port} {{"ping":1}}')
+        self.assertEqual(elements["got"]["text"], f'same http://localhost:{port2} {{"same":1,"trusted":true}}')
+        # the frame laid out at a new size resizes its runtime's viewport (its content box: 420x150, then 500x180)
+        self.assertEqual(elements["child-size"]["text"], "420x150")
+        self.call("input", {"session": a, "ack": batches[-1]["seq"], "events": [click("grow", 4, "grow")]})
+        batches, elements = self.collect(a, lambda e: e.get("child-size", {}).get("text") == "500x180", batches)
+        self.assertEqual(elements["child-size"]["text"], "500x180")
+        # a new viewer: the page's snapshot, then the frame runtime's document again, as it is now
+        self.call("detach", {"session": a})
+        b = self.call("attach", {"runtime": "demo", "viewport": [800, 600]})["session"]
+        again = lambda e: e.get("child-got", {}).get("text", "").startswith("http://localhost") and "remote" in e
+        batches, elements = self.collect(b, again)
+        self.assertTrue(again(elements), sorted(k for k in elements if k))
+        self.assertEqual(elements["remote"].get("rf"), fid)
+        self.assertEqual(elements["child-send"]["i"], click("child-send", 0)["target"])
+        self.call("stop", {})
+        self.proc.wait(timeout=15)
+        result = json.loads((self.root / "result.json").read_text())["demo"]
+        self.assertEqual(self.proc.returncode, 0, result)
+        self.assertFalse(result.get("unsupported_ops"), result.get("unsupported_ops"))
+        self.assertEqual(result["js_errors"], 0)
+        self.assertGreaterEqual(result["viewer"].get("frame_events", 0), 1)
 
     def test_frames(self):
         text = lambda elements, name: "".join(c.get("t", "") for c in elements[name]["c"] if isinstance(c, dict))
@@ -2353,6 +2479,124 @@ class Runtime(unittest.TestCase):
         self.assertEqual(self.proc.returncode, 0, result)
         self.assertEqual(result["exit"], 0, result)
         self.assertEqual(result["js_errors"], 0, result)
+
+    @unittest.skipUnless(os.environ.get("VIEWER_BROWSER") == "1", "set VIEWER_BROWSER=1 to drive Firefox")
+    def test_browser_cross_origin_frames(self):
+        """B201 (task d0ea9) in Firefox: the cross-site frame's document (its own runtime) and the
+        same-site one (a window of the page's runtime) are shown in the copy's frames, with their
+        styles; trusted clicks in each reach their window, and a reconnect shows them again."""
+        from marionette_driver.marionette import Marionette
+        import firefox_exit
+        port, port2 = self.server.server_port, self.server2.server_port
+        browser = Marionette(bin=os.environ["FIREFOX_BIN"], prefs={"marionette.allowSystemAccess": True,
+            "browser.aboutwelcome.enabled": False, "browser.shell.checkDefaultBrowser": False})
+        browser.start_session()
+        text = lambda id: browser.execute_script("return document.getElementById(arguments[0])?.textContent ?? null", script_args=(id,))
+        connected = lambda: browser.execute_script('return document.getElementById("status").textContent.startsWith("Connected")')
+        def into(*path):
+            browser.switch_to_frame()
+            browser.switch_to_frame(browser.find_element("id", "page"))
+            for id in path:
+                browser.switch_to_frame(browser.find_element("id", id))
+        def reached(path, id, value):
+            def check():
+                try:
+                    into(*path)
+                    return text(id) == value
+                except Exception:
+                    return False
+            self.until(check)
+        try:
+            browser.set_context("content")
+            browser.navigate(self.viewer_url)
+            self.until(connected)
+            reached(["remote"], "child-state", f"child http://127.0.0.1:{port} top true SecurityError")
+            reached(["same"], "same-state", f"same http://localhost:{port2} SecurityError")
+            reached([], "state", "parent loads 2")
+            into("remote")
+            self.assertEqual(browser.execute_script('return getComputedStyle(document.getElementById("child-state")).color'), "rgb(200, 30, 30)")
+            self.assertGreater(browser.execute_script('return document.getElementById("child-send").getBoundingClientRect().width'), 0)
+            browser.find_element("id", "child-send").click()
+            reached([], "got", f'remote http://127.0.0.1:{port} {{"clicks":1,"trusted":true,"own":true}}')
+            into()
+            browser.find_element("id", "ping").click()
+            reached(["remote"], "child-got", f'http://localhost:{port} {{"ping":1}}')
+            into("same")
+            browser.find_element("id", "same-send").click()
+            reached([], "got", f'same http://localhost:{port2} {{"same":1,"trusted":true}}')
+            # reconnect: the frame runtime's document comes back, and input still reaches it
+            browser.switch_to_frame()
+            browser.find_element("id", "detach").click()
+            browser.find_element("id", "attach").click()
+            self.until(connected)
+            reached(["remote"], "child-got", f'http://localhost:{port} {{"ping":1}}')
+            browser.find_element("id", "child-send").click()
+            reached([], "got", f'remote http://127.0.0.1:{port} {{"clicks":2,"trusted":true,"own":true}}')
+        finally:
+            firefox_exit.close(browser)
+        self.call("stop", {})
+        self.proc.wait(timeout=15)
+        result = json.loads((self.root / "result.json").read_text())["demo"]
+        self.assertEqual(self.proc.returncode, 0, result)
+        self.assertEqual(result["js_errors"], 0, result)
+        self.assertFalse(result["unsupported_ops"], result)
+
+    @unittest.skipUnless(os.environ.get("VIEWER_BROWSER") == "1", "set VIEWER_BROWSER=1 to drive Firefox")
+    def test_browser_cross_origin_media(self):
+        """B201 (task d0ea9) in Firefox: an audible MSE video of a cross-site frame (its own runtime)
+        plays in the copy's frame from a click there, with sound, and plays again after a reconnect
+        (the frame runtime's media replay; ids from its own base)."""
+        from marionette_driver.marionette import Marionette
+        import firefox_exit
+        browser = Marionette(bin=os.environ["FIREFOX_BIN"], prefs={"marionette.allowSystemAccess": True,
+            "browser.aboutwelcome.enabled": False, "browser.shell.checkDefaultBrowser": False})
+        browser.start_session()
+        connected = lambda: browser.execute_script('return document.getElementById("status").textContent.startsWith("Connected")')
+        def into(*path):
+            browser.switch_to_frame()
+            browser.switch_to_frame(browser.find_element("id", "page"))
+            for id in path:
+                browser.switch_to_frame(browser.find_element("id", id))
+        def holds(path, script, timeout=20):
+            def check():
+                try:
+                    into(*path)
+                    return browser.execute_script(script)
+                except Exception:
+                    return False
+            self.until(check, timeout=timeout)
+        try:
+            browser.set_context("content")
+            browser.navigate(self.viewer_url)
+            self.until(connected)
+            holds(["remote"], 'return document.getElementById("log").textContent.includes("MSE_READY")')
+            into("remote")
+            browser.find_element("id", "play").click()
+            holds(["remote"], 'return document.getElementById("log").textContent.includes("PLAY_OK")')
+            # the copy's own video plays, audibly, and the runtime's element follows it
+            holds(["remote"], 'const v=document.getElementById("mse");return !v.paused&&!v.muted&&v.currentTime>0.5&&v.videoWidth>0')
+            holds(["remote"], 'const s=document.getElementById("state").textContent.split(" ");return Number(s[0])>0.3&&s[1]==="false"&&s[2]==="false"')
+            holds([], 'return document.getElementById("state").textContent === \'parent "playing"\'')
+            into("remote")
+            browser.find_element("id", "pause").click()
+            holds(["remote"], 'return document.getElementById("mse").paused&&document.getElementById("state").textContent.split(" ")[1]==="true"')
+            # reconnect: the frame runtime's source is rebuilt in the new copy and plays again
+            browser.switch_to_frame()
+            browser.find_element("id", "detach").click()
+            browser.find_element("id", "attach").click()
+            self.until(connected)
+            holds(["remote"], 'const v=document.getElementById("mse");return v.readyState>=3&&v.buffered.length>0&&v.paused')
+            into("remote")
+            browser.find_element("id", "play").click()
+            holds(["remote"], 'const v=document.getElementById("mse");return !v.paused&&v.currentTime>0.3')
+        finally:
+            firefox_exit.close(browser)
+        self.call("stop", {})
+        self.proc.wait(timeout=15)
+        result = json.loads((self.root / "result.json").read_text())["demo"]
+        self.assertEqual(self.proc.returncode, 0, result)
+        self.assertEqual(result["js_errors"], 0, result)
+        self.assertFalse(result["unsupported_ops"], result)
 
     @unittest.skipUnless(os.environ.get("VIEWER_BROWSER") == "1", "set VIEWER_BROWSER=1 with the pinned Python environment to drive Firefox")
     def test_browser_frames(self):

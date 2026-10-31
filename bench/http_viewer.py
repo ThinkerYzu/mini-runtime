@@ -47,6 +47,17 @@ WS_GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
 WS_TIMEOUT = 15
 
 
+# A frame runtime's ids (B201, task d0ea9): its mirror's node ids and its media ids (MediaSource,
+# SourceBuffer, play) start at its frame id times this, so the copy keeps one id space across the
+# page's runtime and its frames' (bridge.js env.remoteFrame)
+REMOTE_BASE = 10 ** 9
+
+
+def runtime_of(ident):
+    """The frame id whose runtime an id of the copy belongs to, or None for the page's."""
+    return ident // REMOTE_BASE if type(ident) is int and ident >= REMOTE_BASE else None
+
+
 def after_notice(viewer):
     """Whether a poll has news beyond batches: a notice, or a navigation's start or end, it has not
     given yet"""
@@ -99,6 +110,11 @@ class Viewer:
         self.journal_bytes = 0
         self.events = []
         self.stop_requested = False
+        # the frame runtimes beside the page's (B201): by frame id, what each one's waits get, as the
+        # page's fields below give the page's: input and media events for its nodes, and whether it
+        # owes the session a snapshot of its document (`needed`: asked at its next wait; `awaiting`:
+        # its updates are dropped until that snapshot, which follows the page's)
+        self.frames = {}
         self.runtime_pid = None
         self.media_epoch = 0
         self.media_query = None
@@ -162,6 +178,8 @@ class Viewer:
         self.snapshot_seq = None
         self.journal.clear()
         self.journal_bytes = 0
+        for ch in self.frames.values():
+            ch.update(needed=False, awaiting=True, asked=False, sent_ask=False)
         # Accepted input remains owned by the runtime across viewer changes.
         self.lock.notify_all()
 
@@ -181,6 +199,8 @@ class Viewer:
         self.media_epoch += 1
         self.media_query = None
         self.media_events.clear()
+        for ch in self.frames.values():
+            ch["media"].clear()
         self.media_bytes = 0
         self.stats["media_resets"] += 1
 
@@ -191,6 +211,34 @@ class Viewer:
         # Accepted input remains owned by the runtime across viewer changes.
         self.journal.clear()
         self.journal_bytes = 0
+        # (each frame's document follows the page's new snapshot)
+        for ch in self.frames.values():
+            ch.update(needed=False, awaiting=True, asked=False, sent_ask=False)
+
+    def add_frame(self, fid):
+        """A frame runtime started (mini_realsites.py Frames.open_standalone): its channel; with a
+        viewer attached and synchronized, it owes its snapshot at once."""
+        with self.lock:
+            self.frames[fid] = {"events": [], "media": [], "needed": bool(self.session) and not self.awaiting_snapshot,
+                                "awaiting": True}
+            self.lock.notify_all()
+
+    def frame_viewport(self, fid, viewport):
+        """A frame runtime's frame was laid out at a new size: its next wait resizes its viewport."""
+        with self.lock:
+            ch = self.frames.get(fid)
+            if ch is not None:
+                ch["viewport"] = list(viewport)
+                self.lock.notify_all()
+
+    def remove_frame(self, fid):
+        with self.lock:
+            self.frames.pop(fid, None)
+
+    def wake(self):
+        """Something for a runtime's wait came from elsewhere (a message from another runtime)."""
+        with self.lock:
+            self.lock.notify_all()
 
     @staticmethod
     def size(viewport):
@@ -217,7 +265,9 @@ class Viewer:
             self._check(session)
             self._detach()
 
-    def publish(self, ops, snapshot=None):
+    def publish(self, ops, snapshot=None, frame=None):
+        if frame is not None:
+            return self._publish_frame(frame, ops, snapshot)
         with self.lock:
             # the document's URL after pushState or replaceState (bridge.js `u`), whether or not a viewer
             # takes these ops: /api/runtimes and the next attachment report it (B203)
@@ -252,6 +302,9 @@ class Viewer:
                 self.journal_bytes = 0
                 self.awaiting_snapshot = False
                 self.stats["snapshots"] += 1
+                # the copy is new: each frame runtime's document goes in again, after this
+                for ch in self.frames.values():
+                    ch.update(needed=True, awaiting=True, asked=False, sent_ask=False)
             self.seq += 1
             # The budget bounds the updates after a snapshot, not the snapshot itself: one that carries
             # a large media replay may exceed it, and counting it made the next update resynchronize
@@ -262,6 +315,42 @@ class Viewer:
             self.stats["journal_peak_batches"] = max(self.stats["journal_peak_batches"], len(self.journal))
             if snapshot:
                 self.snapshot_seq = self.seq
+            self.lock.notify_all()
+
+    def _publish_frame(self, fid, ops, snapshot):
+        """A frame runtime's mirror ops (its document as ["rf", fid, spec], then its changes): in
+        the session's journal after the page's snapshot, as ordinary batches. Its snapshot is not
+        the copy's (the viewer resets nothing for it) but, like the page's, it is not counted in
+        the update budget; its updates before that snapshot are dropped."""
+        with self.lock:
+            self._expire()
+            ch = self.frames.get(fid)
+            if ch is None or not self.session or self.awaiting_snapshot:
+                return
+            if snapshot:
+                if snapshot != self.session or not ch.get("asked"):
+                    return
+                ch.update(awaiting=False, asked=False, sent_ask=False)
+            elif ch["awaiting"]:
+                return
+            self.stats["media_ops"] += sum(o[0] == "m" for o in ops)
+            self.stats["media_bytes"] += sum(len(o[1].get("b64", "")) * 3 // 4 for o in ops if o[0] == "m")
+            size = len(json.dumps(ops))
+            if not snapshot and (len(self.journal) >= self.max_batches or self.journal_bytes + size > self.max_bytes):
+                self.stats["resyncs"] += 1
+                self.stats["last_overflow"] = {"batches": len(self.journal), "bytes": self.journal_bytes, "update_bytes": size, "frame": fid}
+                print(f"viewer: update journal overflow ({json.dumps(self.stats['last_overflow'])}); resynchronizing",
+                      file=sys.stderr, flush=True)
+                self._media_reset()
+                self._resync()
+                self.lock.notify_all()
+                return
+            self.seq += 1
+            self.journal.append({"seq": self.seq, "snapshot": False, "free": bool(snapshot), "ops": ops})
+            if snapshot:
+                self.stats["frame_snapshots"] = self.stats.get("frame_snapshots", 0) + 1
+            else:
+                self.journal_bytes += size
             self.lock.notify_all()
 
     def poll(self, session, after, timeout=1):
@@ -363,7 +452,7 @@ class Viewer:
             # The browser acknowledged applying these batches. Keep no delivered history.
             while self.journal and self.journal[0]["seq"] <= ack:
                 batch = self.journal.popleft()
-                if not batch["snapshot"]:
+                if not batch["snapshot"] and not batch.get("free"):
                     self.journal_bytes -= len(json.dumps(batch["ops"]))
             if events and not self.viewport_applied:
                 raise ValueError("snapshot and viewport must be applied before input")
@@ -380,7 +469,17 @@ class Viewer:
                 return {"ready": False}
             if len(self.events) + len(events) > 1024:
                 raise ValueError("input queue full")
-            self.events.extend(events)
+            # (an event on a node of a frame runtime's document is that runtime's: without the page's
+            # scroll and focus, which are the page's; B201)
+            for ev in events:
+                ch = self.frames.get(runtime_of(ev.get("target")))
+                if ch is None:
+                    self.events.append(ev)
+                    continue
+                ev = dict(ev, scroll=None)
+                ev.pop("outerActive", None)
+                ch["events"].append(ev)
+                self.stats["frame_events"] = self.stats.get("frame_events", 0) + 1
             self.stats["events"] += len(events)
             self.lock.notify_all()
             # Allow for this batch crossing the pause threshold plus the one captured
@@ -480,7 +579,10 @@ class Viewer:
                 self._resync()
                 self.lock.notify_all()
                 raise ValueError("Media event queue full; backend reset")
-            self.media_events.extend(events)
+            # (a frame runtime's element, source, buffer or play is its own, by id; B201)
+            for ev in events:
+                ch = self.frames.get(runtime_of(ev.get({"el": "el", "play": "p", "sb": "sb"}.get(ev.get("k"), "ms"))))
+                (ch["media"] if ch is not None else self.media_events).append(ev)
             self.media_bytes += size
             self.stats["media_events"] += len(events)
             self.lock.notify_all()
@@ -672,11 +774,11 @@ class Viewer:
             self.lock.notify_all()
             return {}
 
-    def wait(self, req):
+    def wait(self, req, pending=None):
         with self.lock:
             self._expire()
             due = 0.1 if req.get("until") is None else max(0, (req["until"] - req["now"]) / 1000)
-            if not req.get("busy") and not self.events and not self.snapshot_needed and not self.stop_requested:
+            if not req.get("busy") and not self.events and not self.snapshot_needed and not self.stop_requested and not (pending and pending()):
                 self.lock.wait(min(due, 0.1))
                 self._expire()
             events, self.events = self.events, []
@@ -695,6 +797,38 @@ class Viewer:
             if self.session and self.snapshot_needed:
                 state["snapshot"] = self.session
                 self.snapshot_needed = False
+            return {"ok": state}
+
+    def wait_frame(self, fid, req, pending=None):
+        """A frame runtime's wait (B201): as the page's, from its own channel; hidden with the page,
+        its viewport its own (its frame's size), no WebGL (not built in frames)."""
+        with self.lock:
+            self._expire()
+            ch = self.frames.get(fid)
+            if ch is None:
+                return {"ok": {"stop": True}}
+            due = 0.1 if req.get("until") is None else max(0, (req["until"] - req["now"]) / 1000)
+            if not req.get("busy") and not ch["events"] and not ch["needed"] and not self.stop_requested and not (pending and pending()):
+                self.lock.wait(min(due, 0.1))
+                self._expire()
+            events, ch["events"] = ch["events"], []
+            reattaching = self.committed_at is not None and time.monotonic() - self.committed_at < self.lease
+            awaited = (not self.document_attached and self.committed_at is None and
+                       time.monotonic() - self.started_at < self.first_attach)
+            if self.session and ch["needed"]:
+                ch["needed"], ch["asked"] = False, True
+            # (its mirror is on from the snapshot the session asked of it: a flush before that would be
+            # dropped, and its media sources with it, which the snapshot would then not replay)
+            mirrored = bool(self.session) and (not ch["awaiting"] or ch.get("asked", False))
+            state = {"stop": self.stop_requested, "events": events,
+                     "hidden": (not self.session and not reattaching and not awaited) or not self.visible, "mirror": mirrored,
+                     "mediaBackend": {"epoch": self.media_epoch, "attached": bool(self.session)}, "media": ch["media"]}
+            ch["media"] = []
+            if ch.get("viewport"):
+                state["viewport"] = ch["viewport"]
+            if ch.get("asked") and ch["awaiting"] and not ch.get("sent_ask"):
+                state["snapshot"] = self.session
+                ch["sent_ask"] = True
             return {"ok": state}
 
     def stop(self):
