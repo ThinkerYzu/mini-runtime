@@ -1557,18 +1557,25 @@ class Runtime(unittest.TestCase):
             time.sleep(0.3)
 
     def modes(self, frames):
-        """The snapshot's document modes (task 32304): the page's "mode" op, each frame spec's q."""
-        a, batches, elements = self.frame_snapshot(lambda e: all("f" in e.get(name, {}) for name in frames))
+        """The snapshot's document modes (task 32304): the page's "mode" op, each frame spec's q.
+
+        `frames` maps each frame element's id to the file it loads. The snapshot is taken once every frame
+        shows that file: before it loads, a frame holds its initial about:blank, which is quirks (q=2, as
+        in Gecko), so an earlier snapshot reads the wrong mode (task f5937)."""
+        loaded = lambda e: all(e.get(name, {}).get("f", {}).get("u", "").endswith("/" + file)
+                               for name, file in frames.items())
+        a, batches, elements = self.frame_snapshot(loaded)
+        self.assertTrue(loaded(elements), {name: elements.get(name, {}).get("f", {}).get("u") for name in frames})
         modes = [op[1] for op in batches[0]["ops"] if op[0] == "mode"]
         self.call("detach", {"session": a})
         return modes, {name: elements[name]["f"].get("q") for name in frames}
 
     def test_modes(self):
         # a quirks page (no doctype) with a standards frame
-        self.assertEqual(self.modes(["child"]), ([2], {"child": 0}))
+        self.assertEqual(self.modes({"child": "modes-standards-child.html"}), ([2], {"child": 0}))
 
     def test_modes_standards(self):
-        self.assertEqual(self.modes(["child"]), ([0], {"child": 2}))
+        self.assertEqual(self.modes({"child": "modes-quirks-child.html"}), ([0], {"child": 2}))
 
     def test_frames(self):
         text = lambda elements, name: "".join(c.get("t", "") for c in elements[name]["c"] if isinstance(c, dict))
