@@ -22,6 +22,16 @@ const once=(o,t)=>new Promise(resolve=>o.addEventListener(t,resolve,{once:true})
  if(video.readyState<3)await once(video,'canplay');
  log('AUDIBLE_READY');
 })().catch(e=>log('AUDIBLE_ERROR '+e));
+// Task 1335f (B241), with ?autoplay: the page plays at once, audibly, as YouTube's watch page does
+// on load; with no viewer yet the play() waits for the first one (B220), which has no user
+// activation and no earlier viewer: refused, as Firefox refuses a fresh document's autoplay
+// With ?autoplay=muted the page mutes it first (Instagram's feed video): the first viewer plays it
+const autoplay=new URLSearchParams(location.search).get('autoplay');
+if(autoplay!==null){
+ if(autoplay==='muted')video.muted=true;
+ video.play().then(()=>log('AUTOPLAY_OK'),e=>log('AUTOPLAY_ERROR '+e.name+' paused '+video.paused));
+ log('AUTOPLAY_CALLED');
+}
 document.getElementById('play').onclick=()=>video.play().then(()=>log('PLAY_OK'),e=>log('PLAY_ERROR '+e.name));
 video.addEventListener('pause',()=>log('PAGE_PAUSE'));
 video.addEventListener('volumechange',()=>log('PAGE_VOLUME '+video.muted+' '+video.volume));

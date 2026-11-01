@@ -1402,6 +1402,10 @@ class Runtime(unittest.TestCase):
             page = "media-audible-resume.html?visibility=0"
         if self._testMethodName == "test_browser_media_audible_page_play_later":
             page = "media-audible-resume.html?visibility=3000"
+        if self._testMethodName == "test_browser_media_audible_autoplay_refused":
+            page = "media-audible-resume.html?autoplay"
+        if self._testMethodName == "test_browser_media_muted_autoplay_before_viewer":
+            page = "media-audible-resume.html?autoplay=muted"
         if self._testMethodName == "test_browser_element_scroll":
             page = "element-scroll.html"
         if self._testMethodName == "test_browser_page_focus":
@@ -3351,6 +3355,93 @@ class Runtime(unittest.TestCase):
         # Task 035f5: the same with the page's play() 3 s after it is visible, once the new viewer
         # has rebuilt and resumed the source.
         self.audible_page_play()
+
+    @unittest.skipUnless(os.environ.get("VIEWER_BROWSER") == "1", "set VIEWER_BROWSER=1 with the pinned Python environment to drive Firefox")
+    def test_browser_media_audible_autoplay_refused(self):
+        # Task 1335f (B241): the page plays audibly at once, before any viewer (YouTube's watch page
+        # on load). The first viewer took over nothing, so its refused play() is not held muted
+        # (B207/035f5's hold is for a viewer after an earlier one): the page's play() rejects with
+        # NotAllowedError and it sees the video paused, as in Firefox; a click then plays with sound.
+        from marionette_driver.marionette import Marionette
+        import firefox_exit
+        log = self.root / "logs" / "demo.log"
+        self.until(lambda: "AUTOPLAY_CALLED" in (log.read_text() if log.exists() else ""), timeout=30)
+        time.sleep(1)
+        self.assertNotIn("AUTOPLAY_", log.read_text().replace("AUTOPLAY_CALLED", ""))
+        browser = Marionette(bin=os.environ["FIREFOX_BIN"], prefs={"marionette.allowSystemAccess": True,
+            "browser.aboutwelcome.enabled": False, "browser.shell.checkDefaultBrowser": False,
+            "media.autoplay.default": 1, "media.autoplay.blocking_policy": 0})
+        browser.start_session()
+        status = 'return document.getElementById("status").textContent'
+        frame = 'document.getElementById("page").contentDocument'
+        video = f'{frame}.getElementById("mse")'
+        page_state = f'return {frame}.getElementById("state").textContent'
+        try:
+            browser.set_context("content"); browser.navigate(self.viewer_url)
+            self.until(lambda: "AUDIBLE_READY" in log.read_text() and "AUTOPLAY_ERROR" in log.read_text(), timeout=30)
+            self.assertIn("AUTOPLAY_ERROR NotAllowedError paused true", log.read_text())
+            self.until(lambda: browser.execute_script(f'const v={video};return v&&v.readyState>=1'), timeout=15)
+            time.sleep(2)
+            self.assertTrue(browser.execute_script(f'const v={video};return v.paused&&!v.muted'))
+            self.assertNotIn("click", browser.execute_script(status))
+            self.until(lambda: browser.execute_script(page_state).endswith(" true false"))
+            # as in Gecko, which never unpaused it: no pause event
+            self.assertNotIn("PAGE_PAUSE", log.read_text())
+            # one click plays it, with sound
+            browser.switch_to_frame(browser.find_element("id", "page"))
+            browser.find_element("id", "play").click()
+            self.until(lambda: "PLAY_OK" in log.read_text())
+            self.until(lambda: browser.execute_script('const v=document.getElementById("mse");return !v.paused&&!v.muted&&v.currentTime>0.5'))
+            browser.switch_to_frame()
+            self.assertNotIn("console: PLAY_ERROR", log.read_text())
+            self.assertNotIn("PAGE_VOLUME", log.read_text())
+        except Exception:
+            browser.switch_to_frame()
+            print("VIEWER STATUS", browser.execute_script(status), browser.execute_script(
+                f'const v={video};return v&&[v.paused,v.muted,v.currentTime,v.readyState,v.error&&v.error.message]'),
+                "RUNTIME MEDIA LOG", log.read_text()[-8000:]); raise
+        finally:
+            firefox_exit.close(browser)
+        self.call("stop", {})
+        self.proc.wait(timeout=20)
+        result = json.loads((self.root / "result.json").read_text())["demo"]
+        self.assertEqual((result["exit"], result["js_errors"]), (0, 0), result)
+
+    @unittest.skipUnless(os.environ.get("VIEWER_BROWSER") == "1", "set VIEWER_BROWSER=1 with the pinned Python environment to drive Firefox")
+    def test_browser_media_muted_autoplay_before_viewer(self):
+        # Task 1335f: the page mutes its video and plays it before any viewer (Instagram's feed video).
+        # The muted value reaches the first viewer with the play, ahead of the source's resume, so
+        # Firefox allows the copy's play(): the page's play() resolves and the copy plays muted.
+        from marionette_driver.marionette import Marionette
+        import firefox_exit
+        log = self.root / "logs" / "demo.log"
+        self.until(lambda: "AUTOPLAY_CALLED" in (log.read_text() if log.exists() else ""), timeout=30)
+        browser = Marionette(bin=os.environ["FIREFOX_BIN"], prefs={"marionette.allowSystemAccess": True,
+            "browser.aboutwelcome.enabled": False, "browser.shell.checkDefaultBrowser": False,
+            "media.autoplay.default": 1, "media.autoplay.blocking_policy": 0})
+        browser.start_session()
+        status = 'return document.getElementById("status").textContent'
+        frame = 'document.getElementById("page").contentDocument'
+        video = f'{frame}.getElementById("mse")'
+        try:
+            browser.set_context("content"); browser.navigate(self.viewer_url)
+            self.until(lambda: "AUTOPLAY_" in log.read_text().replace("AUTOPLAY_CALLED", ""), timeout=30)
+            self.assertIn("AUTOPLAY_OK", log.read_text())
+            self.until(lambda: browser.execute_script(f'const v={video};return v&&!v.paused&&v.muted&&v.currentTime>0.5'), timeout=15)
+            self.assertNotIn("click", browser.execute_script(status))
+            self.assertNotIn("PAGE_PAUSE", log.read_text())
+            self.assertNotIn("PAGE_VOLUME", log.read_text())
+        except Exception:
+            browser.switch_to_frame()
+            print("VIEWER STATUS", browser.execute_script(status), browser.execute_script(
+                f'const v={video};return v&&[v.paused,v.muted,v.currentTime,v.readyState,v.error&&v.error.message]'),
+                "RUNTIME MEDIA LOG", log.read_text()[-8000:]); raise
+        finally:
+            firefox_exit.close(browser)
+        self.call("stop", {})
+        self.proc.wait(timeout=20)
+        result = json.loads((self.root / "result.json").read_text())["demo"]
+        self.assertEqual((result["exit"], result["js_errors"]), (0, 0), result)
 
     def audible_page_play(self):
         """A tab replacement over a page that pauses while hidden and plays when visible"""

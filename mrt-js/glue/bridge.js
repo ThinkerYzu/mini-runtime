@@ -10155,6 +10155,12 @@
     // segment for the transport (B220, task f378d). Ops queued for elements not in the copy are not
     // counted (B212 follow-up, task daa9b).
     available: false, epoch: 0, inFlight: new Map(), inFlightBytes: 0,
+    // shown: a viewer has been attached to this document; takeover: the current viewer came after
+    // an earlier one. Only then do the replayed and restored media ops say so (`takeover`), and only
+    // then does the viewer play a refused audible play() muted (B207, task 035f5): a document whose
+    // first viewer gets sources the page made before it attached is a fresh load, whose audible
+    // autoplay Firefox refuses (B241, task 1335f: YouTube's direct watch page played before input)
+    shown: false, takeover: false,
     admit(op) {
       const bytes = op.b64.length * 3 / 4;
       if (this.inFlightBytes && this.inFlightBytes + bytes > MEDIA_IN_FLIGHT) return false;
@@ -10273,7 +10279,7 @@
       this.stats.plays++;
       return new Promise((resolve, reject) => {
         this.plays.set(p, [resolve, reject, el]);
-        if (env.httpViewer && !this.available) this.waiting.set(p, el); else this.send(el, { o: "play", p });
+        if (env.httpViewer && !this.available) this.waiting.set(p, el); else this.send(el, { o: "play", p, muted: el.muted });
       });
     },
     // the plays made with no viewer: sent to a viewer when it attaches, or rejected as Gecko's
@@ -10330,10 +10336,10 @@
           this.queues.set(entry.el, keep);
           entry.epoch = this.epoch;
           for (const op of entry.ops) ops.push(["m", Object.assign({}, op, {
-            el:rec.i, seq:entry.el._mediaSeq || 0, replay:true
+            el:rec.i, seq:entry.el._mediaSeq || 0, replay:true, takeover:this.takeover
           })]);
           const el = entry.el;
-          ops.push(["m", {o:"resume", replay:true, ms, el:rec.i, seq:el._mediaSeq || 0,
+          ops.push(["m", {o:"resume", replay:true, takeover:this.takeover, ms, el:rec.i, seq:el._mediaSeq || 0,
             currentTime:this.currentTime(el), paused:el.paused, volume:el.volume,
             muted:el.muted, playbackRate:el.playbackRate, defaultPlaybackRate:el.defaultPlaybackRate}]);
         }
@@ -10344,7 +10350,7 @@
           if (!el) { this.els.delete(id); continue; }
           // (a runtime Blob's src loads in the viewer too, GAPS B172: only a MediaSource's is rebuilt)
           if (el._mediaSource) continue;
-          ops.push(["m", {o:"restore", el:id, seq:el._mediaSeq || 0, currentTime:this.currentTime(el), volume:el.volume,
+          ops.push(["m", {o:"restore", takeover:this.takeover, el:id, seq:el._mediaSeq || 0, currentTime:this.currentTime(el), volume:el.volume,
             muted:el.muted, playbackRate:el.playbackRate, defaultPlaybackRate:el.defaultPlaybackRate}]);
         }
       }
@@ -10392,10 +10398,14 @@
       }
     }
     // a new viewer answers none of the pieces sent to the last
-    if (state.epoch !== mediaLink.epoch) mediaLink.answered(() => true);
+    if (state.epoch !== mediaLink.epoch) { mediaLink.answered(() => true); mediaLink.takeover = mediaLink.shown; }
     mediaLink.epoch = state.epoch; mediaLink.available = state.attached;
+    if (state.attached) mediaLink.shown = true;
     if (mediaLink.available) {
-      for (const [p, el] of mediaLink.waiting) if (mediaLink.plays.has(p)) mediaLink.send(el, { o: "play", p });
+      // (with the page's muted value: what the page set with no viewer reaches this one only in the
+      // source's resume, after the play; Firefox refused the unmuted copy's play() of Instagram's
+      // muted feed video, task 1335f)
+      for (const [p, el] of mediaLink.waiting) if (mediaLink.plays.has(p)) mediaLink.send(el, { o: "play", p, muted: el.muted });
       mediaLink.waiting.clear();
     }
   };
@@ -10420,6 +10430,8 @@
           // and a page that already moved on would take an old resource's ended for the new one's
           if (m.seq < (el._mediaLoadSeq || 0)) return;
           if (m.resumed) el._mediaSuspended = false;
+          // the tab refused the resume of an element the page already knows is paused: nothing changed
+          const quiet = m.resumed && m.ev === "pause" && el._paused === true;
           const stale = m.seq < (el._mediaSeq || 0);
           for (const [k, v] of Object.entries(m.s)) {
             if (stale && MEDIA_SET_HERE.has(k)) continue;
@@ -10433,6 +10445,7 @@
             else el["_" + k] = mediaValue(v);
           }
           el._mediaAt = clockNow();
+          if (quiet) return;
           const e = new Event(m.ev);
           Object.assign(e, { isTrusted: true });
           el.dispatchEvent(e);
@@ -10455,8 +10468,15 @@
         if (!settle) continue;
         queueMedia(() => {
           mediaLink.plays.delete(m.p);
-          if (m.ok) settle[0]();
-          else settle[1](new DOMException(m.message || "", m.name || "AbortError"));
+          if (m.ok) { settle[0](); return; }
+          // refused for want of user activation: Gecko's Play() returns before it unpauses, so the
+          // page's rejection handler finds the element paused (unless another play() of it is
+          // pending), and the tab's refused resume of it then brings no pause event (task 1335f)
+          const el = settle[2];
+          if (m.name === "NotAllowedError" && el && el._paused === false && ![...mediaLink.plays.values()].some(v => v[2] === el)) {
+            el._currentTime = mediaLink.currentTime(el); el._mediaAt = clockNow(); el._paused = true;
+          }
+          settle[1](new DOMException(m.message || "", m.name || "AbortError"));
         });
       }
     }

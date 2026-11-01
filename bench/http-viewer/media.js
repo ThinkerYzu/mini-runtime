@@ -25,8 +25,9 @@ const hold = el => { held.set(el, el.muted); setQuietly(el, true); onHold(held.s
 const unhold = el => { if (held.has(el)) { setQuietly(el, held.get(el)); held.delete(el); onHold(held.size); } };
 // A play() of an audible element refused for want of user activation: play it muted under the hold,
 // settled as the muted play() is (the first refusal stands if that one is refused too). Only in a
-// viewer that took over a page (`reattached`: a replayed source or a restore came, task 035f5): with
-// no earlier viewer the page's own audible autoplay is refused, as Firefox refuses it.
+// viewer that took over a page (`reattached`: a replayed source or a restore came with `takeover`,
+// task 035f5): with no earlier viewer the page's own audible autoplay is refused, as Firefox refuses
+// it, even for sources and plays the page made before this first viewer attached (task 1335f).
 let reattached = false;
 const playHeld = (el, refusal) => {
   if (!active || refusal.name !== "NotAllowedError" || !reattached || el.muted || held.has(el)) return Promise.reject(refusal);
@@ -187,7 +188,7 @@ const apply = op => {
   switch (op.o) {
     case "restore": {
       if (!el || restored.has(op.el)) return;
-      restored.add(op.el); watchElement(el); reattached = true;
+      restored.add(op.el); watchElement(el); if (op.takeover) reattached = true;
       setSound(el, op);
       el.pause();
       const seek = () => { if (active && op.currentTime > 0) try { el.currentTime = op.currentTime; } catch (_) {} };
@@ -198,7 +199,7 @@ const apply = op => {
       for (const rec of sources.values()) if (rec.el === el) release(rec);
       const ms = new W.MediaSource();
       const rec = { id:op.ms, ms, el, open: false, queue: [], busy: false, current: null, sbs: new Map(), replaying:!!op.replay };
-      if (op.replay) reattached = true;
+      if (op.replay && op.takeover) reattached = true;
       if (rec.replaying) rec.timer = W.setTimeout(() => lose(rec, "Media reconstruction timed out"), 10000);
       sources.set(op.ms, rec);
       ms.addEventListener("sourceopen", () => {
@@ -220,7 +221,9 @@ const apply = op => {
     case "play":
       if (!el) { queue.push({type:"media", k:"play", p:op.p, ok:false, name:"AbortError", message:"Media element unavailable"}); return; }
       if (el) watchElement(el);
-      // the page's own play() in a new viewer (Instagram's reel when the page is visible again)
+      // the page's muted value first (its set op may not have come yet, task 1335f), then the page's
+      // own play(), held muted if a new viewer refuses it (Instagram's reel when the page is visible again)
+      if (el && typeof op.muted === "boolean" && !held.has(el)) setQuietly(el, op.muted);
       if (el) el.play().catch(e => playHeld(el, e)).then(() => queue.push({ type: "media", k: "play", p: op.p, ok: true }),
                              e => queue.push({ type: "media", k: "play", p: op.p, ok: false, name: e.name, message: e.message }));
       return;
