@@ -1,0 +1,60 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>node-namespaces</title>
+<!-- Node.lookupNamespaceURI, lookupPrefix, isDefaultNamespace, Node's constants on Node.prototype and
+     Node.baseURI (B237, task 35b90): YouTube's BotGuard mixes typeof img.lookupNamespaceURI (and other
+     members it reads by name) into its key. Logged: the members' types and descriptors, the results for
+     each kind of node (element, document, text, comment, fragment, attribute, doctype), for parser-made
+     SVG and MathML declarations (xmlns, xmlns:xlink) and for attributes set by script, and the errors
+     without an argument. -->
+<div id="root">
+  <svg id="svg"><g id="g"><text id="t">x</text></g><a id="a" xlink:href="#x"></a></svg>
+  <math id="math"><mi id="mi">x</mi></math>
+  <div id="d"><span id="sp">text</span><!--c--></div>
+</div>
+<script>
+window.__log = [];
+const log = s => window.__log.push(s);
+const show = v => v === null ? "null" : typeof v === "string" ? JSON.stringify(v) : String(v);
+const call = (label, f) => { try { log(`${label}: ${show(f())}`); } catch (e) { log(`${label}: threw ${e.name}`); } };
+// the members
+for (const m of ["lookupNamespaceURI", "lookupPrefix", "isDefaultNamespace"]) {
+  const d = Object.getOwnPropertyDescriptor(Node.prototype, m);
+  log(`${m}: ${typeof d.value} length ${d.value.length} name ${d.value.name} w ${d.writable} e ${d.enumerable} c ${d.configurable} on element ${typeof document.createElement("img")[m]}`);
+}
+for (const c of ["ELEMENT_NODE", "ENTITY_REFERENCE_NODE", "ENTITY_NODE", "PROCESSING_INSTRUCTION_NODE", "NOTATION_NODE", "DOCUMENT_POSITION_CONTAINS"]) {
+  const d = Object.getOwnPropertyDescriptor(Node.prototype, c), s = Object.getOwnPropertyDescriptor(Node, c);
+  log(`${c}: proto ${d && d.value} w ${d && d.writable} e ${d && d.enumerable} c ${d && d.configurable} static ${s && s.value} element ${document.body[c]}`);
+}
+log(`baseURI: on Node ${Object.prototype.hasOwnProperty.call(Node.prototype, "baseURI")} on Document ${Object.prototype.hasOwnProperty.call(Document.prototype, "baseURI")} element same as document ${document.body.baseURI === document.baseURI}`);
+// each kind of node
+const byId = id => document.getElementById(id);
+const doctype = document.doctype, text = byId("sp").firstChild, comment = byId("d").lastChild;
+const attr = byId("a").getAttributeNode("id");
+const frag = document.createDocumentFragment(); frag.appendChild(document.createElement("b"));
+const nodes = { html: document.documentElement, document, img: document.createElement("img"), svg: byId("svg"), g: byId("g"), t: byId("t"),
+  math: byId("math"), mi: byId("mi"), span: byId("sp"), text, comment, attr, frag, doctype };
+const probes = [null, "", "xml", "xmlns", "xlink", "svg", "foo"];
+for (const [name, node] of Object.entries(nodes)) {
+  log(`${name}: ${probes.map(p => show(node.lookupNamespaceURI(p))).join(" ")}`);
+  log(`${name} prefix: ${["http://www.w3.org/1999/xlink", "http://www.w3.org/2000/svg", "http://www.w3.org/1999/xhtml", "", null].map(n => show(node.lookupPrefix(n))).join(" ")}`);
+  log(`${name} default: ${["http://www.w3.org/2000/svg", "http://www.w3.org/1998/Math/MathML", "http://www.w3.org/1999/xhtml", "", null].map(n => show(node.isDefaultNamespace(n))).join(" ")}`);
+}
+// attributes set by script are in no namespace: they declare nothing (a script-set "xmlns" on an
+// SVG element is left out: the runtime keeps no attribute namespaces, B18, and takes it for the
+// parser's)
+const el = document.createElementNS("http://www.w3.org/2000/svg", "g");
+el.setAttribute("xmlns:foo", "urn:foo");
+const child = document.createElementNS("http://www.w3.org/2000/svg", "rect"); el.appendChild(child);
+call("script xmlns:foo", () => child.lookupNamespaceURI("foo"));
+call("script prefix", () => child.lookupPrefix("urn:foo"));
+const div = document.createElement("div"); div.setAttribute("xmlns", "urn:x");
+call("html xmlns", () => div.lookupNamespaceURI(null));
+// the arguments
+call("no argument", () => document.body.lookupNamespaceURI());
+call("prefix no argument", () => document.body.lookupPrefix());
+call("default no argument", () => document.body.isDefaultNamespace());
+call("undefined", () => document.body.lookupNamespaceURI(undefined));
+call("number", () => byId("a").lookupNamespaceURI(1));
+log("done");
+</script>

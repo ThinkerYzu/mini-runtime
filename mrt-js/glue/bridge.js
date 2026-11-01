@@ -300,7 +300,8 @@
   if (!isWorker) getter(Document.prototype, "location", () => location, v => location.assign(v));
   if (!isWorker) getter(Document.prototype, "URL", () => pageURL.href);
   if (!isWorker) getter(Document.prototype, "documentURI", () => pageURL.href);
-  if (!isWorker) getter(Document.prototype, "baseURI", () => pageURL.href);
+  // Node.baseURI (WebIDL: on Node, not Document): the document's URL, as URL and documentURI here
+  if (!isWorker) getter(Node.prototype, "baseURI", () => pageURL.href);
   if (!isWorker) getter(Document.prototype, "domain", () => pageURL.hostname);
   // (a navigated document's: the referrer its request sent, mini_realsites.py's env `navigation`)
   if (!isWorker) getter(Document.prototype, "referrer", () => (!isFrameWindow && env.navigation && env.navigation.referrer) || "");
@@ -1709,7 +1710,7 @@
   const STRING_ATTRS = { type: "type", rel: "rel", charset: "charset", crossOrigin: "crossorigin", integrity: "integrity",
     nonce: "nonce", name: "name", content: "content", media: "media", alt: "alt", title: "title", lang: "lang",
     target: "target", value: "value", placeholder: "placeholder", width: "width", height: "height", as: "as", referrerPolicy: "referrerpolicy",
-    loading: "loading", role: "role", dir: "dir", slot: "slot", srcdoc: "srcdoc" };
+    loading: "loading", dir: "dir", slot: "slot", srcdoc: "srcdoc" };
   if (!isWorker) for (const [prop, attr] of Object.entries(STRING_ATTRS)) {
     reflect(prop, function () { const v = this.getAttribute(attr); return v === null ? (prop === "crossOrigin" ? null : "") : v; },
       function (v) { if (v === null && prop === "crossOrigin") this.removeAttribute(attr); else this.setAttribute(attr, String(v)); });
@@ -1760,6 +1761,203 @@
     loop: "loop", autoplay: "autoplay", controls: "controls", defaultMuted: "muted" })) {
     reflect(prop, function () { return this.hasAttribute(attr); },
       function (v) { if (v) this.setAttribute(attr, ""); else this.removeAttribute(attr); });
+  }
+  // The rest of HTMLElement's and Element's members that release Firefox has (B237: YouTube's
+  // BotGuard samples members of an element it makes and folds their typeof into its key; a member
+  // missing here made it decode garbage). As Gecko's nsGenericHTMLElement and Element:
+  // - tabIndex: the attribute's integer, else TabIndexDefault (0 for a, area, button, input, select,
+  //   textarea, object, iframe, frame, dialog, the details' main summary; -1 otherwise)
+  // - draggable: draggable="true"; an image, and a link with an href, unless draggable="false"
+  // - translate and spellcheck: the closest ancestor's attribute ("yes"/"no", "true"/"false"),
+  //   translate true and spellcheck false without one; autocorrect true unless "off"
+  // - accessKey (a string), accessKeyLabel (Alt+Shift+key on Linux), the enumerated inputMode,
+  //   enterKeyHint, autocapitalize and popover (null without the attribute)
+  // - the popover methods (NotSupportedError on an element that is not a popover), attachInternals
+  //   (NotSupportedError: no ElementInternals here), requestFullscreen (rejected, fullscreenerror, as
+  //   for a request without user activation), mozRequestFullScreen, requestPointerLock (no lock:
+  //   pointerlockerror), setCapture/releaseCapture/hasPointerCapture (no capture), checkVisibility
+  //   (rendered boxes, with the options' visibility and opacity checks), mozMatchesSelector (matches),
+  //   getHTML/setHTMLUnsafe (the innerHTML serializer and parser), setHTML (scripts, handlers and
+  //   javascript: URLs dropped first), moveBefore (insertBefore), ariaNotify (nothing to announce)
+  // - prefix, part (a DOMTokenList), scrollTopMax/scrollLeftMax, currentCSSZoom (1),
+  //   customElementRegistry (the window's), onfullscreenchange/onfullscreenerror, and ARIAMixin:
+  //   role and the aria-* strings (null without the attribute), the element references (null
+  //   unless set). HTMLImageElement's x and y: the offset from its offset parent (GAPS B139:
+  //   Gecko's GetXY measures to the closest layer). CSS Typed OM (attributeStyleMap,
+  //   computedStyleMap) is not built (B144).
+  if (!isWorker) {
+    const HE = HTMLElement.prototype, EP = Element.prototype;
+    const method = (proto, name, f, length) => {
+      const fn = { [name](...a) { return f.apply(this, a); } }[name];
+      Object.defineProperty(fn, "length", { value: length, configurable: true });
+      Object.defineProperty(proto, name, { value: fn, writable: true, enumerable: true, configurable: true });
+    };
+    const notSupported = msg => new DOMException(msg, "NotSupportedError");
+    const isMainSummary = el => el.localName === "summary" && el.parentElement && el.parentElement.localName === "details" &&
+      el.parentElement.querySelector(":scope > summary") === el;
+    const TAB_ZERO = new Set(["a", "area", "button", "input", "select", "textarea", "object", "iframe", "frame", "dialog"]);
+    getter(HE, "tabIndex", function () {
+      const v = this.getAttribute("tabindex");
+      const m = v === null ? null : /^[\t\n\f\r ]*([+-]?[0-9]+)/.exec(v);
+      if (m) { const n = Number(m[1]); if (n >= -2147483648 && n <= 2147483647) return n; }
+      return TAB_ZERO.has(this.localName) || isMainSummary(this) ? 0 : -1;
+    }, function (v) { this.setAttribute("tabindex", String(Number(v) | 0)); });
+    getter(HE, "draggable", function () {
+      const v = (this.getAttribute("draggable") || "").toLowerCase();
+      if (this.localName === "img" || (this.localName === "a" && this.hasAttribute("href"))) return v !== "false";
+      return v === "true";
+    }, function (v) { this.setAttribute("draggable", v ? "true" : "false"); });
+    const inherited = (el, attr, on, off) => {
+      for (let e = el; e && e.nodeType === 1; e = e.parentElement) {
+        const v = e.getAttribute(attr);
+        if (v === null) continue;
+        const l = v.toLowerCase();
+        if (on.includes(l)) return true;
+        if (off.includes(l)) return false;
+      }
+      return null;
+    };
+    getter(HE, "translate", function () { return inherited(this, "translate", ["yes", ""], ["no"]) ?? true; },
+      function (v) { this.setAttribute("translate", v ? "yes" : "no"); });
+    getter(HE, "spellcheck", function () { return inherited(this, "spellcheck", ["true", ""], ["false"]) ?? false; },
+      function (v) { this.setAttribute("spellcheck", v ? "true" : "false"); });
+    getter(HE, "autocorrect", function () { return (this.getAttribute("autocorrect") || "").toLowerCase() !== "off"; },
+      function (v) { this.setAttribute("autocorrect", v ? "on" : "off"); });
+    getter(HE, "accessKey", function () { return this.getAttribute("accesskey") ?? ""; }, function (v) { this.setAttribute("accesskey", String(v)); });
+    getter(HE, "accessKeyLabel", function () { const k = this.getAttribute("accesskey"); return k ? "Alt+Shift+" + k : ""; });
+    const enumAttr = (prop, attr, map, missing, nullable) => getter(HE, prop, function () {
+      const v = this.getAttribute(attr);
+      if (v === null) return nullable ? null : missing;
+      const k = map[v.toLowerCase()];
+      return k === undefined ? (nullable ? "manual" : missing) : k;
+    }, function (v) { if (v === null && nullable) this.removeAttribute(attr); else this.setAttribute(attr, String(v)); });
+    const same = list => Object.fromEntries(list.map(k => [k, k]));
+    enumAttr("inputMode", "inputmode", same(["none", "text", "decimal", "numeric", "tel", "search", "email", "url"]), "");
+    enumAttr("enterKeyHint", "enterkeyhint", same(["enter", "done", "go", "next", "previous", "search", "send"]), "");
+    // (an invalid autocapitalize keyword is "sentences": Gecko's default for a present attribute)
+    getter(HE, "autocapitalize", function () {
+      const v = this.getAttribute("autocapitalize");
+      if (v === null) return "";
+      return { off: "none", none: "none", on: "sentences", sentences: "sentences", words: "words", characters: "characters" }[v.toLowerCase()] ?? "sentences";
+    }, function (v) { this.setAttribute("autocapitalize", String(v)); });
+    enumAttr("popover", "popover", { "": "auto", auto: "auto", manual: "manual", hint: "hint" }, null, true);
+    const openPopovers = new WeakSet();
+    // (HTMLElement::CheckPopoverValidity: a popover attribute, then a connected element)
+    const popoverCheck = (el, name) => {
+      if (!el.hasAttribute("popover")) throw notSupported(`HTMLElement.${name}: Element is not a popover`);
+      if (!el.isConnected) throw new DOMException(`HTMLElement.${name}: Element is not connected`, "InvalidStateError");
+    };
+    method(HE, "showPopover", function () { popoverCheck(this, "showPopover"); openPopovers.add(this); }, 0);
+    method(HE, "hidePopover", function () { popoverCheck(this, "hidePopover"); openPopovers.delete(this); }, 0);
+    method(HE, "togglePopover", function (force) {
+      popoverCheck(this, "togglePopover");
+      const open = force === undefined ? !openPopovers.has(this) : !!(typeof force === "object" && force !== null ? force.force ?? !openPopovers.has(this) : force);
+      if (open) openPopovers.add(this); else openPopovers.delete(this);
+      return open;
+    }, 0);
+    method(HE, "attachInternals", function () {
+      throw notSupported("HTMLElement.attachInternals: Cannot attach ElementInternals to a customized built-in or non-custom element.");
+    }, 0);
+    const later = (target, type) => global.__mrt.queueTask(() => target.dispatchEvent(new Event(type, { bubbles: true, composed: true })));
+    method(EP, "requestFullscreen", function () {
+      later(this, "fullscreenerror");
+      return Promise.reject(new TypeError("Fullscreen request denied"));
+    }, 0);
+    method(EP, "mozRequestFullScreen", function () { later(this, "mozfullscreenerror"); }, 0);
+    method(EP, "requestPointerLock", function () { later(this.ownerDocument || document, "pointerlockerror"); }, 0);
+    method(EP, "setCapture", function () {}, 0);
+    method(EP, "releaseCapture", function () {}, 0);
+    method(EP, "hasPointerCapture", function (pointerId) {
+      if (arguments.length < 1) throw new TypeError("Element.hasPointerCapture: At least 1 argument required, but only 0 passed");
+      return false;
+    }, 1);
+    method(EP, "checkVisibility", function (options = {}) {
+      if (!this.isConnected || this.getClientRects().length === 0) return false;
+      const o = options || {};
+      const cs = global.getComputedStyle(this);
+      if ((o.checkVisibilityCSS || o.visibilityProperty) && cs.visibility !== "visible") return false;
+      if ((o.checkOpacity || o.opacityProperty)) for (let e = this; e && e.nodeType === 1; e = e.parentElement) if (Number(global.getComputedStyle(e).opacity) === 0) return false;
+      return true;
+    }, 0);
+    method(EP, "mozMatchesSelector", function (selector) { return EP.matches.apply(this, arguments); }, 1);
+    // (innerHTML as the element has it: its accessor is on the element's own interface chain)
+    const innerHTMLDesc = { get: function () { return this.innerHTML; }, set: function (v) { this.innerHTML = v; } };
+    method(EP, "getHTML", function (options) { return innerHTMLDesc.get.call(this); }, 0);
+    method(EP, "setHTMLUnsafe", function (html) {
+      if (arguments.length < 1) throw new TypeError("Element.setHTMLUnsafe: At least 1 argument required, but only 0 passed");
+      innerHTMLDesc.set.call(this, html);
+    }, 1);
+    method(EP, "setHTML", function (html, options) {
+      if (arguments.length < 1) throw new TypeError("Element.setHTML: At least 1 argument required, but only 0 passed");
+      const doc = document.implementation.createHTMLDocument("");
+      const box = doc.createElement("div");
+      innerHTMLDesc.set.call(box, String(html));
+      for (const el of [...box.querySelectorAll("*")]) {
+        if (["script", "iframe", "object", "embed", "frame", "frameset", "noscript", "template", "style", "link", "meta", "base"].includes(el.localName)) { el.remove(); continue; }
+        for (const name of el.getAttributeNames()) {
+          if (name.startsWith("on") || (/^(href|src|action|formaction|xlink:href)$/.test(name) && /^\s*javascript:/i.test(el.getAttribute(name)))) el.removeAttribute(name);
+        }
+      }
+      this.replaceChildren(...[...box.childNodes].map(n => document.importNode(n, true)));
+    }, 1);
+    method(EP, "moveBefore", function (node, child) {
+      if (arguments.length < 2) throw new TypeError(`Element.moveBefore: At least 2 arguments required, but only ${arguments.length} passed`);
+      this.insertBefore(node, child);
+    }, 2);
+    method(EP, "ariaNotify", function (announcement) {
+      if (arguments.length < 1) throw new TypeError("Element.ariaNotify: At least 1 argument required, but only 0 passed");
+    }, 1);
+    if (!Object.prototype.hasOwnProperty.call(EP, "prefix")) getter(EP, "prefix", function () {
+      if (this.namespaceURI === "http://www.w3.org/1999/xhtml") return null;
+      const q = this.tagName, i = q.indexOf(":");
+      return i > 0 ? q.slice(0, i) : null;
+    });
+    const partLists = new WeakMap();
+    getter(EP, "part", function () {
+      let list = partLists.get(this);
+      if (!list) {
+        list = new Proxy(new DOMTokenList(this, "part"), {
+          get(target, key) {
+            if (typeof key === "string" && /^(0|[1-9][0-9]*)$/.test(key)) return target.item(Number(key)) ?? undefined;
+            const v = Reflect.get(target, key, target);
+            return typeof v === "function" ? v.bind(target) : v;
+          },
+          set(target, key, v) { return Reflect.set(target, key, v, target); },
+        });
+        partLists.set(this, list);
+      }
+      return list;
+    }, function (v) { this.part.value = v; });
+    getter(EP, "scrollTopMax", function () { return Math.max(0, this.scrollHeight - this.clientHeight); });
+    getter(EP, "scrollLeftMax", function () { return Math.max(0, this.scrollWidth - this.clientWidth); });
+    getter(EP, "currentCSSZoom", function () { return 1; });
+    getter(EP, "customElementRegistry", function () {
+      const win = this.ownerDocument && this.ownerDocument.defaultView;
+      return win ? win.customElements : null;
+    });
+    global.__mrt.defineEventHandlers(EP, ["onfullscreenchange", "onfullscreenerror"].filter(n => !(n in EP)));
+    // ARIAMixin (ARIAMixin.webidl): role and the aria-* attributes as nullable strings; the
+    // element-reference ones hold what was set (Gecko's explicitly set attr-elements), null by default
+    const ARIA = ["Atomic", "AutoComplete", "BrailleLabel", "BrailleRoleDescription", "Busy", "Checked", "ColCount", "ColIndex", "ColIndexText", "ColSpan",
+      "Current", "Description", "Disabled", "Expanded", "HasPopup", "Hidden", "Invalid", "KeyShortcuts", "Label", "Level", "Live", "Modal", "MultiLine",
+      "MultiSelectable", "Orientation", "Placeholder", "PosInSet", "Pressed", "ReadOnly", "Relevant", "Required", "RoleDescription", "RowCount",
+      "RowIndex", "RowIndexText", "RowSpan", "Selected", "SetSize", "Sort", "ValueMax", "ValueMin", "ValueNow", "ValueText"];
+    const nullableString = (prop, attr) => getter(EP, prop, function () { return this.getAttribute(attr); },
+      function (v) { if (v === null) this.removeAttribute(attr); else this.setAttribute(attr, String(v)); });
+    nullableString("role", "role");
+    for (const n of ARIA) if (!Object.prototype.hasOwnProperty.call(EP, "aria" + n)) nullableString("aria" + n, "aria-" + n.toLowerCase());
+    const refs = new WeakMap();
+    for (const [n, list] of [["ActiveDescendantElement", false], ["ControlsElements", true], ["DescribedByElements", true], ["DetailsElements", true],
+      ["ErrorMessageElements", true], ["FlowToElements", true], ["LabelledByElements", true], ["OwnsElements", true]]) {
+      getter(EP, "aria" + n, function () { const r = refs.get(this); return r && r[n] !== undefined ? r[n] : null; }, function (v) {
+        let r = refs.get(this);
+        if (!r) refs.set(this, (r = {}));
+        r[n] = v === null || v === undefined ? null : list ? Object.freeze(Array.from(v)) : v;
+      });
+    }
+    for (const name of ["x", "y"]) {
+      getter(HTMLImageElement.prototype, name, function () { return this.isConnected ? (name === "x" ? this.offsetLeft : this.offsetTop) : 0; });
+    }
   }
   // Setting a script's async clears its force-async (HTMLScriptElement::SetAsync): inserted without
   // the attribute, it then runs in insertion order with the others like it (insertedScript). The
@@ -2072,6 +2270,18 @@
   // the stored name of an attribute: lowercased for an HTML element only, as getAttribute (an SVG
   // element's viewBox)
   const attrName = (el, name) => el.namespaceURI === "http://www.w3.org/1999/xhtml" ? String(name).toLowerCase() : String(name);
+  // Document::CreateAttribute: a detached Attr of no namespace, its name checked
+  // (nsContentUtils::IsValidAttributeLocalName) and lowercased in an HTML document, its value ""
+  if (!isWorker) define(Document.prototype, "createAttribute", function createAttribute(name) {
+    if (!(this instanceof Document)) throw new TypeError("'createAttribute' called on an object that does not implement interface Document.");
+    if (arguments.length < 1) throw new TypeError("Document.createAttribute: At least 1 argument required, but only 0 passed");
+    name = String(name);
+    if (!name || /[\0\t\n\f\r >\/=]/.test(name)) throw new DOMException("Invalid attribute name", "InvalidCharacterError");
+    if ((this.contentType || "text/html") === "text/html") name = name.replace(/[A-Z]/g, c => c.toLowerCase());
+    const attr = Object.create(Attr.prototype);
+    attrStates.set(attr, { element: null, name, value: "" });
+    return attr;
+  });
   if (!isWorker) define(Element.prototype, "getAttributeNode", function getAttributeNode(name) {
     name = attrName(this, name);
     return this.hasAttribute(name) ? attrFor(this, name) : null;
@@ -2113,15 +2323,111 @@
   };
   if (!isWorker) for (const proto of [Element.prototype, Document.prototype])
     if (!Object.prototype.hasOwnProperty.call(proto, "getElementsByTagNameNS")) define(proto, "getElementsByTagNameNS", byTagNameNS);
-  // attributes: a snapshot of the element's Attr nodes, indexed by position and by name (NamedNodeMap)
-  if (!isWorker) getter(Element.prototype, "attributes", function () {
-    const el = this;
-    const list = this.getAttributeNames().map(name => attrFor(el, name));
-    for (const a of list) if (!(a.name in list)) list[a.name] = a;
-    list.getNamedItem = n => el.getAttributeNode(n);
-    list.item = i => list[i] || null;
-    return list;
-  });
+  // Element.attributes: Gecko's nsDOMAttributeMap, a NamedNodeMap (NamedNodeMap.webidl), one live
+  // object per element ([SameObject]) over its attributes: an indexed getter (item), a named getter
+  // (getNamedItem) whose names are [LegacyUnenumerableNamedProperties] and, on an HTML element, only
+  // the names without ASCII capitals (GetSupportedNames); not [LegacyOverrideBuiltIns], so a name on
+  // the prototype chain wins. It was a new Array each time; BotGuard (B237) types element.attributes
+  // and an array is not what Firefox gives.
+  const NamedNodeMap = { NamedNodeMap: function () { throw new TypeError("Illegal constructor."); } }.NamedNodeMap;
+  const attrMaps = new WeakMap();       // element -> its NamedNodeMap
+  const attrMapElement = new WeakMap(); // NamedNodeMap -> element
+  const mapElement = (map, what) => {
+    const el = attrMapElement.get(map);
+    if (!el) throw new TypeError(`'${what}' called on an object that does not implement interface NamedNodeMap.`);
+    return el;
+  };
+  const attrAt = (el, i) => { const names = el.getAttributeNames(); return i < names.length ? attrFor(el, names[i]) : null; };
+  // the stored name for a qualified name: lowercased on an HTML element, as getAttribute
+  const supportedNames = el => {
+    const names = el.getAttributeNames();
+    return el.namespaceURI === "http://www.w3.org/1999/xhtml" ? names.filter(n => !/[A-Z]/.test(n)) : names;
+  };
+  // Element::RemoveAttribute's node path (nsDOMAttributeMap::RemoveNamedItem): the Attr, detached
+  const removeNamed = (el, name, what) => {
+    if (!el.hasAttribute(name)) throw new DOMException(`NamedNodeMap.${what}: Attribute not found`, "NotFoundError");
+    const attr = attrFor(el, name);
+    detachAttr(el, attr);
+    el.removeAttribute(name);
+    return attr;
+  };
+  if (!isWorker) {
+    for (const [key, desc] of Object.entries(Object.getOwnPropertyDescriptors({
+      getNamedItem(name) {
+        const el = mapElement(this, "getNamedItem");
+        if (arguments.length < 1) throw new TypeError("NamedNodeMap.getNamedItem: At least 1 argument required, but only 0 passed");
+        return el.getAttributeNode(String(name));
+      },
+      setNamedItem(attr) { const el = mapElement(this, "setNamedItem"); return setAttributeNode.call(el, attr); },
+      removeNamedItem(name) {
+        const el = mapElement(this, "removeNamedItem");
+        if (arguments.length < 1) throw new TypeError("NamedNodeMap.removeNamedItem: At least 1 argument required, but only 0 passed");
+        return removeNamed(el, attrName(el, name), "removeNamedItem");
+      },
+      item(index) {
+        const el = mapElement(this, "item");
+        if (arguments.length < 1) throw new TypeError("NamedNodeMap.item: At least 1 argument required, but only 0 passed");
+        return attrAt(el, Number(index) >>> 0);
+      },
+      get length() { return mapElement(this, "length").getAttributeNames().length; },
+      getNamedItemNS(namespace, localName) { const el = mapElement(this, "getNamedItemNS"); return el.getAttributeNodeNS(namespace, localName); },
+      setNamedItemNS(attr) { const el = mapElement(this, "setNamedItemNS"); return setAttributeNode.call(el, attr); },
+      removeNamedItemNS(namespace, localName) {
+        const el = mapElement(this, "removeNamedItemNS");
+        const attr = el.getAttributeNodeNS(namespace, localName);
+        if (!attr) throw new DOMException("NamedNodeMap.removeNamedItemNS: Attribute not found", "NotFoundError");
+        return removeNamed(el, attr.name, "removeNamedItemNS");
+      },
+    }))) Object.defineProperty(NamedNodeMap.prototype, key, { ...desc, enumerable: true });
+    // an indexed getter makes it iterable as an array is (WebIDL's @@iterator)
+    Object.defineProperty(NamedNodeMap.prototype, Symbol.iterator, { value: Array.prototype.values, writable: true, configurable: true });
+    Object.defineProperty(NamedNodeMap.prototype, Symbol.toStringTag, { value: "NamedNodeMap", configurable: true });
+    define(global, "NamedNodeMap", NamedNodeMap);
+    const index = k => typeof k === "string" && /^(0|[1-9][0-9]*)$/.test(k) && Number(k) < 2 ** 32 - 1 ? Number(k) : -1;
+    const makeAttrMap = el => {
+      const target = Object.create(NamedNodeMap.prototype);
+      // a named property: not an own property of the target, not on the prototype chain, and found
+      // by the named getter (getNamedItem, which lowercases on an HTML element: Gecko's proxy asks
+      // the getter, so attributes.ID finds id although only lowercase names are listed)
+      const named = (t, k) => typeof k === "string" && index(k) < 0 && !Object.prototype.hasOwnProperty.call(t, k) && !(k in NamedNodeMap.prototype) &&
+        el.hasAttribute(attrName(el, k));
+      const proxy = new Proxy(target, {
+        get(t, k, receiver) {
+          const i = index(k);
+          if (i >= 0) return attrAt(el, i) ?? undefined;
+          return named(t, k) ? attrFor(el, attrName(el, k)) : Reflect.get(t, k, receiver);
+        },
+        has(t, k) { const i = index(k); return i >= 0 ? i < el.getAttributeNames().length : named(t, k) || Reflect.has(t, k); },
+        // no setters: indexed and named properties are read-only and cannot be defined over
+        set(t, k, v, receiver) { return index(k) >= 0 || named(t, k) ? false : Reflect.set(t, k, v, receiver); },
+        defineProperty(t, k, desc) { return index(k) >= 0 || named(t, k) ? false : Reflect.defineProperty(t, k, desc); },
+        deleteProperty(t, k) {
+          const i = index(k);
+          if (i >= 0) return i >= el.getAttributeNames().length;
+          return named(t, k) ? false : Reflect.deleteProperty(t, k);
+        },
+        getOwnPropertyDescriptor(t, k) {
+          const i = index(k);
+          if (i >= 0) { const a = attrAt(el, i); return a ? { value: a, writable: false, enumerable: true, configurable: true } : undefined; }
+          if (named(t, k)) return { value: attrFor(el, attrName(el, k)), writable: false, enumerable: false, configurable: true };
+          return Reflect.getOwnPropertyDescriptor(t, k);
+        },
+        // the indices, the supported names, then the target's own keys
+        ownKeys(t) {
+          const n = el.getAttributeNames().length;
+          return [...Array.from({ length: n }, (_, i) => String(i)), ...supportedNames(el).filter(k => named(t, k)), ...Reflect.ownKeys(t)];
+        },
+      });
+      attrMapElement.set(proxy, el);
+      return proxy;
+    };
+    getter(Element.prototype, "attributes", function () {
+      if (!(this instanceof Element)) throw new TypeError("'get attributes' called on an object that does not implement interface Element.");
+      let map = attrMaps.get(this);
+      if (!map) attrMaps.set(this, (map = makeAttrMap(this)));
+      return map;
+    });
+  }
   // innerText and outerText (HTMLElement.webidl, nsGenericHTMLElement): the getters are
   // __mrtInnerText (Host::inner_text: GetInnerText's rendered text over the layout's frames, or
   // textContent when the element is not rendered); the setters make TextToNode's nodes.
@@ -2730,10 +3036,76 @@
     for (let s = mine[i].nextSibling; s; s = s.nextSibling) if (s === theirs[j]) return Node.DOCUMENT_POSITION_FOLLOWING;
     return Node.DOCUMENT_POSITION_PRECEDING;
   });
-  if (!isWorker) Object.assign(Node, { ELEMENT_NODE: 1, ATTRIBUTE_NODE: 2, TEXT_NODE: 3, CDATA_SECTION_NODE: 4, COMMENT_NODE: 8, DOCUMENT_NODE: 9,
-    DOCUMENT_TYPE_NODE: 10, DOCUMENT_FRAGMENT_NODE: 11, DOCUMENT_POSITION_DISCONNECTED: 1, DOCUMENT_POSITION_PRECEDING: 2,
+  // Node.webidl's constants, each on the interface object and on Node.prototype, read-only and
+  // non-configurable as WebIDL constants are (the prototype had none: BotGuard, B237, reads members
+  // of elements by name)
+  if (!isWorker) for (const [name, value] of Object.entries({ ELEMENT_NODE: 1, ATTRIBUTE_NODE: 2, TEXT_NODE: 3, CDATA_SECTION_NODE: 4,
+    ENTITY_REFERENCE_NODE: 5, ENTITY_NODE: 6, PROCESSING_INSTRUCTION_NODE: 7, COMMENT_NODE: 8, DOCUMENT_NODE: 9,
+    DOCUMENT_TYPE_NODE: 10, DOCUMENT_FRAGMENT_NODE: 11, NOTATION_NODE: 12, DOCUMENT_POSITION_DISCONNECTED: 1, DOCUMENT_POSITION_PRECEDING: 2,
     DOCUMENT_POSITION_FOLLOWING: 4, DOCUMENT_POSITION_CONTAINS: 8, DOCUMENT_POSITION_CONTAINED_BY: 16,
-    DOCUMENT_POSITION_IMPLEMENTATION_SPECIFIC: 32 });
+    DOCUMENT_POSITION_IMPLEMENTATION_SPECIFIC: 32 })) {
+    for (const o of [Node, Node.prototype]) Object.defineProperty(o, name, { value, writable: false, enumerable: true, configurable: false });
+  }
+  // Gecko's nsINode::LookupPrefix, LookupNamespaceURI and IsDefaultNamespace. The node's namespace
+  // element (GetNameSpaceElement) is an element itself, a document's root element, an attribute's
+  // owner, character data's parent element, nothing for a fragment; from it the inclusive ancestor
+  // elements are searched for attributes in the XMLNS namespace only (nsIContent::
+  // LookupNamespaceURIInternal), with the prefixes xml and xmlns fixed. Attributes keep only their
+  // qualified names here (B18); in an HTML document the XMLNS namespace comes only from the parser's
+  // foreign attribute adjustment, which gives it to "xmlns" and "xmlns:xlink" on SVG and MathML
+  // elements (setAttribute("xmlns:p", ...) makes an attribute of no namespace), so those two names on
+  // a non-HTML element are the declarations. BotGuard (B237) mixes typeof
+  // element.lookupNamespaceURI into its key.
+  const isXmlnsDeclaration = (el, name) => (name === "xmlns" || name === "xmlns:xlink") && el.namespaceURI !== "http://www.w3.org/1999/xhtml";
+  const namespaceElement = node => {
+    switch (node.nodeType) {
+      case 1: return node;
+      case 9: return node.documentElement;
+      case 2: return node.ownerElement;
+      case 11: return null;
+      default: { const p = node.parentNode; return p && p.nodeType === 1 ? p : null; }
+    }
+  };
+  const ancestorElements = function* (el) { for (; el; el = el.parentNode && el.parentNode.nodeType === 1 ? el.parentNode : null) yield el; };
+  // the namespace an ancestor declares for `prefix` ("" for the default namespace), or null
+  const declaredNamespace = (el, prefix) => {
+    for (const e of ancestorElements(el)) {
+      const attr = prefix ? "xmlns:" + prefix : "xmlns";
+      if (isXmlnsDeclaration(e, attr) && e.hasAttribute(attr)) return e.getAttribute(attr);
+    }
+    return null;
+  };
+  const lookupNamespaceURI = function (prefix) {
+    if (arguments.length < 1) throw new TypeError("Node.lookupNamespaceURI: At least 1 argument required, but only 0 passed");
+    prefix = prefix == null ? "" : String(prefix);
+    const el = namespaceElement(this);
+    if (!el) return null;
+    if (prefix === "xml") return "http://www.w3.org/XML/1998/namespace";
+    if (prefix === "xmlns") return "http://www.w3.org/2000/xmlns/";
+    return declaredNamespace(el, prefix);
+  };
+  const lookupPrefix = function (namespace) {
+    if (arguments.length < 1) throw new TypeError("Node.lookupPrefix: At least 1 argument required, but only 0 passed");
+    namespace = namespace == null ? "" : String(namespace);
+    const el = namespaceElement(this);
+    if (!el) return null;
+    for (const e of ancestorElements(el)) {
+      for (const name of e.getAttributeNames()) {
+        if (isXmlnsDeclaration(e, name) && e.getAttribute(name) === namespace) return name === "xmlns" ? null : name.slice(6);
+      }
+    }
+    return null;
+  };
+  const isDefaultNamespace = function (namespace) {
+    if (arguments.length < 1) throw new TypeError("Node.isDefaultNamespace: At least 1 argument required, but only 0 passed");
+    // nsINode::IsDefaultNamespace: a null and an empty string are both the empty string
+    return (namespace == null ? "" : String(namespace)) === (lookupNamespaceURI.call(this, null) ?? "");
+  };
+  if (!isWorker) {
+    Object.defineProperty(Node.prototype, "lookupPrefix", { value: { lookupPrefix(namespace) { return lookupPrefix.apply(this, arguments); } }.lookupPrefix, writable: true, enumerable: true, configurable: true });
+    Object.defineProperty(Node.prototype, "lookupNamespaceURI", { value: { lookupNamespaceURI(prefix) { return lookupNamespaceURI.apply(this, arguments); } }.lookupNamespaceURI, writable: true, enumerable: true, configurable: true });
+    Object.defineProperty(Node.prototype, "isDefaultNamespace", { value: { isDefaultNamespace(namespace) { return isDefaultNamespace.apply(this, arguments); } }.isDefaultNamespace, writable: true, enumerable: true, configurable: true });
+  }
   if (!isWorker) for (const m of ["setPointerCapture", "releasePointerCapture"]) {
     define(Element.prototype, m, function () {});
   }
@@ -2743,7 +3115,7 @@
     this.dispatchEvent(e);
     activate(this, e, false, true);
   });
-  if (!isWorker) define(Element.prototype, "getClientRects", function () { return [this.getBoundingClientRect()]; });
+  if (!isWorker) define(Element.prototype, "getClientRects", function () { return makeList(DOMRectList, [this.getBoundingClientRect()]); });
   // The scrolling element's client area is the root scroll frame's scroll port and its scroll size
   // the scroll range plus the port (Gecko's Element::GetClientAreaRect and GetScrollSize). With no
   // classic scrollbars, as in the Firefox it is compared with, the port is the viewport. Amazon's
@@ -2908,39 +3280,159 @@
     getter(Document.prototype, p, function () { return this.querySelectorAll(sel); });
   }
 
-  // NodeList and HTMLCollection. The lists stay new arrays on each read (not live, GAPS B11), given
-  // these prototypes so that `instanceof NodeList` and item() work; the prototypes inherit Array's,
-  // which Firefox's do not (a site that tests for `map` on a NodeList sees one).
-  const listClass = name => {
+  // NodeList, HTMLCollection and DOMRectList as Gecko's bindings make them: objects of their
+  // interface (not arrays: Array.isArray is false, and Array.prototype's methods are not inherited;
+  // BotGuard, B237, types element.childNodes and an array is not what Firefox gives), with the
+  // indexed properties, length and item on the prototype, NodeList's forEach, entries, keys and
+  // values, and @@iterator over the indices. Each read still makes a new list of the nodes then (not
+  // live, not [SameObject]: GAPS B11). The elements live in the object's own index properties; its
+  // length is kept aside.
+  const listLengths = new WeakMap();
+  const listLength = (list, member, name) => {
+    const n = listLengths.get(list);
+    if (n === undefined) {
+      // (an array with a list's prototype, as MutationRecord's addedNodes from the C++ layer)
+      if (Array.isArray(list)) return list.length;
+      throw new TypeError(`'${member}' called on an object that does not implement interface ${name}.`);
+    }
+    return n;
+  };
+  const listClass = (name, members = {}) => {
     const C = function () { throw new TypeError("Illegal constructor."); };
     Object.defineProperty(C, "name", { value: name });
-    C.prototype = Object.create(Array.prototype, {
-      constructor: { value: C, writable: true, configurable: true },
-      item: { value(i) { return this[i] ?? null; }, writable: true, configurable: true },
-      [Symbol.toStringTag]: { value: name, configurable: true },
-    });
+    const proto = C.prototype;
+    for (const [key, desc] of Object.entries(Object.getOwnPropertyDescriptors({
+      item(index) {
+        const n = listLength(this, "item", name);
+        if (arguments.length < 1) throw new TypeError(`${name}.item: At least 1 argument required, but only 0 passed`);
+        const i = Number(index) >>> 0;
+        return i < n ? this[i] : null;
+      },
+      get length() { return listLength(this, "length", name); },
+      ...members,
+    }))) Object.defineProperty(proto, key, { ...desc, enumerable: true });
+    Object.defineProperty(proto, Symbol.iterator, { value: Array.prototype.values, writable: true, configurable: true });
+    Object.defineProperty(proto, Symbol.toStringTag, { value: name, configurable: true });
     define(global, name, C);
     return C;
   };
-  const NodeList = listClass("NodeList"), HTMLCollection = listClass("HTMLCollection");
-  HTMLCollection.prototype.namedItem = function (n) { return this.find(el => el.id === n || el.getAttribute("name") === n) || null; };
-  const asList = (C, a) => (Array.isArray(a) ? Object.setPrototypeOf(a, C.prototype) : a);
+  const NodeList = listClass("NodeList", {
+    forEach(callback, thisArg) {
+      if (typeof callback !== "function") throw new TypeError("NodeList.forEach: Argument 1 is not callable.");
+      for (let i = 0; i < listLength(this, "forEach", "NodeList"); i++) callback.call(thisArg, this[i], i, this);
+    },
+  });
+  for (const m of ["entries", "keys", "values"]) Object.defineProperty(NodeList.prototype, m, { value: Array.prototype[m], writable: true, enumerable: true, configurable: true });
+  const HTMLCollection = listClass("HTMLCollection", {
+    // HTMLCollection::NamedItem: the first element whose id is the name, or an HTML element of the
+    // named tags whose name attribute is
+    namedItem(name) {
+      const n = listLength(this, "namedItem", "HTMLCollection");
+      name = String(name);
+      if (name === "") return null;
+      for (let i = 0; i < n; i++) { const el = this[i]; if (el.getAttribute("id") === name || el.getAttribute("name") === name) return el; }
+      return null;
+    },
+  });
+  const DOMRectList = listClass("DOMRectList");
+  const makeList = (C, items) => {
+    const list = Object.create(C.prototype);
+    for (let i = 0; i < items.length; i++) Object.defineProperty(list, i, { value: items[i], writable: false, enumerable: true, configurable: true });
+    listLengths.set(list, items.length);
+    return list;
+  };
+  // an array, or a list of another interface (getElementsByTagName is built on querySelectorAll), as
+  // a list of C
+  const asList = (C, a) => (Array.isArray(a) ? makeList(C, a) : listLengths.has(a) && Object.getPrototypeOf(a) !== C.prototype ? makeList(C, Array.from(a)) : a);
+  const StyleSheetList = listClass("StyleSheetList");
   const ownerOf = (proto, name) => { for (let o = proto; o; o = Object.getPrototypeOf(o)) if (Object.getOwnPropertyDescriptor(o, name)) return o; return null; };
   if (!isWorker) for (const [proto, name, C] of [[Node.prototype, "childNodes", NodeList], [Element.prototype, "children", HTMLCollection],
                                   [Document.prototype, "children", HTMLCollection], [DocumentFragment.prototype, "children", HTMLCollection],
                                   [Document.prototype, "forms", HTMLCollection], [Document.prototype, "images", HTMLCollection],
                                   [Document.prototype, "links", HTMLCollection], [Document.prototype, "scripts", HTMLCollection],
-                                  [Document.prototype, "embeds", HTMLCollection], [Document.prototype, "plugins", HTMLCollection]]) {
+                                  [Document.prototype, "embeds", HTMLCollection], [Document.prototype, "plugins", HTMLCollection],
+                                  [Document.prototype, "styleSheets", StyleSheetList]]) {
     const o = ownerOf(proto, name);
     const d = o && Object.getOwnPropertyDescriptor(o, name);
     if (d && d.get) Object.defineProperty(proto, name, { configurable: true, enumerable: true, get() { return asList(C, d.get.call(this)); } });
   }
   if (!isWorker) for (const proto of [Element.prototype, Document.prototype, DocumentFragment.prototype]) {
-    for (const [name, C] of [["querySelectorAll", NodeList], ["getElementsByTagName", HTMLCollection],
+    for (const [name, C] of [["querySelectorAll", NodeList], ["getElementsByTagName", HTMLCollection], ["getElementsByTagNameNS", HTMLCollection],
                              ["getElementsByClassName", HTMLCollection], ["getElementsByName", NodeList]]) {
       const o = ownerOf(proto, name);
       const f = o && o[name];
       if (typeof f === "function") define(proto, name, function (...args) { return asList(C, f.apply(this, args)); });
+    }
+  }
+
+  // document.anchors (the <a> elements with a name), HTMLFormElement.elements (Gecko's
+  // HTMLFormControlsCollection: the listed elements the form owns, in tree order, without image
+  // inputs) and the labelable elements' labels (nsGenericHTMLElement::Labels: the labels whose
+  // control is the element; null on a hidden input), snapshots as the other lists (B11)
+  if (!isWorker) {
+    getter(Document.prototype, "anchors", function () { return makeList(HTMLCollection, Array.from(Document.prototype.querySelectorAll.call(this, "a[name]"))); });
+    const HTMLFormControlsCollection = function () { throw new TypeError("Illegal constructor."); };
+    Object.defineProperty(HTMLFormControlsCollection, "name", { value: "HTMLFormControlsCollection" });
+    HTMLFormControlsCollection.prototype = Object.create(HTMLCollection.prototype, {
+      constructor: { value: HTMLFormControlsCollection, writable: true, configurable: true },
+      [Symbol.toStringTag]: { value: "HTMLFormControlsCollection", configurable: true },
+    });
+    define(global, "HTMLFormControlsCollection", HTMLFormControlsCollection);
+    // RadioNodeList: a NodeList whose value is its checked radio button's (HTMLFormControlsCollection::
+    // NamedGetter gives one when several controls have the name)
+    const RadioNodeList = function () { throw new TypeError("Illegal constructor."); };
+    Object.defineProperty(RadioNodeList, "name", { value: "RadioNodeList" });
+    RadioNodeList.prototype = Object.create(NodeList.prototype, {
+      constructor: { value: RadioNodeList, writable: true, configurable: true },
+      [Symbol.toStringTag]: { value: "RadioNodeList", configurable: true },
+    });
+    const isRadio = el => el.localName === "input" && (el.getAttribute("type") || "").toLowerCase() === "radio";
+    getter(RadioNodeList.prototype, "value", function () {
+      const n = listLength(this, "value", "RadioNodeList");
+      for (let i = 0; i < n; i++) if (isRadio(this[i]) && this[i].checked) return this[i].value;
+      return "";
+    }, function (v) {
+      const n = listLength(this, "value", "RadioNodeList");
+      v = String(v);
+      for (let i = 0; i < n; i++) if (isRadio(this[i]) && this[i].value === v) { this[i].checked = true; return; }
+    });
+    define(global, "RadioNodeList", RadioNodeList);
+    Object.defineProperty(HTMLFormControlsCollection.prototype, "namedItem", { value: { namedItem(name) {
+      const n = listLength(this, "namedItem", "HTMLFormControlsCollection");
+      name = String(name);
+      if (name === "") return null;
+      const found = [];
+      for (let i = 0; i < n; i++) { const el = this[i]; if (el.getAttribute("id") === name || el.getAttribute("name") === name) found.push(el); }
+      return found.length === 0 ? null : found.length === 1 ? found[0] : makeList(RadioNodeList, found);
+    } }.namedItem, writable: true, enumerable: true, configurable: true });
+    const LISTED = "button, fieldset, input, object, output, select, textarea";
+    getter(HTMLFormElement.prototype, "elements", function () {
+      const root = this.isConnected ? this.ownerDocument : (() => { let r = this; while (r.parentNode) r = r.parentNode; return r; })();
+      const controls = Array.from(root.querySelectorAll(LISTED)).filter(c =>
+        !(c.localName === "input" && (c.getAttribute("type") || "").toLowerCase() === "image") && formOwner(c) === this);
+      return makeList(HTMLFormControlsCollection, controls);
+    });
+    const LABELABLE = ["button", "input", "meter", "output", "progress", "select", "textarea"];
+    // the control a label labels (HTMLLabelElement::GetLabeledElement): its for's element when it
+    // is labelable, else its first labelable descendant
+    const labeledControl = label => {
+      const f = label.getAttribute("for");
+      if (f !== null) {
+        const root = label.getRootNode();
+        const el = root.getElementById ? root.getElementById(f) : null;
+        return el && LABELABLE.includes(el.localName) ? el : null;
+      }
+      return label.querySelector(LABELABLE.join(","));
+    };
+    for (const name of LABELABLE) {
+      const C = global["HTML" + { button: "Button", input: "Input", meter: "Meter", output: "Output", progress: "Progress", select: "Select", textarea: "TextArea" }[name] + "Element"];
+      if (!C || Object.prototype.hasOwnProperty.call(C.prototype, "labels")) continue;
+      getter(C.prototype, "labels", function () {
+        if (this.localName === "input" && (this.getAttribute("type") || "").toLowerCase() === "hidden") return null;
+        const root = this.getRootNode();
+        const labels = root.querySelectorAll ? Array.from(root.querySelectorAll("label")).filter(l => labeledControl(l) === this) : [];
+        return makeList(NodeList, labels);
+      });
     }
   }
 
@@ -3511,8 +4003,8 @@
   // each interface's parent in Gecko's WebIDL, when it is not Event (MouseEvent : UIEvent)
   const EVENT_PARENTS = { MouseEvent: "UIEvent", PointerEvent: "MouseEvent", WheelEvent: "MouseEvent", KeyboardEvent: "UIEvent",
     FocusEvent: "UIEvent", InputEvent: "UIEvent", TouchEvent: "UIEvent" };
-  for (const [name, fields] of [["UIEvent", ["view", "detail"]], ["MouseEvent", ["clientX", "clientY", "screenX", "screenY", "button", "buttons", "ctrlKey", "shiftKey", "altKey", "metaKey", "relatedTarget"]],
-    ["PointerEvent", ["pointerId", "pointerType"]], ["KeyboardEvent", ["key", "code", "keyCode", "ctrlKey", "shiftKey", "altKey", "metaKey", "repeat"]], ["FocusEvent", ["relatedTarget"]],
+  for (const [name, fields] of [["UIEvent", ["view", "detail"]], ["MouseEvent", ["clientX", "clientY", "screenX", "screenY", "button", "buttons", "ctrlKey", "shiftKey", "altKey", "metaKey", "relatedTarget", "movementX", "movementY"]],
+    ["PointerEvent", ["pointerId", "pointerType"]], ["KeyboardEvent", ["key", "code", "keyCode", "charCode", "which", "ctrlKey", "shiftKey", "altKey", "metaKey", "repeat"]], ["FocusEvent", ["relatedTarget"]],
     ["MessageEvent", ["data", "origin", "lastEventId", "source", "ports"]], ["CloseEvent", ["wasClean", "code", "reason"]], ["ErrorEvent", ["message", "filename", "lineno", "colno", "error"]], ["PopStateEvent", ["state"]],
     ["StorageEvent", ["key", "oldValue", "newValue", "url", "storageArea"]], ["ProgressEvent", ["loaded", "total", "lengthComputable"]], ["PageTransitionEvent", ["persisted"]],
     ["HashChangeEvent", ["oldURL", "newURL"]], ["AnimationEvent", ["animationName"]], ["TransitionEvent", ["propertyName"]], ["WheelEvent", ["deltaX", "deltaY"]],
@@ -3520,7 +4012,15 @@
     if (name === "TouchEvent" && !touchEnabled) continue;
     const own = EVENT_INIT_DEFAULTS_OF[name] || {};
     const C = class extends (global[EVENT_PARENTS[name]] || Event) {
-      constructor(type, init = {}) { super(type, init); for (const f of fields) this[f] = init[f] === undefined ? (f in own ? own[f] : f in EVENT_INIT_DEFAULTS ? EVENT_INIT_DEFAULTS[f] : f.endsWith("Key") || f === "repeat" ? false : f === "ports" ? [] : 0) : init[f]; }
+      // (each field an own data property, defined: a field may share its name with an inherited
+      // getter, as KeyboardEvent's which with UIEvent's)
+      constructor(type, init = {}) {
+        super(type, init);
+        for (const f of fields) {
+          const value = init[f] === undefined ? (f in own ? own[f] : f in EVENT_INIT_DEFAULTS ? EVENT_INIT_DEFAULTS[f] : f.endsWith("Key") || f === "repeat" ? false : f === "ports" ? [] : 0) : init[f];
+          Object.defineProperty(this, f, { value, writable: true, enumerable: true, configurable: true });
+        }
+      }
     };
     Object.defineProperty(C, "name", { value: name });
     Object.defineProperty(C.prototype, Symbol.toStringTag, { value: name, configurable: true });
@@ -3545,6 +4045,66 @@
       Object.assign(this, { screenX: int32(screenX), screenY: int32(screenY), clientX: int32(clientX), clientY: int32(clientY),
         ctrlKey: !!ctrlKey, altKey: !!altKey, shiftKey: !!shiftKey, metaKey: !!metaKey, button: (Number(button) << 16) >> 16, relatedTarget });
     });
+  }
+
+  // The rest of UIEvent.webidl, MouseEvent.webidl and KeyboardEvent.webidl as Gecko has them (B237:
+  // YouTube's BotGuard types members of a createEvent("MouseEvents") event, pageY among them):
+  // UIEvent: which (0; MouseEvent::Which is button + 1, KeyboardEvent::Which the charCode of a
+  // keypress, else the keyCode), layerX/layerY (mLayerPoint, 0 for an event without a pres context:
+  // a script's; for a trusted one the page point, Blink's answer without a positioned layer),
+  // rangeParent/rangeOffset (no frame: null, 0), SCROLL_PAGE_UP/DOWN. MouseEvent: pageX/pageY
+  // (Event::GetPageCoords: the client point plus the root scroll position), x/y (clientX/clientY),
+  // offsetX/offsetY (Event::GetOffsetCoords: from the target's padding box when it has a box, else
+  // the page point), mozPressure (0), mozInputSource (MOZ_SOURCE_UNKNOWN for a script's event),
+  // getModifierState over the four modifier flags, initNSMouseEvent, the MOZ_SOURCE_ constants.
+  // KeyboardEvent's charCode and which are its init's (Gecko's script-initialized values, 0 by
+  // default). A trusted input event gets the tab's values of these as its own (fireInput).
+  {
+    const ui = global.UIEvent, mouse = global.MouseEvent;
+    const accessors = (C, members) => {
+      for (const [key, desc] of Object.entries(Object.getOwnPropertyDescriptors(members))) Object.defineProperty(C.prototype, key, { ...desc, enumerable: true });
+    };
+    const constants = (C, table) => {
+      for (const [name, value] of Object.entries(table)) for (const o of [C, C.prototype]) Object.defineProperty(o, name, { value, writable: false, enumerable: true, configurable: false });
+    };
+    const viewOf = e => (e.view && e.view.scrollX !== undefined ? e.view : global);
+    const page = (e, axis) => (axis === "x" ? e.clientX + viewOf(e).scrollX : e.clientY + viewOf(e).scrollY);
+    accessors(ui, {
+      get which() { return 0; },
+      get layerX() { return this.isTrusted ? page(this, "x") : 0; },
+      get layerY() { return this.isTrusted ? page(this, "y") : 0; },
+      get rangeParent() { return null; },
+      get rangeOffset() { return 0; },
+    });
+    constants(ui, { SCROLL_PAGE_UP: -32768, SCROLL_PAGE_DOWN: 32768 });
+    const MODIFIERS = { Alt: "altKey", Control: "ctrlKey", Shift: "shiftKey", Meta: "metaKey" };
+    const offset = (e, axis) => {
+      const t = e.target;
+      if (!t || t.nodeType !== 1 || !t.isConnected) return page(e, axis);
+      const r = t.getBoundingClientRect(), cs = global.getComputedStyle(t);
+      return axis === "x" ? e.clientX - r.left - (parseFloat(cs.borderLeftWidth) || 0) : e.clientY - r.top - (parseFloat(cs.borderTopWidth) || 0);
+    };
+    accessors(mouse, {
+      get which() { return this.button + 1; },
+      get pageX() { return page(this, "x"); },
+      get pageY() { return page(this, "y"); },
+      get x() { return this.clientX; },
+      get y() { return this.clientY; },
+      get offsetX() { return offset(this, "x"); },
+      get offsetY() { return offset(this, "y"); },
+      get mozPressure() { return 0; },
+      get mozInputSource() { return 0; },
+      getModifierState(key) {
+        if (arguments.length < 1) throw new TypeError("MouseEvent.getModifierState: At least 1 argument required, but only 0 passed");
+        const f = MODIFIERS[String(key)];
+        return f ? !!this[f] : false;
+      },
+      initNSMouseEvent(type, bubbles, cancelable, view, detail, screenX, screenY, clientX, clientY, ctrlKey, altKey, shiftKey, metaKey, button, relatedTarget) {
+        if (arguments.length < 1) throw new TypeError("MouseEvent.initNSMouseEvent: At least 1 argument required, but only 0 passed");
+        mouse.prototype.initMouseEvent.apply(this, Array.prototype.slice.call(arguments, 0, 15));
+      },
+    });
+    constants(mouse, { MOZ_SOURCE_UNKNOWN: 0, MOZ_SOURCE_MOUSE: 1, MOZ_SOURCE_PEN: 2, MOZ_SOURCE_ERASER: 3, MOZ_SOURCE_CURSOR: 4, MOZ_SOURCE_TOUCH: 5, MOZ_SOURCE_KEYBOARD: 6 });
   }
 
   // window.postMessage and MessageChannel: delivered on a 0 ms timer (React's scheduler uses them)
@@ -4202,6 +4762,7 @@
       return select;
     };
     const P = HTMLOptionsCollection.prototype;
+    getter(P, "length", function () { return ownerSelect(this).length; }, function (v) { ownerSelect(this).length = v; });
     getter(P, "selectedIndex", function () { return ownerSelect(this).selectedIndex; }, function (v) { ownerSelect(this).selectedIndex = v; });
     define(P, "add", function (element, before = null) { return ownerSelect(this).add(element, before); });
     define(P, "remove", function (index) { ownerSelect(this).remove(index); });
@@ -4209,7 +4770,7 @@
     const S = HTMLSelectElement.prototype;
     const removeNode = Element.prototype.remove;
     getter(S, "options", function () {
-      const list = Object.setPrototypeOf(selectOptions(this), HTMLOptionsCollection.prototype);
+      const list = makeList(HTMLOptionsCollection, selectOptions(this));
       optionsOwners.set(list, this);
       return list;
     });
@@ -5869,7 +6430,9 @@
     navigation.pending = null;
     if (!nav) return;
     // (no "Leave page?" prompt: a canceled beforeunload stops the navigation, and the viewer says so)
-    const before = Object.assign(new Event("beforeunload", { cancelable: true }), { isTrusted: true, returnValue: "" });
+    // (BeforeUnloadEvent's own DOMString returnValue shadows Event's boolean one)
+    const before = Object.defineProperty(Object.assign(new Event("beforeunload", { cancelable: true }), { isTrusted: true }), "returnValue",
+      { value: "", writable: true, enumerable: true, configurable: true });
     global.dispatchEvent(before);
     if (before.defaultPrevented || (typeof before.returnValue === "string" && before.returnValue !== "")) {
       return refuseNavigation(nav.url, "beforeunload canceled");
@@ -10103,7 +10666,9 @@
     const extra = { isTrusted: true };
     if ("related" in ev) extra.relatedTarget = node(ev.related);
     if ("submitter" in ev) extra.submitter = node(ev.submitter);
-    Object.assign(e, ev.fields, extra);
+    // the tab's values (Firefox's own: pageX, which, charCode, ...) as the event's own, over the
+    // prototype's computed ones, which have no setters
+    for (const [k, v] of Object.entries({ ...ev.fields, ...extra })) Object.defineProperty(e, k, { value: v, writable: true, enumerable: true, configurable: true });
     navigation.input++;
     try { fireInputDefault(target, e, ev); } finally { navigation.input--; }
     editCanceled(ev, e);

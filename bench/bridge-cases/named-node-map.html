@@ -1,0 +1,51 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>named-node-map</title>
+<!-- Element.attributes as a NamedNodeMap (B237, task 35b90): YouTube's BotGuard types element.attributes
+     (an array is not what Firefox gives). Logged: its interface, [SameObject] and liveness, indexed and
+     named access with the visibility rules (prototype names win, capital names on HTML elements are not
+     supported names), own keys and descriptors, iteration, the methods and their errors. -->
+<div id="d" class="c" data-x="1" title="t"></div>
+<svg id="s" viewBox="0 0 1 1"></svg>
+<script>
+window.__log = [];
+const log = s => window.__log.push(s);
+const call = (label, f) => { try { const v = f(); log(`${label}: ${v && typeof v === "object" ? Object.prototype.toString.call(v) + (v.name !== undefined ? " " + v.name : "") : String(v)}`); } catch (e) { log(`${label}: threw ${e.name}`); } };
+const d = document.getElementById("d"), s = document.getElementById("s");
+const m = d.attributes;
+log(`type: ${typeof m} ${Object.prototype.toString.call(m)} isArray ${Array.isArray(m)} instanceof ${m instanceof NamedNodeMap} same ${d.attributes === m}`);
+log(`proto: ${Object.getOwnPropertyNames(NamedNodeMap.prototype).sort().join(",")}`);
+log(`length ${m.length} [0] ${m[0].name} [3] ${m[3].name} [4] ${m[4]} item(1) ${m.item(1).name} item(9) ${m.item(9)}`);
+log(`named: ${m.id && m.id.value} ${m["data-x"] && m["data-x"].value} ${"title" in m} ${"nope" in m} ${"item" in m} ${typeof m.item}`);
+d.setAttribute("item", "shadow");
+log(`prototype wins: ${typeof m.item} getNamedItem ${m.getNamedItem("item").value}`);
+d.setAttribute("aria-label", "x");
+log(`live: length ${m.length} last ${m[m.length - 1].name}`);
+log(`keys: ${Object.keys(m).join(",")}`);
+log(`ownKeys: ${Reflect.ownKeys(m).join(",")}`);
+const dd = Object.getOwnPropertyDescriptor(m, "0"), dn = Object.getOwnPropertyDescriptor(m, "id");
+log(`descs: ${dd.writable} ${dd.enumerable} ${dd.configurable} / ${dn && dn.writable} ${dn && dn.enumerable} ${dn && dn.configurable}`);
+log(`iterate: ${[...m].map(a => a.name).join(",")} for-in ${(() => { const k = []; for (const x in m) k.push(x); return k.filter(x => !(x in NamedNodeMap.prototype)).join(","); })()}`);
+log(`same Attr: ${m.getNamedItem("id") === d.getAttributeNode("id")} ${m[0] === m.item(0)}`);
+m[0] = 5; m.foo = 1;
+log(`assign: ${m[0] && m[0].name} foo ${m.foo}`);
+log(`delete: ${delete m.id} ${delete m[0]} ${delete m[50]}`);
+// SVG keeps case; HTML lowercases on lookup
+const sm = s.attributes;
+log(`svg: ${sm.viewBox && sm.viewBox.value} ${sm.viewbox} ${sm.getNamedItem("viewBox") && sm.getNamedItem("viewBox").value} ${sm.getNamedItem("VIEWBOX")}`);
+log(`html lookup: ${m.getNamedItem("ID") && m.getNamedItem("ID").name} ${m.ID}`);
+// methods
+call("removeNamedItem", () => m.removeNamedItem("title"));
+call("removeNamedItem missing", () => m.removeNamedItem("title"));
+log(`after remove: ${d.hasAttribute("title")} ${m.length}`);
+const a = document.createAttribute("lang"); a.value = "en";
+call("setNamedItem", () => m.setNamedItem(a));
+log(`after set: ${d.getAttribute("lang")} ${m.lang === a}`);
+call("getNamedItemNS", () => m.getNamedItemNS(null, "class"));
+call("removeNamedItemNS", () => m.removeNamedItemNS(null, "class"));
+call("item no argument", () => m.item());
+call("getNamedItem no argument", () => m.getNamedItem());
+call("brand", () => NamedNodeMap.prototype.item.call({}, 0));
+call("constructor", () => new NamedNodeMap());
+log("done");
+</script>

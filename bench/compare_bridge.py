@@ -141,6 +141,16 @@ from a local server, and the two logs it writes to `window.__log` are diffed. Th
                 set, the types with no text selection, the select and selectionchange events
   tag-names     getElementsByTagName by qualified name (GAPS B233, task 90edc): names that are not CSS type
                 selectors ('yt:player', YouTube's iframe API) never throw, HTML names lowercased, others exact
+  node-namespaces  Node.lookupNamespaceURI, lookupPrefix and isDefaultNamespace, Node's constants on its
+                prototype and Node.baseURI (B237, task 35b90: BotGuard keys on typeof img.lookupNamespaceURI)
+  named-node-map  Element.attributes as a live NamedNodeMap (B237, task 35b90: BotGuard types it; it was a new
+                Array): indexed and named access, visibility, own keys, iteration, methods and errors
+  event-members  Event, UIEvent, MouseEvent and KeyboardEvent members beyond the basics (B237, task 35b90:
+                BotGuard types createEvent's MouseEvent.pageY): legacy flags, constants, page/offset/layer points
+  element-members  HTMLElement and Element members (B237, task 35b90: BotGuard samples an element's members): type
+                and value of each on six elements, the reflections' parsing and setters, ARIA, popover and fullscreen
+  node-lists    NodeList, HTMLCollection and the other lists as interface objects, not arrays (B237, task 35b90:
+                BotGuard types childNodes): members, indexed access, iteration, form.elements, labels, anchors
 
 usage (from a Firefox source tree):
   FIREFOX_BIN=.../firefox xvfb-run -a ./mach python /path/to/bench/compare_bridge.py [CASE ...]

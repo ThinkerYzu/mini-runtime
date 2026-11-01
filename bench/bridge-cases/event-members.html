@@ -1,0 +1,43 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>event-members</title>
+<!-- Event, UIEvent, MouseEvent and KeyboardEvent members Gecko has beyond the basics (B237, task 35b90):
+     YouTube's BotGuard types members of a createEvent("MouseEvents") event, pageY among them. Logged: the
+     types and values on created, constructed and dispatched events (srcElement, returnValue, cancelBubble,
+     originalTarget, the constants, which, layerX, rangeParent, pageX/Y, x/y, offsetX/Y, movementX/Y,
+     mozPressure, mozInputSource, getModifierState, charCode). -->
+<style>body { margin: 0 } #box { position: absolute; left: 30px; top: 40px; width: 100px; height: 50px; border: 5px solid; }</style>
+<div id="box"></div>
+<script>
+window.__log = [];
+const log = s => window.__log.push(s);
+// (objects by identity: the runtime's elements are [object EventTarget] to Object.prototype.toString, B141)
+const show = v => v === null ? "null" : v === document.getElementById("box") ? "box" : typeof v === "object" ? "object" : typeof v + ":" + String(v);
+const names = ["srcElement", "returnValue", "cancelBubble", "originalTarget", "explicitOriginalTarget", "NONE", "AT_TARGET", "ALT_MASK", "META_MASK",
+  "which", "layerX", "layerY", "rangeParent", "rangeOffset", "SCROLL_PAGE_DOWN", "pageX", "pageY", "x", "y", "offsetX", "offsetY", "movementX", "movementY",
+  "mozPressure", "mozInputSource", "MOZ_SOURCE_TOUCH", "charCode", "keyCode"];
+const dump = (label, e) => log(`${label}: ${names.map(n => n + "=" + (n in e ? show(e[n]) : "absent")).join(" ")}`);
+dump("created", document.createEvent("MouseEvents"));
+const box = document.getElementById("box");
+const m = new MouseEvent("click", { clientX: 50, clientY: 70, button: 1, ctrlKey: true, movementX: 3, bubbles: true, cancelable: true });
+dump("constructed", m);
+box.addEventListener("click", e => { dump("listener", e); e.returnValue = false; e.cancelBubble = true; log(`set: ${e.defaultPrevented} ${e.cancelBubble} ${e.returnValue}`); });
+document.body.addEventListener("click", () => log("bubbled"));
+box.dispatchEvent(m);
+log(`after: ${show(m.srcElement)} ${m.defaultPrevented} ${m.returnValue}`);
+log(`modifiers: ${m.getModifierState("Control")} ${m.getModifierState("Alt")} ${m.getModifierState("CapsLock")} ${m.getModifierState("ctrl")}`);
+let threw = "no"; try { m.getModifierState(); } catch (e) { threw = e.name; }
+log(`modifier no argument: ${threw}`);
+const c = document.createEvent("MouseEvents");
+c.initNSMouseEvent("mousedown", true, true, window, 0, 1, 2, 3, 4, false, false, true, false, 2, null, 0.5, 2);
+log(`initNSMouseEvent: ${c.type} ${c.clientX} ${c.shiftKey} ${c.button} ${c.which}`);
+dump("ui", new UIEvent("x", { detail: 2 }));
+dump("keypress", new KeyboardEvent("keypress", { key: "a", keyCode: 0 }));
+dump("keydown", new KeyboardEvent("keydown", { key: "a", keyCode: 65 }));
+const plain = new Event("x", { cancelable: true });
+plain.returnValue = false;
+log(`plain: ${plain.defaultPrevented} ${plain.returnValue} ${Event.BUBBLING_PHASE} ${Object.getOwnPropertyDescriptor(Event.prototype, "CONTROL_MASK").value}`);
+const noncancel = new Event("x"); noncancel.returnValue = false;
+log(`noncancelable: ${noncancel.defaultPrevented} ${noncancel.returnValue}`);
+log("done");
+</script>

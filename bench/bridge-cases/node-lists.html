@@ -1,0 +1,40 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>node-lists</title>
+<!-- NodeList, HTMLCollection, DOMRectList and the other lists as interface objects, not arrays (B237, task
+     35b90: BotGuard types element.childNodes). Logged: Array.isArray, the interface, the members on each
+     prototype, Array methods absent, indexed properties and their descriptors, item, namedItem, forEach,
+     iteration, own keys; form.elements, labels and document.anchors. Liveness and [SameObject] are not
+     built (GAPS B11): each list is read once here. -->
+<div id="d"><p id="p1" class="c">a</p><p id="p2" name="nm" class="c">b</p>text<!--c--></div>
+<form id="f"><input id="i1" name="q"><input type="image" id="img"><label for="i1">L1</label><label>L2 <input id="i2"></label><select id="s"><option>o</option></select><fieldset id="fs"></fieldset></form>
+<input form="f" id="outside"><a name="anc">x</a><a href="#y">y</a>
+<script>
+window.__log = [];
+const log = s => window.__log.push(s);
+const d = document.getElementById("d");
+const lists = { childNodes: d.childNodes, children: d.children, qsa: d.querySelectorAll("p"), byTag: d.getElementsByTagName("p"), byClass: d.getElementsByClassName("c"),
+  byTagNS: d.getElementsByTagNameNS("http://www.w3.org/1999/xhtml", "p"), byName: document.getElementsByName("nm"), images: document.images, links: document.links,
+  forms: document.forms, anchors: document.anchors, elements: document.getElementById("f").elements, options: document.getElementById("s").options,
+  labels: document.getElementById("i1").labels, labels2: document.getElementById("i2").labels, rects: d.getClientRects(), styleSheets: document.styleSheets };
+for (const [k, l] of Object.entries(lists)) {
+  log(`${k}: isArray ${Array.isArray(l)} ${Object.prototype.toString.call(l)} length ${l.length} map ${typeof l.map} forEach ${typeof l.forEach} iter ${typeof l[Symbol.iterator]} keys ${Object.keys(l).join(",")}`);
+}
+for (const C of [NodeList, HTMLCollection, DOMRectList, HTMLFormControlsCollection, HTMLOptionsCollection, StyleSheetList]) {
+  log(`${C.name} proto: ${Object.getOwnPropertyNames(C.prototype).sort().join(",")} parent ${Object.getPrototypeOf(C.prototype).constructor.name}`);
+}
+const q = lists.qsa;
+const desc = Object.getOwnPropertyDescriptor(q, "0");
+log(`desc: ${desc.writable} ${desc.enumerable} ${desc.configurable} ${q[0].id} ${q[5]} ${q.item(1).id} ${q.item(9)}`);
+const seen = []; q.forEach((n, i, list) => seen.push(`${i}:${n.id}:${list === q}`));
+log(`forEach: ${seen.join(" ")}`);
+log(`iterate: ${[...q].map(n => n.id).join(",")} entries ${[...q.entries()].map(e => e[0] + e[1].id).join(",")} keys ${[...q.keys()].join(",")}`);
+log(`namedItem: ${lists.byTag.namedItem("p2").id} ${lists.byTag.namedItem("nm").id} ${lists.byTag.namedItem("x")} ${lists.children.namedItem("")}`);
+log(`elements: ${[...lists.elements].map(e => e.id).join(",")}`);
+log(`labels: ${[...lists.labels].map(l => l.textContent).join(",")} / ${[...lists.labels2].map(l => l.textContent.trim()).join(",")}`);
+let threw = "no"; try { NodeList.prototype.item.call({}, 0); } catch (e) { threw = e.name; }
+log(`brand: ${threw}`);
+threw = "no"; try { new NodeList(); } catch (e) { threw = e.name; }
+log(`constructor: ${threw}`);
+log("done");
+</script>

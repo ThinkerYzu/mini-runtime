@@ -113,6 +113,23 @@
       this.detail = detail;
     }
   }
+  // Event.webidl's legacy and Gecko members (B237: YouTube's BotGuard types members of the events it
+  // makes): srcElement (the target), returnValue (not canceled; setting false cancels, Event::
+  // SetReturnValue), cancelBubble (the stop flag; setting true stops, Event::SetCancelBubble),
+  // originalTarget and explicitOriginalTarget (the target before retargeting: the path's first node
+  // while it has one), the phase constants and the legacy modifier masks, on Event and its prototype
+  for (const [key, desc] of Object.entries(Object.getOwnPropertyDescriptors({
+    get srcElement() { return this.target; },
+    get returnValue() { return !this.defaultPrevented; },
+    set returnValue(v) { if (!v) this.preventDefault(); },
+    get cancelBubble() { return this._stop; },
+    set cancelBubble(v) { if (v) this.stopPropagation(); },
+    get originalTarget() { return this._path.length ? this._path[0] : this.target; },
+    get explicitOriginalTarget() { return this._path.length ? this._path[0] : this.target; },
+  }))) Object.defineProperty(Event.prototype, key, { ...desc, enumerable: true });
+  for (const [name, value] of Object.entries({ NONE: 0, CAPTURING_PHASE: 1, AT_TARGET: 2, BUBBLING_PHASE: 3, ALT_MASK: 1, CONTROL_MASK: 2, SHIFT_MASK: 4, META_MASK: 8 })) {
+    for (const o of [Event, Event.prototype]) Object.defineProperty(o, name, { value, writable: false, enumerable: true, configurable: false });
+  }
   // a WebIDL interface's prototype names it for Object.prototype.toString ("[object CustomEvent]")
   for (const C of [Event, CustomEvent]) Object.defineProperty(C.prototype, Symbol.toStringTag, { value: C.name, configurable: true });
   define(global, "Event", Event);

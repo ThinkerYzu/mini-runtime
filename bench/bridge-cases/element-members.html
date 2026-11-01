@@ -1,0 +1,61 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>element-members</title>
+<!-- HTMLElement and Element members (B237, task 35b90): YouTube's BotGuard samples members of an element
+     it makes (lookupNamespaceURI, attributes, tabIndex, ...) and folds their typeof into its key. Logged:
+     for each member, its type and value on an img, a div, a link with an href, an input, a button and a
+     span, where it is defined, and a few settings (tabindex, draggable, translate and spellcheck
+     inherited, the enumerated ones, popover, the ARIA strings, the popover and fullscreen methods). CSS
+     Typed OM (attributeStyleMap, computedStyleMap) is not built (B144) and left out; objects are logged
+     by interface name only where the runtime has its tag (B141). -->
+<div id="host" translate="no" spellcheck="true"><span id="inner"></span></div>
+<details><summary id="sum">s</summary></details>
+<script>
+window.__log = [];
+const log = s => window.__log.push(s);
+const N = ["x", "y", "attachInternals", "showPopover", "hidePopover", "togglePopover", "translate", "accessKey", "accessKeyLabel", "draggable", "popover", "spellcheck", "inputMode", "enterKeyHint", "autocapitalize", "autocorrect", "tabIndex", "mozMatchesSelector", "hasPointerCapture", "setCapture", "releaseCapture", "checkVisibility", "requestFullscreen", "mozRequestFullScreen", "requestPointerLock", "setHTML", "setHTMLUnsafe", "getHTML", "ariaNotify", "moveBefore", "prefix", "part", "scrollTopMax", "scrollLeftMax", "currentCSSZoom", "customElementRegistry", "onfullscreenchange", "onfullscreenerror", "ariaActiveDescendantElement", "ariaAtomic", "ariaAutoComplete", "ariaBrailleLabel", "ariaBrailleRoleDescription", "ariaBusy", "ariaChecked", "ariaColCount", "ariaColIndex", "ariaColIndexText", "ariaColSpan", "ariaControlsElements", "ariaCurrent", "ariaDescribedByElements", "ariaDescription", "ariaDetailsElements", "ariaDisabled", "ariaErrorMessageElements", "ariaExpanded", "ariaFlowToElements", "ariaHasPopup", "ariaHidden", "ariaInvalid", "ariaKeyShortcuts", "ariaLabel", "ariaLabelledByElements", "ariaLevel", "ariaLive", "ariaModal", "ariaMultiLine", "ariaMultiSelectable", "ariaOrientation", "ariaOwnsElements", "ariaPlaceholder", "ariaPosInSet", "ariaPressed", "ariaReadOnly", "ariaRelevant", "ariaRequired", "ariaRoleDescription", "ariaRowCount", "ariaRowIndex", "ariaRowIndexText", "ariaRowSpan", "ariaSelected", "ariaSetSize", "ariaSort", "ariaValueMax", "ariaValueMin", "ariaValueNow", "ariaValueText", "role", "slot", "shadowRoot", "assignedSlot", "onbeforematch", "oncommand", "onbeforetoggle", "ontoggle", "inert", "hidden", "dir", "lang", "title", "nonce", "autofocus", "contentEditable", "isContentEditable"];
+const els = { img: document.createElement("img"), div: document.createElement("div"), a: Object.assign(document.createElement("a"), { href: "#x" }),
+  input: document.createElement("input"), button: document.createElement("button"), span: document.createElement("span") };
+const show = v => v === null ? "null" : typeof v === "object" ? "object" : typeof v === "function" ? "fn" + v.length : typeof v + ":" + String(v);
+const owner = n => { for (let p = Object.getPrototypeOf(els.img); p; p = Object.getPrototypeOf(p)) if (Object.prototype.hasOwnProperty.call(p, n)) { const d = Object.getOwnPropertyDescriptor(p, n); return p.constructor.name + (d.get ? (d.set ? " rw" : " ro") : ""); } return "?"; };
+for (const n of N) log(`${n} ${owner(n)}: ${Object.values(els).map(el => !(n in el) ? "absent" : (() => { try { return show(el[n]); } catch (e) { return "throws " + e.name; } })()).join(" | ")}`);
+const inner = document.getElementById("inner");
+log(`inherited: translate ${inner.translate} spellcheck ${inner.spellcheck} sum tabIndex ${document.getElementById("sum").tabIndex}`);
+const d = document.createElement("div");
+for (const [prop, values] of [["tabIndex", ["3", " 7x", "abc", "99999999999"]], ["inputMode", ["NUMERIC", "bogus"]], ["autocapitalize", ["off", "on", "WORDS", "x"]],
+  ["enterKeyHint", ["Go", "z"]], ["popover", ["", "manual", "HINT", "nope"]], ["draggable", ["TRUE", "false"]], ["autocorrect", ["off", "on"]]]) {
+  const attr = prop.toLowerCase(); const got = [];
+  for (const v of values) { d.setAttribute(attr, v); got.push(JSON.stringify(d[prop])); }
+  d.removeAttribute(attr);
+  log(`${prop}: ${got.join(" ")} absent ${JSON.stringify(d[prop])}`);
+}
+d.tabIndex = 5; d.draggable = true; d.translate = false; d.spellcheck = true; d.ariaLabel = "L"; d.role = "button";
+log(`set: ${d.getAttribute("tabindex")} ${d.getAttribute("draggable")} ${d.getAttribute("translate")} ${d.getAttribute("spellcheck")} ${d.getAttribute("aria-label")} ${d.getAttribute("role")}`);
+d.ariaLabel = null; d.role = null;
+log(`unset: ${d.hasAttribute("aria-label")} ${d.hasAttribute("role")} ${d.ariaLabel} ${d.role}`);
+log(`accessKeyLabel: ${JSON.stringify(Object.assign(document.createElement("b"), { accessKey: "k" }).accessKeyLabel)}`);
+const call = (label, f) => { try { const v = f(); log(`${label}: ${show(v)}`); } catch (e) { log(`${label}: threw ${e.name}`); } };
+call("showPopover not a popover", () => d.showPopover());
+d.popover = "auto";
+call("togglePopover", () => d.togglePopover());
+call("togglePopover again", () => d.togglePopover());
+call("attachInternals", () => d.attachInternals());
+call("hasPointerCapture", () => d.hasPointerCapture(1));
+call("checkVisibility detached", () => d.checkVisibility());
+call("checkVisibility connected", () => document.getElementById("host").checkVisibility());
+call("mozMatchesSelector", () => d.mozMatchesSelector("div"));
+d.setHTMLUnsafe("<b>x</b><i>y</i>");
+log(`setHTMLUnsafe: ${d.getHTML()}`);
+d.setHTML("<b onclick=\"x()\">z</b><script>1<\/script><a href=\"javascript:x\">l</a>");
+log(`setHTML: ${d.innerHTML}`);
+d.part = "p1 p2";
+log(`part: ${d.part.length} ${d.part[1]} ${d.getAttribute("part")}`);
+const p = document.createElement("div"); p.append(document.createElement("i"), document.createElement("u"));
+p.moveBefore(p.lastChild, p.firstChild);
+log(`moveBefore: ${[...p.children].map(c => c.localName).join(",")}`);
+// (createElementNS with a prefixed name is left out: the runtime drops the prefix, B18)
+log(`prefix: ${document.createElementNS("http://www.w3.org/2000/svg", "rect").prefix} ${d.prefix}`);
+let full = "pending";
+els.div.requestFullscreen().then(() => { full = "resolved"; }, e => { full = "rejected " + e.name; });
+setTimeout(() => { log(`requestFullscreen: ${full}`); log("done"); }, 50);
+</script>
