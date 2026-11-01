@@ -103,6 +103,9 @@ from a local server, and the two logs it writes to `window.__log` are diffed. Th
                 framebuffers, textures from arrays, ImageData, a WebGL canvas and images (a cross-origin
                 one tainted), WebGL 2's vertex arrays, instancing, uniform blocks, transform feedback,
                 integer targets, samplers, queries and syncs
+  canvas2d      the 2d context's API without pixels (GAPS B242: drawn by the HTTP viewer): interfaces,
+                attribute defaults and ignored values, save/restore, the transform, the line dash,
+                ImageData, Path2D, gradients, patterns, drawImage's and the other argument errors
   dom-parser-xml  DOMParser's XML types (GAPS B27): a DASH manifest as Facebook's video player reads
                 it, entities, CDATA, SVG's namespace, the error document of XML that is not well-formed
   is-equal-node  Node.isEqualNode (GAPS B112): attributes in another order, values, children,

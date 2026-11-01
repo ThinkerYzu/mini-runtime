@@ -1,0 +1,48 @@
+<!doctype html><meta charset="utf-8"><title>2d canvas in the viewer</title>
+<style>canvas { image-rendering: pixelated; }</style>
+<canvas id="map" width="64" height="64"></canvas>
+<button id="mark">Mark</button><pre id="state">0</pre>
+<script>
+// B242: the page draws a 2d canvas the way Google Maps does (an offscreen tile canvas and a blob:
+// image composited into the shown canvas, cleared each frame); the viewer must show its pixels,
+// live and when a new viewer attaches.
+const map = document.getElementById('map'), ctx = map.getContext('2d');
+const tile = document.createElement('canvas'); tile.width = 32; tile.height = 32;
+const t = tile.getContext('2d');
+t.fillStyle = '#00ff00'; t.fillRect(0, 0, 32, 32);
+t.strokeStyle = 'rgb(0, 0, 0)'; t.lineWidth = 2; t.beginPath(); t.moveTo(0, 31); t.lineTo(31, 31); t.stroke();
+const bytes = Uint8Array.from(atob('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4/5/hPwAH/QL+ppTFtAAAAABJRU5ErkJggg=='), c => c.charCodeAt(0));
+const img = new Image();
+let background = '#ff0000', marks = 0;
+function frame() {
+  // a reset point: the whole canvas cleared, no clip
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.clearRect(0, 0, map.width, map.height);
+  ctx.fillStyle = background; ctx.fillRect(0, 0, 64, 64);
+  ctx.drawImage(tile, 32, 0);
+  if (img.complete && img.naturalWidth) ctx.drawImage(img, 0, 32, 32, 32);
+  // a clip in a saved state, a path and a transform
+  ctx.save();
+  ctx.beginPath(); ctx.rect(48, 48, 16, 16); ctx.clip();
+  const g = ctx.createLinearGradient(0, 0, 64, 0); g.addColorStop(0, '#ff00ff'); g.addColorStop(1, '#ff00ff');
+  ctx.fillStyle = g; ctx.fillRect(0, 0, 64, 64);
+  ctx.restore();
+  ctx.translate(32, 32);
+  ctx.fillStyle = '#ffffff'; ctx.fill(new Path2D('M 4 4 h 8 v 8 h -8 Z'));
+  console.log('C2D_FRAME ' + background);
+}
+img.onload = () => { frame(); console.log('C2D_READY'); };
+img.src = URL.createObjectURL(new Blob([bytes], {type: 'image/png'}));
+// drawn without a clear: on top of the frame, live
+document.getElementById('mark').onclick = () => {
+  marks++;
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.fillStyle = '#0000ff'; ctx.fillRect(16, 16, 8, 8);
+  document.getElementById('state').textContent = marks;
+};
+let seenViewer = !document.hidden;
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden) seenViewer = true;
+  else if (seenViewer) { background = '#00ffff'; frame(); console.log('C2D_DETACHED_DRAW'); }
+});
+</script>

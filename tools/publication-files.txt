@@ -13,6 +13,7 @@ bench/bridge-cases/blob-workers.html
 bench/bridge-cases/blob.html
 bench/bridge-cases/botguard-reads.html
 bench/bridge-cases/bridge-recovery.html
+bench/bridge-cases/canvas2d.html
 bench/bridge-cases/compression-worker.js
 bench/bridge-cases/compression.html
 bench/bridge-cases/computed-style.html
@@ -224,6 +225,8 @@ bench/heap_compress.py
 bench/heaptrack_owners.py
 bench/http-viewer/adopted.js
 bench/http-viewer/canceled-keys.html
+bench/http-viewer/canvas2d-demo.html
+bench/http-viewer/canvas2d.js
 bench/http-viewer/demo.css
 bench/http-viewer/demo.html
 bench/http-viewer/editable.html
@@ -345,6 +348,7 @@ mrt-js/Cargo.lock
 mrt-js/Cargo.toml
 mrt-js/build.rs
 mrt-js/glue/bridge.js
+mrt-js/glue/canvas2d.js
 mrt-js/glue/clone_codec.js
 mrt-js/glue/css_properties.js
 mrt-js/glue/event_attribute_names.js

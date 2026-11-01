@@ -1,0 +1,214 @@
+// The HTTP viewer's 2d canvases (B242, task 99413): runs the runtime's recorded 2d commands
+// (mrt-js/glue/canvas2d.js) on real 2d contexts of canvases this executor keeps, one per runtime
+// canvas, by its mirror node id. Batches run in order; a batch first waits for the images it draws
+// (defined by "c2di" ops: a URL this browser loads, or a runtime blob's bytes).
+//
+// The copy is a sandboxed frame with scripting disabled, where a <canvas> renders its fallback
+// content, never a bitmap (HTML's "being rendered" rule; Gecko builds no canvas frame then). So the
+// copy's <canvas> shows this executor's canvas as a -moz-element() background (Gecko paints a
+// canvas's bitmap there without a frame), registered with the copy's mozSetImageElement, and a rule
+// of zero specificity stands in for the replaced element's sizing: inline-block, the width of its
+// width attribute and the aspect ratio of both, which any author rule overrides (show).
+// Gecko invalidates a canvas only through its own frame (HTMLCanvasElement::InvalidateCanvasContent),
+// so a -moz-element() of it is not repainted when it is drawn: each canvas drawn since the last
+// animation frame is registered again (repaint), which makes its references paint it anew.
+//
+// A command: ["=", attribute, value], ["$r", width, height, state or null] (a reset point: the bitmap
+// cleared and the context's state reset, then the state given set again: saved states, then the
+// current one, each [attributes, transform, line dash]), ["$drop", id], or [method, ...arguments].
+// Arguments: {$n} a number JSON cannot hold, {$u} undefined, {$p: segments} a Path2D, {$i: key} an
+// image, {$c: id} another canvas, {$g, a, s} a gradient, {$pt, r} a pattern, {$d: [w, h, base64]}
+// ImageData. A command that throws is counted and skipped, as the page's call did not throw.
+globalThis.createMrtCanvas2D = function(W) {
+const S = {canvases: new Map(), images: new Map(), queue: Promise.resolve(), disposed: false, sheets: new Map(),
+           shown: new Map(), dirty: new Set(), frame: 0,
+           stats: {batches: 0, commands: 0, throws: 0, images: 0, imageErrors: 0}};
+
+function canvasFor(id, make) {
+  let c = S.canvases.get(id);
+  if (!c && make) { c = W.document.createElement("canvas"); S.canvases.set(id, c); }
+  return c;
+}
+function defineImage(key, def) {
+  if (S.images.has(key)) return;
+  const entry = {img: null, ok: false};
+  entry.ready = new Promise(resolve => {
+    const img = new W.Image();
+    entry.img = img;
+    if (def.cors !== null && def.cors !== undefined) img.setAttribute("crossorigin", def.cors);
+    let settled = false;
+    const done = ok => {
+      if (settled) return;
+      settled = true; entry.ok = ok; S.stats.images++; if (!ok) S.stats.imageErrors++; resolve();
+    };
+    img.addEventListener("load", () => done(true), {once: true});
+    img.addEventListener("error", () => done(false), {once: true});
+    img.src = def.b64 !== undefined ? "data:" + (def.type || "").replace(/[,;].*/, "") + ";base64," + def.b64 : def.url;
+    W.setTimeout(() => done(img.complete && img.naturalWidth > 0), 10000);
+  });
+  S.images.set(key, entry);
+}
+const num = v => (v && typeof v === "object" && "$n" in v ? Number(v.$n) : v);
+
+function pathOf(segments) {
+  const p = new W.Path2D();
+  for (const [m, ...args] of segments) {
+    if (m === "$svg") { p.addPath(new W.Path2D(args[0])); continue; }
+    if (m === "$add") {
+      const t = args[1];
+      p.addPath(pathOf(args[0]), t ? new W.DOMMatrix(t) : undefined);
+      continue;
+    }
+    p[m](...args.map(arg));
+  }
+  return p;
+}
+function source(v) {
+  if (v.$i) { const e = S.images.get(v.$i); return e && e.ok ? e.img : null; }
+  if (v.$c !== undefined) return canvasFor(v.$c, false) || null;
+  return null;
+}
+function style(ctx, v) {
+  if (typeof v === "string" || v === null) return v;
+  if (v.$g) {
+    const a = v.a.map(num);
+    const g = v.$g === "linear" ? ctx.createLinearGradient(...a) : v.$g === "radial" ? ctx.createRadialGradient(...a) : ctx.createConicGradient(...a);
+    for (const [o, c] of v.s) { try { g.addColorStop(o, c); } catch (e) {} }
+    return g;
+  }
+  if (v.$pt) { const s = source(v.$pt); return s ? ctx.createPattern(s, v.r) : null; }
+  return null;
+}
+function arg(v) {
+  if (v === null || typeof v !== "object") return v;
+  if (Array.isArray(v)) return v.map(arg);
+  if ("$n" in v) return Number(v.$n);
+  if ("$u" in v) return undefined;
+  if (v.$p) return pathOf(v.$p);
+  if (v.$d) {
+    const [w, h, b64] = v.$d, bin = W.atob(b64), bytes = new W.Uint8ClampedArray(bin.length);
+    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    return new W.ImageData(bytes, w, h);
+  }
+  if ("x" in v && "y" in v) return {x: num(v.x), y: num(v.y)};
+  return v;
+}
+function setState(ctx, [attrs, m, dash]) {
+  for (const [k, v] of attrs) ctx[k] = k === "fillStyle" || k === "strokeStyle" ? style(ctx, v) : v;
+  ctx.setTransform(...m.map(num));
+  ctx.setLineDash(dash);
+}
+function reset(canvas, ctx, w, h, state) {
+  // (a mirrored canvas's size is its attribute, which the mirror sets; setting it again clears it)
+  if (canvas.width !== w) canvas.width = w;
+  if (canvas.height !== h) canvas.height = h;
+  ctx.reset();
+  if (!state) return;
+  for (const saved of state[0]) { setState(ctx, saved); ctx.save(); }
+  setState(ctx, state[1]);
+}
+// The shown canvases drawn since the last animation frame, registered again (see the top)
+function repaint() {
+  S.frame = 0;
+  if (S.disposed) return;
+  for (const id of S.dirty) {
+    const canvas = S.canvases.get(id);
+    for (const doc of S.shown.get(id) || []) {
+      if (!doc.defaultView) continue;
+      doc.mozSetImageElement("mrt-c2d-" + id, null);
+      doc.mozSetImageElement("mrt-c2d-" + id, canvas);
+    }
+  }
+  S.dirty.clear();
+}
+function run(id, cmds) {
+  if (id === 0) {
+    for (const [, drop] of cmds) S.canvases.delete(drop);
+    return;
+  }
+  // (a canvas another one draws from is not shown itself; its copy into the shown one marks that)
+  if (S.shown.has(id)) {
+    S.dirty.add(id);
+    if (!S.frame) S.frame = requestAnimationFrame(repaint);
+  }
+  const canvas = canvasFor(id, true), ctx = canvas.getContext("2d");
+  if (!ctx) return;
+  for (const cmd of cmds) {
+    S.stats.commands++;
+    try {
+      const [m, ...args] = cmd;
+      if (m === "=") ctx[args[0]] = args[0] === "fillStyle" || args[0] === "strokeStyle" ? style(ctx, args[1]) : num(args[1]);
+      else if (m === "$r") reset(canvas, ctx, args[0], args[1], args[2]);
+      else if (m === "drawImage") {
+        const s = source(args[0]);
+        if (s && s.width !== 0 && s.height !== 0) ctx.drawImage(s, ...args.slice(1).map(arg));
+      } else ctx[m](...args.map(arg));
+    } catch (e) { S.stats.throws++; }
+  }
+}
+const imagesOf = (v, out) => {
+  if (Array.isArray(v)) { for (const x of v) imagesOf(x, out); return out; }
+  if (v && typeof v === "object") {
+    if (v.$i) out.add(v.$i);
+    if (v.$pt) imagesOf(v.$pt, out);
+  }
+  return out;
+};
+
+return {
+  canvases: S.canvases,
+  stats: S.stats,
+  // The copy's <canvas> of runtime canvas `id` shows its picture (see the top). Called when the
+  // mirror builds the element and when its attributes change.
+  show(id, node) {
+    const doc = node.ownerDocument, name = "mrt-c2d-" + id;
+    // (a frame document still being built has no window: shown once it is in its frame)
+    if (!doc.defaultView) return;
+    doc.mozSetImageElement(name, canvasFor(id, true));
+    let docs = S.shown.get(id);
+    if (!docs) S.shown.set(id, docs = new Set());
+    docs.add(doc);
+    if (node.getAttribute("data-mrt-c2d") !== String(id)) node.setAttribute("data-mrt-c2d", String(id));
+    const dim = (attr, fallback) => {
+      const m = /^[\t\n\f\r ]*\+?(\d+)/.exec(node.getAttribute(attr) || "");
+      return m && Number(m[1]) <= 0x7fffffff ? Number(m[1]) : fallback;
+    };
+    const w = dim("width", 300), h = dim("height", 150), sel = `canvas[data-mrt-c2d="${id}"]`;
+    const rule = `:where(${sel}) { display: inline-block; width: ${w}px; aspect-ratio: ${w} / ${Math.max(h, 0)}; }` +
+      `${sel} { background-image: -moz-element(#${name}) !important; background-size: 100% 100% !important;` +
+      ` background-repeat: no-repeat !important; background-origin: content-box !important; background-clip: content-box !important; }`;
+    let state = S.sheets.get(doc);
+    if (!state) {
+      const sheet = new doc.defaultView.CSSStyleSheet();
+      state = {sheet, rules: new Map(), text: ""};
+      S.sheets.set(doc, state);
+    }
+    if (!Array.from(doc.adoptedStyleSheets).includes(state.sheet)) doc.adoptedStyleSheets = [...doc.adoptedStyleSheets, state.sheet];
+    if (state.rules.get(id) === rule) return;
+    state.rules.set(id, rule);
+    state.text = ":where(canvas[data-mrt-c2d]) > * { display: none !important; }\n" + Array.from(state.rules.values()).join("\n");
+    state.sheet.replaceSync(state.text);
+  },
+  image: defineImage,
+  // one "c2d" op: [[id, commands], ...], run after the batches before it and the images they draw
+  apply(batches) {
+    S.stats.batches++;
+    const keys = imagesOf(batches.map(b => b[1]), new Set());
+    const waits = [];
+    for (const key of keys) { const e = S.images.get(key); if (e && !e.img?.complete) waits.push(e.ready); }
+    const go = () => { if (!S.disposed) for (const [id, cmds] of batches) run(id, cmds); };
+    if (!waits.length) S.queue = S.queue.then(go);
+    else S.queue = S.queue.then(() => Promise.all(waits)).then(go);
+    S.queue = S.queue.catch(() => {});
+  },
+  idle: () => S.queue,
+  dispose() {
+    S.disposed = true; S.canvases.clear(); S.images.clear(); S.shown.clear(); S.dirty.clear();
+    if (S.frame) cancelAnimationFrame(S.frame);
+    for (const [doc, state] of S.sheets) {
+      try { doc.adoptedStyleSheets = Array.from(doc.adoptedStyleSheets).filter(x => x !== state.sheet); } catch (e) {}
+    }
+    S.sheets.clear();
+  },
+};
+};

@@ -1306,6 +1306,8 @@ class Service:
                         self.reply(200, (ASSETS / "media.js").read_bytes(), "text/javascript; charset=utf-8")
                     elif path == "/webgl.js":
                         self.reply(200, (ASSETS / "webgl.js").read_bytes(), "text/javascript; charset=utf-8")
+                    elif path == "/canvas2d.js":
+                        self.reply(200, (ASSETS / "canvas2d.js").read_bytes(), "text/javascript; charset=utf-8")
                     elif path == "/adopted.js":
                         self.reply(200, (ASSETS / "adopted.js").read_bytes(), "text/javascript; charset=utf-8")
                     elif path == "/viewer.js":

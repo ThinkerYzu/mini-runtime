@@ -5158,32 +5158,10 @@
   Object.defineProperty(TextMetrics.prototype, Symbol.toStringTag, { value: "TextMetrics", configurable: true });
   define(global, "TextMetrics", TextMetrics);
   const makeTextMetrics = values => { const o = Object.create(TextMetrics.prototype); textMetrics.set(o, values); return o; };
-  // <canvas>: a 2D context that draws nothing and reads back transparent pixels (counted; forwarding
-  // it is phase 4's other half, not built), and WebGL forwarded to the bridge tab (webgl.js, task 23bb)
-  class CanvasRenderingContext2D {
-    constructor(canvas) {
-      this.canvas = canvas;
-      Object.assign(this, { fillStyle: "#000000", strokeStyle: "#000000", font: "10px sans-serif", globalAlpha: 1, lineWidth: 1,
-                            textAlign: "start", textBaseline: "alphabetic", globalCompositeOperation: "source-over" });
-    }
-    getImageData(x, y, w, h) { return { width: w, height: h, data: new Uint8ClampedArray(Math.max(0, w * h * 4)) }; }
-    createImageData(w, h) { return this.getImageData(0, 0, w, h); }
-    measureText(t) { return makeTextMetrics({ width: String(t).length * 6, actualBoundingBoxAscent: 8, actualBoundingBoxDescent: 2 }); }
-    getTransform() { return { a: 1, b: 0, c: 0, d: 1, e: 0, f: 0 }; }
-    createLinearGradient() { return { addColorStop() {} }; }
-    createRadialGradient() { return { addColorStop() {} }; }
-    createPattern() { return null; }
-    isPointInPath() { return false; }
-    getLineDash() { return []; }
-  }
-  for (const m of ["fillRect", "strokeRect", "clearRect", "fillText", "strokeText", "beginPath", "closePath", "moveTo", "lineTo",
-                   "arc", "arcTo", "bezierCurveTo", "quadraticCurveTo", "rect", "fill", "stroke", "clip", "save", "restore",
-                   "scale", "rotate", "translate", "transform", "setTransform", "resetTransform", "drawImage", "putImageData",
-                   "setLineDash", "ellipse"]) {
-    CanvasRenderingContext2D.prototype[m] = function () {};
-  }
-  define(global, "CanvasRenderingContext2D", CanvasRenderingContext2D);
+  // <canvas>: a 2D context drawn by the HTTP viewer (canvas2d.js, B242), and WebGL forwarded to the
+  // bridge tab (webgl.js, task 23bb)
   const contexts = share("contexts", () => new WeakMap());
+  // @CANVAS2D@
   // @WEBGL@
   // A canvas has one context, of the type first asked for: the same one again for that type, null
   // for another (CanvasRenderingContextHelper::GetOrCreateContext); WebGL's are forwarded (webgl.js)
@@ -5202,8 +5180,7 @@
       if (ctx) contexts.set(this, ctx);
       return ctx;
     }
-    stub("HTMLCanvasElement.getContext(2d)");
-    contexts.set(this, ctx = new CanvasRenderingContext2D(this));
+    contexts.set(this, ctx = makeContext2D(this));
     return ctx;
   });
   // width and height: unsigned long, 300 by 150 when absent or invalid (HTMLCanvasElement.webidl)
@@ -5215,6 +5192,8 @@
     }, function (v) {
       const n = Number(v) >>> 0;
       this.setAttribute(name, String(n > 0x7fffffff ? fallback : n));
+      // (setting either clears a 2d canvas and resets its context, even to the same size)
+      global.__mrt.canvas2dResized(this);
     });
   }
   if (!isWorker) define(HTMLCanvasElement.prototype, "toDataURL", function (...args) {
@@ -10065,6 +10044,7 @@
     // what the page asked of its media, once their elements are in the copy
     mediaLink.flush(ops);
     if (env.httpViewer) mediaResources.flush();
+    canvas2dLink.flush(ops);
     if (ops.length || mirror.snapshot) bridge("mirror", { ops, snapshot: mirror.snapshot });
     mirror.snapshot = null;
     return ops.length;
@@ -10119,6 +10099,7 @@
     for (const [url, crossOrigin, referrerPolicy] of viewerPreloads.splice(0)) ops.push(["img", url, crossOrigin, referrerPolicy]);
     mediaLink.flush(ops);
     mediaResources.flush();
+    canvas2dLink.flush(ops);
     if (ops.length || mirror.snapshot) bridge("mirror", { ops, snapshot: mirror.snapshot });
     mirror.snapshot = null;
     return ops.length;
@@ -10994,7 +10975,7 @@
       const stubs = [...stubbed].sort((a, b) => b[1] - a[1]);
       const [fetched, fetch_failed, in_map] = __mrtModuleStats();
       const modules = { fetched, fetch_failed, in_map };
-      bridge("report", { data: Object.assign({}, measured, { scripts, modules, bridge_calls: calls, missing_apis: log, stubbed_apis: stubs, readyState, webgl: shared.webglStats || null }) });
+      bridge("report", { data: Object.assign({}, measured, { scripts, modules, bridge_calls: calls, missing_apis: log, stubbed_apis: stubs, readyState, webgl: shared.webglStats || null, canvas2d: shared.canvas2d ? canvas2dLink.stats() : null }) });
     },
   });
 

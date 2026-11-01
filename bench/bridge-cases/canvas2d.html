@@ -1,0 +1,115 @@
+<!doctype html>
+<!-- The 2d context's API against release Firefox: bench/compare_bridge.py canvas2d (B242, task 99413).
+     The runtime records the calls for the HTTP viewer (glue/canvas2d.js) and has no pixels, so only
+     what a page reads without pixels is compared: the interfaces, getContext's rules, attribute
+     defaults and which values the setters ignore, save/restore, the transform, the line dash,
+     ImageData, Path2D, gradients, patterns and the argument errors. -->
+<html><head><title>canvas2d</title><meta charset="utf-8"></head><body>
+<script>
+  window.__log = [];
+  const log = (...a) => window.__log.push(a.map(v => (Array.isArray(v) || ArrayBuffer.isView(v) ? "[" + Array.from(v).join(",") + "]" : String(v))).join(" "));
+  const tryIt = (what, f) => { try { log(what, f()); } catch (e) { log(what, e.name, e.message); } };
+
+  log("interfaces", ["CanvasRenderingContext2D", "CanvasGradient", "CanvasPattern", "ImageData", "Path2D", "TextMetrics"].map(n => n + ":" + typeof window[n]).join(","));
+  for (const n of ["CanvasRenderingContext2D", "CanvasGradient", "CanvasPattern"]) tryIt("new " + n, () => new window[n]());
+  const canvas = document.createElement("canvas");
+  const ctx = canvas.getContext("2d");
+  log("context", String(ctx), ctx === canvas.getContext("2d"), canvas.getContext("webgl"), ctx.canvas === canvas, ctx instanceof CanvasRenderingContext2D);
+  const attrs = ["globalAlpha", "globalCompositeOperation", "strokeStyle", "fillStyle", "shadowOffsetX", "shadowOffsetY", "shadowBlur",
+    "shadowColor", "filter", "imageSmoothingEnabled", "imageSmoothingQuality", "lineWidth", "lineCap", "lineJoin", "miterLimit",
+    "lineDashOffset", "font", "textAlign", "textBaseline", "direction", "letterSpacing", "fontKerning", "fontStretch",
+    "fontVariantCaps", "textRendering", "wordSpacing"];
+  log("defaults", attrs.map(a => a + "=" + ctx[a]).join(";"));
+  // values the setters ignore
+  ctx.lineWidth = 0; ctx.lineWidth = -1; ctx.lineWidth = NaN; log("lineWidth ignored", ctx.lineWidth);
+  ctx.lineWidth = 2.5; log("lineWidth", ctx.lineWidth);
+  ctx.globalAlpha = 2; ctx.globalAlpha = -0.5; log("globalAlpha ignored", ctx.globalAlpha);
+  ctx.globalAlpha = 0.25; log("globalAlpha", ctx.globalAlpha);
+  ctx.lineCap = "bogus"; log("lineCap ignored", ctx.lineCap);
+  ctx.lineCap = "round"; ctx.lineJoin = "bevel"; ctx.textAlign = "center"; ctx.textBaseline = "middle"; log("enums", ctx.lineCap, ctx.lineJoin, ctx.textAlign, ctx.textBaseline);
+  ctx.globalCompositeOperation = "nope"; log("composite ignored", ctx.globalCompositeOperation);
+  ctx.globalCompositeOperation = "multiply"; log("composite", ctx.globalCompositeOperation);
+  ctx.shadowBlur = -3; log("shadowBlur ignored", ctx.shadowBlur);
+  ctx.imageSmoothingEnabled = 0; log("smoothing", ctx.imageSmoothingEnabled);
+  ctx.fillStyle = "#123456"; log("fillStyle hex", ctx.fillStyle);
+  ctx.fillStyle = "#ABC"; log("fillStyle short hex", ctx.fillStyle);
+  ctx.fillStyle = "rgba(1, 2, 3, 0.5)"; log("fillStyle rgba", ctx.fillStyle);
+  ctx.fillStyle = "rgb(4 5 6)"; log("fillStyle rgb", ctx.fillStyle);
+  ctx.fillStyle = "not a color"; log("fillStyle invalid ignored", ctx.fillStyle);
+  ctx.shadowColor = "#00ff0080"; log("shadowColor", ctx.shadowColor);
+  // save and restore
+  ctx.save(); ctx.lineWidth = 7; ctx.translate(10, 20); ctx.restore();
+  log("restored", ctx.lineWidth, JSON.stringify([ctx.getTransform().e, ctx.getTransform().f]));
+  ctx.restore(); log("restore without save", ctx.lineWidth);
+  // the transform
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.translate(10, 5); ctx.scale(2, 3);
+  let t = ctx.getTransform(); log("transform", t.a, t.b, t.c, t.d, t.e, t.f, t.is2D, t.isIdentity);
+  ctx.translate(Infinity, 1); t = ctx.getTransform(); log("non-finite ignored", t.e, t.f);
+  ctx.transform(1, 0, 0, 1, 4, 4); t = ctx.getTransform(); log("transform()", t.e, t.f);
+  ctx.setTransform({ a: 1, b: 0, c: 0, d: 1, e: 7, f: 8 }); t = ctx.getTransform(); log("setTransform(init)", t.a, t.e, t.f);
+  ctx.resetTransform(); log("reset transform", ctx.getTransform().isIdentity);
+  tryIt("translate one argument", () => ctx.translate(1));
+  // the line dash
+  ctx.setLineDash([1, 2, 3]); log("dash odd", ctx.getLineDash());
+  ctx.setLineDash([4, -1]); log("dash negative ignored", ctx.getLineDash());
+  ctx.setLineDash([]); log("dash empty", ctx.getLineDash());
+  // ImageData
+  tryIt("ImageData(2,3)", () => { const d = new ImageData(2, 3); return [d.width, d.height, d.data.length, String(d), d.data instanceof Uint8ClampedArray]; });
+  tryIt("ImageData(0,3)", () => new ImageData(0, 3));
+  tryIt("ImageData(data,2)", () => { const d = new ImageData(new Uint8ClampedArray(16), 2); return [d.width, d.height]; });
+  tryIt("ImageData(data,3)", () => new ImageData(new Uint8ClampedArray(16), 3));
+  tryIt("ImageData(data,2,3)", () => new ImageData(new Uint8ClampedArray(16), 2, 3));
+  tryIt("createImageData", () => { const d = ctx.createImageData(3, 2); return [d.width, d.height, d.data.length, d instanceof ImageData]; });
+  tryIt("createImageData(-3,2)", () => { const d = ctx.createImageData(-3, 2); return [d.width, d.height]; });
+  tryIt("createImageData(0,2)", () => ctx.createImageData(0, 2));
+  tryIt("createImageData(imageData)", () => { const d = ctx.createImageData(new ImageData(4, 5)); return [d.width, d.height]; });
+  tryIt("getImageData", () => { const d = ctx.getImageData(0, 0, 2, 2); return [d.width, d.height, d.data.length, d instanceof ImageData]; });
+  tryIt("getImageData(0 width)", () => ctx.getImageData(0, 0, 0, 2));
+  tryIt("putImageData(object)", () => ctx.putImageData({ width: 1, height: 1, data: new Uint8ClampedArray(4) }, 0, 0));
+  tryIt("putImageData(4 args)", () => ctx.putImageData(new ImageData(1, 1), 0, 0, 1));
+  tryIt("putImageData", () => ctx.putImageData(new ImageData(1, 1), 0, 0));
+  // Path2D
+  tryIt("Path2D", () => { const p = new Path2D(); p.moveTo(0, 0); p.lineTo(1, 1); p.rect(0, 0, 2, 2); p.arc(1, 1, 1, 0, 1); p.closePath(); return String(p); });
+  tryIt("Path2D(svg)", () => String(new Path2D("M0 0 L 10 10")));
+  tryIt("Path2D(path)", () => String(new Path2D(new Path2D())));
+  tryIt("Path2D.lineTo one argument", () => new Path2D().lineTo(1));
+  tryIt("addPath bad", () => new Path2D().addPath({}));
+  tryIt("fill(path)", () => ctx.fill(new Path2D("M0 0 h 1 v 1 Z")));
+  tryIt("fill(evenodd)", () => ctx.fill("evenodd"));
+  tryIt("clip(path, nonzero)", () => { ctx.save(); ctx.clip(new Path2D(), "nonzero"); ctx.restore(); });
+  // gradients and patterns
+  const g = ctx.createLinearGradient(0, 0, 1, 1);
+  log("gradient", String(g), g instanceof CanvasGradient);
+  tryIt("addColorStop(2)", () => g.addColorStop(2, "red"));
+  tryIt("addColorStop(NaN)", () => g.addColorStop(NaN, "red"));
+  tryIt("addColorStop", () => g.addColorStop(0.5, "#00ff00"));
+  tryIt("addColorStop bad color", () => g.addColorStop(0.5, "nope"));
+  ctx.fillStyle = g; log("fillStyle gradient", ctx.fillStyle === g);
+  ctx.fillStyle = {}; log("fillStyle object ignored", ctx.fillStyle === g);
+  tryIt("radial negative", () => ctx.createRadialGradient(0, 0, -1, 0, 0, 1));
+  tryIt("conic", () => String(ctx.createConicGradient(0, 1, 1)));
+  const other = document.createElement("canvas"); other.width = 4; other.height = 4; other.getContext("2d").fillRect(0, 0, 4, 4);
+  tryIt("pattern", () => { const p = ctx.createPattern(other, "repeat-x"); return [String(p), p instanceof CanvasPattern]; });
+  tryIt("pattern null repetition", () => String(ctx.createPattern(other, null)));
+  tryIt("pattern bad repetition", () => ctx.createPattern(other, "both"));
+  const empty = document.createElement("canvas"); empty.width = 0;
+  tryIt("pattern empty canvas", () => ctx.createPattern(empty, "repeat"));
+  // drawImage's checks
+  tryIt("drawImage 2 args", () => ctx.drawImage(other, 0));
+  tryIt("drawImage 4 args", () => ctx.drawImage(other, 0, 0, 1));
+  tryIt("drawImage canvas", () => ctx.drawImage(other, 0, 0));
+  tryIt("drawImage empty canvas", () => ctx.drawImage(empty, 0, 0));
+  tryIt("drawImage object", () => ctx.drawImage({}, 0, 0));
+  tryIt("drawImage unloaded image", () => ctx.drawImage(new Image(), 0, 0));
+  // text
+  tryIt("fillText 2 args", () => ctx.fillText("a", 0));
+  tryIt("fillText", () => ctx.fillText("a", 0, 0, 10));
+  log("measureText", String(ctx.measureText("abc")), ctx.measureText("abc") instanceof TextMetrics);
+  // reset() and the size
+  ctx.lineWidth = 9; ctx.translate(3, 3);
+  ctx.reset(); log("reset()", ctx.lineWidth, ctx.getTransform().isIdentity);
+  ctx.lineWidth = 9; canvas.width = canvas.width; log("width set resets", ctx.lineWidth);
+  log("context attributes", JSON.stringify(ctx.getContextAttributes()), ctx.isContextLost());
+</script>
+</body></html>

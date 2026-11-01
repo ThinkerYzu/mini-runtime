@@ -1362,6 +1362,8 @@ class Runtime(unittest.TestCase):
         media_case = self._testMethodName == "test_media_types_before_attachment"
         source = HERE / ("bridge-cases" if media_case else "http-viewer")
         page = "media-types.html" if media_case else ("webgl-demo.html" if self._testMethodName == "test_browser_webgl" else "demo.html")
+        if self._testMethodName == "test_browser_canvas2d":
+            page = "canvas2d-demo.html"
         if self._testMethodName == "test_browser_editable":
             page = "editable.html"
         if self._testMethodName == "test_browser_canceled_keys":
@@ -2924,6 +2926,64 @@ class Runtime(unittest.TestCase):
         self.assertGreater(result["viewer"]["webgl_native"], 0)
         self.assertEqual(result["viewer"]["webgl_dummy"], 0)
         self.assertGreater(result["viewer"]["webgl_replays"], 0)
+        self.assertFalse(result["unsupported_ops"])
+
+    @unittest.skipUnless(os.environ.get("VIEWER_BROWSER") == "1", "set VIEWER_BROWSER=1 with the pinned Python environment to drive Firefox")
+    def test_browser_canvas2d(self):
+        """B242: the page's 2d canvas drawn in the viewer, from an offscreen canvas, a blob: image, a
+        clip, a gradient and a Path2D; live drawing without a clear; a frame drawn while detached
+        rebuilt from the journal in a new tab."""
+        from marionette_driver.marionette import Marionette
+        import firefox_exit
+        log = self.root / "logs" / "demo.log"
+        self.until(lambda: log.exists() and "C2D_READY" in log.read_text())
+        pid = self.call("runtimes")[0]["pid"]
+        browser = Marionette(bin=os.environ["FIREFOX_BIN"], prefs={"marionette.allowSystemAccess": True,
+            "browser.aboutwelcome.enabled": False, "browser.shell.checkDefaultBrowser": False})
+        browser.start_session()
+        # what the copy's <canvas> shows on screen: its element screenshot, decoded here
+        def sample():
+            browser.switch_to_frame(browser.find_element("id", "page"))
+            try:
+                shot = browser.screenshot(element=browser.find_element("id", "map"))
+            except Exception:
+                return None
+            finally:
+                browser.switch_to_frame()
+            return browser.execute_async_script('''const [b64, done] = arguments;
+              const bytes = Uint8Array.from(atob(b64), ch => ch.charCodeAt(0));
+              createImageBitmap(new Blob([bytes], {type: "image/png"})).then(i => {
+                const c = document.createElement("canvas"); c.width = i.width; c.height = i.height;
+                const x = c.getContext("2d"); x.drawImage(i, 0, 0); const k = i.width / 64;
+                done(i.width < 64 ? "size " + i.width : [[8,8],[40,8],[40,30],[8,40],[56,56],[40,40],[20,20]].map(([a,b]) =>
+                  Array.from(x.getImageData(Math.floor((a + .5) * k), Math.floor((b + .5) * k), 1, 1).data).join(","))); },
+                e => done("decode error " + e));''', script_args=[shot])
+        frame = lambda bg, mark: [bg, "0,255,0,255", "0,0,0,255", "255,255,0,255", "255,0,255,255", "255,255,255,255", mark or bg]
+        try:
+            browser.set_context("content")
+            browser.navigate(self.viewer_url)
+            # the frame drawn before the viewer came, from the snapshot's journal
+            self.until(lambda: sample() == frame("255,0,0,255", None))
+            self.until(lambda: browser.execute_script('return document.getElementById("status").textContent.startsWith("Connected")'))
+            browser.switch_to_frame(browser.find_element("id", "page"))
+            browser.find_element("id", "mark").click()
+            browser.switch_to_frame()
+            # drawn live, on top of the frame
+            self.until(lambda: sample() == frame("255,0,0,255", "0,0,255,255"))
+            spare = browser.open(type="tab")["handle"]
+            browser.close(); browser.switch_to_window(spare)
+            self.until(lambda: "C2D_DETACHED_DRAW" in log.read_text())
+            tab = browser.open(type="tab", focus=True)["handle"]
+            browser.switch_to_window(tab); browser.navigate(self.viewer_url)
+            # the detached frame: its reset point cleared the mark; the tile and the image again
+            self.until(lambda: sample() == frame("0,255,255,255", None))
+            self.assertEqual(self.call("runtimes")[0]["pid"], pid)
+        finally:
+            firefox_exit.close(browser)
+        self.call("stop", {}); self.proc.wait(timeout=10)
+        result = json.loads((self.root / "result.json").read_text())["demo"]
+        self.assertEqual(self.proc.returncode, 0, result)
+        self.assertEqual(result["js_errors"], 0)
         self.assertFalse(result["unsupported_ops"])
 
     @unittest.skipUnless(os.environ.get("VIEWER_BROWSER") == "1", "set VIEWER_BROWSER=1 with the pinned Python environment to drive Firefox")

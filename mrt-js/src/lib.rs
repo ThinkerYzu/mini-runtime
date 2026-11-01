@@ -164,10 +164,14 @@ const WORKER_NAMES: &str = include_str!("../glue/worker_names.js");
 /// tables tools/gen_webgl_idl.py generates from Gecko's WebIDL at webgl.js's `@WEBGL_IDL@` line.
 const WEBGL: &str = include_str!("../glue/webgl.js");
 const WEBGL_IDL: &str = include_str!("../glue/webgl_idl.js");
+/// The 2d canvas context, drawn by the HTTP viewer (B242, task 99413); put into bridge.js at its
+/// `@CANVAS2D@` line.
+const CANVAS2D: &str = include_str!("../glue/canvas2d.js");
 /// bridge.js with its generated and separate parts in place.
 static BRIDGE_FULL: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| {
     BRIDGE.replacen("// @HTML_INTERFACES@", HTML_INTERFACES, 1).replacen("// @CLONE_CODEC@", CLONE_CODEC, 1).replacen("// @WORKER_NAMES@", WORKER_NAMES, 1)
         .replacen("  // @WEBGL@\n", &WEBGL.replacen("  // @WEBGL_IDL@\n", WEBGL_IDL, 1), 1)
+        .replacen("  // @CANVAS2D@\n", CANVAS2D, 1)
 });
 
 /// Shut SpiderMonkey down. Call once, after every `Page` is dropped, before the process exits.

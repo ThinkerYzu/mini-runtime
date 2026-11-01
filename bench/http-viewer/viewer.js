@@ -201,8 +201,16 @@ async function sendMedia() {
   catch (e) { failed(e, current); }
   finally { mediaPosting = false; }
 }
-let gpu;
+let gpu, c2d;
+// The runtime's 2d canvases (canvas2d.js, B242): a new viewer or snapshot gets every canvas again
+function newCanvas2D() {
+  c2d?.dispose();
+  c2d = createMrtCanvas2D(frame.contentWindow);
+}
+// (for drivers and tests: what the viewer's 2d executor has run)
+window.mrtCanvas2DStats = () => c2d ? Object.assign({canvases: c2d.canvases.size}, c2d.stats) : null;
 function newGPU() {
+  newCanvas2D();
   gpu?.dispose();
   gpu = createMrtWebGL(frame.contentWindow, (id, canvas) => {
     const old = nodes.get(id);
@@ -219,7 +227,7 @@ function failed(e, current) {
   disconnected(e.message + ". Click Connect to reattach.");
 }
 function disconnected(message) {
-  gpu?.dispose(); media?.dispose(); mediaEvents = [];
+  gpu?.dispose(); c2d?.dispose(); media?.dispose(); mediaEvents = [];
   session = null; ready = false; inputPending = false; events = []; hover = {}; restoring = null; scrollEcho = null;
   disconnect.disabled = true; connect.disabled = false; frame.style.pointerEvents = "none";
   historyState = null; historyPending = null; historyControls();
@@ -445,7 +453,8 @@ function attrs(node, list) {
     !(frameEl && name.toLowerCase() === "src"));
   const want = new Set(allowed.map(([name]) => name));
   // (a frame's srcdoc is the viewer's, frameDocument)
-  for (const name of node.getAttributeNames()) if (!want.has(name) && !(frameEl && name === "srcdoc")) node.removeAttribute(name);
+  // (a canvas's data-mrt-c2d is the viewer's, canvas2d.js show)
+  for (const name of node.getAttributeNames()) if (!want.has(name) && !(frameEl && name === "srcdoc") && name !== "data-mrt-c2d") node.removeAttribute(name);
   for (const [name, value] of allowed) {
     if (name === "src" && value.startsWith("blob:") && ["video", "audio"].includes(node.localName)) continue;
     if (["href", "src", "action", "formaction", "xlink:href"].includes(name.toLowerCase()) && /^\s*(javascript|vbscript):/i.test(value)) continue;
@@ -475,6 +484,7 @@ function build(spec, doc = frame.contentDocument) {
   }
   nodes.set(spec.i, node); ids.set(node, spec.i);
   if (node.localName === "video" || node.localName === "audio") media?.track(spec.i, node);
+  if (node.localName === "canvas" && node.namespaceURI === XHTML && !gpu?.canvases.get(spec.i)) c2d?.show(spec.i, node);
   return node;
 }
 function shadow(host, spec) {
@@ -567,6 +577,7 @@ function apply(batch) {
     elementWanted = new Map();
     frameStates = new WeakMap(); docStates = new Map(); pendingFrames = new Set();
     remoteEls = new Map(); remoteDocs = new Map();
+    newCanvas2D();
   }
   for (const [kind, id, arg, fourth, fifth] of batch.ops) {
     if (kind === "u") { pageURL = id; continue; }
@@ -580,6 +591,8 @@ function apply(batch) {
     if (kind === "scroll") { scrollSeq = id; holdScroll(arg, fourth); continue; }
     if (kind === "m") { media?.apply(id); continue; }
     if (kind === "img") { preload(doc, id, arg, fourth); continue; }
+    if (kind === "c2di") { c2d?.image(id, arg); continue; }
+    if (kind === "c2d") { c2d?.apply(id); continue; }
     if (kind === "focus") { focusSeq = arg; focusWanted = id ? nodes.get(id) ?? null : null; pageFocus(); continue; }
     if (kind === "kc") { undoKey(id); continue; }
     if (kind === "mode") continue;
@@ -604,7 +617,10 @@ function apply(batch) {
       if (!state) throw new Error("Unknown mirror document " + id);
       if (kind === "fu") { state.url = arg; docBases.set(state.doc, arg); if (state.doc.head) resourceBase(state.doc.head); }
       else { state.adopted = arg; adoptedStyle(state.doc, arg); }
-    } else if (kind === "a") attrs(node, arg);
+    } else if (kind === "a") {
+      attrs(node, arg);
+      if (node.localName === "canvas" && node.namespaceURI === XHTML && !gpu?.canvases.get(id)) c2d?.show(id, node);
+    }
     else if (kind === "d") { if (node.data !== arg) node.data = arg; }
     else if (kind === "r") shadow(node, arg);
     else if (kind === "adopted-root") mirrorAdoptedSheets(node, arg);
