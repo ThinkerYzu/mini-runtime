@@ -622,10 +622,16 @@ fn take_input(page: &mut Page, reply: &str, hib: &mut Hibernation, upkeep: &mut 
     if events > 0.0 && page.eval_number(&format!("((({reply}).ok || {{}}).events || []).filter(e => {active}.test(e.type)).length"), "driver") > 0.0 {
         upkeep.input();
     }
+    // a driver control command (bench/runtime_control.py) wakes the page to run, but is not input
+    let controls = if events > 0.0 {
+        page.eval_number(&format!("((({reply}).ok || {{}}).events || []).filter(e => e.type === 'control').length"), "driver")
+    } else {
+        0.0
+    };
     if hidden && !hib.hidden && events == 0.0 {
         hib.hibernate(page, now);
     } else if hib.hidden && (!hidden || events > 0.0) {
-        hib.wake(page, now, if hidden { "input" } else { "shown" });
+        hib.wake(page, now, if !hidden { "shown" } else if events == controls { "control" } else { "input" });
     }
     // HTTP attachment: wake first, synchronize geometry, then publish a full
     // snapshot. The driver gates input until the browser acknowledges it.

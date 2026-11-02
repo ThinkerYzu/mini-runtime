@@ -161,11 +161,23 @@ class Viewer:
         self.committed_at = None
         self.polled_notice = 0
         self.polled_navigating = None
+        # runtime control (bench/runtime_control.py): the broker told of waits, frames and document
+        # changes (called outside this lock), the main document's channel epoch (a navigation's
+        # commit starts a new one, so a control record never reaches the next document), and the
+        # one dispatch sequence that orders accepted input batches and control records
+        self.observer = None
+        self.doc_epoch = 0
+        self.dispatch_seq = 0
         self.stats = {"media_resources": 0, "media_resource_requests": 0, "media_resource_bytes": 0, "media_resource_chunks": 0, "media_resource_cancels": 0, "image_resource_fetches": 0, "image_resource_errors": 0, "media_ops": 0, "media_replays": 0, "media_bytes": 0, "media_events": 0, "media_queries": 0, "media_attach_waits": 0, "media_cache_answers": 0, "media_resets": 0, "media_stale_events": 0, "webgl_jobs": 0, "webgl_timeouts": 0, "webgl_dummy": 0, "webgl_native": 0, "webgl_replays": 0, "webgl_overflows": 0, "attachments": 0, "snapshots": 0, "resyncs": 0, "events": 0,
                       "navigations": 0, "navigation_failures": 0, "navigation_refusals": 0, "navigation_input_dropped": 0,
                       "resync_input": 0, "update_peak_bytes": 0, "journal_peak_bytes": 0, "journal_peak_batches": 0, "last_overflow": None,
                       "http_api_calls": 0, "http_api_bytes_in": 0, "http_api_bytes_out": 0,
                       "ws_connections": 0, "ws_calls": 0, "ws_bytes_in": 0, "ws_bytes_out": 0}
+
+    @classmethod
+    def idle(cls):
+        """The empty runtime slot's stand-in (runtime control): no runtime to list or attach to."""
+        return cls(None, None, [800, 600])
 
     def _detach(self):
         self._media_reset()
@@ -222,6 +234,8 @@ class Viewer:
             self.frames[fid] = {"events": [], "media": [], "needed": bool(self.session) and not self.awaiting_snapshot,
                                 "awaiting": True}
             self.lock.notify_all()
+        if self.observer:
+            self.observer.frame_added(fid)
 
     def frame_viewport(self, fid, viewport):
         """A frame runtime's frame was laid out at a new size: its next wait resizes its viewport."""
@@ -233,7 +247,49 @@ class Viewer:
 
     def remove_frame(self, fid):
         with self.lock:
-            self.frames.pop(fid, None)
+            ch = self.frames.pop(fid, None)
+            for ev in (ch or {}).get("events", []):
+                if ev.get("type") == "control":
+                    ev["dropped"] = True
+        if self.observer:
+            self.observer.frame_removed(fid)
+
+    def control(self, fid, record, epoch):
+        """Queue a control record (runtime_control.py) for the page's runtime (`fid` None) or a
+        frame runtime's, after the input accepted so far: its dispatch sequence, or None when that
+        channel is gone or (the page's) its document is no longer `epoch`."""
+        with self.lock:
+            if fid is None:
+                if epoch != self.doc_epoch:
+                    return None
+                queue = self.events
+            else:
+                ch = self.frames.get(fid)
+                if ch is None:
+                    return None
+                queue = ch["events"]
+            self.dispatch_seq += 1
+            queue.append(record)
+            self.lock.notify_all()
+            return self.dispatch_seq
+
+    def withdraw(self, fid, record):
+        """Take back a control record its runtime has not taken: whether it was still queued."""
+        with self.lock:
+            queue = self.events if fid is None else (self.frames.get(fid) or {}).get("events", [])
+            for i, ev in enumerate(queue):
+                if ev is record:
+                    del queue[i]
+                    return True
+            return False
+
+    def _taken(self, fid, events):
+        """(outside the lock) tell the broker which control records a runtime's wait took."""
+        if self.observer:
+            self.observer.waited(fid)
+            for ev in events:
+                if ev.get("type") == "control":
+                    self.observer.taken(ev)
 
     def wake(self):
         """Something for a runtime's wait came from elsewhere (a message from another runtime)."""
@@ -416,6 +472,9 @@ class Viewer:
             if self.session:
                 self.navigated_sessions.add(self.session)
             self._detach()
+            for ev in self.events:
+                if ev.get("type") == "control":
+                    ev["dropped"] = True
             self.events.clear()
             self.resources.clear()
             self.resource_bytes = 0
@@ -430,7 +489,10 @@ class Viewer:
             self.notice = None
             self.committed_at = time.monotonic()
             self.stats["navigations"] += 1
+            self.doc_epoch += 1
             self.lock.notify_all()
+        if self.observer:
+            self.observer.document_replaced(None, pid)
 
     def input(self, session, ack, events, viewport=None, visible=None):
         if not isinstance(events, list) or len(events) > 256 or any(not isinstance(e, dict) for e in events):
@@ -481,6 +543,8 @@ class Viewer:
                 ch["events"].append(ev)
                 self.stats["frame_events"] = self.stats.get("frame_events", 0) + 1
             self.stats["events"] += len(events)
+            if events:
+                self.dispatch_seq += 1
             self.lock.notify_all()
             # Allow for this batch crossing the pause threshold plus the one captured
             # while its reply was in flight (both at most 256 records).
@@ -797,7 +861,11 @@ class Viewer:
             if self.session and self.snapshot_needed:
                 state["snapshot"] = self.session
                 self.snapshot_needed = False
-            return {"ok": state}
+            for ev in events:
+                if ev.get("type") == "control":
+                    ev["taken"] = True
+        self._taken(None, events)
+        return {"ok": state}
 
     def wait_frame(self, fid, req, pending=None):
         """A frame runtime's wait (B201): as the page's, from its own channel; hidden with the page,
@@ -829,7 +897,11 @@ class Viewer:
             if ch.get("asked") and ch["awaiting"] and not ch.get("sent_ask"):
                 state["snapshot"] = self.session
                 ch["sent_ask"] = True
-            return {"ok": state}
+            for ev in events:
+                if ev.get("type") == "control":
+                    ev["taken"] = True
+        self._taken(fid, events)
+        return {"ok": state}
 
     def stop(self):
         with self.lock:
@@ -862,6 +934,9 @@ def media_range(header):
 
 
 class Service:
+    """The viewer's loopback HTTP listener. `viewer` is the runtime it serves; with runtime control
+    (bench/runtime_control.py) the listener outlives runtimes: set_viewer swaps them, and an idle
+    viewer (`Viewer.idle()`) stands for the empty slot."""
     def __init__(self, address, viewer):
         host, port = address.rsplit(":", 1)
         if host == "localhost":
@@ -880,13 +955,23 @@ class Service:
         self.sockets = set()
         self.sockets_lock = threading.Lock()
         self.old_sigint = self.old_sigterm = None
+        # runtime control: control(op, req) -> result (raises runtime_control.ControlError), and the
+        # bearer token its /control/<op> requests carry; separate from the renderer's token
+        self.control = None
+        self.control_token = None
+        self.idle_viewer = viewer if viewer.name is None else None
+
+    def set_viewer(self, viewer):
+        """Serve another runtime's viewer (runtime control): renderer sessions of the old one end."""
+        viewer.resource_base = self.origin
+        self.viewer = viewer
 
     def call(self, op, req):
         """One API op for either transport: its result. Raises NotFound for an unknown op or
         runtime, and ValueError, KeyError or TypeError for a refused call (HTTP 409)."""
         viewer = self.viewer
         if op == "attach":
-            if req.get("runtime") != viewer.name:
+            if viewer.name is None or req.get("runtime") != viewer.name:
                 raise NotFound("Unknown runtime")
             return viewer.attach(req["viewport"])
         if op == "poll":
@@ -1317,7 +1402,8 @@ class Service:
                         quirks = parse_qs(urlsplit(self.path).query).get("mode") == ["quirks"]
                         self.reply(200, (b"" if quirks else b"<!doctype html>") + b"<html><head></head><body></body></html>", "text/html; charset=utf-8")
                     elif path == "/api/runtimes":
-                        self.reply(200, [{"id": service.viewer.name, "url": service.viewer.page_url, "pid": service.viewer.runtime_pid}])
+                        viewer = service.viewer
+                        self.reply(200, [{"id": viewer.name, "url": viewer.page_url, "pid": viewer.runtime_pid}] if viewer.name is not None else [])
                     elif path == "/api/poll":
                         q = parse_qs(urlsplit(self.path).query)
                         self.reply(200, service.call("poll", {"session": q.get("session", [""])[0], "after": int(q.get("after", ["0"])[0])}))
@@ -1328,11 +1414,55 @@ class Service:
                 except (BrokenPipeError, ConnectionResetError):
                     pass
 
+            def control(self, length):
+                """POST /control/<op> (runtime control): the bearer token, Host and Origin checked;
+                the renderer's token is not accepted. A tool failure is {"error": ...} with 200."""
+                if service.control is None:
+                    self.reply(404, {"error": "Not found"})
+                    return
+                if self.headers.get("Host") != urlsplit(service.origin).netloc:
+                    self.reply(403, {"error": "Unexpected Host"})
+                    return
+                if self.headers.get("Origin", service.origin) != service.origin:
+                    self.reply(403, {"error": "Unexpected Origin"})
+                    return
+                header = self.headers.get("Authorization", "")
+                if not (header.startswith("Bearer ") and hmac.compare_digest(header[7:].encode(), service.control_token.encode())) \
+                        or urlsplit(self.path).query:
+                    self.reply(401, {"error": "Invalid control token"})
+                    return
+                if not 0 < length <= MAX_BODY:
+                    self.reply(413, {"error": "Invalid request size"})
+                    return
+                try:
+                    req = json.loads(self.rfile.read(length))
+                except ValueError:
+                    self.reply(400, {"error": "Invalid JSON"})
+                    return
+                if not isinstance(req, dict):
+                    self.reply(400, {"error": "request must be an object"})
+                    return
+                try:
+                    result = service.control(urlsplit(self.path).path[len("/control/"):], req)
+                except Exception as e:
+                    to_json = getattr(e, "to_json", None)
+                    if to_json is None:
+                        raise
+                    self.reply(200, {"error": to_json()})
+                    return
+                self.reply(200, {"result": result})
+
             def do_POST(self):
                 try:
                     length = int(self.headers.get("Content-Length", "0"))
                 except ValueError:
                     length = 0
+                if urlsplit(self.path).path.startswith("/control/"):
+                    try:
+                        self.control(length)
+                    except (BrokenPipeError, ConnectionResetError):
+                        pass
+                    return
                 self.count_request(max(length, 0))
                 if not self.permitted(api=True):
                     return
@@ -1357,11 +1487,14 @@ class Service:
 
         return Handler
 
-    def start(self):
+    def start(self, on_signal=None):
+        """Listen; in the main thread SIGINT and SIGTERM stop the viewer's runtime, or call
+        `on_signal` (runtime control: the whole service stops)."""
         self.thread.start()
         if threading.current_thread() is threading.main_thread():
-            self.old_sigint = signal.signal(signal.SIGINT, lambda *_: self.viewer.stop())
-            self.old_sigterm = signal.signal(signal.SIGTERM, lambda *_: self.viewer.stop())
+            stop = on_signal or (lambda: self.viewer.stop())
+            self.old_sigint = signal.signal(signal.SIGINT, lambda *_: stop())
+            self.old_sigterm = signal.signal(signal.SIGTERM, lambda *_: stop())
         return self
 
     def drop_sockets(self):

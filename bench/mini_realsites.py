@@ -57,6 +57,10 @@ MRT_ADB=1           the runtime on a phone (task 6da8, bench/mrt_phone.py): real
 VIEWER_HTTP=127.0.0.1:8765  keep one runtime alive and serve an attachable HTTP viewer (ONLY=name).
                     Implies NO_FIREFOX=1 and API_PROCESS=all; open the printed VIEWER_URL in any browser.
                     Closing/disconnecting the viewer leaves the runtime running. Ctrl+C stops it.
+VIEWER_CONTROL=FILE  with VIEWER_HTTP: runtime control (bench/runtime_control.py). The listener starts
+                    before any runtime and outlives it; ONLY/EXTRA_SITES name an optional first page,
+                    else the slot starts empty. A bearer token for POST /control/<op> is written to FILE
+                    (mode 600). Ctrl+C stops the runtime and the service.
 VIEWER_MEDIA_REPLAY_UNLIMITED=1  disable HTTP MSE replay byte/command retention quotas.
                     Retained memory can grow without bound; live transport and decoder limits still apply.
                     Startup option; absent or any value other than 1 keeps the bounded default.
@@ -149,7 +153,10 @@ SITES.update(json.loads(os.environ.get("EXTRA_SITES", "{}")))
 NAMES = os.environ.get("ONLY", "cnn,amazon").split(",")
 if "gdocs" in NAMES and not os.environ.get("GDOC_URL") and "gdocs" not in json.loads(os.environ.get("EXTRA_SITES", "{}")):
     sys.exit("Set GDOC_URL to your own document, or override gdocs in EXTRA_SITES.")
-if VIEWER_HTTP and len(NAMES) != 1:
+VIEWER_CONTROL = os.environ.get("VIEWER_CONTROL") if VIEWER_HTTP else None
+if VIEWER_CONTROL and not os.environ.get("ONLY"):
+    NAMES = []
+if VIEWER_HTTP and len(NAMES) != (0 if VIEWER_CONTROL and not NAMES else 1):
     sys.exit("VIEWER_HTTP serves one runtime per process; select it with ONLY=name")
 
 PREFS = {
@@ -1909,10 +1916,16 @@ class Frames:
         """A request other than a step."""
         if NO_FIREFOX and req["op"] not in API_ROUTED and req["op"] not in (
                 "site", "report", "bridgeDrop", "frameMessage", "frameLoaded", "frameNavigate", "navigate", "navigateDone",
-                "frameOpen", "frameContext", "frameResize") and not (self.viewer and req["op"] in ("mirror", "mirrorCheck", "webgl", "mediaResource")):
+                "frameOpen", "frameContext", "frameResize", "controlResult") and not (self.viewer and req["op"] in ("mirror", "mirrorCheck", "webgl", "mediaResource")):
             kind = req["op"]
             self.unsupported_ops[kind] = self.unsupported_ops.get(kind, 0) + 1
             return {"err": f"NO_FIREFOX=1: {kind} requires the Firefox bridge"}
+        if req["op"] == "controlResult":
+            # a control record's result (bench/runtime_control.py), for the broker
+            observer = self.viewer.observer if self.viewer else None
+            if observer is not None:
+                observer.control_result(rt.id, req)
+            return {"ok": None}
         if req["op"] == "frameOpen":
             return self.open(rt, req)
         if req["op"] == "frameContext":
@@ -2264,7 +2277,9 @@ def start_realsite(args, log, env=None):
     return subprocess.Popen(args, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=log, text=True, bufsize=1, env=env)
 
 
-def run(name, url):
+def run(name, url, app=None):
+    """One site's run. `app`: runtime control's Application (VIEWER_CONTROL), which owns the viewer
+    listener; the runtime is served through it and the listener stays when the run ends."""
     os.makedirs(OUT_DIR, exist_ok=True)
     proxy = replay.start(name, "mini")
     m = api = viewer_service = None
@@ -2397,6 +2412,8 @@ def run(name, url):
         # the recorded tab's
         if TABLESS:
             view_w, view_h = load_env(env_path)["viewport"]
+            if app is not None and app.open_viewport:
+                view_w, view_h = app.open_viewport
         else:
             view_w, view_h = m.execute_script("return [window.innerWidth, window.innerHeight];", sandbox="bridge")
         global_args += ["--viewport", str(view_w), str(view_h)]
@@ -2426,13 +2443,17 @@ def run(name, url):
             frames.viewer = http_viewer.Viewer(name, document_url(doc["ok"]["url"], final), [view_w, view_h],
                                                media_cache=os.path.join(VIEWER_STORE, "media-types.json") if VIEWER_STORE else None)
             frames.viewer.runtime_pid = proc.pid
-            viewer_service = http_viewer.Service(VIEWER_HTTP, frames.viewer).start()
+            if app is not None:
+                app.runtime_started(frames.viewer, frames)
+            else:
+                viewer_service = http_viewer.Service(VIEWER_HTTP, frames.viewer).start()
             if "fetch" in API_ROUTED:
                 # the page's media resources, and the images its copy could not load itself, as its
                 # origin and jar get them (GAPS B172, B229)
                 frames.viewer.media_fetch = lambda entry, rng: fetch_reply(api.call(entry["site"], entry["top"], {
                     "op": "media", "range": rng, **{k: v for k, v in entry.items() if k in ("url", "crossOrigin", "kind", "origin", "referrer", "metaReferrer", "referrerPolicy", "doc") and v is not None}}))
-            print(f"VIEWER_URL {viewer_service.url}", flush=True)
+            if app is None:
+                print(f"VIEWER_URL {viewer_service.url}", flush=True)
         if TABLESS:
             frames.dropped = frames.tabless = True
         sites = {}
@@ -2947,6 +2968,25 @@ def run(name, url):
 
 out_file = os.path.join(HERE, os.environ.get("MINI_OUT", "mini_realsites_replay.json" if replay.MODE else "mini_realsites.json"))
 results = json.load(open(out_file)) if os.path.exists(out_file) else {}
+if VIEWER_CONTROL:
+    # runtime control: the listener first, then each runtime opened into its slot, run here
+    import http_viewer, runtime_control
+    service = http_viewer.Service(VIEWER_HTTP, http_viewer.Viewer.idle())
+    app = runtime_control.Application(service, VIEWER_CONTROL)
+    service.start(on_signal=app.stop)
+    print(f"VIEWER_URL {service.url}", flush=True)
+    print(f"CONTROL {service.origin}/control/ token file {VIEWER_CONTROL}", flush=True)
+    if NAMES:
+        app.request_open(SITES[NAMES[0]])
+
+    def run_slot(url):
+        name = NAMES[0] if NAMES else "page"
+        result = run(name, url, app)
+        results[name] = result
+        json.dump(results, open(out_file, "w"), indent=1)
+        return result
+    app.serve(run_slot)
+    os._exit(0)
 for name in NAMES:
     try:
         results[name] = run(name, SITES[name])

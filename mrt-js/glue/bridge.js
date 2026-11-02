@@ -10479,6 +10479,32 @@
   const input = { events: 0, missed: 0, dropped: 0, unhandled: [] };
   const inputGroups = [];
   let inputQueued = false;
+  // A driver control command (`control` input record): `source` is a function body compiled in this
+  // window's realm and called once; its result goes back with the `controlResult` op.
+  //
+  // The driver keeps all policy (identities, order, deadlines, the meaning of the result); this only
+  // carries a string. A non-string result or a result over `limit` characters is an error, as is a
+  // throw, whose message is sent. The constructor and helpers are captured before the page's scripts
+  // run, so a page that replaces Function or String does not change what runs here; the compile is
+  // exempt from Trusted Types, as WebDriver's scripts are.
+  const controlFunction = global.Function, controlApply = Reflect.apply, controlString = String, controlSlice = String.prototype.slice;
+  function runControl(ev) {
+    if (typeof ev.id !== "string" || typeof ev.source !== "string") return;
+    const limit = Number.isSafeInteger(ev.limit) && ev.limit > 0 ? ev.limit : 1 << 20;
+    let reply;
+    try {
+      global.__mrt.trustedTypes.exemptNextEval();
+      const value = controlApply(controlApply(controlFunction, undefined, [ev.source]), undefined, []);
+      if (typeof value !== "string") reply = { error: "result is not a string: " + typeof value };
+      else if (value.length > limit) reply = { error: "result exceeds " + limit + " characters" };
+      else reply = { value };
+    } catch (e) {
+      let message;
+      try { message = controlString(e); } catch (_) { message = "exception that cannot be converted to a string"; }
+      reply = { error: "threw", message: controlApply(controlSlice, message, [0, 4096]) };
+    }
+    bridge("controlResult", Object.assign({ id: ev.id }, reply));
+  }
   function inputEvents(list) {
     // the tasks queued so far wait for these events' (queueInputTask)
     const ahead = global.__mrt.taskOrder();
@@ -10520,6 +10546,12 @@
       if (!win || el.nodeType !== 1 || el.namespaceURI !== XHTML || el.localName !== "img" || typeof ev.url !== "string") return;
       const failed = win === global ? imageFailed(el, ev.url) : win.__mrt.mirrorImageFailed(el, ev.url);
       if (failed) { mirror.images.set(el, failed); mirror.imagesTouched.add(el); }
+      return;
+    }
+    // a driver control command (bench/runtime_control.py): not the owner's input, so no activation
+    // and no input counts; it runs here so that it keeps its place among the accepted input
+    if (env.httpViewer && ev.type === "control") {
+      runControl(ev);
       return;
     }
     if (env.httpViewer && ev.type === "viewer-history") {

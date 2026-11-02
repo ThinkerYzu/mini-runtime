@@ -18,6 +18,21 @@ Each run writes captures, console/request logs and `report.json` under a new `${
 
 For an explicit comparison environment, use `--environment /path/to/recording.json`. Otherwise the built-in environment is used regardless of an inherited `API_ENV`. See [optional environment recording](build.md#recording-the-browser-environment). The sections below also show direct driver commands for benchmark and developer workflows.
 
+### Runtime control (provisional)
+
+`python3 tools/view.py --control [URL]` starts the viewer service before any page and keeps it, and the profile lock, until Ctrl+C. With a URL it opens that page as usual; without one the runtime slot starts empty. Pages are opened, inspected and closed with `POST /control/<op>` on the viewer's loopback origin, authorized by `Authorization: Bearer TOKEN`, where `TOKEN` is in the mode-600 `control-token` file of the session directory (the launcher prints its path). The renderer's URL token is not accepted there. This is the internal driver interface of `bench/runtime_control.py`; the MCP service (`--mcp`, still to be built) wraps the same broker, and the operation names may change until then.
+
+| Operation | Request | Result |
+|---|---|---|
+| `runtime.list` | `{}` | the open runtime (if any) with `runtime_id`, state, URL, PID and whether a renderer is attached; what became of the previous one |
+| `runtime.open` | `url`, optional `viewport` | the new runtime and its frames once the document is ready (parsed, DOMContentLoaded); fails with `runtime_exists` while one is open |
+| `runtime.close` | `runtime_id` | stops the runtime; the listener and renderer URL stay usable for another open |
+| `page.info` | `runtime_id` | URL, state, viewport, renderer state and each frame's `frame_id` (`main` or an opaque child-runtime id) with its current `document_id` |
+| `broker.execute` | `operation_id`, `runtime_id`, `frame_id`, `document_id`, `source`, optional `poll`, `timeout_ms`, `wait` | runs `source` (a function body returning a JSON string) in that document after the input accepted before it; with `poll`, a `{"pending": true}` result is polled until it settles |
+| `operation.status` / `operation.cancel` | `operation_id` | the retained outcome, or cancels: a queued operation never runs, a started one is no longer awaited and is not undone |
+
+Every id is opaque and fresh: a new open gets a new `runtime_id`, a navigation a new `document_id`, and an operation on a replaced document fails with `stale_document` or `document_changed`. Control commands and the renderer's input share one order. Control never attaches, so a viewer tab stays connected; a hibernated page wakes for a command (logged as woken by `control`) without becoming visible. Bounds: 64 pending operations (4 MiB of sources), 8 asynchronous, 128 KiB per source, 1 MiB per result, deadlines of 1 to 60,000 ms (default 10,000) from admission; 32 finished outcomes are kept for up to 5 minutes. A late deadline does not yet stop a runaway script.
+
 ## Environment and stores
 
 For a finite run without a viewer:

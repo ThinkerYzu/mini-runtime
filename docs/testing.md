@@ -17,7 +17,10 @@ python3 tools/test_view.py
 python3 bench/test_recorded_tests.py
 python3 bench/test_no_firefox.py
 python3 bench/test_http_viewer.py
+python3 bench/test_runtime_control.py
 ```
+
+The runtime control suite checks the broker's order, bounds, deduplication, cancellation, deadlines and identities against a viewer channel the test answers, then the real driver on local fixtures: an empty slot, open/close/reopen on one listener, child-frame and navigation identities, control beside an attached renderer's input, an asynchronous operation that waits for a click, a hibernated page woken by a command, a killed runtime, and `tools/view.py --control`'s profile lock.
 
 The launcher suite covers URL validation, launch from another working directory, inherited benchmark-setting isolation, native profile persistence/isolation, profile locking and clean termination. It uses local HTTP and Python `-S` without a browser or recording.
 

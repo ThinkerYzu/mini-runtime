@@ -1,0 +1,645 @@
+"""Runtime control for the standalone viewer: one runtime slot, its identities and an ordered,
+bounded operation broker, independent of any renderer (DESIGN "Standalone viewer HTTP MCP service").
+
+The application (`Application`) owns the viewer's HTTP listener, the slot and the broker for the
+whole service lifetime; a runtime is opened into the slot, closed and opened again without the
+listener going away. A renderer still attaches through the viewer API as before; control never
+attaches, so it never displaces one.
+
+Control commands reach the runtime as `control` records in the same per-runtime list as the
+renderer's accepted input (http_viewer.Viewer.control), so one lock orders both and the runtime
+runs them as input tasks in that order (bridge.js runControl). The runtime only runs a function
+body and returns a string; what the string means, deadlines, retention and identity checks are
+here. Asynchronous work stays pending here and is polled through the same path, so it never holds
+the ingress lock while page timers, network completions and human input go on.
+
+Locks: `Broker.lock` may be held while taking `Viewer.lock`, never the reverse; the viewer calls
+its observer (this module) only outside its own lock.
+"""
+from collections import OrderedDict
+import hashlib
+import hmac
+import json
+import os
+import secrets
+import threading
+import time
+from urllib.parse import urlsplit
+
+# Bounds (DESIGN "Bounds, authentication and evidence")
+MAX_QUEUED = 64                     # operations admitted and not finished, async ones excepted
+MAX_QUEUED_BYTES = 4 * 1024 * 1024  # their sources and arguments
+MAX_AWAITING = 8                    # asynchronous operations not finished
+MAX_SOURCE = 128 * 1024             # one source (or poll source), in characters
+MAX_RESULT = 1024 * 1024            # one result string, in characters
+RETAIN_COUNT = 32                   # finished operations kept for status/deduplication
+RETAIN_BYTES = 8 * 1024 * 1024
+RETAIN_S = 300
+DEADLINE_MS = 10000                 # default total deadline, from admission
+MAX_DEADLINE_MS = 60000
+POLL_S = 0.05                       # how often a pending asynchronous operation is polled
+OPEN_TIMEOUT_S = 120                # an open waits this long for document readiness
+CLOSE_GRACE_S = 15                  # a close waits this long for the runtime to stop before killing it
+
+FINAL = ("done", "failed", "cancelled")
+
+
+class ControlError(Exception):
+    """A tool failure: `code` from the design's list, the `phase` it failed in and whether the
+    runtime may have run any of it (`execution_state`: not_started, started, unknown)."""
+
+    def __init__(self, code, message, phase="admission", execution_state="not_started"):
+        super().__init__(message)
+        self.code, self.message, self.phase, self.execution_state = code, message, phase, execution_state
+
+    def to_json(self):
+        return {"code": self.code, "message": self.message, "phase": self.phase, "execution_state": self.execution_state}
+
+
+class OperationFailed(ControlError):
+    """An operation's own failure, reported with its identities and dispatch sequence."""
+
+    def __init__(self, outcome):
+        e = outcome["error"]
+        super().__init__(e["code"], e["message"], e["phase"], e["execution_state"])
+        self.outcome = outcome
+
+    def to_json(self):
+        return dict(super().to_json(), **{k: v for k, v in self.outcome.items() if k not in ("error", "result")})
+
+
+def opaque(prefix):
+    """A fresh opaque identifier; never derived from a PID, a connection or a viewer node id."""
+    return prefix + secrets.token_hex(8)
+
+
+def fingerprint(tool, args):
+    return hashlib.sha256(json.dumps([tool, args], sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+
+
+def http_url(value):
+    try:
+        parsed = urlsplit(value)
+        ok = isinstance(value, str) and parsed.scheme in ("http", "https") and parsed.hostname and not any(c.isspace() for c in value)
+        parsed.port
+    except (ValueError, TypeError, AttributeError):
+        ok = False
+    if not ok:
+        raise ControlError("invalid_request", "url must be an absolute http:// or https:// URL")
+    return value
+
+
+class Operation:
+    """One admitted operation: its arguments' fingerprint for deduplication, its target identity,
+    its state (queued, running, awaiting, done, failed, cancelled) and its outcome."""
+
+    def __init__(self, op_id, tool, fp, target, source, poll, deadline_s, limit):
+        self.id, self.tool, self.fingerprint = op_id, tool, fp
+        self.runtime_id, self.frame_id, self.document_id = target
+        self.source, self.poll, self.limit = source, poll, limit
+        self.state = "queued"
+        self.admitted = time.monotonic()
+        self.deadline = self.admitted + deadline_s
+        self.sequence = []          # the dispatch sequences of its records (start, then polls)
+        self.record = None          # its record in the runtime's list while not answered
+        self.started = False        # a record of it has been taken by the runtime
+        self.next_poll = None
+        self.result = None
+        self.error = None
+        self.finished = None
+        self.done = threading.Event()
+        self.bytes = len(source or "") + len(poll or "")
+
+    def outcome(self):
+        base = {"operation_id": self.id, "runtime_id": self.runtime_id, "frame_id": self.frame_id,
+                "document_id": self.document_id, "sequence": list(self.sequence), "state": self.state}
+        if self.error is not None:
+            return dict(base, error=self.error)
+        if self.result is not None:
+            return dict(base, result=self.result)
+        return base
+
+
+class Document:
+    """A frame's current document: its opaque epoch, and the viewer channel epoch it belongs to."""
+
+    def __init__(self, fid, epoch):
+        self.fid, self.epoch = fid, epoch
+        self.id = opaque("d-")
+        self.ready = False
+
+
+class Broker:
+    """The slot, its identities and the operations on it. Every method is safe from any thread."""
+
+    def __init__(self):
+        self.lock = threading.Condition()
+        # the slot: None, or {"id", "url", "state", "viewer", "frames", "pid", "opened"}
+        self.slot = None
+        self.previous = None        # what became of the last runtime: {"runtime_id", "state", "error"}
+        self.documents = {}         # frame id ("main" or an opaque child id) -> Document
+        self.frame_ids = {}         # driver frame number -> opaque frame id
+        self.ops = {}               # operation id -> Operation, not finished
+        self.records = {}           # record id -> Operation, records sent and not answered
+        self.retained = OrderedDict()   # operation id -> Operation, finished
+        self.retained_bytes = 0
+        self.stats = {"admitted": 0, "deduplicated": 0, "rejected_full": 0, "dispatched": 0, "polls": 0, "late_results": 0,
+                      "cancelled_queued": 0, "cancelled_running": 0, "deadlines": 0, "document_changes": 0, "runtime_exits": 0}
+        self.stopping = False
+        self.supervisor = threading.Thread(target=self._supervise, name="runtime-control", daemon=True)
+        self.supervisor.start()
+
+    # ---- identities ----
+
+    def runtime_opening(self, url):
+        """A new runtime for `url` is being started into the empty slot: its fresh runtime_id."""
+        with self.lock:
+            if self.slot is not None:
+                raise ControlError("runtime_exists", "a runtime is already open; close it first")
+            self.slot = {"id": opaque("r-"), "url": url, "state": "starting", "viewer": None, "frames": None, "pid": None,
+                         "opened": time.time(), "close": False, "error": None}
+            self.documents.clear()
+            self.frame_ids.clear()
+            self.lock.notify_all()
+            return self.slot["id"]
+
+    def runtime_started(self, viewer, frames):
+        """run() made the runtime's viewer channel and started its process: the main document."""
+        with self.lock:
+            slot = self.slot
+            slot.update(viewer=viewer, frames=frames, pid=viewer.runtime_pid, url=viewer.page_url)
+            self.documents["main"] = Document(None, viewer.doc_epoch)
+            close = slot["close"]
+            self.lock.notify_all()
+        viewer.observer = self
+        if close:
+            viewer.stop()
+
+    def runtime_ended(self, error=None):
+        """The slot's runtime is gone (closed, exited or failed to start): its operations fail."""
+        with self.lock:
+            slot = self.slot
+            if slot is None:
+                return
+            state = "closed" if slot["close"] else "failed" if slot["state"] == "starting" else "exited"
+            self.previous = {"runtime_id": slot["id"], "state": state, "url": slot["url"], **({"error": error} if error else {})}
+            if slot["viewer"] is not None:
+                slot["viewer"].observer = None
+            if state != "closed":
+                self.stats["runtime_exits"] += 1
+            for op in list(self.ops.values()):
+                self._fail(op, "runtime_exited", "the runtime ended", "execution", "unknown" if self._started(op) else "not_started")
+            self.slot = None
+            self.documents.clear()
+            self.frame_ids.clear()
+            self.lock.notify_all()
+
+    def frame_id(self, fid):
+        return "main" if fid is None else self.frame_ids.get(fid)
+
+    # viewer observer callbacks (http_viewer.Viewer calls these outside its lock)
+
+    def waited(self, fid):
+        """A runtime of the slot waits for input: its document is ready (parsed, DOMContentLoaded)."""
+        with self.lock:
+            doc = self.documents.get(self.frame_id(fid) or "")
+            if doc is not None and not doc.ready:
+                doc.ready = True
+                if fid is None and self.slot and self.slot["state"] == "starting":
+                    self.slot["state"] = "ready"
+                self.lock.notify_all()
+
+    def frame_added(self, fid):
+        with self.lock:
+            if self.slot is None:
+                return
+            self.frame_ids[fid] = opaque("f-")
+            self.documents[self.frame_ids[fid]] = Document(fid, None)
+            self.lock.notify_all()
+
+    def frame_removed(self, fid):
+        with self.lock:
+            frame = self.frame_ids.pop(fid, None)
+            if frame is not None:
+                self.documents.pop(frame, None)
+                self._document_gone(frame)
+
+    def document_replaced(self, fid, pid=None):
+        """A navigation committed: the frame's document is a new one, under a fresh document_id."""
+        with self.lock:
+            frame = self.frame_id(fid)
+            if frame is None or self.slot is None:
+                return
+            self._document_gone(frame)
+            viewer = self.slot["viewer"]
+            doc = self.documents[frame] = Document(fid, viewer.doc_epoch if fid is None else None)
+            # (the new page is served from its first wait, which it has already sent: Frames.switch_page)
+            doc.ready = True
+            if fid is None:
+                self.slot.update(pid=pid, url=viewer.page_url)
+            self.lock.notify_all()
+
+    def control_result(self, fid, req):
+        """A runtime answered a control record (bridge.js runControl)."""
+        with self.lock:
+            op = self.records.pop(req.get("id"), None)
+            if op is None or op.state in FINAL:
+                self.stats["late_results"] += 1
+                return
+            op.record = None
+            op.started = True
+            doc = self.documents.get(op.frame_id)
+            if doc is None or doc.id != op.document_id:
+                self._fail(op, "document_changed", "the document was replaced before the result was delivered", "result", "started")
+                return
+            if "error" in req:
+                if req["error"] == "threw":
+                    self._fail(op, "script_error", str(req.get("message", ""))[:4096], "execution", "started")
+                else:
+                    self._fail(op, "unsupported_value", str(req["error"])[:4096], "result", "started")
+                return
+            value = req.get("value")
+            if not isinstance(value, str) or len(value) > op.limit:
+                self._fail(op, "unsupported_value", "the result is not a bounded string", "result", "started")
+                return
+            try:
+                parsed = json.loads(value)
+            except ValueError:
+                self._fail(op, "unsupported_value", "the result is not JSON", "result", "started")
+                return
+            if op.poll is not None and parsed == {"pending": True}:
+                op.state = "awaiting"
+                op.next_poll = time.monotonic() + POLL_S
+                return
+            op.result = {"kind": "value", "value": parsed}
+            self._finish(op, "done")
+
+    # ---- operations ----
+
+    def list(self):
+        with self.lock:
+            runtimes = [self._runtime_info()] if self.slot else []
+            return {"runtimes": runtimes, **({"previous": self.previous} if self.previous else {})}
+
+    def _runtime_info(self):
+        slot = self.slot
+        viewer = slot["viewer"]
+        state = slot["state"]
+        if slot["close"]:
+            state = "closing"
+        elif viewer is not None and viewer.navigating:
+            state = "navigating"
+        return {"runtime_id": slot["id"], "state": state, "url": viewer.page_url if viewer else slot["url"], "pid": slot["pid"],
+                "renderer": {"attached": bool(viewer and viewer.session)}}
+
+    def info(self, runtime_id):
+        with self.lock:
+            self._require_runtime(runtime_id)
+            slot = self.slot
+            viewer, frames = slot["viewer"], slot["frames"]
+            out = self._runtime_info()
+            docs = []
+            for frame, doc in self.documents.items():
+                url = out["url"] if doc.fid is None else (frames.frame_url.get(doc.fid) if frames else None)
+                docs.append({"frame_id": frame, "document_id": doc.id, "url": url, "ready": doc.ready,
+                             **({"parent": "main"} if doc.fid is not None else {})})
+            out.update(frames=docs, viewport=list(viewer.viewport) if viewer else None,
+                       navigation={"state": "loading", "url": viewer.navigating} if viewer and viewer.navigating else None)
+            return out
+
+    def _require_runtime(self, runtime_id):
+        if self.slot is None or self.slot["id"] != runtime_id:
+            raise ControlError("runtime_not_found", "no such runtime: it was closed, exited or never opened")
+
+    def _target(self, runtime_id, frame_id, document_id):
+        self._require_runtime(runtime_id)
+        doc = self.documents.get(frame_id)
+        if doc is None:
+            raise ControlError("frame_not_found", "no such frame in this runtime")
+        if doc.id != document_id:
+            raise ControlError("stale_document", "document_id is not the frame's current document")
+        if self.slot["close"]:
+            raise ControlError("runtime_exited", "the runtime is closing")
+        return doc
+
+    def execute(self, op_id, runtime_id, frame_id, document_id, source, poll=None, timeout_ms=None, limit=MAX_RESULT):
+        """Admit a control operation: `source` (a function body returning a JSON string) runs in the
+        frame's document at its place in the ingress order. With `poll`, a result of {"pending":
+        true} keeps the operation pending and `poll` runs every POLL_S until it returns anything
+        else. Returns the Operation (an existing one for a repeated id with the same arguments)."""
+        args = {"runtime_id": runtime_id, "frame_id": frame_id, "document_id": document_id, "source": source,
+                "poll": poll, "timeout_ms": timeout_ms}
+        if not isinstance(op_id, str) or not 1 <= len(op_id) <= 128:
+            raise ControlError("invalid_request", "operation_id must be a string of 1 to 128 characters")
+        for name, value in (("source", source), ("poll", poll)):
+            if value is not None and (not isinstance(value, str) or len(value) > MAX_SOURCE):
+                raise ControlError("invalid_request", f"{name} must be a string of at most {MAX_SOURCE} characters")
+        if source is None:
+            raise ControlError("invalid_request", "source is required")
+        if timeout_ms is None:
+            timeout_ms = DEADLINE_MS
+        if type(timeout_ms) is not int or not 1 <= timeout_ms <= MAX_DEADLINE_MS:
+            raise ControlError("invalid_request", f"timeout_ms must be an integer from 1 to {MAX_DEADLINE_MS}")
+        fp = fingerprint("execute", args)
+        with self.lock:
+            existing = self.ops.get(op_id) or self.retained.get(op_id)
+            if existing is not None:
+                if existing.fingerprint != fp:
+                    raise ControlError("operation_conflict", "operation_id was used with other arguments")
+                self.stats["deduplicated"] += 1
+                return existing
+            doc = self._target(runtime_id, frame_id, document_id)
+            active = [o for o in self.ops.values() if o.state in ("queued", "running")]
+            asynchronous = [o for o in self.ops.values() if o.poll is not None]
+            op = Operation(op_id, "execute", fp, (runtime_id, frame_id, document_id), source, poll, timeout_ms / 1000, limit)
+            if len(active) >= MAX_QUEUED or sum(o.bytes for o in active) + op.bytes > MAX_QUEUED_BYTES or (poll is not None and len(asynchronous) >= MAX_AWAITING):
+                self.stats["rejected_full"] += 1
+                raise ControlError("queue_full", "too many operations are pending; retry later")
+            self.ops[op_id] = op
+            self.stats["admitted"] += 1
+            self._dispatch(op, doc, source)
+            return op
+
+    def _dispatch(self, op, doc, source):
+        """Append one record of `op` to its runtime's list (under Broker.lock)."""
+        ident = opaque("c-")
+        # (its own input task: bridge.js inputEvents groups records of one `task`)
+        record = {"type": "control", "id": ident, "task": "control:" + ident, "source": source, "limit": op.limit}
+        viewer = self.slot["viewer"]
+        seq = viewer.control(doc.fid, record, doc.epoch)
+        if seq is None:
+            # (the channel is gone or its document changed since the check: never run in another one)
+            self._fail(op, "stale_document", "the document changed before dispatch", "dispatch", "started" if op.started else "not_started")
+            return
+        op.record = record
+        op.sequence.append(seq)
+        self.records[record["id"]] = op
+        self.stats["dispatched"] += 1
+
+    def wait(self, op, timeout=None):
+        """Block until `op` finishes (or `timeout`): its outcome."""
+        op.done.wait(timeout if timeout is not None else max(0, op.deadline - time.monotonic()) + 2)
+        with self.lock:
+            return op.outcome()
+
+    def status(self, op_id):
+        with self.lock:
+            op = self.ops.get(op_id) or self.retained.get(op_id)
+            return op.outcome() if op else {"operation_id": op_id, "state": "unknown"}
+
+    def cancel(self, op_id):
+        """Cancel an operation: a queued one is withdrawn before the runtime takes it (it never
+        runs); a started one stops being awaited, with no promise that nothing happened."""
+        with self.lock:
+            op = self.ops.get(op_id)
+            if op is None:
+                return self.status(op_id)
+            if op.state == "queued" and op.record is not None and not self._started(op):
+                viewer = self.slot["viewer"]
+                if viewer.withdraw(self.documents[op.frame_id].fid, op.record):
+                    self.records.pop(op.record["id"], None)
+                    self.stats["cancelled_queued"] += 1
+                    self._fail(op, "cancelled", "cancelled before dispatch", "queue", "not_started", state="cancelled")
+                    return op.outcome()
+            self.stats["cancelled_running"] += 1
+            self._fail(op, "cancelled", "cancelled after dispatch; its effects are not undone", "execution", "started", state="cancelled")
+            return op.outcome()
+
+    def taken(self, record):
+        """The runtime took a record (Viewer.wait): its operation has started."""
+        with self.lock:
+            op = self.records.get(record["id"])
+            if op is not None and op.state == "queued":
+                op.state, op.started = "running", True
+            elif op is not None:
+                op.started = True
+
+    @staticmethod
+    def _started(op):
+        """Whether the runtime may have run any of `op`: a record of it was taken (Viewer.wait marks
+        it under its lock, before the runtime can see it)."""
+        return op.started or bool(op.record and op.record.get("taken"))
+
+    def _document_gone(self, frame):
+        """(under the lock) every operation on `frame`'s document ends: queued ones never ran."""
+        self.stats["document_changes"] += 1
+        for op in list(self.ops.values()):
+            if op.frame_id == frame:
+                if self._started(op):
+                    self._fail(op, "document_changed", "the document was replaced or removed", "execution", "started")
+                else:
+                    self._fail(op, "stale_document", "the document was replaced or removed before dispatch", "dispatch", "not_started")
+
+    def _fail(self, op, code, message, phase, execution_state, state="failed"):
+        op.error = ControlError(code, message, phase, execution_state).to_json()
+        self._finish(op, state)
+
+    def _finish(self, op, state):
+        op.state = state
+        op.finished = time.monotonic()
+        if op.record is not None:
+            self.records.pop(op.record["id"], None)
+            op.record = None
+        self.ops.pop(op.id, None)
+        op.bytes += len(json.dumps(op.result)) if op.result is not None else 0
+        self.retained[op.id] = op
+        self.retained_bytes += op.bytes
+        self._trim()
+        op.done.set()
+        self.lock.notify_all()
+
+    def _trim(self):
+        now = time.monotonic()
+        while self.retained and (len(self.retained) > RETAIN_COUNT or self.retained_bytes > RETAIN_BYTES
+                                 or now - next(iter(self.retained.values())).finished > RETAIN_S):
+            _, old = self.retained.popitem(last=False)
+            self.retained_bytes -= old.bytes
+
+    def _supervise(self):
+        """Deadlines, polls of pending asynchronous operations and retention expiry."""
+        while True:
+            with self.lock:
+                if self.stopping:
+                    return
+                now = time.monotonic()
+                for op in list(self.ops.values()):
+                    if now >= op.deadline:
+                        self.stats["deadlines"] += 1
+                        if not self._started(op) and op.record is not None and self.slot and self.slot["viewer"] and \
+                                self.slot["viewer"].withdraw(self.documents[op.frame_id].fid, op.record):
+                            self._fail(op, "deadline_exceeded", "the deadline passed before dispatch", "queue", "not_started")
+                        else:
+                            self._fail(op, "deadline_exceeded", "the deadline passed; the runtime may still be running it", "execution", "unknown")
+                    elif op.state == "awaiting" and op.record is None and now >= op.next_poll:
+                        doc = self.documents.get(op.frame_id)
+                        if doc is None or doc.id != op.document_id:
+                            self._fail(op, "document_changed", "the document was replaced", "execution", "started")
+                            continue
+                        op.next_poll = None
+                        self.stats["polls"] += 1
+                        self._dispatch(op, doc, op.poll)
+                self._trim()
+                self.lock.wait(POLL_S / 2)
+
+    def stop(self):
+        with self.lock:
+            self.stopping = True
+            self.lock.notify_all()
+
+
+class Application:
+    """The control-capable viewer service: the listener, the profile it serves, the slot and the
+    broker. `serve(run_slot)` runs each opened runtime in the calling (main) thread."""
+
+    def __init__(self, service, token_file):
+        self.service = service
+        self.broker = Broker()
+        self.pending = None          # (runtime_id, url, viewport) to start
+        self.shutdown = False
+        self.open_viewport = None
+        self.token = secrets.token_urlsafe(32)
+        fd = os.open(token_file, os.O_CREAT | os.O_WRONLY | os.O_TRUNC, 0o600)
+        os.fchmod(fd, 0o600)
+        with os.fdopen(fd, "w") as f:
+            f.write(self.token + "\n")
+        self.token_file = token_file
+        service.control = self.call
+        service.control_token = self.token
+
+    # ---- the slot's lifetime, in the main thread ----
+
+    def request_open(self, url, viewport=None):
+        broker = self.broker
+        runtime_id = broker.runtime_opening(url)
+        with broker.lock:
+            self.pending = (runtime_id, url, viewport)
+            broker.lock.notify_all()
+        return runtime_id
+
+    def serve(self, run_slot):
+        """Run each opened runtime with run_slot(url) until shutdown; then close the listener."""
+        broker = self.broker
+        try:
+            while True:
+                with broker.lock:
+                    while self.pending is None and not self.shutdown:
+                        broker.lock.wait(0.5)
+                    if self.pending is None:
+                        return
+                    runtime_id, url, self.open_viewport = self.pending
+                    self.pending = None
+                error = None
+                try:
+                    out = run_slot(url) or {}
+                    error = out.get("error")
+                except Exception as e:  # a failed open must not end the service
+                    error = repr(e)[:300]
+                broker.runtime_ended(error)
+                self.service.set_viewer(self.service.idle_viewer)
+        finally:
+            broker.stop()
+            self.service.close()
+
+    def runtime_started(self, viewer, frames):
+        """run() made the runtime's viewer: the listener serves it from now on."""
+        self.service.set_viewer(viewer)
+        self.broker.runtime_started(viewer, frames)
+
+    def stop(self):
+        """SIGINT/SIGTERM: stop the runtime, then the service."""
+        broker = self.broker
+        with broker.lock:
+            self.shutdown = True
+            self.pending = None
+            viewer = broker.slot["viewer"] if broker.slot else None
+            if broker.slot:
+                broker.slot["close"] = True
+            broker.lock.notify_all()
+        if viewer is not None:
+            viewer.stop()
+
+    # ---- the control interface (Service /control/<op>) ----
+
+    def open(self, req):
+        url = http_url(req.get("url"))
+        viewport = req.get("viewport")
+        if viewport is not None and (not isinstance(viewport, list) or len(viewport) != 2 or
+                                     any(type(n) is not int or not 1 <= n <= 8192 for n in viewport)):
+            raise ControlError("invalid_request", "viewport must be [width, height], 1..8192 CSS pixels")
+        broker = self.broker
+        with broker.lock:
+            if self.shutdown:
+                raise ControlError("runtime_exited", "the service is shutting down")
+        runtime_id = self.request_open(url, viewport)
+        end = time.monotonic() + OPEN_TIMEOUT_S
+        with broker.lock:
+            while True:
+                slot = broker.slot
+                if slot is None or slot["id"] != runtime_id:
+                    prev = broker.previous or {}
+                    raise ControlError("runtime_exited", f"the runtime ended while opening: {prev.get('error') or prev.get('state')}",
+                                       "open", "unknown")
+                if slot["state"] == "ready":
+                    break
+                if time.monotonic() >= end:
+                    raise ControlError("deadline_exceeded", "the document did not become ready in time; the runtime stays open", "open", "started")
+                broker.lock.wait(0.2)
+            out = broker.info(runtime_id)
+        out["viewer_url"] = self.service.url
+        return out
+
+    def close(self, req):
+        broker = self.broker
+        runtime_id = req.get("runtime_id")
+        with broker.lock:
+            broker._require_runtime(runtime_id)
+            slot = broker.slot
+            slot["close"] = True
+            viewer, frames = slot["viewer"], slot["frames"]
+        if viewer is not None:
+            viewer.stop()
+        end = time.monotonic() + CLOSE_GRACE_S
+        killed = False
+        with broker.lock:
+            while broker.slot is not None and broker.slot["id"] == runtime_id:
+                if time.monotonic() >= end and not killed and frames is not None:
+                    # (a runtime that cannot reach its next wait is ended; its report is lost)
+                    proc = frames.page.proc
+                    if proc and proc.poll() is None:
+                        proc.kill()
+                    killed = True
+                    end = time.monotonic() + CLOSE_GRACE_S
+                elif time.monotonic() >= end and killed:
+                    raise ControlError("execution_unknown", "the runtime did not stop", "close", "unknown")
+                broker.lock.wait(0.2)
+        return {"runtime_id": runtime_id, "state": "closed", "forced": killed}
+
+    def call(self, op, req):
+        """One control call: its JSON result; a ControlError is a tool failure. Status, cancel,
+        list and info never wait behind queued work."""
+        broker = self.broker
+        if op == "runtime.list":
+            return broker.list()
+        if op == "runtime.open":
+            return self.open(req)
+        if op == "runtime.close":
+            return self.close(req)
+        if op == "page.info":
+            return broker.info(req.get("runtime_id"))
+        if op == "operation.status":
+            return broker.status(req.get("operation_id"))
+        if op == "operation.cancel":
+            return broker.cancel(req.get("operation_id"))
+        if op == "broker.execute":
+            # (the broker's generic dispatch; page.evaluate and the basic actions are built on it)
+            operation = broker.execute(req.get("operation_id"), req.get("runtime_id"), req.get("frame_id", "main"),
+                                       req.get("document_id"), req.get("source"), req.get("poll"), req.get("timeout_ms"))
+            outcome = broker.status(operation.id) if req.get("wait", True) is False else broker.wait(operation)
+            if "error" in outcome:
+                raise OperationFailed(outcome)
+            return outcome
+        raise ControlError("unknown_tool", f"no such operation: {op}")
+
+    @staticmethod
+    def authorized(header, token):
+        return isinstance(header, str) and header.startswith("Bearer ") and hmac.compare_digest(header[7:], token)

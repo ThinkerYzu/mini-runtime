@@ -42,12 +42,18 @@ def xdg_home(name, fallback):
 def main():
     data = xdg_home('XDG_DATA_HOME', Path.home() / '.local/share')
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('url', type=site_url, help='site to visit, for example https://en.wikipedia.org/wiki/Main_Page')
+    parser.add_argument('url', type=site_url, nargs='?', help='site to visit, for example https://en.wikipedia.org/wiki/Main_Page')
     parser.add_argument('--profile', type=Path, default=data / 'mini-runtime/profiles/default',
                         help='native profile directory (default: %(default)s)')
     parser.add_argument('--port', type=port_number, default=0, help='loopback viewer port; 0 chooses a free port (default)')
     parser.add_argument('--environment', type=Path, help='optional comparison environment recording instead of built-in defaults')
+    parser.add_argument('--control', action='store_true',
+                        help='runtime control (provisional, for the coming MCP service): the viewer service starts first '
+                             'and stays when the page is closed; the URL is optional; a bearer token for POST /control/<op> '
+                             'is written to the session directory')
     args = parser.parse_args()
+    if args.url is None and not args.control:
+        parser.error('a site URL is required (or --control to start with no page)')
     for binary in (ROOT / 'mrt-js/target/release/realsite', ROOT / 'mrt-api/target/release/mrt-api'):
         if not binary.is_file() or not os.access(binary, os.X_OK):
             parser.exit(1, f'Missing executable: {binary}\nBuild first: python3 {ROOT / "tools/build.py"}\n')
@@ -75,10 +81,13 @@ def main():
                      'GDOC_URL', 'DISPLAY', 'WAYLAND_DISPLAY'}
             env = {k: v for k, v in os.environ.items()
                    if (not k.startswith(owned) and k not in flags) or k in ('VIEWER_MEDIA_REPLAY_UNLIMITED', 'MRT_LOOP_TRACE')}
-            env.update(VIEWER_HTTP=f'127.0.0.1:{args.port}', NO_FIREFOX='1', API_PROCESS='all',
-                       ONLY='page', EXTRA_SITES=json.dumps({'page': args.url}), REALSITES_PROFILE=str(seed),
+            env.update(VIEWER_HTTP=f'127.0.0.1:{args.port}', NO_FIREFOX='1', API_PROCESS='all', REALSITES_PROFILE=str(seed),
                        MRT_VIEWER_STORE=str(profile / 'store'), MRT_CONSOLE_DIR=str(session / 'console'),
                        MINI_DIR=str(session), MINI_OUT=str(session / 'report.json'))
+            if args.url is not None:
+                env.update(ONLY='page', EXTRA_SITES=json.dumps({'page': args.url}))
+            if args.control:
+                env['VIEWER_CONTROL'] = str(session / 'control-token')
             if environment is not None:
                 env['API_ENV'] = str(environment)
             print(f'Profile: {profile}', flush=True)
