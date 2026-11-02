@@ -79,7 +79,7 @@ Older handshake versions (2024-11-05 to 2025-06-18) are whatever the pinned SDK 
 
 ## Tools
 
-Every page tool takes `runtime_id`, `frame_id` (default `main`) and the frame's current `document_id`, from `runtime.open`, `page.info` or the previous result. A document replaced by a navigation fails later calls with `stale_document`; an operation it interrupts ends with `document_changed`. Mutating tools take a caller-chosen `operation_id`: repeating it with the same arguments returns the same operation and outcome instead of running it again, and different arguments fail with `operation_conflict`. Arguments are checked against each tool's input schema before anything runs (`invalid_request`).
+Every page tool takes `runtime_id`, `frame_id` (default `main`) and the frame's current `document_id`, from `runtime.open`, `page.info` or the previous result. A document replaced by a navigation fails later calls with `stale_document`; an operation it interrupts ends with `document_changed`. After `page.navigate`, take the new document's id from `result.value.document_id`; the top-level `document_id` of every outcome is the document the call was sent to. Mutating tools take a caller-chosen `operation_id`: repeating it with the same arguments returns the same operation and outcome instead of running it again, and different arguments fail with `operation_conflict`. Arguments are checked against each tool's input schema before anything runs (`invalid_request`).
 
 | Tool | What it does |
 |---|---|
@@ -92,6 +92,10 @@ Every page tool takes `runtime_id`, `frame_id` (default `main`) and the frame's 
 | `page.diagnostics` | The page's console errors and warnings, uncaught errors, unhandled rejections and failed requests, of the page and its frames, oldest first, 100 at a time ([below](#page-diagnostics)) |
 | `operation.status` | An operation's state and kept outcome; `unknown` after eviction (32 outcomes, 5 minutes) |
 | `operation.cancel` | A queued operation never runs; a started one is asked to stop, and is not undone |
+
+### Pages that replace a field while you type
+
+`page.type` sends its keys to its target and stops with `focus_lost` (`execution_state: "started"`; the keys typed so far stay) when the focus leaves it. Some sites do this on purpose: Wikipedia's search box is replaced by the search app's own input once that loads, with the value and the focus carried over. Read `document.activeElement` with `page.evaluate`, type the rest into it (`context.ref` gives its `node_ref`), and send Enter with `page.key` and no `target`, which goes to the focused element as a person's key would.
 
 ### Results and errors
 
@@ -109,7 +113,7 @@ A successful call returns the outcome as `structuredContent`, with the same JSON
  "operation_id": "…", "runtime_id": "…", "frame_id": "main", "document_id": "…", "state": "failed"}
 ```
 
-`execution_state` says whether any of the operation ran: `not_started`, `started` (it may have changed the page), `unknown`, or `runtime_terminated` (the runtime was killed; its page state is gone). Codes include `invalid_request`, `operation_conflict`, `runtime_not_found`, `runtime_exists`, `frame_not_found`, `stale_document`, `document_changed`, `target_not_found`, `ambiguous_target`, `target_not_visible`, `target_obscured`, `unsupported_value`, `result_too_large`, `script_error`, `stale_node`, `deadline_exceeded`, `cancelled`, `queue_full`, `navigation_failed`, `navigation_refused`, `no_history_entry`, `runtime_exited` and `execution_unknown`. Wrong credentials, hosts and malformed protocol messages are HTTP or protocol errors, not tool results.
+`execution_state` says whether any of the operation ran: `not_started`, `started` (it may have changed the page), `unknown`, or `runtime_terminated` (the runtime was killed; its page state is gone). Codes include `invalid_request`, `operation_conflict`, `runtime_not_found`, `runtime_exists`, `frame_not_found`, `stale_document`, `document_changed`, `target_not_found`, `ambiguous_target`, `target_not_visible`, `target_obscured`, `unsupported_value`, `result_too_large`, `script_error`, `stale_node`, `focus_lost`, `deadline_exceeded`, `cancelled`, `queue_full`, `navigation_failed`, `navigation_refused`, `no_history_entry`, `runtime_exited` and `execution_unknown`. Wrong credentials, hosts and malformed protocol messages are HTTP or protocol errors, not tool results.
 
 ### Page diagnostics
 

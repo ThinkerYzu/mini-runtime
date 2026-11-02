@@ -31,6 +31,14 @@ VIEWER_FRONTEND=asgi ~/.local/share/mini-runtime/mcp-venv/bin/python bench/test_
 
 For the browser cases on that frontend, put the environment's site packages on the browser Python's path (same Python version), for example `VIEWER_FRONTEND=asgi PYTHONPATH=~/.local/share/mini-runtime/mcp-venv/lib/python3.14/site-packages VIEWER_BROWSER=1 ...`.
 
+`bench/test_mcp.py` is the combined acceptance suite. It starts the service the way a user does (`tools/view.py --mcp`, in a temporary profile and cache) and uses only what a client or a person at the viewer sees. Without a browser it runs one end-to-end flow: values, `undefined` and errors told apart; a `MutationObserver` wait ended by a click in another call; type, key and scroll; a cross-origin child frame; node references going stale; paged diagnostics; deadline, cancel and a dropped call; lost replies read back by a new client; navigation with stale documents; an endless loop killing only the runtime while HTTP keeps answering; reopening on the same listener. It also checks the access policy and the legacy clients. With `VIEWER_BROWSER=1` a real Firefox tab and MCP edit the same field; the tab is then closed and a new one opened, and the runtime, document and page state stay the same. `MCP_LIVE=1` adds a live Wikipedia search, which is skipped, not failed, when the network or the site refuses. `test_frame_replacement` sets a cross-origin frame's `src`: the old frame's waiting call ends `document_changed`, its ids are gone and its process ended.
+
+```sh
+MCP_LEGACY_PYTHON=/path/to/mcp1/python ~/.local/share/mini-runtime/mcp-venv/bin/python bench/test_mcp.py
+VIEWER_BROWSER=1 FIREFOX_BIN=/path/to/firefox PYTHONPATH=~/.local/share/mini-runtime/mcp-venv/lib/python3.14/site-packages \
+  xvfb-run -a <browser python> bench/test_mcp.py Viewer
+```
+
 The launcher suite covers URL validation, launch from another working directory, inherited benchmark-setting isolation, native profile persistence/isolation, profile locking and clean termination. It uses local HTTP and Python `-S` without a browser or recording.
 
 The standalone suite has 21 checks, covering built-in desktop/isolated environments, consistent network identity, strict explicit recording overrides and page-facing bridge cases such as `requestIdleCallback`'s counting-down deadline (`bridge-cases/idle-deadline.html`). The viewer suite has 88 cases: 50 run without a browser and 38 require `VIEWER_BROWSER=1`. Browser cases load the viewer with its default transport (WebSocket, falling back to long polling); `VIEWER_TRANSPORT=poll` or `ws` runs them on one transport only. Run the browser cases on both `poll` and the default. The local fixtures use the built-in environment and their own HTTP servers. To run all viewer cases, use the pinned ordinary-Python virtual environment from [build setup](build.md#recording-the-browser-environment):

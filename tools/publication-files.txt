@@ -289,6 +289,7 @@ bench/split_realsites.py
 bench/test_api_idb.py
 bench/test_api_permissions.py
 bench/test_http_viewer.py
+bench/test_mcp.py
 bench/test_mcp_service.py
 bench/test_no_firefox.py
 bench/test_recorded_tests.py

@@ -36,7 +36,7 @@ The same operations are the driver's internal interface (`bench/runtime_control.
 | `page.type` | identity, `operation_id`, `target`, `text` (1 to 1024 characters; a line break is Enter) | focuses the target if needed (caret at the end), then presses one key per character |
 | `page.key` | identity, `operation_id`, `key` (one character, or `Enter`, `Backspace`, `Delete`, `Escape`, `ArrowLeft`, `ArrowRight`, `Home`, `End`), optional `modifiers`, `target` | one key, to the target (focused first) or the focused element |
 | `page.scroll` | identity, `operation_id`, optional `target` (a scroll container; else the document), exactly one of `to: [x, y]` and `by: [dx, dy]` | the offsets before and after |
-| `page.navigate` | identity (frame `main`), `operation_id`, `action` (`goto` with an http(s) `url`, `reload`, `back`, `forward`) | the new `document_id` once the new document is ready, or the same one for a navigation within the document |
+| `page.navigate` | identity (frame `main`), `operation_id`, `action` (`goto` with an http(s) `url`, `reload`, `back`, `forward`) | once the new document is ready, `result.value.document_id` is its id (with `previous_document_id`), or the same one for a navigation within the document; the call's own top-level `document_id` stays the document it was sent to |
 | `page.diagnostics` | `runtime_id`, optional `cursor`, `limit` | console errors and warnings, uncaught errors and rejections, failed requests of the page and its frames, oldest first ([MCP service](mcp.md#page-diagnostics)) |
 | `operation.status` / `operation.cancel` | `operation_id` | the retained outcome, or cancels: a queued operation never runs; a started one is cancelled in the page (see below) and is not undone |
 

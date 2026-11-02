@@ -173,9 +173,9 @@ class Service(unittest.TestCase):
                 return {f["frame_id"]: f for f in info["frames"]}
             await asyncio.sleep(0.2)
 
-    async def value_of(self, client, rid, doc, script, frame="main"):
+    async def value_of(self, client, rid, doc, script, frame="main", **kw):
         out, error = await self.call(client, "page.evaluate", runtime_id=rid, frame_id=frame, document_id=doc, operation_id=self.op("v"),
-                                     script=script)
+                                     script=script, **kw)
         self.assertFalse(error, out)
         return out["result"].get("value", out["result"])
 
@@ -666,11 +666,29 @@ class Live(Service):
                 self.assertIsNotNone(field, "no visible search field on the Main Page")
                 status = await self.value_of(client, rid, doc, "() => document.title")
                 self.assertIn("Wikipedia", status)
-                typed = await self.call(client, "page.type", runtime_id=rid, document_id=doc, operation_id="live-type",
-                                        target={"node_ref": field}, text="Ada Lovelace\n")
-                outcome, error = typed
+                text = "Ada Lovelace"
+                outcome, error = await self.call(client, "page.type", runtime_id=rid, document_id=doc, operation_id="live-type",
+                                                 target={"node_ref": field}, text=text)
+                if error and outcome["error"]["code"] == "focus_lost":
+                    # Wikipedia's search app replaces the field with its own input once it loads, carrying the
+                    # value and the focus over; when that lands mid-typing, page.type stops (focus_lost) and a
+                    # client types the rest into the field that has the focus now, as a person's keys would go
+                    focused = await self.value_of(client, rid, doc, """(a, context) => {
+                        const f = document.activeElement;
+                        return f && f.localName === 'input' && a.text.startsWith(f.value) ? {ref: context.ref(f), value: f.value} : null; }""",
+                        args={"text": text})
+                    if not focused:
+                        self.fail(f"focus_lost without a search field holding the typed prefix: {outcome}")
+                    print(f"\nLIVE: the search field was replaced after {focused['value']!r}; typing the rest into the new one", file=sys.stderr)
+                    field = focused["ref"]
+                    if len(focused["value"]) < len(text):
+                        outcome, error = await self.call(client, "page.type", runtime_id=rid, document_id=doc, operation_id="live-type-rest",
+                                                         target={"node_ref": field}, text=text[len(focused["value"]):])
                 if error:
                     self.fail(f"runtime failure typing the search: {outcome}")
+                outcome, error = await self.call(client, "page.key", runtime_id=rid, document_id=doc, operation_id="live-enter", key="Enter")  # (to the focused field: it may have been replaced again)
+                if error:
+                    self.fail(f"runtime failure pressing Enter: {outcome}")
                 # the submitted search navigates; wait for the new document
                 end = time.monotonic() + 60
                 while time.monotonic() < end:
