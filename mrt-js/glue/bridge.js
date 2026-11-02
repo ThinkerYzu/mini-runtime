@@ -11042,6 +11042,9 @@
   }
   const loadFrameDocument = global.__mrt.loadFrame;
   global.__mrt.loadFrame = (el, html, url, unblock = () => {}) => {
+    // a new document for the element: its document in another runtime, and any not yet opened, are
+    // gone, as Firefox's frame navigation replaces the browsing context's document (B253)
+    replaceCrossOriginFrame(el);
     if (html === null) {
       let abs;
       try { abs = resolve(url, pageURL.href); } catch (e) { unblock(); return; }
@@ -11054,8 +11057,12 @@
           // its size comes from this window's next layout, in the refresh tick (nsSubDocumentFrame's
           // reflow sends a remote frame its dimensions, BrowserParent::UpdateDimensions); its load
           // starts now, as Firefox's does at insertion
-          const time = performance.now();
-          share("refresh", () => null).opens.push(() => openCrossOriginFrame(el, abs, unblock, time));
+          const time = performance.now(), load = crossFrameLoads.get(el);
+          share("refresh", () => null).opens.push(() => {
+            // the element loaded another document before this one opened: it never runs
+            if (crossFrameLoads.get(el) !== load) { unblock(); return; }
+            openCrossOriginFrame(el, abs, unblock, time);
+          });
         }
         return;
       }
@@ -11366,6 +11373,27 @@
   const crossFrameOf = new WeakMap();
   // the unblocking of this window's load for each cross-origin frame still loading, by the driver's id
   const crossFrameUnblocks = new Map();
+  // each frame element's count of document loads, so that an open queued for the refresh tick is
+  // dropped when the element loaded another document meanwhile
+  const crossFrameLoads = new WeakMap();
+  // A frame element takes a new document (its src or srcdoc changed): the frame runtime it had ends.
+  // The driver ends that runtime and the frames it opened and drops it from the viewer and runtime
+  // control (frameClose); this window forgets its id, and its load no longer waits for it.
+  function replaceCrossOriginFrame(el) {
+    crossFrameLoads.set(el, (crossFrameLoads.get(el) || 0) + 1);
+    const id = crossFrameOf.get(el);
+    if (id === undefined) return;
+    crossFrameOf.delete(el);
+    crossFrames.delete(id);
+    crossFrameSizes.delete(id);
+    const owners = shared.crossFrameOwners;
+    if (owners) owners.delete(id);
+    shared.crossFrames--;
+    try { bridge("frameClose", { to: id }); } catch (e) {}
+    const unblock = crossFrameUnblocks.get(id);
+    crossFrameUnblocks.delete(id);
+    if (unblock) unblock();
+  }
   function openCrossOriginFrame(el, url, unblock, time) {
     const { width, height } = frameSize(el);
     // the driver could not fetch its document (Firefox would show an error page; GAPS B57), or

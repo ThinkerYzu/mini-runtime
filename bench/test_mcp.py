@@ -429,8 +429,6 @@ class Headless(Service):
         async with self.client("legacy") as client:
             self.assertEqual((await self.ok(client, "runtime.list"))["runtimes"], [])
 
-    # GAPS B253 (task c1e23): the replaced frame's runtime keeps running and answering; remove when fixed
-    @unittest.expectedFailure
     def test_frame_replacement(self):
         """A cross-origin child frame navigated by its parent: a new document, the old one stale, one frame"""
         self.start(self.base + "app.html")
@@ -442,6 +440,10 @@ class Headless(Service):
                 doc = frames["main"]["document_id"]
                 kid = next(f for f in frames if f != "main")
                 kid_doc = frames[kid]["document_id"]
+                # an operation still awaiting in the old document ends with it
+                waiting = asyncio.ensure_future(self.call(client, "page.evaluate", runtime_id=rid, frame_id=kid, document_id=kid_doc,
+                                                          operation_id=self.op(), script="() => new Promise(() => {})", timeout_ms=30000))
+                await asyncio.sleep(0.5)
                 await self.value_of(client, rid, doc, f"() => {{ document.getElementById('kid').src = 'http://127.0.0.1:{self.site.server_port}/kid2.html'; }}")
                 end = time.monotonic() + 20
                 while True:
@@ -451,6 +453,8 @@ class Headless(Service):
                         break
                     await asyncio.sleep(0.2)
                 self.assertTrue(fresh, frames)
+                pending, error = await asyncio.wait_for(waiting, 10)
+                self.assertEqual((error, pending["error"]["code"]), (True, "document_changed"), pending)
                 self.assertEqual(await self.value_of(client, rid, fresh[0]["document_id"], "() => window.kidMark", frame=fresh[0]["frame_id"]), "kid2")
                 await asyncio.sleep(2)
                 old, error = await self.call(client, "page.evaluate", runtime_id=rid, frame_id=kid, document_id=kid_doc,
@@ -462,6 +466,17 @@ class Headless(Service):
                 self.assertTrue(error, old)
                 self.assertIn(old["error"]["code"], ("stale_document", "frame_not_found"), old)
                 self.assertEqual(len(children), 1, frames)
+                # and its runtime process ended (realsite's arguments name the frame's URL)
+                old_url = f"127.0.0.1:{self.site.server_port}/kid.html"
+                left = []
+                for pid in filter(str.isdigit, os.listdir("/proc")):
+                    try:
+                        with open(f"/proc/{pid}/cmdline", "rb") as f:
+                            if old_url.encode() in f.read():
+                                left.append(pid)
+                    except OSError:
+                        pass
+                self.assertEqual(left, [])
         self.run_async(flow())
 
     def test_legacy_clients(self):

@@ -1745,6 +1745,52 @@ class Frames:
         thread.start()
         return {"ok": {"id": fid}}
 
+    def close_frame(self, rt, req):
+        """frameClose: a frame element of `rt` took a new document (bridge.js
+        replaceCrossOriginFrame, B253). The runtime that ran the frame's old document ends, with the
+        frame runtimes it opened, as Firefox discards the browsing context's old document and its
+        descendants; each leaves the viewer and runtime control at once, so that their pending
+        operations fail and their frame and document ids are gone.
+
+        A frame run as a root window of another site's runtime, or a runtime that also runs other
+        frames of its site as root windows (the Firefox bridge, SPEC decision 19), only stops getting
+        messages: a runtime has no way to close one window yet."""
+        fid = req.get("to")
+        with self.serving:
+            if self.frame_parent.get(fid) is not rt:
+                return {"ok": None}
+            host = self.frame_host.get(fid)
+            self.frame_parent.pop(fid, None)
+            self.frame_host.pop(fid, None)
+            self.frame_url.pop(fid, None)
+            alone = lambda r: r.id is not None and [f for f, _ in r.frames] == [r.id]
+            if host is None or host.id != fid or host.done or not alone(host):
+                return {"ok": None}
+            ended, todo = [], [host]
+            while todo:
+                r = todo.pop()
+                ended.append(r)
+                todo += [c for c in self.runtimes[1:] if c.parent is r and not c.done and alone(c)]
+            for r in ended:
+                r.error = r.error or "closed: its frame element took another document"
+                r.waiting = None
+                r.done = True
+                if r.proc and r.proc.poll() is None:
+                    r.proc.kill()
+        for r in ended:
+            if self.viewer:
+                self.viewer.remove_frame(r.id)
+            # its <iframe> in the bridge tab, which serves its requests (none without Firefox)
+            if not NO_FIREFOX and not self.dropped:
+                try:
+                    self.use(self.page)
+                    self.m.execute_script("document.getElementById(arguments[0])?.remove();", script_args=(f"mrt-frame-{r.id}",), sandbox="bridge")
+                except errors.MarionetteException:
+                    pass
+        if self.viewer:
+            self.viewer.wake()
+        return {"ok": None}
+
     def serve_frame(self, rt):
         """A frame runtime on the real clock (open_standalone): its requests served until it exits.
         Its waits go to its own channel of the viewer, with the messages queued for it."""
@@ -1923,7 +1969,7 @@ class Frames:
         """A request other than a step."""
         if NO_FIREFOX and req["op"] not in API_ROUTED and req["op"] not in (
                 "site", "report", "bridgeDrop", "frameMessage", "frameLoaded", "frameNavigate", "navigate", "navigateDone",
-                "frameOpen", "frameContext", "frameResize", "controlResult") and not (self.viewer and req["op"] in ("mirror", "mirrorCheck", "webgl", "mediaResource")):
+                "frameOpen", "frameContext", "frameResize", "frameClose", "controlResult") and not (self.viewer and req["op"] in ("mirror", "mirrorCheck", "webgl", "mediaResource")):
             kind = req["op"]
             self.unsupported_ops[kind] = self.unsupported_ops.get(kind, 0) + 1
             return {"err": f"NO_FIREFOX=1: {kind} requires the Firefox bridge"}
@@ -1935,6 +1981,8 @@ class Frames:
             return {"ok": None}
         if req["op"] == "frameOpen":
             return self.open(rt, req)
+        if req["op"] == "frameClose":
+            return self.close_frame(rt, req)
         if req["op"] == "frameContext":
             return self.open_context(rt, req)
         if req["op"] == "site":
