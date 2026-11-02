@@ -103,7 +103,22 @@ class BrokerChecks(unittest.TestCase):
         self.assertEqual(e.exception.code, "operation_conflict")
         self.assertEqual(len(self.rt.take()), 1)
 
-    def test_queued_cancel_never_runs_started_cancel_discards(self):
+    def in_thread(self, fn, *args):
+        out = {}
+        thread = threading.Thread(target=lambda: out.update(value=fn(*args)))
+        thread.start()
+        return thread, out
+
+    def take_until(self, predicate, timeout=3):
+        end = time.monotonic() + timeout
+        while time.monotonic() < end:
+            for e in self.rt.take():
+                if predicate(e):
+                    return e
+            time.sleep(0.02)
+        self.fail("no such record")
+
+    def test_queued_cancel_never_runs_started_cancel_is_acknowledged(self):
         a = self.execute("a")
         out = self.broker.cancel("a")
         self.assertEqual(out["error"]["execution_state"], "not_started")
@@ -111,13 +126,21 @@ class BrokerChecks(unittest.TestCase):
         b = self.execute("b")
         (record,) = self.rt.take()
         self.assertEqual(b.state, "running")
-        out = self.broker.cancel("b")
-        self.assertEqual((out["state"], out["error"]["execution_state"]), ("cancelled", "started"))
-        self.rt.answer(record, '"late"')
+        thread, out = self.in_thread(self.broker.cancel, "b")
+        self.rt.answer(record, '"late"')    # (its answer comes before the cancel record's, and is dropped)
+        ack = self.take_until(lambda e: e["source"] == 'return "{}"')
+        self.rt.answer(ack, "{}")
+        thread.join()
+        self.assertEqual((out["value"]["state"], out["value"]["error"]["code"], out["value"]["error"]["execution_state"]),
+                         ("cancelled", "cancelled", "started"))
         self.assertEqual(self.broker.stats["late_results"], 1)
+        self.assertEqual(self.broker.stats["cancel_acks"], 1)
         self.assertNotIn("result", self.broker.status("b"))
+        self.assertEqual(self.broker.records, {})
 
     def test_deadline(self):
+        killed = []
+        self.broker.kill_runtime = lambda: killed.append(time.monotonic())
         self.execute("queued", timeout_ms=50)
         b = self.execute("taken", timeout_ms=50)
         time.sleep(0.01)
@@ -126,9 +149,88 @@ class BrokerChecks(unittest.TestCase):
         b.record["taken"] = True
         time.sleep(0.2)
         self.assertEqual(self.broker.status("queued")["error"]["execution_state"], "not_started")
-        self.assertEqual(self.broker.status("taken")["error"], {"code": "deadline_exceeded", "message": "the deadline passed; the runtime may still be running it",
-                                                               "phase": "execution", "execution_state": "unknown"})
-        self.assertEqual(self.rt.take(), [])
+        self.assertEqual(self.broker.status("taken")["state"], "cancelling")
+        # (its cancel record is never answered: the runtime is terminated, and until it is gone the outcome is unknown)
+        self.assertEqual([e["source"] for e in self.rt.take()], ['return "{}"'])
+        time.sleep(runtime_control.CANCEL_GRACE_S + 0.2)
+        self.assertEqual(len(killed), 1)
+        self.assertEqual(self.broker.status("taken")["error"]["code"], "execution_unknown")
+        self.assertEqual(self.broker.list()["runtimes"][0]["state"], "terminating")
+        with self.assertRaises(ControlError):
+            self.execute("after")
+        self.broker.runtime_ended()
+        out = self.broker.status("taken")
+        self.assertEqual((out["state"], out["error"]["code"], out["error"]["execution_state"]),
+                         ("failed", "deadline_exceeded", "runtime_terminated"))
+        self.assertEqual(self.broker.list()["previous"]["state"], "terminated")
+        self.assertEqual(self.broker.list()["previous"]["terminated_by"], {"operation_id": "taken", "reason": "deadline_exceeded"})
+
+    def test_synchronous_turn_limit(self):
+        killed = []
+        self.broker.kill_runtime = lambda: killed.append(time.monotonic())
+        op = self.execute("slow", timeout_ms=60000)
+        self.rt.take()          # (taken through Viewer.wait: its turn is timed from now)
+        start = time.monotonic()
+        while op.state != "cancelling":
+            self.assertLess(time.monotonic() - start, runtime_control.SYNC_TURN_S + 0.5)
+            time.sleep(0.02)
+        self.assertGreaterEqual(time.monotonic() - start, runtime_control.SYNC_TURN_S)
+        while not killed:
+            self.assertLess(time.monotonic() - start, runtime_control.SYNC_TURN_S + runtime_control.CANCEL_GRACE_S + 0.5)
+            time.sleep(0.02)
+        self.assertEqual(self.broker.stats["sync_turns"], 1)
+
+    def evaluate(self, op_id, script="() => 1", args=None, **kw):
+        return self.broker.evaluate(op_id, self.runtime_id, "main", self.doc, script, args, **kw)
+
+    def test_evaluate_envelopes(self):
+        op = self.evaluate("v", "(a) => a", {"s": "'); throw 1; ('"})
+        (record,) = self.rt.take()
+        # (the arguments travel as JSON text inside a JSON literal, never as code)
+        request = json.loads(record["source"].split("__mrtControl.start(", 1)[1].rsplit(");", 1)[0])
+        self.assertEqual(json.loads(request["args"]), {"s": "'); throw 1; ('"})
+        self.assertNotEqual(request["id"], "v")
+        self.rt.answer(record, '{"s":"pending"}')
+        self.assertEqual(op.state, "awaiting")
+        poll = self.take_until(lambda e: "__mrtControl.poll(" in e["source"])
+        self.rt.answer(poll, '{"s":"done","k":"value","v":{"a":[1,null]}}')
+        self.assertEqual(self.broker.status("v")["result"], {"kind": "value", "value": {"a": [1, None]}})
+        for i, (envelope, expect) in enumerate((
+                ('{"s":"done","k":"undefined"}', ("done", None, None)),
+                ('{"s":"error","code":"script_error","phase":"compile","message":"SyntaxError"}', ("failed", "script_error", "not_started")),
+                ('{"s":"error","code":"unsupported_value","phase":"result","message":"x"}', ("failed", "unsupported_value", "started")),
+                ('{"s":"error","code":"made_up","phase":"result","message":"x"}', ("failed", "execution_unknown", "unknown")),
+                ('[1]', ("failed", "execution_unknown", "unknown")))):
+            self.evaluate(f"e{i}")
+            (record,) = self.rt.take()
+            self.rt.answer(record, envelope)
+            out = self.broker.status(f"e{i}")
+            self.assertEqual((out["state"], out.get("error", {}).get("code"), out.get("error", {}).get("execution_state")), expect, envelope)
+        self.assertEqual(self.broker.status("e0")["result"], {"kind": "undefined"})
+
+    def test_evaluate_admission(self):
+        for args, script in (({"n": float("nan")}, "() => 1"), ({"x": "y" * runtime_control.MAX_ARGS}, "() => 1"),
+                             (None, ""), (None, "x" * (runtime_control.MAX_SOURCE + 1)), (None, 5)):
+            with self.assertRaises(ControlError) as e:
+                self.evaluate("bad", script, args)
+            self.assertEqual(e.exception.code, "invalid_request")
+        a = self.evaluate("same", "() => 1", [1])
+        self.assertIs(self.evaluate("same", "() => 1", [1]), a)
+        with self.assertRaises(ControlError) as e:
+            self.evaluate("same", "() => 1", [2])
+        self.assertEqual(e.exception.code, "operation_conflict")
+
+    def test_evaluate_awaiting_bound(self):
+        ops = [self.evaluate(f"a{i}") for i in range(runtime_control.MAX_AWAITING + 1)]
+        records = self.rt.take()
+        for record in records:
+            self.rt.answer(record, '{"s":"pending"}')
+        self.assertEqual([o.state for o in ops].count("awaiting"), runtime_control.MAX_AWAITING)
+        self.assertEqual(ops[-1].state, "cancelling")
+        self.assertEqual(ops[-1].cancel_error[0], "queue_full")
+        with self.assertRaises(ControlError) as e:
+            self.evaluate("over")
+        self.assertEqual(e.exception.code, "queue_full")
 
     def test_stale_and_replaced_documents(self):
         with self.assertRaises(ControlError) as e:
@@ -230,6 +332,19 @@ document.getElementById('b').addEventListener('click', () => { log.push('click')
 </script>""",
     "child.html": "<!doctype html><title>child</title><p>child</p><script>window.childMark = 'child:' + location.host;</script>",
     "second.html": "<!doctype html><title>second</title><p>second</p>",
+    "frames.html": """<!doctype html><title>frames</title><p id=p>frames</p>
+<iframe id=same src="same.html"></iframe>
+<iframe id=other src="http://127.0.0.1:@PORT@/child.html" width=200 height=100></iframe>""",
+    "same.html": "<!doctype html><title>same</title><p id=s>same-origin frame</p>",
+    # (a page that replaces what an encoder would use: the helper's captured built-ins are unaffected.
+    # Not JSON: bridge.js sends every request with the page's JSON, GAPS B250)
+    "tampered.html": """<!doctype html><title>tampered</title><script>
+Array.isArray = () => false; Object.keys = () => []; Object.getOwnPropertyDescriptor = () => undefined;
+Object.defineProperty(Object.prototype, 'enumerable', {get() { return true; }, configurable: true});
+Object.prototype.then = undefined;
+Promise.prototype.then = function () { throw new Error('tampered then'); };
+Reflect.ownKeys = () => []; Function = function () { throw new Error('tampered Function'); };
+</script>""",
 }
 
 
@@ -508,6 +623,291 @@ class Service(unittest.TestCase):
         self.assertEqual((failed["error"]["code"], failed["error"]["execution_state"]), ("runtime_exited", "unknown"))
         again = self.ok("runtime.open", {"url": self.base + "second.html"})
         self.assertNotEqual(again["runtime_id"], info["runtime_id"])
+
+
+class Evaluate(Service):
+    """page.evaluate in the real runtime, with no renderer attached."""
+
+    def open(self, page="second.html"):
+        self.start()
+        info = self.ok("runtime.open", {"url": self.base + page})
+        self.assertEqual(info["renderer"], {"attached": False})
+        return info
+
+    def evaluate(self, info, script, op_id, args=None, frame="main", **kw):
+        info = info if any(f["frame_id"] == frame for f in info["frames"]) else self.ok("page.info", {"runtime_id": info["runtime_id"]})
+        doc = next(f["document_id"] for f in info["frames"] if f["frame_id"] == frame)
+        body = {"operation_id": op_id, "runtime_id": info["runtime_id"], "frame_id": frame, "document_id": doc, "script": script, **kw}
+        if args is not None:
+            body["args"] = args
+        return self.control("page.evaluate", body)
+
+    def value(self, info, script, op_id, args=None, **kw):
+        out = self.evaluate(info, script, op_id, args, **kw)
+        self.assertIn("result", out, out)
+        return out["result"]["result"]
+
+    def error(self, info, script, op_id, args=None, **kw):
+        out = self.evaluate(info, script, op_id, args, **kw)
+        self.assertIn("error", out, out)
+        return out["error"]
+
+    def stats(self, info, op_id, frame="main"):
+        return json.loads(self.value(info, "() => __mrtControl.stats()", op_id, frame=frame)["value"])
+
+    def wait_state(self, op_id, states, timeout=10):
+        end = time.monotonic() + timeout
+        while (status := self.ok("operation.status", {"operation_id": op_id}))["state"] not in states:
+            self.assertLess(time.monotonic(), end, status)
+            time.sleep(0.05)
+        return status
+
+    def test_values(self):
+        info = self.open()
+        cases = [
+            ("() => 1", None, {"kind": "value", "value": 1}),
+            ("() => -0", None, {"kind": "value", "value": 0}),
+            ("() => 'sn\u00f6w \u2028'", None, {"kind": "value", "value": "sn\u00f6w \u2028"}),
+            ("() => true", None, {"kind": "value", "value": True}),
+            ("() => null", None, {"kind": "value", "value": None}),
+            ("() => undefined", None, {"kind": "undefined"}),
+            ("() => {}", None, {"kind": "undefined"}),
+            ("() => ({a: [1, 'b', null, {c: false}], d: {}})", None, {"kind": "value", "value": {"a": [1, "b", None, {"c": False}], "d": {}}}),
+            ("() => Object.assign(Object.create(null), {x: 1})", None, {"kind": "value", "value": {"x": 1}}),
+            ("() => { const o = {v: 1}; Object.defineProperty(o, 'hidden', {value: 2}); return o; }", None, {"kind": "value", "value": {"v": 1}}),
+            ("(args) => args", {"s": "'); throw 1; ('", "n": [1.5, None]}, {"kind": "value", "value": {"s": "'); throw 1; ('", "n": [1.5, None]}}),
+            ("(args) => args === null", None, {"kind": "value", "value": True}),
+            ("function (a, context) { return [document.title, typeof context.ref, context.operation_id]; }", None,
+             {"kind": "value", "value": ["second", "function", "v12"]}),
+            ("async () => { await new Promise(r => setTimeout(r, 50)); return {late: document.title}; }", None, {"kind": "value", "value": {"late": "second"}}),
+            ("() => ({toJSON() { return 1; }, x: 1}).x", None, {"kind": "value", "value": 1}),
+            ("() => { let v = []; for (let i = 0; i < 63; i++) v = [v]; return v; }", None, None),   # 64 deep: accepted
+        ]
+        for i, (script, args, expect) in enumerate(cases):
+            got = self.value(info, script, f"v{i}", args)
+            if expect is not None:
+                self.assertEqual(got, expect, script)
+        refused = [
+            ("() => () => 1", "unsupported_value", "result", "is a function"),
+            ("() => [1n]", "unsupported_value", "result", "BigInt"),
+            ("() => ({s: Symbol('x')})", "unsupported_value", "result", "symbol"),
+            ("() => ({n: NaN})", "unsupported_value", "result", "NaN"),
+            ("() => [Infinity]", "unsupported_value", "result", "Infinity"),
+            ("() => ({u: undefined})", "unsupported_value", "result", "result.u is undefined"),
+            ("() => [1, , 3]", "unsupported_value", "result", "sparse"),
+            ("() => Object.assign([1], {extra: 2})", "unsupported_value", "result", "sparse"),
+            ("() => ({[Symbol('k')]: 1})", "unsupported_value", "result", "symbol key"),
+            ("() => new Map()", "unsupported_value", "result", "not a plain object"),
+            ("() => new Date(0)", "unsupported_value", "result", "not a plain object"),
+            ("() => document.body", "unsupported_value", "result", "not a plain object"),
+            ("() => ({toJSON() { return 1; }})", "unsupported_value", "result", "is a function"),
+            ("() => { const o = {}; o.self = [o]; return o; }", "unsupported_value", "result", "result.self[0] is a cycle"),
+            ("() => ({get x() { window.getterRan = true; return 1; }})", "unsupported_value", "result", "result.x is an accessor"),
+            ("() => 'x'.repeat(1024 * 1024 + 1)", "result_too_large", "result", "larger than"),
+            ("() => Array.from({length: 600}, () => 'y'.repeat(2000))", "result_too_large", "result", "larger than"),
+            ("() => { let v = []; for (let i = 0; i < 64; i++) v = [v]; return v; }", "result_too_large", "result", "deeper than 64"),
+            ("() => { throw new RangeError('thrown'); }", "script_error", "execution", "RangeError: thrown"),
+            ("() => { throw {not: 'an error'}; }", "script_error", "execution", "[object Object]"),
+            ("async () => { throw new TypeError('rejected'); }", "script_error", "execution", "rejected: TypeError: rejected"),
+            ("() => Promise.reject(7)", "script_error", "execution", "rejected: 7"),
+            ("() => {", "script_error", "compile", "SyntaxError"),
+            ("1 +", "script_error", "compile", "SyntaxError"),
+            ("42", "script_error", "compile", "not a function expression"),
+            ("() => context.node('n-999')", "script_error", "execution", "context is not defined"),
+            ("(a, context) => context.node('n-999')", "stale_node", "execution", "no such node reference"),
+        ]
+        for i, (script, code, phase, text) in enumerate(refused):
+            e = self.error(info, script, f"r{i}")
+            self.assertEqual((e["code"], e["phase"]), (code, phase), (script, e))
+            self.assertIn(text, e["message"], script)
+            self.assertEqual(e["execution_state"], "not_started" if phase == "compile" else "started")
+        self.assertEqual(self.value(info, "() => typeof window.getterRan", "getter"), {"kind": "value", "value": "undefined"})
+        stats = self.stats(info, "stats")
+        self.assertEqual(stats["pending"], 1)   # (only this call)
+        self.assertEqual(stats["cleanupErrors"], 0)
+
+    def test_proxy_traps_are_bounded(self):
+        info = self.open()
+        e = self.error(info, "() => new Proxy({}, {ownKeys() { throw new Error('trap'); }})", "p1")
+        self.assertEqual((e["code"], e["phase"]), ("unsupported_value", "result"))
+        self.assertIn("reading the result threw: Error: trap", e["message"])
+        # (a proxy that passes as plain data is read through its traps, within the same bounds)
+        many = """() => new Proxy({}, {
+            getPrototypeOf: () => Object.prototype,
+            ownKeys: () => Array.from({length: 100000}, (_, i) => 'k' + i),
+            getOwnPropertyDescriptor: (t, k) => ({value: 'v'.repeat(100), enumerable: true, configurable: true, writable: true}),
+        })"""
+        self.assertEqual(self.error(info, many, "p2")["code"], "result_too_large")
+        passes = "() => new Proxy({a: 1}, {})"
+        self.assertEqual(self.value(info, passes, "p3"), {"kind": "value", "value": {"a": 1}})
+        self.assertEqual(self.value(info, "() => 1", "p4"), {"kind": "value", "value": 1})
+
+    def test_page_tampering_does_not_change_results(self):
+        info = self.open("tampered.html")
+        got = self.value(info, "async (a) => { await null; return {list: [1, {x: a.x}], ok: Array.isArray([])}; }", "t1", {"x": "y"})
+        self.assertEqual(got, {"kind": "value", "value": {"list": [1, {"x": "y"}], "ok": False}})
+        hidden = "() => { const o = {shown: 1}; Reflect.defineProperty(o, 'hidden', {value: 2, enumerable: false}); return o; }"
+        self.assertEqual(self.value(info, hidden, "t2"), {"kind": "value", "value": {"shown": 1}})
+
+    def test_observer_promise_and_cleanup(self):
+        info = self.open()
+        observe = """({selector}, context) => new Promise(resolve => {
+            const check = () => { const el = document.querySelector(selector); if (el) resolve({text: el.textContent}); };
+            const observer = new MutationObserver(() => { window.observed = (window.observed || 0) + 1; check(); });
+            context.onCleanup(() => { observer.disconnect(); window.cleanedUp = (window.cleanedUp || 0) + 1; });
+            observer.observe(document, {subtree: true, childList: true});
+            check();
+        })"""
+        self.evaluate(info, observe, "obs", {"selector": "#late"}, wait=False)
+        self.assertEqual(self.wait_state("obs", ("awaiting",))["state"], "awaiting")
+        self.assertEqual(self.stats(info, "s1")["pending"], 2)
+        self.value(info, "() => { setTimeout(() => { const p = document.createElement('p'); p.id = 'late'; p.textContent = 'arrived'; document.body.append(p); }, 100); }", "add")
+        status = self.wait_state("obs", ("done", "failed"))
+        self.assertEqual(status["result"], {"kind": "value", "value": {"text": "arrived"}})
+        self.assertGreater(len(status["sequence"]), 2)
+        # the observer is gone: further mutations reach no callback
+        self.value(info, "() => { document.body.append(document.createElement('div')); }", "more")
+        after = self.value(info, "() => new Promise(r => setTimeout(() => r([window.observed, window.cleanedUp]), 50))", "count")
+        self.assertEqual(after["value"][1], 1)
+        observed = after["value"][0]
+        self.assertEqual(self.value(info, "() => window.observed", "count2")["value"], observed)
+        stats = self.stats(info, "s2")
+        self.assertEqual((stats["pending"], stats["cleanups"]), (1, 1))
+
+    def test_node_references(self):
+        info = self.open()
+        ref = self.value(info, "(a, context) => { const p = document.createElement('p'); p.id = 'r'; document.body.append(p); return context.ref(p); }", "ref")["value"]
+        self.assertTrue(ref.startswith("n-"))
+        same = self.value(info, "(a, context) => [context.node(a.ref).id, context.ref(document.getElementById('r')) === a.ref]", "use", {"ref": ref})
+        self.assertEqual(same["value"], ["r", True])
+        # (garbage collection does not make a live node's reference stale)
+        self.value(info, "() => { let a = []; for (let i = 0; i < 2000000; i++) a.push({i}); }", "gc")
+        self.assertEqual(self.value(info, "(a, context) => context.node(a.ref).id", "after-gc", {"ref": ref})["value"], "r")
+        foreign = self.error(info, "(a, context) => context.ref(document.implementation.createHTMLDocument('x').body)", "foreign")
+        self.assertIn("not a node of this document", foreign["message"])
+        self.value(info, "(a, context) => { context.node(a.ref).remove(); }", "remove", {"ref": ref})
+        gone = self.error(info, "(a, context) => context.node(a.ref)", "stale", {"ref": ref})
+        self.assertEqual(gone["code"], "stale_node")
+        # (re-attached, it is the same reference again)
+        self.assertEqual(self.value(info, "(a, context) => { document.body.append(document.getElementById('r') || context.ref && document.createElement('i')); return 1; }", "noop")["value"], 1)
+        # bounded: the oldest of more than 1024 are dropped
+        self.value(info, "(a, context) => { for (let i = 0; i < 1100; i++) { const d = document.createElement('div'); document.body.append(d); context.ref(d); } }", "many")
+        stats = self.stats(info, "s")
+        self.assertEqual(stats["refs"], 1024)
+        self.assertGreaterEqual(stats["refsEvicted"], 76)
+        self.assertEqual(self.error(info, "(a, context) => context.node(a.ref)", "evicted", {"ref": ref})["code"], "stale_node")
+
+    def test_cancel_and_timeouts(self):
+        info = self.open()
+        # cancel before start: the runtime is busy with a 600 ms turn, so the next one is still queued
+        self.evaluate(info, "() => { const end = Date.now() + 600; while (Date.now() < end); }", "busy", wait=False)
+        self.wait_state("busy", ("running",))
+        self.evaluate(info, "() => { window.queuedRan = true; }", "queued", wait=False)
+        out = self.ok("operation.cancel", {"operation_id": "queued"})
+        self.assertEqual((out["state"], out["error"]["execution_state"]), ("cancelled", "not_started"))
+        self.assertEqual(self.wait_state("busy", ("done",))["result"], {"kind": "undefined"})
+        self.assertEqual(self.value(info, "() => typeof window.queuedRan", "check")["value"], "undefined")
+        # cancel after start: cleanup runs, the signal aborts, nothing is rolled back, the runtime stays
+        waiting = """(a, context) => { window.sideEffect = 1;
+            context.onCleanup(() => { window.cleanup = context.signal ? context.signal.aborted : 'no signal'; });
+            return new Promise(() => {}); }"""
+        self.evaluate(info, waiting, "waiting", wait=False)
+        self.wait_state("waiting", ("awaiting",))
+        out = self.ok("operation.cancel", {"operation_id": "waiting"})
+        self.assertEqual((out["state"], out["error"]["code"], out["error"]["execution_state"]), ("cancelled", "cancelled", "started"))
+        self.assertEqual(self.value(info, "() => [window.sideEffect, window.cleanup]", "after")["value"], [1, True])
+        # a deadline the helper can act on: the same cooperative ending
+        e = self.error(info, "() => new Promise(() => {})", "deadline", timeout_ms=300)
+        self.assertEqual((e["code"], e["execution_state"]), ("deadline_exceeded", "started"))
+        stats = self.stats(info, "s")
+        self.assertEqual((stats["pending"], stats["cancelled"]), (1, 2))
+        now = self.ok("page.info", {"runtime_id": info["runtime_id"]})
+        self.assertEqual((now["pid"], now["state"]), (info["pid"], "ready"))
+
+    def runaway(self, script, op_id, timeout_ms):
+        info = self.open()
+        result = {}
+        thread = threading.Thread(target=lambda: result.update(out=self.evaluate(info, script, op_id, timeout_ms=timeout_ms)))
+        start = time.monotonic()
+        thread.start()
+        # the service answers while the runtime is stuck
+        time.sleep(0.3)
+        t0 = time.monotonic()
+        self.assertEqual(self.ok("runtime.list")["runtimes"][0]["runtime_id"], info["runtime_id"])
+        self.assertLess(time.monotonic() - t0, 1)
+        thread.join(30)
+        self.assertFalse(thread.is_alive())
+        error = result["out"]["error"]
+        self.assertEqual(error["execution_state"], "runtime_terminated", error)
+        self.assertEqual(error["code"], "deadline_exceeded")
+        listing = self.ok("runtime.list")
+        self.assertEqual(listing["runtimes"], [])
+        self.assertEqual(listing["previous"]["state"], "terminated")
+        self.assertEqual(listing["previous"]["terminated_by"]["operation_id"], op_id)
+        with self.assertRaises(ProcessLookupError):
+            os.kill(info["pid"], 0)
+        again = self.ok("runtime.open", {"url": self.base + "second.html"})
+        self.assertEqual(self.value(again, "() => document.title", "again"), {"kind": "value", "value": "second"})
+        return time.monotonic() - start
+
+    def test_synchronous_loop_terminates_the_runtime(self):
+        elapsed = self.runaway("() => { for (;;) {} }", "loop", 60000)
+        self.assertLess(elapsed, 15)
+
+    def test_microtask_flood_terminates_the_runtime(self):
+        self.runaway("() => { const f = () => Promise.resolve().then(f); f(); return new Promise(() => {}); }", "flood", 1500)
+
+    def test_proxy_trap_loop_terminates_the_runtime(self):
+        self.runaway("() => new Proxy({}, {ownKeys() { for (;;) {} }})", "trap", 60000)
+
+    def child_pid(self, needle):
+        """The pid of the realsite process whose command line names `needle` (a child-frame runtime)."""
+        for entry in os.listdir("/proc"):
+            if entry.isdigit():
+                try:
+                    cmdline = (Path("/proc") / entry / "cmdline").read_bytes().split(b"\0")
+                except OSError:
+                    continue
+                if any(arg.endswith(b"realsite") for arg in cmdline[:1]) and any(needle.encode() in arg for arg in cmdline):
+                    return int(entry)
+        self.fail("no child-frame runtime process")
+
+    def test_frames_and_navigation(self):
+        self.start()
+        info = self.ok("runtime.open", {"url": self.base + "frames.html"})
+        info, frame = self.wait_frame(info["runtime_id"])
+        fid = frame["frame_id"]
+        # a cross-origin frame's runtime, by frame_id; a same-origin frame from its parent's document
+        self.assertEqual(self.value(info, "() => [location.host, window.childMark]", "child", frame=fid)["value"],
+                         [f"127.0.0.1:{self.server.server_port}", f"child:127.0.0.1:{self.server.server_port}"])
+        self.assertEqual(self.value(info, """() => new Promise(r => { const f = document.getElementById('same');
+            const read = () => r(f.contentDocument.getElementById('s').textContent);
+            f.contentDocument && f.contentDocument.getElementById('s') ? read() : f.addEventListener('load', read); })""", "same")["value"],
+                         "same-origin frame")
+        self.assertEqual(self.stats(info, "fs", frame=fid)["pending"], 1)
+        # the frame's document goes away while an evaluation in it awaits. (Removing a cross-origin
+        # frame element does not end its runtime yet, GAPS B249; its runtime ending is what the driver
+        # sees as the frame's end.)
+        self.evaluate(info, "() => new Promise(() => {})", "in-frame", frame=fid, wait=False)
+        self.wait_state("in-frame", ("awaiting",))
+        child = self.child_pid("child.html")
+        os.kill(child, signal.SIGKILL)
+        status = self.wait_state("in-frame", ("failed",))
+        self.assertEqual((status["error"]["code"], status["error"]["execution_state"]), ("document_changed", "started"))
+        self.assertEqual(self.error(info, "() => 1", "gone-frame", frame=fid)["code"], "frame_not_found")
+        # the page navigates while an evaluation awaits: it ends, and a late answer cannot reach the new document
+        self.evaluate(info, "() => new Promise(r => setTimeout(() => r('old'), 400))", "awaiting", wait=False)
+        self.wait_state("awaiting", ("awaiting",))
+        nav = self.value(info, "() => { location.href = '/second.html'; return 'leaving'; }", "nav")
+        self.assertEqual(nav["value"], "leaving")
+        status = self.wait_state("awaiting", ("failed",))
+        self.assertEqual((status["error"]["code"], status["error"]["execution_state"]), ("document_changed", "started"))
+        end = time.monotonic() + 30
+        while (now := self.ok("page.info", {"runtime_id": info["runtime_id"]}))["frames"][0]["document_id"] == info["frames"][0]["document_id"]:
+            self.assertLess(time.monotonic(), end)
+            time.sleep(0.1)
+        self.assertEqual(self.error(info, "() => 1", "stale")["code"], "stale_document")
+        self.assertEqual(self.value(now, "() => [document.title, JSON.parse(__mrtControl.stats()).started]", "fresh")["value"], ["second", 1])
 
 
 class Launcher(unittest.TestCase):

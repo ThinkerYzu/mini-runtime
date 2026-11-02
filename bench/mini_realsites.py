@@ -60,7 +60,8 @@ VIEWER_HTTP=127.0.0.1:8765  keep one runtime alive and serve an attachable HTTP 
 VIEWER_CONTROL=FILE  with VIEWER_HTTP: runtime control (bench/runtime_control.py). The listener starts
                     before any runtime and outlives it; ONLY/EXTRA_SITES name an optional first page,
                     else the slot starts empty. A bearer token for POST /control/<op> is written to FILE
-                    (mode 600). Ctrl+C stops the runtime and the service.
+                    (mode 600). Ctrl+C stops the runtime and the service. page.evaluate's helper
+                    (bench/runtime_control.js) is put before any MRT_EVAL_BEFORE script.
 VIEWER_MEDIA_REPLAY_UNLIMITED=1  disable HTTP MSE replay byte/command retention quotas.
                     Retained memory can grow without bound; live transport and decoder limits still apply.
                     Startup option; absent or any value other than 1 keeps the bounded default.
@@ -2971,6 +2972,16 @@ results = json.load(open(out_file)) if os.path.exists(out_file) else {}
 if VIEWER_CONTROL:
     # runtime control: the listener first, then each runtime opened into its slot, run here
     import http_viewer, runtime_control
+    # page.evaluate's helper (runtime_control.js) runs before the page's scripts in every runtime of
+    # the service, the frames' too (they inherit this environment); a caller's own script after it
+    helper = os.path.join(HERE, "runtime_control.js")
+    if os.environ.get("MRT_EVAL_BEFORE"):
+        os.makedirs(OUT_DIR, exist_ok=True)
+        combined = os.path.join(OUT_DIR, "control-eval-before.js")
+        with open(combined, "w") as f:
+            f.write(open(helper).read() + "\n;\n" + open(os.environ["MRT_EVAL_BEFORE"]).read())
+        helper = combined
+    os.environ["MRT_EVAL_BEFORE"] = helper
     service = http_viewer.Service(VIEWER_HTTP, http_viewer.Viewer.idle())
     app = runtime_control.Application(service, VIEWER_CONTROL)
     service.start(on_signal=app.stop)

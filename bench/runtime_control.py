@@ -13,6 +13,19 @@ body and returns a string; what the string means, deadlines, retention and ident
 here. Asynchronous work stays pending here and is polled through the same path, so it never holds
 the ingress lock while page timers, network completions and human input go on.
 
+page.evaluate is built on that path: its in-page half is runtime_control.js, injected before the
+page's scripts in each runtime document (mini_realsites.py sets MRT_EVAL_BEFORE in control mode),
+which compiles the caller's function, awaits it and encodes its value strictly; here its envelope
+becomes a result or a structured error.
+
+A started operation that is cancelled or passes its deadline is not just forgotten: a cancel record
+goes to the runtime (the helper's cancel for an evaluation, a no-op for a plain execute) and the
+runtime must answer it within CANCEL_GRACE_S. So must a record the runtime took, within
+SYNC_TURN_S: a synchronous turn that long is cancelled the same way. A runtime that cannot answer
+(an endless loop, a microtask flood, a trap that never returns) is killed with its child-frame
+runtimes; its operations then end with execution_state "runtime_terminated". Nothing is reopened or
+replayed.
+
 Locks: `Broker.lock` may be held while taking `Viewer.lock`, never the reverse; the viewer calls
 its observer (this module) only outside its own lock.
 """
@@ -38,10 +51,22 @@ RETAIN_S = 300
 DEADLINE_MS = 10000                 # default total deadline, from admission
 MAX_DEADLINE_MS = 60000
 POLL_S = 0.05                       # how often a pending asynchronous operation is polled
+SYNC_TURN_S = 1.0                   # longest a record the runtime took may go unanswered
+CANCEL_GRACE_S = 1.0                # how long the runtime has to answer a cancel record
+TERMINATE_WAIT_S = 15               # how long a killed runtime may take to be seen gone
+MAX_ARGS = 256 * 1024               # page.evaluate's arguments, encoded, in characters
+MAX_DEPTH = 64                      # nesting of a page.evaluate value
 OPEN_TIMEOUT_S = 120                # an open waits this long for document readiness
 CLOSE_GRACE_S = 15                  # a close waits this long for the runtime to stop before killing it
 
 FINAL = ("done", "failed", "cancelled")
+
+# the codes a helper envelope may carry (runtime_control.js); anything else is a protocol failure
+HELPER_CODES = ("script_error", "unsupported_value", "result_too_large", "stale_node", "invalid_request", "queue_full", "execution_unknown")
+
+# the evaluation half of the helper's protocol: present, or a clear error instead of a ReferenceError
+HELPER_GUARD = ("if (typeof __mrtControl !== 'object' || __mrtControl === null) return "
+                "'{\"s\":\"error\",\"code\":\"execution_unknown\",\"phase\":\"admission\",\"message\":\"the control helper is not in this document\"}';\n")
 
 
 class ControlError(Exception):
@@ -93,8 +118,13 @@ class Operation:
     """One admitted operation: its arguments' fingerprint for deduplication, its target identity,
     its state (queued, running, awaiting, done, failed, cancelled) and its outcome."""
 
-    def __init__(self, op_id, tool, fp, target, source, poll, deadline_s, limit):
+    def __init__(self, op_id, tool, fp, target, source, poll, deadline_s, limit, cancel_source=None):
         self.id, self.tool, self.fingerprint = op_id, tool, fp
+        self.cancel_source = cancel_source or 'return "{}"'
+        self.taken_at = None        # when the runtime took its outstanding record
+        self.ack = None             # the cancel record sent and not answered
+        self.ack_deadline = None
+        self.cancel_error = None    # (code, message) the cancellation ends it with
         self.runtime_id, self.frame_id, self.document_id = target
         self.source, self.poll, self.limit = source, poll, limit
         self.state = "queued"
@@ -139,12 +169,14 @@ class Broker:
         self.previous = None        # what became of the last runtime: {"runtime_id", "state", "error"}
         self.documents = {}         # frame id ("main" or an opaque child id) -> Document
         self.frame_ids = {}         # driver frame number -> opaque frame id
+        self.kill_runtime = self._kill_runtime   # (the checks replace it)
         self.ops = {}               # operation id -> Operation, not finished
         self.records = {}           # record id -> Operation, records sent and not answered
         self.retained = OrderedDict()   # operation id -> Operation, finished
         self.retained_bytes = 0
         self.stats = {"admitted": 0, "deduplicated": 0, "rejected_full": 0, "dispatched": 0, "polls": 0, "late_results": 0,
-                      "cancelled_queued": 0, "cancelled_running": 0, "deadlines": 0, "document_changes": 0, "runtime_exits": 0}
+                      "cancelled_queued": 0, "cancelled_running": 0, "deadlines": 0, "document_changes": 0, "runtime_exits": 0,
+                      "sync_turns": 0, "cancel_acks": 0, "terminations": 0}
         self.stopping = False
         self.supervisor = threading.Thread(target=self._supervise, name="runtime-control", daemon=True)
         self.supervisor.start()
@@ -157,7 +189,7 @@ class Broker:
             if self.slot is not None:
                 raise ControlError("runtime_exists", "a runtime is already open; close it first")
             self.slot = {"id": opaque("r-"), "url": url, "state": "starting", "viewer": None, "frames": None, "pid": None,
-                         "opened": time.time(), "close": False, "error": None}
+                         "opened": time.time(), "close": False, "error": None, "terminating": None}
             self.documents.clear()
             self.frame_ids.clear()
             self.lock.notify_all()
@@ -181,14 +213,25 @@ class Broker:
             slot = self.slot
             if slot is None:
                 return
-            state = "closed" if slot["close"] else "failed" if slot["state"] == "starting" else "exited"
-            self.previous = {"runtime_id": slot["id"], "state": state, "url": slot["url"], **({"error": error} if error else {})}
+            terminating = slot["terminating"]
+            state = "terminated" if terminating else "closed" if slot["close"] else "failed" if slot["state"] == "starting" else "exited"
+            self.previous = {"runtime_id": slot["id"], "state": state, "url": slot["url"], **({"error": error} if error else {}),
+                             **({"terminated_by": terminating} if terminating else {})}
             if slot["viewer"] is not None:
                 slot["viewer"].observer = None
             if state != "closed":
                 self.stats["runtime_exits"] += 1
             for op in list(self.ops.values()):
-                self._fail(op, "runtime_exited", "the runtime ended", "execution", "unknown" if self._started(op) else "not_started")
+                if terminating and op.cancel_error is not None:
+                    # (its cancellation could not be answered: the runtime was killed for it)
+                    code, message = op.cancel_error
+                    self._fail(op, code, message + "; the runtime did not answer and was terminated; page state is lost",
+                               "execution", "runtime_terminated", state="cancelled" if code == "cancelled" else "failed")
+                elif terminating:
+                    self._fail(op, "runtime_exited", "the runtime was terminated for another operation", "execution",
+                               "runtime_terminated" if self._started(op) else "not_started")
+                else:
+                    self._fail(op, "runtime_exited", "the runtime ended", "execution", "unknown" if self._started(op) else "not_started")
             self.slot = None
             self.documents.clear()
             self.frame_ids.clear()
@@ -246,8 +289,21 @@ class Broker:
             if op is None or op.state in FINAL:
                 self.stats["late_results"] += 1
                 return
+            if op.ack is not None and op.ack["id"] == req.get("id"):
+                # the runtime answered the cancel record: it is alive and the helper has let go
+                op.ack = None
+                self.stats["cancel_acks"] += 1
+                if op.state == "cancelling":
+                    code, message = op.cancel_error
+                    self._fail(op, code, message, "execution", "started", state="cancelled" if code == "cancelled" else "failed")
+                return
             op.record = None
+            op.taken_at = None
             op.started = True
+            if op.state == "cancelling":
+                # (its cancel record is on its way; this answer is discarded)
+                self.stats["late_results"] += 1
+                return
             doc = self.documents.get(op.frame_id)
             if doc is None or doc.id != op.document_id:
                 self._fail(op, "document_changed", "the document was replaced before the result was delivered", "result", "started")
@@ -267,12 +323,38 @@ class Broker:
             except ValueError:
                 self._fail(op, "unsupported_value", "the result is not JSON", "result", "started")
                 return
+            if op.tool == "evaluate":
+                self._envelope(op, parsed)
+                return
             if op.poll is not None and parsed == {"pending": True}:
                 op.state = "awaiting"
                 op.next_poll = time.monotonic() + POLL_S
                 return
             op.result = {"kind": "value", "value": parsed}
             self._finish(op, "done")
+
+    def _envelope(self, op, env):
+        """(under the lock) a runtime_control.js envelope for evaluation `op`."""
+        kind = env.get("s") if isinstance(env, dict) else None
+        if kind == "pending":
+            awaiting = sum(1 for o in self.ops.values() if o.tool == "evaluate" and o.state == "awaiting")
+            if awaiting >= MAX_AWAITING:
+                self._begin_cancel(op, "queue_full", f"more than {MAX_AWAITING} evaluations would be awaiting")
+                return
+            op.state = "awaiting"
+            op.next_poll = time.monotonic() + POLL_S
+        elif kind == "done" and env.get("k") == "undefined":
+            op.result = {"kind": "undefined"}
+            self._finish(op, "done")
+        elif kind == "done" and env.get("k") == "value" and "v" in env:
+            op.result = {"kind": "value", "value": env["v"]}
+            self._finish(op, "done")
+        elif kind == "error" and env.get("code") in HELPER_CODES:
+            phase = env.get("phase") if env.get("phase") in ("admission", "compile", "execution", "result") else "execution"
+            self._fail(op, env["code"], str(env.get("message", ""))[:4096], phase,
+                       "not_started" if phase in ("admission", "compile") else "started")
+        else:
+            self._fail(op, "execution_unknown", "the control helper's reply is malformed", "result", "unknown")
 
     # ---- operations ----
 
@@ -289,6 +371,8 @@ class Broker:
             state = "closing"
         elif viewer is not None and viewer.navigating:
             state = "navigating"
+        if slot["terminating"]:
+            state = "terminating"
         return {"runtime_id": slot["id"], "state": state, "url": viewer.page_url if viewer else slot["url"], "pid": slot["pid"],
                 "renderer": {"attached": bool(viewer and viewer.session)}}
 
@@ -318,8 +402,8 @@ class Broker:
             raise ControlError("frame_not_found", "no such frame in this runtime")
         if doc.id != document_id:
             raise ControlError("stale_document", "document_id is not the frame's current document")
-        if self.slot["close"]:
-            raise ControlError("runtime_exited", "the runtime is closing")
+        if self.slot["close"] or self.slot["terminating"]:
+            raise ControlError("runtime_exited", "the runtime is closing or being terminated")
         return doc
 
     def execute(self, op_id, runtime_id, frame_id, document_id, source, poll=None, timeout_ms=None, limit=MAX_RESULT):
@@ -336,11 +420,40 @@ class Broker:
                 raise ControlError("invalid_request", f"{name} must be a string of at most {MAX_SOURCE} characters")
         if source is None:
             raise ControlError("invalid_request", "source is required")
+        return self._admit(op_id, "execute", fingerprint("execute", args), (runtime_id, frame_id, document_id), source, poll,
+                           timeout_ms, limit, None)
+
+    def evaluate(self, op_id, runtime_id, frame_id, document_id, script, args=None, timeout_ms=None):
+        """Admit page.evaluate: `script`, a function expression, is called once as fn(args, context)
+        in the frame's document by runtime_control.js; a returned Promise is awaited. `args` is JSON
+        data, sent as JSON text and never spliced into code."""
+        if not isinstance(script, str) or not script.strip() or len(script) > MAX_SOURCE:
+            raise ControlError("invalid_request", f"script must be a non-empty string of at most {MAX_SOURCE} characters")
+        try:
+            encoded = json.dumps(args, allow_nan=False, separators=(",", ":"))
+        except (TypeError, ValueError):
+            raise ControlError("invalid_request", "args must be JSON data")
+        if len(encoded) > MAX_ARGS:
+            raise ControlError("invalid_request", f"args are larger than {MAX_ARGS} characters encoded")
+        ident = opaque("e-")    # the helper's key: never the caller's id, so a reused id cannot meet an old entry
+        request = {"id": ident, "operation": op_id, "script": script, "args": encoded, "name": op_id, "maxBytes": MAX_RESULT, "maxDepth": MAX_DEPTH}
+        source = HELPER_GUARD + "return __mrtControl.start(" + json.dumps(request) + ");"
+        poll = HELPER_GUARD + "return __mrtControl.poll(" + json.dumps(ident) + ");"
+        cancel = HELPER_GUARD + "return __mrtControl.cancel(" + json.dumps(ident) + ", 'cancelled');"
+        fp = fingerprint("evaluate", {"runtime_id": runtime_id, "frame_id": frame_id, "document_id": document_id,
+                                      "script": script, "args": encoded, "timeout_ms": timeout_ms})
+        # (the envelope: the value's bound plus its wrapping)
+        return self._admit(op_id, "evaluate", fp, (runtime_id, frame_id, document_id), source, poll, timeout_ms,
+                           MAX_RESULT + 4096, cancel)
+
+    def _admit(self, op_id, tool, fp, target, source, poll, timeout_ms, limit, cancel_source):
+        runtime_id, frame_id, document_id = target
+        if not isinstance(op_id, str) or not 1 <= len(op_id) <= 128:
+            raise ControlError("invalid_request", "operation_id must be a string of 1 to 128 characters")
         if timeout_ms is None:
             timeout_ms = DEADLINE_MS
         if type(timeout_ms) is not int or not 1 <= timeout_ms <= MAX_DEADLINE_MS:
             raise ControlError("invalid_request", f"timeout_ms must be an integer from 1 to {MAX_DEADLINE_MS}")
-        fp = fingerprint("execute", args)
         with self.lock:
             existing = self.ops.get(op_id) or self.retained.get(op_id)
             if existing is not None:
@@ -350,8 +463,9 @@ class Broker:
                 return existing
             doc = self._target(runtime_id, frame_id, document_id)
             active = [o for o in self.ops.values() if o.state in ("queued", "running")]
-            asynchronous = [o for o in self.ops.values() if o.poll is not None]
-            op = Operation(op_id, "execute", fp, (runtime_id, frame_id, document_id), source, poll, timeout_ms / 1000, limit)
+            # (an evaluation counts once it awaits: most return at once)
+            asynchronous = [o for o in self.ops.values() if o.poll is not None and (o.tool != "evaluate" or o.state == "awaiting")]
+            op = Operation(op_id, tool, fp, target, source, poll, timeout_ms / 1000, limit, cancel_source)
             if len(active) >= MAX_QUEUED or sum(o.bytes for o in active) + op.bytes > MAX_QUEUED_BYTES or (poll is not None and len(asynchronous) >= MAX_AWAITING):
                 self.stats["rejected_full"] += 1
                 raise ControlError("queue_full", "too many operations are pending; retry later")
@@ -360,8 +474,8 @@ class Broker:
             self._dispatch(op, doc, source)
             return op
 
-    def _dispatch(self, op, doc, source):
-        """Append one record of `op` to its runtime's list (under Broker.lock)."""
+    def _dispatch(self, op, doc, source, ack=False):
+        """Append one record of `op` to its runtime's list (under Broker.lock); `ack`: its cancel record."""
         ident = opaque("c-")
         # (its own input task: bridge.js inputEvents groups records of one `task`)
         record = {"type": "control", "id": ident, "task": "control:" + ident, "source": source, "limit": op.limit}
@@ -371,14 +485,24 @@ class Broker:
             # (the channel is gone or its document changed since the check: never run in another one)
             self._fail(op, "stale_document", "the document changed before dispatch", "dispatch", "started" if op.started else "not_started")
             return
-        op.record = record
+        if ack:
+            op.ack = record
+        else:
+            op.record = record
         op.sequence.append(seq)
         self.records[record["id"]] = op
         self.stats["dispatched"] += 1
 
     def wait(self, op, timeout=None):
-        """Block until `op` finishes (or `timeout`): its outcome."""
-        op.done.wait(timeout if timeout is not None else max(0, op.deadline - time.monotonic()) + 2)
+        """Block until `op` finishes (or `timeout`): its outcome. Past its deadline it may still be
+        cancelling or terminating its runtime; that is waited for too, within bounds."""
+        if timeout is not None:
+            op.done.wait(timeout)
+        else:
+            op.done.wait(max(0, op.deadline - time.monotonic()) + SYNC_TURN_S + CANCEL_GRACE_S + 1)
+            end = time.monotonic() + TERMINATE_WAIT_S
+            while not op.done.is_set() and op.state in ("cancelling", "terminating") and time.monotonic() < end:
+                op.done.wait(0.1)
         with self.lock:
             return op.outcome()
 
@@ -401,14 +525,22 @@ class Broker:
                     self.stats["cancelled_queued"] += 1
                     self._fail(op, "cancelled", "cancelled before dispatch", "queue", "not_started", state="cancelled")
                     return op.outcome()
+            if op.state in ("cancelling", "terminating"):
+                return op.outcome()
             self.stats["cancelled_running"] += 1
-            self._fail(op, "cancelled", "cancelled after dispatch; its effects are not undone", "execution", "started", state="cancelled")
+            self._begin_cancel(op, "cancelled", "cancelled after dispatch; its effects are not undone")
+            # (the runtime answers within the grace period, or is being terminated: either is reported)
+            end = time.monotonic() + CANCEL_GRACE_S + 1
+            while op.state == "cancelling" and time.monotonic() < end:
+                self.lock.wait(0.05)
             return op.outcome()
 
     def taken(self, record):
         """The runtime took a record (Viewer.wait): its operation has started."""
         with self.lock:
             op = self.records.get(record["id"])
+            if op is not None and op.record is record:
+                op.taken_at = time.monotonic()
             if op is not None and op.state == "queued":
                 op.state, op.started = "running", True
             elif op is not None:
@@ -424,7 +556,7 @@ class Broker:
         """(under the lock) every operation on `frame`'s document ends: queued ones never ran."""
         self.stats["document_changes"] += 1
         for op in list(self.ops.values()):
-            if op.frame_id == frame:
+            if op.frame_id == frame and op.state != "terminating":
                 if self._started(op):
                     self._fail(op, "document_changed", "the document was replaced or removed", "execution", "started")
                 else:
@@ -437,9 +569,10 @@ class Broker:
     def _finish(self, op, state):
         op.state = state
         op.finished = time.monotonic()
-        if op.record is not None:
-            self.records.pop(op.record["id"], None)
-            op.record = None
+        for record in (op.record, op.ack):
+            if record is not None:
+                self.records.pop(record["id"], None)
+        op.record = op.ack = None
         self.ops.pop(op.id, None)
         op.bytes += len(json.dumps(op.result)) if op.result is not None else 0
         self.retained[op.id] = op
@@ -455,6 +588,49 @@ class Broker:
             _, old = self.retained.popitem(last=False)
             self.retained_bytes -= old.bytes
 
+    def _begin_cancel(self, op, code, message):
+        """(under the lock) end started `op` with `code`: withdraw its record if not taken and send a
+        cancel record, which the runtime must answer within CANCEL_GRACE_S or be terminated."""
+        op.cancel_error = (code, message)
+        op.state = "cancelling"
+        op.next_poll = None
+        doc = self.documents.get(op.frame_id)
+        viewer = self.slot["viewer"] if self.slot else None
+        if op.record is not None and not op.record.get("taken") and viewer is not None and doc is not None \
+                and viewer.withdraw(doc.fid, op.record):
+            self.records.pop(op.record["id"], None)
+            op.record = None
+        if doc is None or doc.id != op.document_id or viewer is None:
+            self._fail(op, "document_changed", "the document was replaced", "execution", "started")
+            return
+        op.ack_deadline = time.monotonic() + CANCEL_GRACE_S
+        self._dispatch(op, doc, op.cancel_source, ack=True)
+
+    def _terminate(self, op):
+        """(under the lock) `op`'s runtime did not answer in time: kill it and its child-frame
+        runtimes. Until it is seen gone (runtime_ended), the outcome is unknown."""
+        op.state = "terminating"
+        op.error = ControlError("execution_unknown", "the runtime did not answer; it is being terminated", "execution", "unknown").to_json()
+        slot = self.slot
+        if slot is None or slot["terminating"]:
+            return
+        slot["terminating"] = {"operation_id": op.id, "reason": op.cancel_error[0]}
+        self.stats["terminations"] += 1
+        self.kill_runtime()
+        self.lock.notify_all()
+
+    def _kill_runtime(self):
+        """(under the lock) SIGKILL the slot's runtime processes: the page's, a navigation's next
+        page and every child-frame runtime. run() then sees the page gone and the slot ends."""
+        frames = self.slot["frames"] if self.slot else None
+        if frames is None:
+            return
+        runtimes = list(frames.runtimes) + [frames.page, getattr(frames, "pending_page", None)]
+        for rt in runtimes:
+            proc = getattr(rt, "proc", None)
+            if proc is not None and proc.poll() is None:
+                proc.kill()
+
     def _supervise(self):
         """Deadlines, polls of pending asynchronous operations and retention expiry."""
         while True:
@@ -463,13 +639,22 @@ class Broker:
                     return
                 now = time.monotonic()
                 for op in list(self.ops.values()):
+                    if op.state == "terminating":
+                        continue
+                    if op.state == "cancelling":
+                        if now >= op.ack_deadline:
+                            self._terminate(op)
+                        continue
                     if now >= op.deadline:
                         self.stats["deadlines"] += 1
                         if not self._started(op) and op.record is not None and self.slot and self.slot["viewer"] and \
                                 self.slot["viewer"].withdraw(self.documents[op.frame_id].fid, op.record):
                             self._fail(op, "deadline_exceeded", "the deadline passed before dispatch", "queue", "not_started")
                         else:
-                            self._fail(op, "deadline_exceeded", "the deadline passed; the runtime may still be running it", "execution", "unknown")
+                            self._begin_cancel(op, "deadline_exceeded", "the deadline passed; what already ran is not undone")
+                    elif op.record is not None and op.taken_at is not None and now - op.taken_at > SYNC_TURN_S:
+                        self.stats["sync_turns"] += 1
+                        self._begin_cancel(op, "deadline_exceeded", f"a synchronous turn ran longer than {SYNC_TURN_S:g} s")
                     elif op.state == "awaiting" and op.record is None and now >= op.next_poll:
                         doc = self.documents.get(op.frame_id)
                         if doc is None or doc.id != op.document_id:
@@ -630,6 +815,13 @@ class Application:
             return broker.status(req.get("operation_id"))
         if op == "operation.cancel":
             return broker.cancel(req.get("operation_id"))
+        if op == "page.evaluate":
+            operation = broker.evaluate(req.get("operation_id"), req.get("runtime_id"), req.get("frame_id", "main"),
+                                        req.get("document_id"), req.get("script"), req.get("args"), req.get("timeout_ms"))
+            outcome = broker.status(operation.id) if req.get("wait", True) is False else broker.wait(operation)
+            if "error" in outcome:
+                raise OperationFailed(outcome)
+            return outcome
         if op == "broker.execute":
             # (the broker's generic dispatch; page.evaluate and the basic actions are built on it)
             operation = broker.execute(req.get("operation_id"), req.get("runtime_id"), req.get("frame_id", "main"),
