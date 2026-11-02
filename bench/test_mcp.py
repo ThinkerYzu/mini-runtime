@@ -1,0 +1,682 @@
+"""Combined acceptance of the viewer's MCP service (task 084d5), through public interfaces only:
+
+    <python with tools/requirements-mcp.txt> bench/test_mcp.py
+    VIEWER_BROWSER=1 FIREFOX_BIN=/path/to/firefox PYTHONPATH=<venv site-packages> xvfb-run -a <mach python> bench/test_mcp.py
+    MCP_LIVE=1 ...   adds the live Wikipedia smoke (supplementary)
+
+The service is started the way a user starts it, `tools/view.py --mcp`, in a temporary profile and
+cache. Clients are the pinned official SDK (2026-07-28 and its 2025-11-25 legacy mode), raw HTTP for
+the access policy, and, with MCP_LEGACY_PYTHON, an mcp 1.x ClientSession. The viewer tab is a real
+Firefox tab driven by Marionette. Nothing here imports the service's modules: every outcome is what
+an MCP client or a person at the viewer would see.
+"""
+import asyncio
+import functools
+import http.server
+import json
+import os
+from pathlib import Path
+import signal
+import socket
+import subprocess
+import sys
+import tempfile
+import textwrap
+import threading
+import time
+import unittest
+from urllib.error import HTTPError
+from urllib.request import Request, urlopen
+
+import httpx2
+from mcp import Client
+from mcp.client.streamable_http import streamable_http_client
+
+HERE = Path(__file__).resolve().parent
+ROOT = HERE.parent
+MODERN = {"Accept": "application/json, text/event-stream", "Content-Type": "application/json", "MCP-Protocol-Version": "2026-07-28"}
+
+# localhost:PORT is the page's origin, 127.0.0.1:PORT a second one (its child frames run in runtimes of their own)
+SITE = {
+    "app.html": """<!doctype html><title>app</title>
+<input id=q><button id=go>go</button><ul id=list></ul><a id=next href="next.html">next</a>
+<iframe id=kid src="http://127.0.0.1:@PORT@/kid.html" width=300 height=100></iframe>
+<div style="height:3000px">tall</div>
+<script>
+window.appState = {clicks: 0, loads: (window.appState ? 1 : 0)};
+document.getElementById('go').addEventListener('click', () => {
+  appState.clicks++;
+  // added a little later, so an observer has to wait for it
+  setTimeout(() => { const li = document.createElement('li'); li.textContent = 'item ' + appState.clicks;
+                     document.getElementById('list').append(li); }, 300);
+});
+console.warn('app loaded');
+fetch('/missing.json').catch(() => {});
+</script>""",
+    "kid.html": """<!doctype html><title>kid</title><input id=k><script>window.kidMark = 'kid:' + location.host;
+console.error('kid error');</script>""",
+    "kid2.html": "<!doctype html><title>kid2</title><p>replaced</p><script>window.kidMark = 'kid2';</script>",
+    "next.html": "<!doctype html><title>next</title><p id=p>next page</p>",
+}
+
+
+def wait_for(check, timeout=20, step=0.1, what="condition"):
+    end = time.monotonic() + timeout
+    while time.monotonic() < end:
+        value = check()
+        if value:
+            return value
+        time.sleep(step)
+    raise AssertionError(f"timed out waiting for {what}")
+
+
+class Service(unittest.TestCase):
+    """`tools/view.py --mcp` in a temporary profile, a local site on two origins, and SDK clients"""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory(prefix="mrt-mcp-accept-")
+        self.root = Path(self.tmp.name)
+        site = self.root / "site"
+        site.mkdir()
+
+        class Quiet(http.server.SimpleHTTPRequestHandler):
+            def log_message(self, *args):
+                pass
+
+        self.site = http.server.ThreadingHTTPServer(("127.0.0.1", 0), functools.partial(Quiet, directory=str(site)))
+        for name, text in SITE.items():
+            (site / name).write_text(text.replace("@PORT@", str(self.site.server_port)))
+        threading.Thread(target=self.site.serve_forever, daemon=True).start()
+        self.base = f"http://localhost:{self.site.server_port}/"
+        self.proc = None
+        self.counter = 0
+
+    def start(self, url=None):
+        env = dict(os.environ, XDG_CACHE_HOME=str(self.root / "cache"), XDG_DATA_HOME=str(self.root / "data"))
+        env.pop("DISPLAY", None) if not os.environ.get("VIEWER_BROWSER") else None
+        cmd = [sys.executable, str(ROOT / "tools" / "view.py"), "--mcp", "--profile", str(self.root / "profile")]
+        self.log = open(self.root / "service.log", "w")
+        self.proc = subprocess.Popen(cmd + ([url] if url else []), env=env, stdout=subprocess.PIPE, stderr=self.log, text=True,
+                                     cwd=str(self.root))
+        lines = {}
+
+        def read():  # (a reader thread: the pipe's buffered lines would not wake a selector)
+            for line in self.proc.stdout:
+                key, _, rest = line.partition(" ")
+                lines[key] = rest.strip()
+                if key == "MCP":
+                    return
+        reader = threading.Thread(target=read, daemon=True)
+        reader.start()
+        reader.join(60)
+        self.assertIn("MCP", lines, (self.root / "service.log").read_text()[-3000:])
+        self.viewer_url = lines["VIEWER_URL"]
+        self.origin = self.viewer_url.split("/?")[0]
+        self.viewer_token = self.viewer_url.split("token=")[1]
+        self.endpoint, _, token_file = lines["MCP"].partition(" token file ")
+        self.assertEqual(self.endpoint, self.origin + "/mcp")
+        self.assertEqual(os.stat(token_file).st_mode & 0o777, 0o600)
+        self.token = Path(token_file).read_text().strip()
+
+    def tearDown(self):
+        if self.proc:
+            if self.proc.poll() is None:
+                self.proc.send_signal(signal.SIGINT)
+                try:
+                    self.proc.wait(timeout=30)
+                except subprocess.TimeoutExpired:
+                    self.proc.kill()
+                    self.proc.wait()
+            self.proc.stdout.close()
+            self.log.close()
+            # clean shutdown releases the profile lock and leaves no runtime behind
+            self.assertEqual(self.proc.returncode in (0, 130, -signal.SIGINT), True, self.proc.returncode)
+        self.site.shutdown()
+        self.site.server_close()
+        self.tmp.cleanup()
+
+    # ---- clients ----
+
+    def client(self, mode="auto"):
+        http = httpx2.AsyncClient(headers={"Authorization": "Bearer " + self.token}, timeout=httpx2.Timeout(120))
+        return Client(streamable_http_client(self.endpoint, http_client=http), mode=mode, raise_exceptions=True)
+
+    def run_async(self, coro, timeout=300):
+        return asyncio.run(asyncio.wait_for(coro, timeout))
+
+    def op(self, prefix="op"):
+        self.counter += 1
+        return f"{prefix}-{self.counter}"
+
+    @staticmethod
+    async def call(client, tool, **args):
+        out = await client.call_tool(tool, args)
+        return out.structured_content, out.is_error
+
+    async def ok(self, client, tool, **args):
+        value, error = await self.call(client, tool, **args)
+        self.assertFalse(error, (tool, value))
+        return value
+
+    async def fails(self, client, tool, code, **args):
+        value, error = await self.call(client, tool, **args)
+        self.assertTrue(error, (tool, value))
+        self.assertEqual(value["error"]["code"], code, value)
+        return value
+
+    async def frames(self, client, runtime_id, count=2):
+        """page.info's frames once `count` frames are known"""
+        end = time.monotonic() + 20
+        while True:
+            info = await self.ok(client, "page.info", runtime_id=runtime_id)
+            if len(info["frames"]) >= count or time.monotonic() > end:
+                return {f["frame_id"]: f for f in info["frames"]}
+            await asyncio.sleep(0.2)
+
+    async def value_of(self, client, rid, doc, script, frame="main"):
+        out, error = await self.call(client, "page.evaluate", runtime_id=rid, frame_id=frame, document_id=doc, operation_id=self.op("v"),
+                                     script=script)
+        self.assertFalse(error, out)
+        return out["result"].get("value", out["result"])
+
+    def pid_alive(self, pid):
+        try:
+            os.kill(pid, 0)
+            return Path(f"/proc/{pid}/stat").read_text().split()[2] != "Z"
+        except (ProcessLookupError, FileNotFoundError):
+            return False
+
+    def raw(self, body, headers=None, path="/mcp"):
+        data = json.dumps(body).encode()
+        headers = {"Authorization": "Bearer " + self.token, **MODERN, **(headers or {})}
+        req = Request(self.origin + path, data=data, method="POST", headers={k: v for k, v in headers.items() if v})
+        try:
+            with urlopen(req, timeout=60) as response:
+                return response.status, response.read()
+        except HTTPError as e:
+            with e:
+                return e.code, e.read()
+
+
+class Headless(Service):
+    """The whole flow with no renderer at all"""
+
+    def test_access_policy(self):
+        self.start()
+        meta = {"io.modelcontextprotocol/protocolVersion": "2026-07-28", "io.modelcontextprotocol/clientInfo": {"name": "raw", "version": "1"},
+                "io.modelcontextprotocol/clientCapabilities": {}}
+        call = {"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": "runtime.list", "arguments": {}, "_meta": meta}}
+        hdr = {"Mcp-Method": "tools/call", "Mcp-Name": "runtime.list"}
+        self.assertEqual(self.raw(call, hdr)[0], 200)
+        for headers, path, code in (({"Authorization": None}, "/mcp", 401),
+                                    ({"Authorization": "Bearer " + self.viewer_token}, "/mcp", 401),
+                                    ({}, "/mcp?token=" + self.viewer_token, 400),
+                                    ({"Origin": "http://evil.test"}, "/mcp", 403),
+                                    ({"Host": "evil.test"}, "/mcp", 403)):
+            self.assertEqual(self.raw(call, dict(hdr, **headers), path)[0], code, (headers, path))
+
+    def test_flow(self):
+        self.start()
+        self.run_async(self.flow())
+
+    async def flow(self):
+        async with self.client() as client:
+            tools = {t.name for t in (await client.list_tools()).tools}
+            self.assertEqual(tools, {"runtime.list", "runtime.open", "runtime.close", "page.info", "page.evaluate", "page.click",
+                                     "page.type", "page.key", "page.scroll", "page.navigate", "page.diagnostics",
+                                     "operation.status", "operation.cancel"})
+            self.assertEqual((await self.ok(client, "runtime.list"))["runtimes"], [])
+            opened = await self.ok(client, "runtime.open", url=self.base + "app.html", operation_id="open-app")
+            rid = opened["runtime_id"]
+            self.assertTrue(opened["viewer_url"].startswith(self.origin))
+            await self.fails(client, "runtime.open", "runtime_exists", url=self.base + "next.html", operation_id=self.op())
+            frames = await self.frames(client, rid)
+            self.assertEqual(len(frames), 2, frames)
+            doc = frames["main"]["document_id"]
+            kid = next(f for f in frames if f != "main")
+            kid_doc = frames[kid]["document_id"]
+            listed = (await self.ok(client, "runtime.list"))["runtimes"][0]
+            self.assertEqual((listed["runtime_id"], listed["renderer"]["attached"]), (rid, False))
+            pid = listed["pid"]
+
+            async def ev(script, frame="main", document=None, **kw):
+                return await self.call(client, "page.evaluate", runtime_id=rid, frame_id=frame, document_id=document or doc,
+                                       operation_id=kw.pop("operation_id", None) or self.op("ev"), script=script, **kw)
+
+            async def value(script, **kw):
+                out, error = await ev(script, **kw)
+                self.assertFalse(error, out)
+                return out["result"].get("value", out["result"])
+
+            # --- results: values, undefined, errors are all different answers ---
+            self.assertEqual(await value("() => ({a: 1, b: [true, null, 'x'], n: -0})"), {"a": 1, "b": [True, None, "x"], "n": 0})
+            self.assertEqual(await value("(args) => args.x * 2", args={"x": 21}), 42)
+            self.assertEqual(await value("() => {}"), {"kind": "undefined"})
+            self.assertEqual(await value("async () => { await new Promise(r => setTimeout(r, 50)); return 'later'; }"), "later")
+            for script, code, phase, state in (("() => { throw new Error('boom') }", "script_error", "execution", "started"),
+                                               ("async () => { throw new TypeError('async boom') }", "script_error", "execution", "started"),
+                                               ("() => (", "script_error", "compile", "not_started"),
+                                               ("() => new Map()", "unsupported_value", None, None),
+                                               ("() => ({f() {}})", "unsupported_value", None, None),
+                                               ("() => { const a = {}; a.a = a; return a; }", "unsupported_value", None, None),
+                                               ("() => 'x'.repeat(2 << 20)", "result_too_large", None, None)):
+                out, error = await ev(script)
+                self.assertTrue(error, (script, out))
+                self.assertEqual(out["error"]["code"], code, out)
+                if phase:
+                    self.assertEqual((out["error"]["phase"], out["error"]["execution_state"]), (phase, state), out)
+            self.assertIn("boom", (await ev("() => { throw new Error('boom') }"))[0]["error"]["message"])
+
+            # --- an observer waits while a basic click (another call) makes the change ---
+            observe = asyncio.ensure_future(ev("""(args, context) => new Promise(resolve => {
+                const list = document.getElementById('list');
+                const mo = new MutationObserver(() => { if (list.firstChild) resolve(list.firstChild.textContent); });
+                mo.observe(list, {childList: true});
+                context.onCleanup(() => { mo.disconnect(); window.observerCleaned = true; });
+              })""", operation_id="observe-1", timeout_ms=20000))
+            await asyncio.sleep(0.5)
+            self.assertFalse(observe.done())
+            click_args = dict(runtime_id=rid, document_id=doc, operation_id="click-go", target={"selector": "#go"})
+            clicked = await self.ok(client, "page.click", **click_args)
+            types = [e["type"] for e in clicked["result"]["events"]] if "events" in clicked.get("result", {}) else []
+            out, error = await observe
+            self.assertFalse(error, out)
+            self.assertEqual(out["result"]["value"], "item 1")
+            self.assertEqual(await value("() => [appState.clicks, window.observerCleaned === true]"), [1, True])
+            # the same operation id with the same arguments is the same operation: no second click
+            again = await self.ok(client, "page.click", **click_args)
+            self.assertEqual(again["sequence"], clicked["sequence"])
+            await self.fails(client, "page.click", "operation_conflict", **dict(click_args, target={"selector": "#q"}))
+            self.assertEqual(await value("() => appState.clicks"), 1)
+            if types:
+                self.assertEqual(types[-1], "click", types)
+
+            # --- typing, a key, scrolling ---
+            await self.ok(client, "page.type", runtime_id=rid, document_id=doc, operation_id=self.op(), target={"selector": "#q"}, text="hello")
+            await self.ok(client, "page.key", runtime_id=rid, document_id=doc, operation_id=self.op(), key="Backspace")
+            self.assertEqual(await value("() => [document.getElementById('q').value, document.activeElement.id]"), ["hell", "q"])
+            scrolled = await self.ok(client, "page.scroll", runtime_id=rid, document_id=doc, operation_id=self.op(), by=[0, 500])
+            self.assertEqual(await value("() => Math.round(scrollY)"), 500, scrolled)
+            await self.fails(client, "page.click", "target_not_found", runtime_id=rid, document_id=doc, operation_id=self.op(),
+                             target={"selector": "#nothing"})
+
+            # --- the child frame (another origin, its own runtime) ---
+            self.assertEqual(await value("() => window.kidMark", frame=kid, document=kid_doc), f"kid:127.0.0.1:{self.site.server_port}")
+            await self.ok(client, "page.type", runtime_id=rid, frame_id=kid, document_id=kid_doc, operation_id=self.op(),
+                          target={"selector": "#k"}, text="in kid")
+            self.assertEqual(await value("() => document.getElementById('k').value", frame=kid, document=kid_doc), "in kid")
+            self.assertEqual(await value("() => document.getElementById('q').value"), "hell")
+
+            # --- node references, and one going stale ---
+            ref = await value("(a, context) => context.ref(document.querySelector('#list li'))")
+            self.assertEqual(await value("(a, context) => context.node(a.ref).textContent", args={"ref": ref}), "item 1")
+            await self.ok(client, "page.click", runtime_id=rid, document_id=doc, operation_id=self.op(), target={"node_ref": ref})
+            await value("() => document.querySelector('#list li').remove()")
+            out, error = await ev("(a, context) => context.node(a.ref).textContent", args={"ref": ref})
+            self.assertEqual((error, out["error"]["code"]), (True, "stale_node"), out)
+            await self.fails(client, "page.click", "stale_node", runtime_id=rid, document_id=doc, operation_id=self.op(), target={"node_ref": ref})
+
+            # --- diagnostics: the page's warning and failed fetch, the child's error, paged ---
+            entries, cursor = [], 0
+            for _ in range(10):
+                page = await self.ok(client, "page.diagnostics", runtime_id=rid, cursor=cursor, limit=1)
+                entries += page["entries"]
+                cursor = page["next_cursor"]
+                if not page["has_more"]:
+                    break
+            kinds = {(e["kind"], e["frame_id"] == "main", e.get("message", e.get("url", ""))) for e in entries}
+            self.assertIn(("console", True, "app loaded"), kinds)
+            self.assertIn(("console", False, "kid error"), kinds)
+            self.assertTrue(any(e["kind"] == "request_failed" and e["url"].endswith("/missing.json") and e.get("status") == 404
+                                for e in entries), entries)
+            self.assertEqual([e["seq"] for e in entries], sorted(e["seq"] for e in entries))
+
+            # --- cooperative deadline and cancellation; the runtime lives on ---
+            out, error = await ev("(a, context) => new Promise(() => { context.onCleanup(() => { window.deadlineCleaned = true; }); })",
+                                  timeout_ms=500)
+            self.assertEqual((error, out["error"]["code"], out["error"]["execution_state"]), (True, "deadline_exceeded", "started"), out)
+            self.assertTrue(await value("() => window.deadlineCleaned"))
+            pending = asyncio.ensure_future(ev("(a, context) => new Promise((_, reject) => context.signal.addEventListener('abort', () => "
+                                               "{ window.aborted = true; reject(new Error('aborted')); }))", operation_id="to-cancel"))
+            await asyncio.sleep(0.5)
+            async with self.client() as other:  # another client cancels it
+                await self.ok(other, "operation.cancel", operation_id="to-cancel")
+            out, error = await pending
+            self.assertEqual((error, out["error"]["code"], out["error"]["execution_state"]), (True, "cancelled", "started"), out)
+            self.assertTrue(await value("() => window.aborted"))
+            self.assertTrue(self.pid_alive(pid))
+
+        # --- a reply lost with its client: a new client reads the outcome, nothing reruns ---
+        async with self.client() as client:
+            status = await self.ok(client, "operation.status", operation_id="observe-1")
+            self.assertEqual((status["state"], status["result"]["value"]), ("done", "item 1"), status)
+            status = await self.ok(client, "operation.status", operation_id="click-go")
+            self.assertEqual(status["state"], "done", status)
+            # a call dropped mid-way cancels only itself
+            slow = asyncio.ensure_future(self.call(client, "page.evaluate", runtime_id=rid, document_id=doc, operation_id="dropped",
+                                                   script="(a, c) => new Promise(r => { c.onCleanup(() => { window.dropCleaned = true; }); setTimeout(() => r(1), 5000); })"))
+            other = asyncio.ensure_future(self.call(client, "page.evaluate", runtime_id=rid, document_id=doc, operation_id="kept",
+                                                    script="() => new Promise(r => setTimeout(() => r('kept'), 1500))"))
+            await asyncio.sleep(0.7)
+            slow.cancel()
+            out, error = await other
+            self.assertEqual(out["result"]["value"], "kept", out)
+            status = await self.ok(client, "operation.status", operation_id="dropped")
+            self.assertEqual((status["state"], status["error"]["code"]), ("cancelled", "cancelled"), status)
+            self.assertEqual(status["error"]["execution_state"], "started", status)
+            self.assertEqual(await self.value_of(client, rid, doc, "() => window.dropCleaned === true"), True)
+
+            # --- navigation: an awaiting operation ends document_changed; ids change; back/reload ---
+            waiting = asyncio.ensure_future(self.call(client, "page.evaluate", runtime_id=rid, document_id=doc, operation_id="forever",
+                                                      script="() => new Promise(() => {})", timeout_ms=30000))
+            await asyncio.sleep(0.5)
+            nav = await self.ok(client, "page.navigate", runtime_id=rid, document_id=doc, operation_id=self.op(), action="goto",
+                                url=self.base + "next.html")
+            out, error = await waiting
+            self.assertEqual((error, out["error"]["code"]), (True, "document_changed"), out)
+            # the call's own identity is the document it ran in; its result names the new one
+            self.assertEqual(nav["document_id"], doc)
+            next_doc = nav["result"]["value"]["document_id"]
+            self.assertEqual(nav["result"]["value"]["previous_document_id"], doc, nav)
+            self.assertNotEqual(next_doc, doc)
+            await self.fails(client, "page.click", "stale_document", runtime_id=rid, document_id=doc, operation_id=self.op(),
+                             target={"selector": "#go"})
+            self.assertEqual(await self.value_of(client, rid, next_doc, "() => document.title"), "next")
+            back = await self.ok(client, "page.navigate", runtime_id=rid, document_id=next_doc, operation_id=self.op(), action="back")
+            back = back["result"]["value"]
+            self.assertNotIn(back["document_id"], (doc, next_doc))
+            self.assertEqual(await self.value_of(client, rid, back["document_id"], "() => [document.title, appState.clicks]"), ["app", 0])
+            info = await self.ok(client, "page.info", runtime_id=rid)
+            main = next(f for f in info["frames"] if f["frame_id"] == "main")
+            self.assertTrue(main["state"]["history"]["can_go_forward"], main)
+            reload = await self.ok(client, "page.navigate", runtime_id=rid, document_id=back["document_id"], operation_id=self.op(), action="reload")
+            doc = reload["result"]["value"]["document_id"]
+            self.assertNotEqual(doc, back["document_id"])
+
+            # --- an endless loop: the runtime is killed, HTTP keeps answering, nothing is replayed ---
+            started = time.monotonic()
+            answered = []
+
+            async def lister():
+                while time.monotonic() - started < 3:
+                    t0 = time.monotonic()
+                    await self.ok(client, "runtime.list")
+                    answered.append(time.monotonic() - t0)
+                    await asyncio.sleep(0.2)
+            watcher = asyncio.ensure_future(lister())
+            out, error = await self.call(client, "page.evaluate", runtime_id=rid, document_id=doc, operation_id="loop",
+                                         script="() => { for (;;) {} }", timeout_ms=500)
+            await watcher
+            self.assertEqual((error, out["error"]["execution_state"]), (True, "runtime_terminated"), out)
+            self.assertLess(time.monotonic() - started, 10)
+            self.assertGreater(len(answered), 5)
+            self.assertLess(max(answered), 2.0, answered)
+            after = await self.ok(client, "runtime.list")
+            self.assertEqual((after["runtimes"], after["previous"]["runtime_id"], after["previous"]["state"]), ([], rid, "terminated"), after)
+            wait_for(lambda: not self.pid_alive(pid), what="runtime process gone")
+            await self.fails(client, "page.info", "runtime_not_found", runtime_id=rid)
+            # the same listener opens a fresh runtime; old operation ids report their kept outcomes and are not rerun
+            reopened = await self.ok(client, "runtime.open", url=self.base + "app.html", operation_id="open-again")
+            self.assertNotEqual(reopened["runtime_id"], rid)
+            status = await self.ok(client, "operation.status", operation_id="loop")
+            self.assertEqual(status["error"]["execution_state"], "runtime_terminated", status)
+            rid2 = reopened["runtime_id"]
+            doc2 = next(f for f in reopened["frames"] if f["frame_id"] == "main")["document_id"]
+            self.assertEqual(await self.value_of(client, rid2, doc2, "() => appState.clicks"), 0)
+            await self.ok(client, "runtime.close", runtime_id=rid2, operation_id="close-1")
+            self.assertEqual((await self.ok(client, "runtime.list"))["runtimes"], [])
+        # the listener outlived every page and client
+        async with self.client("legacy") as client:
+            self.assertEqual((await self.ok(client, "runtime.list"))["runtimes"], [])
+
+    # GAPS B253 (task c1e23): the replaced frame's runtime keeps running and answering; remove when fixed
+    @unittest.expectedFailure
+    def test_frame_replacement(self):
+        """A cross-origin child frame navigated by its parent: a new document, the old one stale, one frame"""
+        self.start(self.base + "app.html")
+
+        async def flow():
+            async with self.client() as client:
+                rid = (await self.ok(client, "runtime.list"))["runtimes"][0]["runtime_id"]
+                frames = await self.frames(client, rid)
+                doc = frames["main"]["document_id"]
+                kid = next(f for f in frames if f != "main")
+                kid_doc = frames[kid]["document_id"]
+                await self.value_of(client, rid, doc, f"() => {{ document.getElementById('kid').src = 'http://127.0.0.1:{self.site.server_port}/kid2.html'; }}")
+                end = time.monotonic() + 20
+                while True:
+                    frames = await self.frames(client, rid)
+                    fresh = [f for f in frames.values() if f["url"].endswith("/kid2.html") and f["ready"]]
+                    if fresh or time.monotonic() > end:
+                        break
+                    await asyncio.sleep(0.2)
+                self.assertTrue(fresh, frames)
+                self.assertEqual(await self.value_of(client, rid, fresh[0]["document_id"], "() => window.kidMark", frame=fresh[0]["frame_id"]), "kid2")
+                await asyncio.sleep(2)
+                old, error = await self.call(client, "page.evaluate", runtime_id=rid, frame_id=kid, document_id=kid_doc,
+                                             operation_id=self.op(), script="() => window.kidMark")
+                frames = await self.frames(client, rid)
+                children = [f for f in frames.values() if f["frame_id"] != "main"]
+                print(f"\nFRAME-REPLACEMENT old document answered {old}; child frames listed {[(f['frame_id'], f['url']) for f in children]}",
+                      file=sys.stderr)
+                self.assertTrue(error, old)
+                self.assertIn(old["error"]["code"], ("stale_document", "frame_not_found"), old)
+                self.assertEqual(len(children), 1, frames)
+        self.run_async(flow())
+
+    def test_legacy_clients(self):
+        """SDK 2.3.0 legacy mode (2025-11-25 handshake) and, with MCP_LEGACY_PYTHON, an mcp 1.x client"""
+        self.start(self.base + "app.html")
+
+        async def flow():
+            async with self.client("legacy") as client:
+                runtime = (await self.ok(client, "runtime.list"))["runtimes"][0]
+                doc = (await self.frames(client, runtime["runtime_id"], 1))["main"]["document_id"]
+                await self.ok(client, "page.click", runtime_id=runtime["runtime_id"], document_id=doc, operation_id="legacy-click",
+                              target={"selector": "#go"})
+                out = await self.value_of(client, runtime["runtime_id"], doc, "() => appState.clicks")
+                self.assertEqual(out, 1)
+                return runtime["runtime_id"], doc
+        rid, doc = self.run_async(flow())
+        legacy = os.environ.get("MCP_LEGACY_PYTHON")
+        if not legacy:
+            return
+        script = textwrap.dedent("""
+            import asyncio, json, sys
+            from mcp import ClientSession
+            from mcp.client.streamable_http import streamablehttp_client
+            async def main(url, token, rid, doc):
+                async with streamablehttp_client(url, headers={"Authorization": "Bearer " + token}) as (r, w, _):
+                    async with ClientSession(r, w) as s:
+                        init = await s.initialize()
+                        names = sorted(t.name for t in (await s.list_tools()).tools)
+                        out = await s.call_tool("page.evaluate", {"runtime_id": rid, "document_id": doc, "operation_id": "old-sdk",
+                                                                 "script": "() => ({clicks: appState.clicks, title: document.title})"})
+                        print(json.dumps({"version": init.protocolVersion, "tools": len(names), "error": out.isError,
+                                          "result": out.structuredContent}))
+            asyncio.run(main(*sys.argv[1:]))
+        """)
+        done = subprocess.run([legacy, "-c", script, self.endpoint, self.token, rid, doc], capture_output=True, text=True, timeout=120)
+        self.assertEqual(done.returncode, 0, done.stderr[-2000:])
+        out = json.loads(done.stdout.strip().splitlines()[-1])
+        self.assertEqual((out["version"], out["tools"], out["error"]), ("2025-11-25", 13, False), out)
+        self.assertEqual(out["result"]["result"]["value"], {"clicks": 1, "title": "app"})
+
+
+@unittest.skipUnless(os.environ.get("VIEWER_BROWSER") == "1", "set VIEWER_BROWSER=1 with FIREFOX_BIN and Marionette to drive Firefox")
+class Viewer(Service):
+    """A person in a real viewer tab and an MCP client on the same page; the tab is closed and replaced"""
+
+    def test_tab_replacement_and_shared_control(self):
+        from marionette_driver.marionette import Marionette
+        sys.path.insert(0, str(HERE))
+        import firefox_exit
+        self.start(self.base + "app.html")
+        browser = Marionette(bin=os.environ["FIREFOX_BIN"], prefs={"marionette.allowSystemAccess": True,
+            "browser.aboutwelcome.enabled": False, "browser.shell.checkDefaultBrowser": False})
+        browser.start_session()
+
+        def connected():
+            return browser.execute_script('const s = document.getElementById("status"); return !!s && s.textContent.startsWith("Connected")')
+
+        def in_page(script):
+            browser.switch_to_frame(browser.find_element("id", "page"))
+            try:
+                return browser.execute_script(script)
+            finally:
+                browser.switch_to_frame()
+
+        def runtime():
+            return self.run_async(self._list())["runtimes"][0]
+
+        try:
+            browser.set_context("content")
+            first = runtime()
+            rid, pid = first["runtime_id"], first["pid"]
+            doc = self.run_async(self._doc(rid))
+            browser.navigate(self.viewer_url)
+            wait_for(connected, what="viewer connected")
+            wait_for(lambda: runtime()["renderer"]["attached"], what="renderer attached")
+            # MCP leaves page state, a person types in the tab, MCP types after it: one value, no takeover
+            self.run_async(self._eval(rid, doc, "() => { window.marker = 42; }"))
+            browser.switch_to_frame(browser.find_element("id", "page"))
+            browser.find_element("id", "q").send_keys("hu")
+            browser.switch_to_frame()
+            wait_for(lambda: self.run_async(self._eval(rid, doc, "() => document.getElementById('q').value")) == "hu",
+                     what="the person's typing in the runtime")
+            self.run_async(self._act("page.type", rid, doc, target={"selector": "#q"}, text="mc"))
+            wait_for(lambda: in_page('return document.getElementById("q").value') == "humc", what="MCP typing shown in the tab")
+            browser.switch_to_frame(browser.find_element("id", "page"))
+            browser.find_element("id", "q").send_keys("!")
+            browser.switch_to_frame()
+            wait_for(lambda: self.run_async(self._eval(rid, doc, "() => document.getElementById('q').value")) == "humc!",
+                     what="merged value")
+            self.assertTrue(runtime()["renderer"]["attached"])
+
+            # the tab is closed (not reloaded): the runtime and MCP go on without any renderer
+            spare = browser.open(type="tab")["handle"]
+            browser.close()
+            browser.switch_to_window(spare)
+            wait_for(lambda: not runtime()["renderer"]["attached"], what="renderer detached after the tab closed")
+            observe = self._eval_task(rid, doc, """() => new Promise(resolve => new MutationObserver((r, mo) => {
+                mo.disconnect(); resolve(document.querySelectorAll('#list li').length); }).observe(document.getElementById('list'), {childList: true}))""")
+            self.run_async(self._act("page.click", rid, doc, target={"selector": "#go"}))
+            wait_for(lambda: self.run_async(self._eval(rid, doc, "() => document.querySelectorAll('#list li').length")) == 1,
+                     what="detached click's item")
+            self.assertEqual(observe.result(timeout=30), 1)
+            # a new tab on the same viewer URL: same runtime, same document, the page's JS state kept
+            tab = browser.open(type="tab", focus=True)["handle"]
+            browser.switch_to_window(tab)
+            browser.navigate(self.viewer_url)
+            wait_for(connected, what="new tab connected")
+            now = runtime()
+            self.assertEqual((now["runtime_id"], now["pid"], now["renderer"]["attached"]), (rid, pid, True))
+            self.assertEqual(self.run_async(self._doc(rid)), doc)
+            self.assertEqual(self.run_async(self._eval(rid, doc, "() => [window.marker, appState.clicks]")), [42, 1])
+            wait_for(lambda: in_page('return [document.getElementById("q").value, document.querySelectorAll("#list li").length]') == ["humc!", 1],
+                     what="the new tab showing the kept state")
+            # MCP waits on an observer; the person's click in the new tab resolves it
+            observe = self._eval_task(rid, doc, """() => new Promise(resolve => new MutationObserver((r, mo) => {
+                mo.disconnect(); resolve(document.querySelector('#list').lastChild.textContent); }).observe(document.getElementById('list'), {childList: true}))""")
+            time.sleep(0.5)
+            browser.switch_to_frame(browser.find_element("id", "page"))
+            browser.find_element("id", "go").click()
+            browser.switch_to_frame()
+            self.assertEqual(observe.result(timeout=30), "item 2")
+            self.assertTrue(runtime()["renderer"]["attached"])
+        finally:
+            firefox_exit.close(browser)
+
+    # synchronous helpers (each its own client: a person's tab and MCP calls interleave)
+    async def _list(self):
+        async with self.client() as client:
+            return await self.ok(client, "runtime.list")
+
+    async def _doc(self, rid):
+        async with self.client() as client:
+            return (await self.frames(client, rid, 1))["main"]["document_id"]
+
+    async def _eval(self, rid, doc, script):
+        async with self.client() as client:
+            out, error = await self.call(client, "page.evaluate", runtime_id=rid, document_id=doc, operation_id=self.op("b"), script=script)
+            self.assertFalse(error, out)
+            return out["result"].get("value")
+
+    async def _act(self, tool, rid, doc, **args):
+        async with self.client() as client:
+            return await self.ok(client, tool, runtime_id=rid, document_id=doc, operation_id=self.op("a"), **args)
+
+    def _eval_task(self, rid, doc, script):
+        """An evaluation running on its own thread; .result() waits for its value"""
+        import concurrent.futures
+        pool = concurrent.futures.ThreadPoolExecutor(1)
+        future = pool.submit(lambda: self.run_async(self._evaluate_waiting(rid, doc, script)))
+        pool.shutdown(wait=False)
+        time.sleep(0.5)
+        return future
+
+    async def _evaluate_waiting(self, rid, doc, script):
+        async with self.client() as client:
+            out, error = await self.call(client, "page.evaluate", runtime_id=rid, document_id=doc, operation_id=self.op("w"), script=script,
+                                         timeout_ms=30000)
+            self.assertFalse(error, out)
+            return out["result"]["value"]
+
+
+@unittest.skipUnless(os.environ.get("MCP_LIVE") == "1", "set MCP_LIVE=1 for the live Wikipedia smoke (network)")
+class Live(Service):
+    """Supplementary: search Wikipedia and follow a result. A network or site refusal is a skip, not a runtime failure."""
+
+    def test_wikipedia_search(self):
+        try:
+            socket.create_connection(("en.wikipedia.org", 443), timeout=10).close()
+        except OSError as e:
+            self.skipTest(f"network: cannot reach en.wikipedia.org ({e})")
+        self.start()
+
+        async def flow():
+            async with self.client() as client:
+                out, error = await self.call(client, "runtime.open", url="https://en.wikipedia.org/wiki/Main_Page", operation_id="live-open")
+                if error:
+                    code = out["error"]["code"]
+                    if code in ("navigation_failed",):
+                        self.skipTest(f"network/site: {out['error']}")
+                    self.fail(f"runtime failure opening Wikipedia: {out}")
+                rid = out["runtime_id"]
+                doc = next(f for f in out["frames"] if f["frame_id"] == "main")["document_id"]
+                # the page has more than one search field (header and a hidden one); take the first shown
+                field = await self.value_of(client, rid, doc, """(a, context) => {
+                    const f = Array.from(document.querySelectorAll('input[name=search]')).find(e => e.getClientRects().length);
+                    return f ? context.ref(f) : null; }""")
+                self.assertIsNotNone(field, "no visible search field on the Main Page")
+                status = await self.value_of(client, rid, doc, "() => document.title")
+                self.assertIn("Wikipedia", status)
+                typed = await self.call(client, "page.type", runtime_id=rid, document_id=doc, operation_id="live-type",
+                                        target={"node_ref": field}, text="Ada Lovelace\n")
+                outcome, error = typed
+                if error:
+                    self.fail(f"runtime failure typing the search: {outcome}")
+                # the submitted search navigates; wait for the new document
+                end = time.monotonic() + 60
+                while time.monotonic() < end:
+                    info = await self.ok(client, "page.info", runtime_id=rid)
+                    main = next(f for f in info["frames"] if f["frame_id"] == "main")
+                    if main["document_id"] != doc and main.get("state", {}).get("title"):
+                        break
+                    await asyncio.sleep(0.5)
+                else:
+                    self.fail(f"the search did not navigate: {info}")
+                title = await self.value_of(client, rid, main["document_id"], "() => document.title")
+                if "Ada Lovelace" not in title:
+                    diags = await self.ok(client, "page.diagnostics", runtime_id=rid)
+                    failed = [e for e in diags["entries"] if e["kind"] == "request_failed" and e.get("resource") == "document"]
+                    if failed:
+                        self.skipTest(f"network/site refused the search: {failed}")
+                    self.fail(f"unexpected page after the search: {title!r}")
+                print(f"\nLIVE: search reached {title!r}", file=sys.stderr)
+                await self.ok(client, "runtime.close", runtime_id=rid, operation_id="live-close")
+        self.run_async(flow())
+
+
+if __name__ == "__main__":
+    unittest.main()
