@@ -937,24 +937,42 @@ def media_range(header):
     return None if end is not None and end < start else (start, end)
 
 
-class Service:
-    """The viewer's loopback HTTP listener. `viewer` is the runtime it serves; with runtime control
-    (bench/runtime_control.py) the listener outlives runtimes: set_viewer swaps them, and an idle
-    viewer (`Viewer.idle()`) stands for the empty slot."""
+class Headers(dict):
+    """Request headers with case-insensitive get, for frontends whose headers are plain pairs."""
+    def __init__(self, pairs):
+        super().__init__()
+        for k, v in pairs:
+            k = k.lower()
+            self[k] = v if k not in self else self[k] + ", " + v
+
+    def get(self, key, default=None):
+        return super().get(key.lower(), default)
+
+
+ASSET_TYPES = {"/": ("index.html", "text/html; charset=utf-8"), "/media.js": ("media.js", "text/javascript; charset=utf-8"),
+               "/webgl.js": ("webgl.js", "text/javascript; charset=utf-8"), "/canvas2d.js": ("canvas2d.js", "text/javascript; charset=utf-8"),
+               "/adopted.js": ("adopted.js", "text/javascript; charset=utf-8"), "/viewer.js": ("viewer.js", "text/javascript; charset=utf-8")}
+
+
+class BaseService:
+    """What every frontend of the viewer service shares (DESIGN "Standalone viewer HTTP MCP
+    service", hosting): the viewer it serves, the renderer's token, the access policy, the API ops,
+    the routes' answers, /media streaming and the WebSocket's calls. A frontend only moves bytes:
+    `Service` (below) is the stdlib one, viewer_asgi.Service the ASGI one that can also host /mcp.
+
+    `viewer` is the runtime it serves; with runtime control (bench/runtime_control.py) the
+    listener outlives runtimes: set_viewer swaps them, and an idle viewer (`Viewer.idle()`) stands
+    for the empty slot."""
+
     def __init__(self, address, viewer):
         host, port = address.rsplit(":", 1)
         if host == "localhost":
             host = "127.0.0.1"
         if not ipaddress.ip_address(host).is_loopback or ":" in host:
             raise ValueError("VIEWER_HTTP must bind to an IPv4 loopback address, e.g. 127.0.0.1:8765")
+        self.host, self.port = host, int(port)
         self.viewer = viewer
         self.token = secrets.token_urlsafe(32)
-        self.server = http.server.ThreadingHTTPServer((host, int(port)), self.handler())
-        self.server.daemon_threads = True
-        self.origin = f"http://{host}:{self.server.server_port}"
-        viewer.resource_base = self.origin
-        self.url = f"{self.origin}/?token={self.token}"
-        self.thread = threading.Thread(target=self.server.serve_forever, daemon=True)
         # the open WebSockets' connections, ended by drop_sockets and close
         self.sockets = set()
         self.sockets_lock = threading.Lock()
@@ -963,7 +981,24 @@ class Service:
         # bearer token its /control/<op> requests carry; separate from the renderer's token
         self.control = None
         self.control_token = None
+        # (a check's switch) answer /api/ws with 404, as a server without WebSockets would
+        self.websocket_refused = False
         self.idle_viewer = viewer if viewer.name is None else None
+
+    def bound(self, port):
+        """The listener is bound to `port`: the origin and the renderer's URL follow."""
+        self.origin = f"http://{self.host}:{port}"
+        self.viewer.resource_base = self.origin
+        self.url = f"{self.origin}/?token={self.token}"
+
+    def drop_sockets(self):
+        """End every open WebSocket's connection without a close frame, as a lost network does."""
+        with self.sockets_lock:
+            for conn in list(self.sockets):
+                try:
+                    conn.shutdown(socket.SHUT_RDWR)
+                except OSError:
+                    pass
 
     def set_viewer(self, viewer):
         """Serve another runtime's viewer (runtime control): renderer sessions of the old one end."""
@@ -1001,6 +1036,318 @@ class Service:
             return {}
         raise NotFound("Not found")
 
+    # ---- the routes, for any frontend ----
+
+    @staticmethod
+    def response_headers(path, content_type, length):
+        """The headers of every answer but /media's"""
+        if path == "/frame":
+            policy = "default-src http: https: data: blob:; script-src 'none'; style-src http: https: 'unsafe-inline'; object-src 'none'; frame-src 'none'; form-action 'none'; frame-ancestors 'self'"
+        else:
+            policy = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; frame-src 'self'; frame-ancestors 'self'; object-src 'none'"
+        return [("Content-Type", content_type), ("Content-Length", str(length)), ("Cache-Control", "no-store"),
+                ("Referrer-Policy", "no-referrer"), ("X-Content-Type-Options", "nosniff"), ("Content-Security-Policy", policy)]
+
+    def host_ok(self, headers):
+        return headers.get("Host") == urlsplit(self.origin).netloc
+
+    def refusal(self, headers, api=False):
+        """The access policy of the viewer's pages and API: None, or the (status, body) refusing it"""
+        if not self.host_ok(headers):
+            return 403, {"error": "Unexpected Host"}
+        if headers.get("Origin", self.origin) != self.origin:
+            return 403, {"error": "Unexpected Origin"}
+        if api and not hmac.compare_digest(headers.get("X-Viewer-Token", ""), self.token):
+            return 403, {"error": "Invalid viewer token"}
+        return None
+
+    def count_request(self, size):
+        """Count an HTTP API call of `size` bytes: its request line, headers and body (DESIGN
+        "WebSocket transport", counters); its answer is counted as it is written."""
+        stats = self.viewer.stats
+        stats["http_api_calls"] += 1
+        stats["http_api_bytes_in"] += size
+
+    def get(self, path, query, headers):
+        """A GET of a page or API route (not /media, /api/ws or /mcp): (status, body, content type);
+        a dict body is JSON."""
+        refused = self.refusal(headers, api=path.startswith("/api/"))
+        if refused:
+            return refused + ("application/json",)
+        try:
+            if path in ASSET_TYPES:
+                name, kind = ASSET_TYPES[path]
+                return 200, (ASSETS / name).read_bytes(), kind
+            if path == "/frame":
+                # the copy in the page's mode (task 32304): ?mode=quirks without a doctype
+                quirks = parse_qs(query).get("mode") == ["quirks"]
+                return 200, (b"" if quirks else b"<!doctype html>") + b"<html><head></head><body></body></html>", "text/html; charset=utf-8"
+            if path == "/api/runtimes":
+                viewer = self.viewer
+                return 200, [{"id": viewer.name, "url": viewer.page_url, "pid": viewer.runtime_pid}] if viewer.name is not None else [], "application/json"
+            if path == "/api/poll":
+                q = parse_qs(query)
+                return 200, self.call("poll", {"session": q.get("session", [""])[0], "after": int(q.get("after", ["0"])[0])}), "application/json"
+            return 404, {"error": "Not found"}, "application/json"
+        except (ValueError, KeyError) as e:
+            return 409, {"error": str(e)}, "application/json"
+
+    def post(self, path, headers, length, read):
+        """A POST to an API route (not /control or /mcp): (status, JSON body). `read(n)` reads the
+        request body, only once its size is accepted."""
+        refused = self.refusal(headers, api=True)
+        if refused:
+            return refused
+        try:
+            limit = MAX_GL if path == "/api/webgl" else MAX_BODY
+            if not 0 < length <= limit:
+                return 413, {"error": "Invalid request size"}
+            req = json.loads(read(length))
+            if not isinstance(req, dict):
+                raise ValueError("request must be an object")
+            if not path.startswith("/api/") or path == "/api/poll":
+                raise NotFound("Not found")
+            return 200, self.call(path[len("/api/"):], req)
+        except NotFound as e:
+            return 404, {"error": str(e)}
+        except (ValueError, KeyError, TypeError) as e:
+            return 409, {"error": str(e)}
+
+    # ---- /media/<handle> ----
+
+    def media(self, handle, range_header):
+        """GET /media/<handle> (GAPS B172): a media element's resource, as the page's origin and
+        cookie jar get it through the API process. The browser's Range picks the bytes; a network
+        resource streams in MEDIA_CHUNK ranges, each one API request, until the range ends, the
+        browser closes the connection or the viewer detaches.
+
+        A generator: first (status, headers), then the body's chunks. A frontend that loses the
+        connection closes it, which counts as a cancelled stream."""
+        viewer = self.viewer
+        try:
+            entry, session = viewer.resource(handle)
+        except PermissionError as e:
+            yield from self._media_reply(409, body=str(e).encode())
+            return
+        if not entry:
+            yield from self._media_reply(404)
+            return
+        # (an image does not ask again after a 503, as the media cache does: it waits its turn)
+        image = entry.get("kind") == "image"
+        if not (viewer.streams.acquire(timeout=30) if image else viewer.streams.acquire(blocking=False)):
+            yield from self._media_reply(503, [("Retry-After", "1")])
+            return
+        try:
+            if image:
+                yield from self._image_stream(viewer, entry, media_range(range_header))
+            else:
+                yield from self._media_stream(viewer, handle, session, entry, media_range(range_header))
+        except GeneratorExit:
+            viewer.stats["media_resource_cancels"] += 1
+            raise
+        finally:
+            viewer.streams.release()
+
+    @staticmethod
+    def _media_reply(code, headers=(), body=b""):
+        headers = list(headers) + [("Cache-Control", "no-store"), ("Referrer-Policy", "no-referrer")]
+        if not any(k == "Content-Length" for k, _ in headers):
+            headers.append(("Content-Length", str(len(body))))
+        yield code, headers
+        if body:
+            yield body
+
+    def _media_held(self, viewer, data, kind, wanted):
+        total = len(data)
+        if wanted is None:
+            yield from self._media_reply(200, [("Content-Type", kind), ("Accept-Ranges", "bytes")], data)
+            viewer.stats["media_resource_bytes"] += total
+            return
+        start, end = wanted
+        if start is None:
+            start, end = max(0, total - end), total - 1
+        if start >= total:
+            yield from self._media_reply(416, [("Content-Range", f"bytes */{total}")])
+            return
+        end = total - 1 if end is None else min(end, total - 1)
+        yield from self._media_reply(206, [("Content-Type", kind), ("Accept-Ranges", "bytes"),
+                                           ("Content-Range", f"bytes {start}-{end}/{total}")], data[start:end + 1])
+        viewer.stats["media_resource_bytes"] += end + 1 - start
+
+    def _image_stream(self, viewer, entry, wanted):
+        """An <img>'s resource (GAPS B229): one API request without Range, its whole answer kept for
+        the copy's next load of it. The status and type are the server's (Gecko shows an image body
+        whatever the status); a network error, a refusal by the page's CORP or CORS among them, is a
+        502, so the copy's image fails as the page's does."""
+        if entry.get("data") is None:
+            if viewer.media_fetch is None:
+                yield from self._media_reply(502, body=b"No API process")
+                return
+            reply = viewer.media_fetch(entry, None)
+            viewer.stats["image_resource_fetches"] += 1
+            ok = reply.get("ok")
+            if not isinstance(ok, dict) or ok.get("pending"):
+                viewer.stats["image_resource_errors"] += 1
+                yield from self._media_reply(504 if isinstance(ok, dict) else 502, body=str(reply.get("err", "pending"))[:500].encode())
+                return
+            headers = {k.lower(): v for k, v in ok.get("headers") or []}
+            data = base64.b64decode(ok.get("bodyBase64") or "")
+            status = ok.get("status") if isinstance(ok.get("status"), int) and 200 <= ok.get("status") < 600 else 502
+            if status != 200:
+                yield from self._media_reply(status, [("Content-Type", headers.get("content-type", ""))], data)
+                viewer.stats["media_resource_bytes"] += len(data)
+                return
+            viewer.resource_keep(entry, data, headers.get("content-type", ""))
+            if entry.get("data") is None:
+                yield from self._media_held(viewer, data, headers.get("content-type", ""), wanted)
+                return
+        yield from self._media_held(viewer, entry["data"], entry.get("type") or "", wanted)
+
+    def _media_stream(self, viewer, handle, session, entry, wanted):
+        if entry.get("data") is not None:
+            yield from self._media_held(viewer, entry["data"], entry.get("type") or "", wanted)
+            return
+        if viewer.media_fetch is None:
+            yield from self._media_reply(502, body=b"No API process")
+            return
+        if wanted and wanted[0] is None:
+            first = f"bytes=-{min(wanted[1], MEDIA_CHUNK)}" if wanted[1] else None
+            start, end = None, None
+        else:
+            start, end = wanted or (0, None)
+            first = f"bytes={start}-{start + MEDIA_CHUNK - 1 if end is None else min(end, start + MEDIA_CHUNK - 1)}"
+        if first is None:
+            yield from self._media_reply(416, [("Content-Range", "bytes */*")])
+            return
+        reply = viewer.media_fetch(entry, first)
+        viewer.stats["media_resource_chunks"] += 1
+        ok = reply.get("ok")
+        if not isinstance(ok, dict) or ok.get("pending"):
+            yield from self._media_reply(504 if isinstance(ok, dict) else 502, body=str(reply.get("err", "pending"))[:500].encode())
+            return
+        headers = {k.lower(): v for k, v in ok.get("headers") or []}
+        kind = headers.get("content-type", "")
+        data = base64.b64decode(ok.get("bodyBase64") or "")
+        status = ok.get("status")
+        if status == 200:
+            # the server ignored Range: its whole answer, kept when it fits
+            viewer.resource_keep(entry, data, kind)
+            yield from self._media_held(viewer, data, kind, wanted)
+            return
+        if status == 416:
+            yield from self._media_reply(416, [("Content-Range", headers.get("content-range", "bytes */*"))])
+            return
+        got = re.match(r"bytes (\d+)-(\d+)/(\d+|\*)", headers.get("content-range", ""))
+        if status != 206 or not got:
+            yield from self._media_reply(status if isinstance(status, int) and 400 <= status < 600 else 502)
+            return
+        at, last, total = int(got[1]), int(got[2]), got[3]
+        total = None if total == "*" else int(total)
+        if start is None:
+            start, end = at, last
+        if at != start or last < at or len(data) != last + 1 - at:
+            yield from self._media_reply(502, body=b"Mismatched range answer")
+            return
+        if end is None or (total is not None and end >= total):
+            end = total - 1 if total is not None else None
+        # one response for the whole range the browser asked for (all of it without a Range), its
+        # bytes fetched a chunk at a time
+        out = [("Content-Type", kind), ("Accept-Ranges", "bytes")]
+        if wanted is not None:
+            out.append(("Content-Range", f"bytes {start}-{'' if end is None else end}/{total if total is not None else '*'}"))
+        if end is not None:
+            out.append(("Content-Length", str(end + 1 - start)))
+        yield from self._media_reply(206 if wanted is not None else 200, out, data)
+        viewer.stats["media_resource_bytes"] += len(data)
+        at = last + 1
+        while end is None or at <= end:
+            if not viewer.resource_live(handle, session, entry):
+                viewer.stats["media_resource_cancels"] += 1
+                return
+            stop = at + MEDIA_CHUNK - 1 if end is None else min(end, at + MEDIA_CHUNK - 1)
+            reply = viewer.media_fetch(entry, f"bytes={at}-{stop}")
+            viewer.stats["media_resource_chunks"] += 1
+            ok = reply.get("ok") or {}
+            got = re.match(r"bytes (\d+)-(\d+)/", dict((k.lower(), v) for k, v in ok.get("headers") or []).get("content-range", ""))
+            data = base64.b64decode(ok.get("bodyBase64") or "")
+            if ok.get("status") != 206 or not got or int(got[1]) != at or len(data) != int(got[2]) + 1 - at or not data:
+                return  # the connection closes short; the browser asks again from where it got to
+            yield data
+            viewer.stats["media_resource_bytes"] += len(data)
+            at += len(data)
+
+    # ---- /api/ws ----
+
+    def websocket_refusal(self, headers, query):
+        """The WebSocket handshake's access policy: None, or the (status, body) refusing it"""
+        if not self.host_ok(headers):
+            return 403, {"error": "Unexpected Host"}
+        if headers.get("Origin") != self.origin:
+            return 403, {"error": "Unexpected Origin"}
+        if not hmac.compare_digest(parse_qs(query).get("token", [""])[0], self.token):
+            return 403, {"error": "Invalid viewer token"}
+        return None
+
+    def socket_calls(self, send):
+        """The calls of one WebSocket (DESIGN "WebSocket transport"): a function taking each text
+        message, as bytes, that answers it with `send(text bytes)`. Polls wait in their own thread,
+        one at a time; every other call is answered in the caller's thread, so an answer that
+        cannot be written stops the socket's reader. Raises SocketClosed(code) for a message that
+        ends the socket."""
+        stats = self.viewer.stats
+        polling = threading.Event()
+
+        def answer(ident, op, body):
+            try:
+                if not isinstance(body, dict):
+                    raise TypeError("request must be an object")
+                out = {"id": ident, "ok": self.call(op, body)}
+            except (NotFound, ValueError, KeyError, TypeError) as e:
+                out = {"id": ident, "error": str(e)}
+            try:
+                send(json.dumps(out).encode())
+            except OSError:
+                pass  # the reader sees the socket end
+
+        def poll(ident, body):
+            try:
+                answer(ident, "poll", body)
+            finally:
+                polling.clear()
+
+        def message(payload):
+            stats["ws_calls"] += 1
+            try:
+                call = json.loads(payload)
+                ident, op, body = call["id"], call["op"], call.get("body", {})
+                if type(ident) is not int or not isinstance(op, str):
+                    raise TypeError
+            except (ValueError, KeyError, TypeError):
+                raise SocketClosed(1007)
+            limit = MAX_GL if op == "webgl" else MAX_BODY
+            if len(payload) > limit:
+                raise SocketClosed(1009)
+            if op == "poll":
+                if polling.is_set():
+                    send(json.dumps({"id": ident, "error": "A poll is already waiting"}).encode())
+                    return
+                polling.set()
+                threading.Thread(target=poll, args=(ident, body), daemon=True).start()
+            else:
+                answer(ident, op, body)
+        return message
+
+
+class Service(BaseService):
+    """The viewer's loopback HTTP listener on the standard library (ThreadingHTTPServer): the
+    frontend of ordinary runs, which need no third-party package."""
+    def __init__(self, address, viewer):
+        super().__init__(address, viewer)
+        self.server = http.server.ThreadingHTTPServer((self.host, self.port), self.handler())
+        self.server.daemon_threads = True
+        self.bound(self.server.server_port)
+        self.thread = threading.Thread(target=self.server.serve_forever, daemon=True)
+
     def handler(self):
         service = self
 
@@ -1014,218 +1361,40 @@ class Service:
                 super().flush_headers()
 
             def count_request(self, body=0):
-                """Count an HTTP API call: its request line, headers and body (DESIGN "WebSocket
-                transport", counters); its answer is counted as it is written."""
                 self.counted = True
-                stats = service.viewer.stats
-                stats["http_api_calls"] += 1
-                stats["http_api_bytes_in"] += len(self.raw_requestline) + body + 2 + sum(len(k) + len(v) + 4 for k, v in self.headers.items())
+                service.count_request(len(self.raw_requestline) + body + 2 + sum(len(k) + len(v) + 4 for k, v in self.headers.items()))
 
             def reply(self, code, data, content_type="application/json"):
                 body = json.dumps(data).encode() if content_type == "application/json" else data
                 self.send_response(code)
-                self.send_header("Content-Type", content_type)
-                self.send_header("Content-Length", str(len(body)))
-                self.send_header("Cache-Control", "no-store")
-                self.send_header("Referrer-Policy", "no-referrer")
-                self.send_header("X-Content-Type-Options", "nosniff")
-                if urlsplit(self.path).path == "/frame":
-                    policy = "default-src http: https: data: blob:; script-src 'none'; style-src http: https: 'unsafe-inline'; object-src 'none'; frame-src 'none'; form-action 'none'; frame-ancestors 'self'"
-                else:
-                    policy = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; frame-src 'self'; frame-ancestors 'self'; object-src 'none'"
-                self.send_header("Content-Security-Policy", policy)
+                for k, v in service.response_headers(urlsplit(self.path).path, content_type, len(body)):
+                    self.send_header(k, v)
                 self.end_headers()
                 self.wfile.write(body)
                 if getattr(self, "counted", False):
                     service.viewer.stats["http_api_bytes_out"] += len(body)
 
-            def permitted(self, api=False):
-                if self.headers.get("Host") != urlsplit(service.origin).netloc:
-                    self.reply(403, {"error": "Unexpected Host"})
-                    return False
-                if self.headers.get("Origin", service.origin) != service.origin:
-                    self.reply(403, {"error": "Unexpected Origin"})
-                    return False
-                if api and not hmac.compare_digest(self.headers.get("X-Viewer-Token", ""), service.token):
-                    self.reply(403, {"error": "Invalid viewer token"})
-                    return False
-                return True
-
-            def media_reply(self, code, headers=(), body=b""):
-                self.send_response(code)
-                for k, v in headers:
-                    self.send_header(k, v)
-                self.send_header("Cache-Control", "no-store")
-                self.send_header("Referrer-Policy", "no-referrer")
-                if not any(k == "Content-Length" for k, _ in headers):
-                    self.send_header("Content-Length", str(len(body)))
-                self.end_headers()
-                self.wfile.write(body)
-
             def media(self, handle):
-                """GET /media/<handle> (GAPS B172): a media element's resource, as the page's
-                origin and cookie jar get it through the API process. The browser's Range picks
-                the bytes; a network resource streams in MEDIA_CHUNK ranges, each one API request,
-                until the range ends, the browser closes the connection or the viewer detaches."""
-                viewer = service.viewer
+                parts = service.media(handle, self.headers.get("Range"))
                 try:
-                    entry, session = viewer.resource(handle)
-                except PermissionError as e:
-                    self.media_reply(409, body=str(e).encode())
-                    return
-                if not entry:
-                    self.media_reply(404)
-                    return
-                # (an image does not ask again after a 503, as the media cache does: it waits its turn)
-                image = entry.get("kind") == "image"
-                if not (viewer.streams.acquire(timeout=30) if image else viewer.streams.acquire(blocking=False)):
-                    self.media_reply(503, [("Retry-After", "1")])
-                    return
-                try:
-                    if image:
-                        self.image_stream(viewer, entry, media_range(self.headers.get("Range")))
-                        return
-                    self.media_stream(viewer, handle, session, entry, media_range(self.headers.get("Range")))
+                    code, headers = next(parts)
+                    self.send_response(code)
+                    for k, v in headers:
+                        self.send_header(k, v)
+                    self.end_headers()
+                    for chunk in parts:
+                        self.wfile.write(chunk)
                 except (BrokenPipeError, ConnectionResetError):
-                    viewer.stats["media_resource_cancels"] += 1
-                finally:
-                    viewer.streams.release()
-
-            def media_held(self, viewer, data, kind, wanted):
-                total = len(data)
-                if wanted is None:
-                    self.media_reply(200, [("Content-Type", kind), ("Accept-Ranges", "bytes")], data)
-                    viewer.stats["media_resource_bytes"] += total
-                    return
-                start, end = wanted
-                if start is None:
-                    start, end = max(0, total - end), total - 1
-                if start >= total:
-                    self.media_reply(416, [("Content-Range", f"bytes */{total}")])
-                    return
-                end = total - 1 if end is None else min(end, total - 1)
-                self.media_reply(206, [("Content-Type", kind), ("Accept-Ranges", "bytes"),
-                                       ("Content-Range", f"bytes {start}-{end}/{total}")], data[start:end + 1])
-                viewer.stats["media_resource_bytes"] += end + 1 - start
-
-            def image_stream(self, viewer, entry, wanted):
-                """An <img>'s resource (GAPS B229): one API request without Range, its whole answer
-                kept for the copy's next load of it. The status and type are the server's (Gecko
-                shows an image body whatever the status); a network error, a refusal by the page's
-                CORP or CORS among them, is a 502, so the copy's image fails as the page's does."""
-                if entry.get("data") is None:
-                    if viewer.media_fetch is None:
-                        self.media_reply(502, body=b"No API process")
-                        return
-                    reply = viewer.media_fetch(entry, None)
-                    viewer.stats["image_resource_fetches"] += 1
-                    ok = reply.get("ok")
-                    if not isinstance(ok, dict) or ok.get("pending"):
-                        viewer.stats["image_resource_errors"] += 1
-                        self.media_reply(504 if isinstance(ok, dict) else 502, body=str(reply.get("err", "pending"))[:500].encode())
-                        return
-                    headers = {k.lower(): v for k, v in ok.get("headers") or []}
-                    data = base64.b64decode(ok.get("bodyBase64") or "")
-                    status = ok.get("status") if isinstance(ok.get("status"), int) and 200 <= ok.get("status") < 600 else 502
-                    if status != 200:
-                        self.media_reply(status, [("Content-Type", headers.get("content-type", ""))], data)
-                        viewer.stats["media_resource_bytes"] += len(data)
-                        return
-                    viewer.resource_keep(entry, data, headers.get("content-type", ""))
-                    if entry.get("data") is None:
-                        self.media_held(viewer, data, headers.get("content-type", ""), wanted)
-                        return
-                self.media_held(viewer, entry["data"], entry.get("type") or "", wanted)
-
-            def media_stream(self, viewer, handle, session, entry, wanted):
-                if entry.get("data") is not None:
-                    self.media_held(viewer, entry["data"], entry.get("type") or "", wanted)
-                    return
-                if viewer.media_fetch is None:
-                    self.media_reply(502, body=b"No API process")
-                    return
-                if wanted and wanted[0] is None:
-                    first = f"bytes=-{min(wanted[1], MEDIA_CHUNK)}" if wanted[1] else None
-                    start, end = None, None
-                else:
-                    start, end = wanted or (0, None)
-                    first = f"bytes={start}-{start + MEDIA_CHUNK - 1 if end is None else min(end, start + MEDIA_CHUNK - 1)}"
-                if first is None:
-                    self.media_reply(416, [("Content-Range", "bytes */*")])
-                    return
-                reply = viewer.media_fetch(entry, first)
-                viewer.stats["media_resource_chunks"] += 1
-                ok = reply.get("ok")
-                if not isinstance(ok, dict) or ok.get("pending"):
-                    self.media_reply(504 if isinstance(ok, dict) else 502, body=str(reply.get("err", "pending"))[:500].encode())
-                    return
-                headers = {k.lower(): v for k, v in ok.get("headers") or []}
-                kind = headers.get("content-type", "")
-                data = base64.b64decode(ok.get("bodyBase64") or "")
-                status = ok.get("status")
-                if status == 200:
-                    # the server ignored Range: its whole answer, kept when it fits
-                    viewer.resource_keep(entry, data, kind)
-                    self.media_held(viewer, data, kind, wanted)
-                    return
-                if status == 416:
-                    self.media_reply(416, [("Content-Range", headers.get("content-range", "bytes */*"))])
-                    return
-                got = re.match(r"bytes (\d+)-(\d+)/(\d+|\*)", headers.get("content-range", ""))
-                if status != 206 or not got:
-                    self.media_reply(status if isinstance(status, int) and 400 <= status < 600 else 502)
-                    return
-                at, last, total = int(got[1]), int(got[2]), got[3]
-                total = None if total == "*" else int(total)
-                if start is None:
-                    start, end = at, last
-                if at != start or last < at or len(data) != last + 1 - at:
-                    self.media_reply(502, body=b"Mismatched range answer")
-                    return
-                if end is None or (total is not None and end >= total):
-                    end = total - 1 if total is not None else None
-                # one response for the whole range the browser asked for (all of it without a
-                # Range), its bytes fetched a chunk at a time
-                out = [("Content-Type", kind), ("Accept-Ranges", "bytes")]
-                if wanted is not None:
-                    out.append(("Content-Range", f"bytes {start}-{'' if end is None else end}/{total if total is not None else '*'}"))
-                if end is not None:
-                    out.append(("Content-Length", str(end + 1 - start)))
-                self.media_reply(206 if wanted is not None else 200, out, data)
-                viewer.stats["media_resource_bytes"] += len(data)
-                at = last + 1
-                while end is None or at <= end:
-                    if not viewer.resource_live(handle, session, entry):
-                        viewer.stats["media_resource_cancels"] += 1
-                        return
-                    stop = at + MEDIA_CHUNK - 1 if end is None else min(end, at + MEDIA_CHUNK - 1)
-                    reply = viewer.media_fetch(entry, f"bytes={at}-{stop}")
-                    viewer.stats["media_resource_chunks"] += 1
-                    ok = reply.get("ok") or {}
-                    got = re.match(r"bytes (\d+)-(\d+)/", dict((k.lower(), v) for k, v in ok.get("headers") or []).get("content-range", ""))
-                    data = base64.b64decode(ok.get("bodyBase64") or "")
-                    if ok.get("status") != 206 or not got or int(got[1]) != at or len(data) != int(got[2]) + 1 - at or not data:
-                        return  # the connection closes short; the browser asks again from where it got to
-                    self.wfile.write(data)
-                    viewer.stats["media_resource_bytes"] += len(data)
-                    at += len(data)
+                    parts.close()
 
             def websocket(self):
-                """GET /api/ws (DESIGN "WebSocket transport"): check the handshake, then answer
-                the browser's calls until the socket ends. Polls wait in their own thread, one at a
-                time; every other call is answered here, so an answer that cannot be written stops
-                this thread reading."""
+                """GET /api/ws (DESIGN "WebSocket transport"): check the handshake, then answer the
+                browser's calls until the socket ends."""
                 stats = service.viewer.stats
-                query = parse_qs(urlsplit(self.path).query)
                 key = self.headers.get("Sec-WebSocket-Key", "")
-                if self.headers.get("Host") != urlsplit(service.origin).netloc:
-                    self.reply(403, {"error": "Unexpected Host"})
-                    return
-                if self.headers.get("Origin") != service.origin:
-                    self.reply(403, {"error": "Unexpected Origin"})
-                    return
-                if not hmac.compare_digest(query.get("token", [""])[0], service.token):
-                    self.reply(403, {"error": "Invalid viewer token"})
+                refused = service.websocket_refusal(self.headers, urlsplit(self.path).query)
+                if refused:
+                    self.reply(*refused)
                     return
                 if (self.headers.get("Upgrade", "").lower() != "websocket" or
                         "upgrade" not in self.headers.get("Connection", "").lower().replace(" ", "").split(",") or
@@ -1262,26 +1431,7 @@ class Service:
                             raise
                         stats["ws_bytes_out"] += len(head) + n
 
-                def answer(ident, op, body):
-                    try:
-                        if not isinstance(body, dict):
-                            raise TypeError("request must be an object")
-                        out = {"id": ident, "ok": service.call(op, body)}
-                    except (NotFound, ValueError, KeyError, TypeError) as e:
-                        out = {"id": ident, "error": str(e)}
-                    try:
-                        send(1, json.dumps(out).encode())
-                    except OSError:
-                        pass  # the reader sees the socket end
-
-                polling = threading.Event()
-
-                def poll(ident, body):
-                    try:
-                        answer(ident, "poll", body)
-                    finally:
-                        polling.clear()
-
+                message = service.socket_calls(lambda payload: send(1, payload))
                 with service.sockets_lock:
                     service.sockets.add(self.connection)
                 try:
@@ -1292,25 +1442,7 @@ class Service:
                         opcode, payload = self.ws_read(send)
                         if ended.is_set():
                             break
-                        stats["ws_calls"] += 1
-                        try:
-                            call = json.loads(payload)
-                            ident, op, body = call["id"], call["op"], call.get("body", {})
-                            if type(ident) is not int or not isinstance(op, str):
-                                raise TypeError
-                        except (ValueError, KeyError, TypeError):
-                            raise SocketClosed(1007)
-                        limit = MAX_GL if op == "webgl" else MAX_BODY
-                        if len(payload) > limit:
-                            raise SocketClosed(1009)
-                        if op == "poll":
-                            if polling.is_set():
-                                send(1, json.dumps({"id": ident, "error": "A poll is already waiting"}).encode())
-                                continue
-                            polling.set()
-                            threading.Thread(target=poll, args=(ident, body), daemon=True).start()
-                        else:
-                            answer(ident, op, body)
+                        message(payload)
                 except SocketClosed as e:
                     if e.code is not None:
                         try:
@@ -1370,10 +1502,11 @@ class Service:
                 return data
 
             def do_GET(self):
-                path = urlsplit(self.path).path
+                url = urlsplit(self.path)
+                path = url.path
                 if path.startswith("/media/"):
                     # a media element's own load: no token header, the handle is the capability
-                    if self.headers.get("Host") != urlsplit(service.origin).netloc:
+                    if not service.host_ok(self.headers):
                         self.reply(403, {"error": "Unexpected Host"})
                         return
                     try:
@@ -1381,40 +1514,16 @@ class Service:
                     except (BrokenPipeError, ConnectionResetError):
                         pass
                     return
-                if path == "/api/ws":
+                if path == "/api/ws" and not service.websocket_refused:
                     self.websocket()
                     return
                 if path.startswith("/api/"):
                     self.count_request()
-                if not self.permitted(api=path.startswith("/api/")):
-                    return
                 try:
-                    if path == "/":
-                        self.reply(200, (ASSETS / "index.html").read_bytes(), "text/html; charset=utf-8")
-                    elif path == "/media.js":
-                        self.reply(200, (ASSETS / "media.js").read_bytes(), "text/javascript; charset=utf-8")
-                    elif path == "/webgl.js":
-                        self.reply(200, (ASSETS / "webgl.js").read_bytes(), "text/javascript; charset=utf-8")
-                    elif path == "/canvas2d.js":
-                        self.reply(200, (ASSETS / "canvas2d.js").read_bytes(), "text/javascript; charset=utf-8")
-                    elif path == "/adopted.js":
-                        self.reply(200, (ASSETS / "adopted.js").read_bytes(), "text/javascript; charset=utf-8")
-                    elif path == "/viewer.js":
-                        self.reply(200, (ASSETS / "viewer.js").read_bytes(), "text/javascript; charset=utf-8")
-                    elif path == "/frame":
-                        # the copy in the page's mode (task 32304): ?mode=quirks without a doctype
-                        quirks = parse_qs(urlsplit(self.path).query).get("mode") == ["quirks"]
-                        self.reply(200, (b"" if quirks else b"<!doctype html>") + b"<html><head></head><body></body></html>", "text/html; charset=utf-8")
-                    elif path == "/api/runtimes":
-                        viewer = service.viewer
-                        self.reply(200, [{"id": viewer.name, "url": viewer.page_url, "pid": viewer.runtime_pid}] if viewer.name is not None else [])
-                    elif path == "/api/poll":
-                        q = parse_qs(urlsplit(self.path).query)
-                        self.reply(200, service.call("poll", {"session": q.get("session", [""])[0], "after": int(q.get("after", ["0"])[0])}))
-                    else:
+                    if path == "/api/ws":
                         self.reply(404, {"error": "Not found"})
-                except (ValueError, KeyError) as e:
-                    self.reply(409, {"error": str(e)})
+                        return
+                    self.reply(*service.get(path, url.query, self.headers))
                 except (BrokenPipeError, ConnectionResetError):
                     pass
 
@@ -1424,7 +1533,7 @@ class Service:
                 if service.control is None:
                     self.reply(404, {"error": "Not found"})
                     return
-                if self.headers.get("Host") != urlsplit(service.origin).netloc:
+                if not service.host_ok(self.headers):
                     self.reply(403, {"error": "Unexpected Host"})
                     return
                 if self.headers.get("Origin", service.origin) != service.origin:
@@ -1461,31 +1570,16 @@ class Service:
                     length = int(self.headers.get("Content-Length", "0"))
                 except ValueError:
                     length = 0
-                if urlsplit(self.path).path.startswith("/control/"):
+                path = urlsplit(self.path).path
+                if path.startswith("/control/"):
                     try:
                         self.control(length)
                     except (BrokenPipeError, ConnectionResetError):
                         pass
                     return
                 self.count_request(max(length, 0))
-                if not self.permitted(api=True):
-                    return
                 try:
-                    limit = MAX_GL if urlsplit(self.path).path == "/api/webgl" else MAX_BODY
-                    if not 0 < length <= limit:
-                        self.reply(413, {"error": "Invalid request size"})
-                        return
-                    req = json.loads(self.rfile.read(length))
-                    if not isinstance(req, dict):
-                        raise ValueError("request must be an object")
-                    path = urlsplit(self.path).path
-                    if not path.startswith("/api/") or path == "/api/poll":
-                        raise NotFound("Not found")
-                    self.reply(200, service.call(path[len("/api/"):], req))
-                except NotFound as e:
-                    self.reply(404, {"error": str(e)})
-                except (ValueError, KeyError, TypeError) as e:
-                    self.reply(409, {"error": str(e)})
+                    self.reply(*service.post(path, self.headers, length, self.rfile.read))
                 except (BrokenPipeError, ConnectionResetError):
                     pass
 
@@ -1500,15 +1594,6 @@ class Service:
             self.old_sigint = signal.signal(signal.SIGINT, lambda *_: stop())
             self.old_sigterm = signal.signal(signal.SIGTERM, lambda *_: stop())
         return self
-
-    def drop_sockets(self):
-        """End every open WebSocket's connection without a close frame, as a lost network does."""
-        with self.sockets_lock:
-            for conn in list(self.sockets):
-                try:
-                    conn.shutdown(socket.SHUT_RDWR)
-                except OSError:
-                    pass
 
     def close(self):
         self.viewer.stop()

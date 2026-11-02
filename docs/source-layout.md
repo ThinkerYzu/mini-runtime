@@ -22,7 +22,10 @@ Read the [layout translation conventions](../mrt-layout/CONVENTIONS.md) before e
 | Path | Responsibility |
 |---|---|
 | `bench/mini_realsites.py` | Top-level driver: document loading, process/API routing, default or comparison environments, navigation and reports. |
-| `bench/http_viewer.py` | HTTP listener, authenticated sessions, snapshot/update queues, input and lifecycle transport. |
+| `bench/http_viewer.py` | Viewer sessions, snapshot/update queues, input and lifecycle transport; the routes, access policy, `/media` streams and WebSocket calls shared by both frontends, and the standard-library frontend. |
+| `bench/viewer_asgi.py` | The ASGI frontend (optional packages): the same routes, plus a host for `/mcp`. |
+| `bench/runtime_control.py`, `bench/runtime_control.js` | Runtime control: the runtime slot, identities, ordered operations, deadlines and outcomes; the helper injected into each runtime document for evaluation and basic actions. |
+| `bench/mcp_service.py` | The MCP endpoint: tool schemas and results over runtime control, access checks, logging. |
 | `bench/http-viewer/index.html` | Viewer toolbar and sandbox frame. |
 | `bench/http-viewer/viewer.js` | DOM/CSS mirroring, editable input, readiness, reconnect, navigation controls and browser backend coordination. |
 | `bench/http-viewer/media.js` | Browser media elements, MediaSource commands and replay. |
@@ -35,7 +38,8 @@ The viewer runs inside an ordinary browser. The Python process is the service; `
 | Path | Responsibility |
 |---|---|
 | `bench/recorded_tests.py`, `bench/test_recorded_tests.py` | Recorded-data opt-in policy and synthetic policy regressions. |
-| `bench/test_http_viewer.py` | Protocol/runtime tests and optional real-browser viewer tests. |
+| `bench/test_http_viewer.py` | Protocol/runtime tests and optional real-browser viewer tests, on either frontend. |
+| `bench/test_runtime_control.py`, `bench/test_mcp_service.py` | Runtime control, and the MCP endpoint with the SDK's clients. |
 | `bench/test_no_firefox.py` | Standalone checks with no display, Marionette or browser fallback. |
 | `bench/http-viewer/*.html` | Local demo and browser regression pages. |
 | `bench/bridge-cases/` | API behavior fixtures compared with Firefox by `bench/compare_bridge.py`. |

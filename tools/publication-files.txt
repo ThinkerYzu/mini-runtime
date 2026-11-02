@@ -253,6 +253,7 @@ bench/idb_bridge.js
 bench/input_actions.py
 bench/lean_bridge_phone.py
 bench/make_images_formats.py
+bench/mcp_service.py
 bench/mini_realsites.py
 bench/mrt_phone.py
 bench/oracle/README.md
@@ -281,15 +282,20 @@ bench/record_env.py
 bench/recorded_tests.py
 bench/replay.py
 bench/replay_addon.py
+bench/runtime_control.js
+bench/runtime_control.py
 bench/split_mini_memory.py
 bench/split_realsites.py
 bench/test_api_idb.py
 bench/test_api_permissions.py
 bench/test_http_viewer.py
+bench/test_mcp_service.py
 bench/test_no_firefox.py
 bench/test_recorded_tests.py
+bench/test_runtime_control.py
 bench/textrun_profile.py
 bench/trivial.html
+bench/viewer_asgi.py
 bench/webgl_bridge.js
 bench/webgl_dummy.py
 bench/worker_census.js
@@ -306,6 +312,7 @@ docs/architecture.md
 docs/assets/README.md
 docs/assets/wikipedia-session-v2.gif
 docs/build.md
+docs/mcp.md
 docs/measurements.md
 docs/publication.md
 docs/sdk-build-plan.md
@@ -983,6 +990,7 @@ tools/discovery_run.py
 tools/engine/source.json
 tools/engine/test_build.py
 tools/publication-files.txt
+tools/requirements-mcp.txt
 tools/sdk/accept.py
 tools/sdk/build.rs
 tools/sdk/requirements-browser.txt

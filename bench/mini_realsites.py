@@ -62,6 +62,11 @@ VIEWER_CONTROL=FILE  with VIEWER_HTTP: runtime control (bench/runtime_control.py
                     else the slot starts empty. A bearer token for POST /control/<op> is written to FILE
                     (mode 600). Ctrl+C stops the runtime and the service. page.evaluate's helper
                     (bench/runtime_control.js) is put before any MRT_EVAL_BEFORE script.
+VIEWER_MCP=FILE     with VIEWER_HTTP: runtime control served as MCP at /mcp (bench/mcp_service.py) on
+                    the ASGI frontend, as VIEWER_CONTROL but with MCP's bearer token written to FILE and
+                    no /control/<op>. Needs tools/requirements-mcp.txt (tools/view.py --mcp).
+VIEWER_FRONTEND=asgi  serve the viewer on the ASGI frontend (bench/viewer_asgi.py) without MCP, for
+                    checks; the standard library's serves it otherwise.
 VIEWER_MEDIA_REPLAY_UNLIMITED=1  disable HTTP MSE replay byte/command retention quotas.
                     Retained memory can grow without bound; live transport and decoder limits still apply.
                     Startup option; absent or any value other than 1 keeps the bounded default.
@@ -154,7 +159,8 @@ SITES.update(json.loads(os.environ.get("EXTRA_SITES", "{}")))
 NAMES = os.environ.get("ONLY", "cnn,amazon").split(",")
 if "gdocs" in NAMES and not os.environ.get("GDOC_URL") and "gdocs" not in json.loads(os.environ.get("EXTRA_SITES", "{}")):
     sys.exit("Set GDOC_URL to your own document, or override gdocs in EXTRA_SITES.")
-VIEWER_CONTROL = os.environ.get("VIEWER_CONTROL") if VIEWER_HTTP else None
+VIEWER_MCP = os.environ.get("VIEWER_MCP") if VIEWER_HTTP else None
+VIEWER_CONTROL = (os.environ.get("VIEWER_CONTROL") or VIEWER_MCP) if VIEWER_HTTP else None
 if VIEWER_CONTROL and not os.environ.get("ONLY"):
     NAMES = []
 if VIEWER_HTTP and len(NAMES) != (0 if VIEWER_CONTROL and not NAMES else 1):
@@ -2447,7 +2453,11 @@ def run(name, url, app=None):
             if app is not None:
                 app.runtime_started(frames.viewer, frames)
             else:
-                viewer_service = http_viewer.Service(VIEWER_HTTP, frames.viewer).start()
+                if os.environ.get("VIEWER_FRONTEND") == "asgi":
+                    import viewer_asgi
+                    viewer_service = viewer_asgi.Service(VIEWER_HTTP, frames.viewer).start()
+                else:
+                    viewer_service = http_viewer.Service(VIEWER_HTTP, frames.viewer).start()
             if "fetch" in API_ROUTED:
                 # the page's media resources, and the images its copy could not load itself, as its
                 # origin and jar get them (GAPS B172, B229)
@@ -2982,11 +2992,22 @@ if VIEWER_CONTROL:
             f.write(open(helper).read() + "\n;\n" + open(os.environ["MRT_EVAL_BEFORE"]).read())
         helper = combined
     os.environ["MRT_EVAL_BEFORE"] = helper
-    service = http_viewer.Service(VIEWER_HTTP, http_viewer.Viewer.idle())
-    app = runtime_control.Application(service, VIEWER_CONTROL)
+    if VIEWER_MCP:
+        # the MCP endpoint at /mcp, beside the viewer on the ASGI frontend; its own bearer token
+        import mcp_service, viewer_asgi
+        service = viewer_asgi.Service(VIEWER_HTTP, http_viewer.Viewer.idle())
+        app = runtime_control.Application(service, VIEWER_MCP)
+        os.makedirs(OUT_DIR, exist_ok=True)
+        service.mcp = mcp_service.Endpoint(app, service, log_file=os.path.join(OUT_DIR, "mcp.log"))
+    else:
+        service = http_viewer.Service(VIEWER_HTTP, http_viewer.Viewer.idle())
+        app = runtime_control.Application(service, VIEWER_CONTROL)
     service.start(on_signal=app.stop)
     print(f"VIEWER_URL {service.url}", flush=True)
-    print(f"CONTROL {service.origin}/control/ token file {VIEWER_CONTROL}", flush=True)
+    if VIEWER_MCP:
+        print(f"MCP {service.origin}/mcp token file {VIEWER_MCP}", flush=True)
+    else:
+        print(f"CONTROL {service.origin}/control/ token file {VIEWER_CONTROL}", flush=True)
     if NAMES:
         app.request_open(SITES[NAMES[0]])
 

@@ -20,7 +20,16 @@ python3 bench/test_http_viewer.py
 python3 bench/test_runtime_control.py
 ```
 
-The runtime control suite checks the broker's order, bounds, deduplication, cancellation, deadlines and identities against a viewer channel the test answers, then the real driver on local fixtures: an empty slot, open/close/reopen on one listener, child-frame and navigation identities, control beside an attached renderer's input, an asynchronous operation that waits for a click, a hibernated page woken by a command, a killed runtime, and `tools/view.py --control`'s profile lock.
+The runtime control suite checks the broker's order, bounds, deduplication, cancellation, deadlines and identities against a viewer channel the test answers, then the real driver on local fixtures: an empty slot, open/close/reopen on one listener, child-frame and navigation identities, control beside an attached renderer's input, an asynchronous operation that waits for a click, a hibernated page woken by a command and a killed runtime.
+
+The MCP suite needs the packages in `tools/requirements-mcp.txt` and runs with that environment's Python ([MCP service](mcp.md#install-and-launch)). It drives `/mcp` with the pinned SDK's own clients over real HTTP, in the 2026-07-28 mode and the 2025-11-25 handshake mode: tool discovery and schemas, open/close/reopen, structured values and errors, deduplication, basic actions, JSON and event-stream answers, refused protocol versions, bearer/Host/Origin/query/size refusals, a dropped request cancelling only its own operation, a reply lost after completion, legacy cancellation, a runaway script, an attached viewer staying attached, and `tools/view.py --mcp`'s profile lock and missing-package message. Set `MCP_LEGACY_PYTHON` to a Python with the 1.x SDK (`mcp==1.30.0`) to check that release's client too. `VIEWER_FRONTEND=asgi` runs the viewer suite, its driver runs included, on the ASGI frontend that hosts `/mcp`:
+
+```sh
+~/.local/share/mini-runtime/mcp-venv/bin/python bench/test_mcp_service.py
+VIEWER_FRONTEND=asgi ~/.local/share/mini-runtime/mcp-venv/bin/python bench/test_http_viewer.py
+```
+
+For the browser cases on that frontend, put the environment's site packages on the browser Python's path (same Python version), for example `VIEWER_FRONTEND=asgi PYTHONPATH=~/.local/share/mini-runtime/mcp-venv/lib/python3.14/site-packages VIEWER_BROWSER=1 ...`.
 
 The launcher suite covers URL validation, launch from another working directory, inherited benchmark-setting isolation, native profile persistence/isolation, profile locking and clean termination. It uses local HTTP and Python `-S` without a browser or recording.
 

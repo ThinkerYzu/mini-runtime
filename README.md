@@ -64,6 +64,10 @@ python3 tools/view.py https://example.com/
 
 Use the viewer toolbar's **Back** and **Forward** buttons for runtime history. The browser's own history buttons operate the viewer service page. See [viewer options](docs/viewer.md#launcher-and-profiles) for profiles, ports and comparison environments, or the [local demo](docs/viewer.md#local-demo-service) for a synthetic page.
 
+## Control a page over MCP
+
+`tools/view.py --mcp` also serves the [Model Context Protocol](https://modelcontextprotocol.io/) at `/mcp` on the viewer's origin, so an agent can open a page, run JavaScript in it and click, type, scroll and navigate while you watch the same page in the viewer. It needs a few optional Python packages; see [MCP service](docs/mcp.md).
+
 ## Media replay quota
 
 The viewer retains media commands so it can rebuild supported video streams after reconnect. Retention defaults to 32 MiB and 10,000 commands. Add `VIEWER_MEDIA_REPLAY_UNLIMITED=1` to the service launch command to disable both retention quotas for that new session. Unset or `0` keeps the defaults.

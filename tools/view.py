@@ -39,6 +39,21 @@ def xdg_home(name, fallback):
     return path if path.is_absolute() else fallback
 
 
+def mcp_missing():
+    """Why this interpreter cannot serve --mcp, with what to do about it; None when it can."""
+    install = (f'Install the pinned MCP packages into a virtual environment and run the launcher with its Python:\n'
+               f'  python3 -m venv ~/.local/share/mini-runtime/mcp-venv\n'
+               f'  ~/.local/share/mini-runtime/mcp-venv/bin/pip install -r {ROOT / "tools/requirements-mcp.txt"}\n'
+               f'  ~/.local/share/mini-runtime/mcp-venv/bin/python {ROOT / "tools/view.py"} --mcp [URL]\n')
+    if sys.version_info < (3, 11):
+        return f'--mcp needs Python 3.11 or later (this is {sys.version.split()[0]}).\n' + install
+    import importlib.util
+    absent = [name for name in ('mcp', 'uvicorn', 'websockets', 'anyio', 'jsonschema') if importlib.util.find_spec(name) is None]
+    if absent:
+        return f'--mcp needs packages this Python does not have: {", ".join(absent)}.\n' + install
+    return None
+
+
 def main():
     data = xdg_home('XDG_DATA_HOME', Path.home() / '.local/share')
     parser = argparse.ArgumentParser(description=__doc__)
@@ -47,13 +62,17 @@ def main():
                         help='native profile directory (default: %(default)s)')
     parser.add_argument('--port', type=port_number, default=0, help='loopback viewer port; 0 chooses a free port (default)')
     parser.add_argument('--environment', type=Path, help='optional comparison environment recording instead of built-in defaults')
-    parser.add_argument('--control', action='store_true',
-                        help='runtime control (provisional, for the coming MCP service): the viewer service starts first '
-                             'and stays when the page is closed; the URL is optional; a bearer token for POST /control/<op> '
-                             'is written to the session directory')
+    parser.add_argument('--mcp', action='store_true',
+                        help='serve MCP at /mcp on the viewer origin (docs/mcp.md): the service starts first and stays when '
+                             'the page is closed; the URL is optional; the bearer token is written to the session directory. '
+                             'Needs Python 3.11+ and the packages in tools/requirements-mcp.txt')
     args = parser.parse_args()
-    if args.url is None and not args.control:
-        parser.error('a site URL is required (or --control to start with no page)')
+    if args.url is None and not args.mcp:
+        parser.error('a site URL is required (or --mcp to start with no page)')
+    if args.mcp:
+        missing = mcp_missing()
+        if missing:
+            parser.exit(1, missing)
     for binary in (ROOT / 'mrt-js/target/release/realsite', ROOT / 'mrt-api/target/release/mrt-api'):
         if not binary.is_file() or not os.access(binary, os.X_OK):
             parser.exit(1, f'Missing executable: {binary}\nBuild first: python3 {ROOT / "tools/build.py"}\n')
@@ -86,8 +105,8 @@ def main():
                        MINI_DIR=str(session), MINI_OUT=str(session / 'report.json'))
             if args.url is not None:
                 env.update(ONLY='page', EXTRA_SITES=json.dumps({'page': args.url}))
-            if args.control:
-                env['VIEWER_CONTROL'] = str(session / 'control-token')
+            if args.mcp:
+                env['VIEWER_MCP'] = str(session / 'mcp-token')
             if environment is not None:
                 env['API_ENV'] = str(environment)
             print(f'Profile: {profile}', flush=True)
@@ -95,7 +114,8 @@ def main():
             # The driver owns service signals/cleanup. Retain the profile lock until it exits,
             # including if its launching terminal dies. API/runtime children close this descriptor.
             os.set_inheritable(lock.fileno(), True)
-            os.execve(sys.executable, [sys.executable, '-S', str(ROOT / 'bench/mini_realsites.py')], env)
+            # (-S keeps an ordinary run free of site packages; MCP's are in this interpreter's site)
+            os.execve(sys.executable, [sys.executable] + ([] if args.mcp else ['-S']) + [str(ROOT / 'bench/mini_realsites.py')], env)
     except OSError as error:
         parser.exit(1, f'Viewer setup failed: {error}\n')
 

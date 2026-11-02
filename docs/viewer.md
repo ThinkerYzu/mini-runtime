@@ -18,9 +18,11 @@ Each run writes captures, console/request logs and `report.json` under a new `${
 
 For an explicit comparison environment, use `--environment /path/to/recording.json`. Otherwise the built-in environment is used regardless of an inherited `API_ENV`. See [optional environment recording](build.md#recording-the-browser-environment). The sections below also show direct driver commands for benchmark and developer workflows.
 
-### Runtime control (provisional)
+### Runtime control
 
-`python3 tools/view.py --control [URL]` starts the viewer service before any page and keeps it, and the profile lock, until Ctrl+C. With a URL it opens that page as usual; without one the runtime slot starts empty. Pages are opened, inspected and closed with `POST /control/<op>` on the viewer's loopback origin, authorized by `Authorization: Bearer TOKEN`, where `TOKEN` is in the mode-600 `control-token` file of the session directory (the launcher prints its path). The renderer's URL token is not accepted there. This is the internal driver interface of `bench/runtime_control.py`; the MCP service (`--mcp`, still to be built) wraps the same broker, and the operation names may change until then.
+`python3 tools/view.py --mcp [URL]` starts the viewer service before any page and keeps it, and the profile lock, until Ctrl+C, and serves the operations below as MCP tools at `/mcp` on the viewer's loopback origin. See [MCP service](mcp.md) for installing its optional packages, connecting a client, results, errors and protocol versions. With a URL it opens that page as usual; without one the runtime slot starts empty.
+
+The same operations are the driver's internal interface (`bench/runtime_control.py`). For the driver's own checks, `VIEWER_CONTROL=FILE` with `VIEWER_HTTP` (no launcher option) serves them on the standard-library frontend as `POST /control/<op>` with `Authorization: Bearer TOKEN` from the mode-600 FILE, where a tool failure is `{"error": ...}` with HTTP 200. The renderer's URL token is accepted at neither endpoint. `broker.execute` is only on `/control`; MCP's `runtime.open` and `runtime.close` also take an `operation_id`.
 
 | Operation | Request | Result |
 |---|---|---|

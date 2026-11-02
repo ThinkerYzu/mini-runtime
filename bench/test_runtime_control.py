@@ -4,7 +4,6 @@ Broker: the queue, deduplication, cancellation, deadlines, retention and identit
 viewer channel with no runtime behind it (the test plays the runtime). Service: the real driver and
 runtime on local fixtures, with no renderer unless a test attaches one through the viewer API.
 """
-import fcntl
 import functools
 import http.server
 import json
@@ -1186,41 +1185,6 @@ class Actions(Evaluate):
 for _name in [n for n in dir(Evaluate) if n.startswith("test_")]:
     if _name not in Actions.__dict__:
         setattr(Actions, _name, None)
-
-
-class Launcher(unittest.TestCase):
-    """tools/view.py --control: the profile lock lasts as long as the service, empty slot or not."""
-
-    def test_profile_lock(self):
-        with tempfile.TemporaryDirectory(prefix="mrt-control-view-") as tmp:
-            tmp = Path(tmp)
-            env = {k: v for k, v in os.environ.items() if not k.startswith(("XDG_",))}
-            env.update(XDG_CACHE_HOME=str(tmp / "cache"), XDG_DATA_HOME=str(tmp / "data"))
-            cmd = [sys.executable, str(ROOT / "tools/view.py"), "--control", "--profile", str(tmp / "profile")]
-            proc = subprocess.Popen(cmd, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
-            try:
-                lines = []
-                while not any(line.startswith("CONTROL ") for line in lines):
-                    line = proc.stdout.readline()
-                    self.assertTrue(line, "".join(lines))
-                    lines.append(line)
-                second = subprocess.run(cmd, env=env, capture_output=True, text=True, timeout=30)
-                self.assertEqual(second.returncode, 1)
-                self.assertIn("Profile already in use", second.stderr)
-                token_file = next(line for line in lines if line.startswith("CONTROL ")).split("token file ")[1].strip()
-                self.assertEqual(os.stat(token_file).st_mode & 0o777, 0o600)
-                with open(tmp / "profile" / ".viewer.lock", "a") as lock:
-                    with self.assertRaises(BlockingIOError):
-                        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-                proc.send_signal(signal.SIGINT)
-                self.assertEqual(proc.wait(timeout=30), 0)
-                with open(tmp / "profile" / ".viewer.lock", "a") as lock:
-                    fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-            finally:
-                if proc.poll() is None:
-                    proc.kill()
-                    proc.wait()
-                proc.stdout.close()
 
 
 if __name__ == "__main__":

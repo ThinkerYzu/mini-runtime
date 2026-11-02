@@ -3,6 +3,8 @@
 Optional real-browser check, from a Firefox tree under xvfb-run:
 VIEWER_BROWSER=1 FIREFOX_BIN=... ./mach python .../bench/test_http_viewer.py
 VIEWER_TRANSPORT=poll (or ws) loads the browser viewer with that ?transport= instead of the default.
+VIEWER_FRONTEND=asgi runs every check on the ASGI frontend (bench/viewer_asgi.py, the one that hosts
+/mcp; it needs tools/requirements-mcp.txt) instead of the standard library's; the driver's runs too.
 """
 import base64
 import collections
@@ -29,6 +31,8 @@ from urllib.request import Request, urlopen
 
 import http_viewer
 from http_viewer import Service, Viewer
+if os.environ.get("VIEWER_FRONTEND") == "asgi":
+    from viewer_asgi import Service
 
 HERE = Path(__file__).resolve().parent
 TRANSPORT = os.environ.get("VIEWER_TRANSPORT")
@@ -225,12 +229,15 @@ class WebSocketTransport(unittest.TestCase):
                                             (1, json.dumps({"id": 1, "op": "input", "body": {"pad": "x" * (2 << 20)}}).encode(), True, 1009)):
             ws = self.open()
             ws.send(payload, opcode, mask)
-            self.assertEqual(ws.recv(), (8, struct.pack("!H", code)), opcode)
+            # (the close status; a frontend's WebSocket library may add a reason after it)
+            closed = ws.recv()
+            self.assertEqual((closed[0], closed[1][:2]), (8, struct.pack("!H", code)), opcode)
             with self.assertRaises(EOFError):
                 ws.recv()
         ws = self.open()
         ws.send(b"", opcode=8)
-        self.assertEqual(ws.recv(), (8, struct.pack("!H", 1000)))
+        # (a close without a status is answered with 1000, or echoed without one: RFC 6455 allows both)
+        self.assertIn(ws.recv(), ((8, struct.pack("!H", 1000)), (8, b"")))
 
     def test_slow_reader_is_not_buffered(self):
         """A browser that stops reading stops the service reading its calls, and is closed"""
@@ -629,7 +636,7 @@ class Protocol(unittest.TestCase):
             self.assertEqual(v.stats["http_api_calls"], http_calls)
             typed("b")
             # the socket refused: auto falls back to long polling, ws does not
-            service.server.RequestHandlerClass.websocket = lambda self: self.reply(404, {"error": "Not found"})
+            service.websocket_refused = True
             before = v.session
             browser.navigate(service.url)
             polled = connected(before)
@@ -1460,7 +1467,9 @@ class Runtime(unittest.TestCase):
         if resources:
             env["VIEWER_MEDIA_CHUNK"] = "8192"  # the 41 KB file in several API-process ranges
         self.stderr = open(self.root / "driver.log", "w")
-        self.proc = subprocess.Popen([sys.executable, "-S", str(HERE / "mini_realsites.py")], env=env,
+        # (the ASGI frontend's packages are in this interpreter's site packages)
+        asgi = os.environ.get("VIEWER_FRONTEND") == "asgi"
+        self.proc = subprocess.Popen([sys.executable] + ([] if asgi else ["-S"]) + [str(HERE / "mini_realsites.py")], env=env,
                                      stdout=subprocess.PIPE, stderr=self.stderr, text=True)
         selector = selectors.DefaultSelector()
         selector.register(self.proc.stdout, selectors.EVENT_READ)

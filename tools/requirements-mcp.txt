@@ -1,0 +1,35 @@
+# Optional packages for the viewer's MCP endpoint (tools/view.py --mcp, docs/mcp.md); ordinary runs need none.
+# Exact releases tested with Python 3.14.4: the official MCP Python SDK (protocol 2026-07-28, and 2025-11-25
+# through its initialize handshake), the ASGI server and WebSocket library the viewer's ASGI frontend uses,
+# and everything they install.
+#   python3 -m venv ~/.local/share/mini-runtime/mcp-venv
+#   ~/.local/share/mini-runtime/mcp-venv/bin/pip install -r tools/requirements-mcp.txt
+annotated-types==0.8.0
+anyio==4.16.0
+attrs==26.1.0
+cffi==2.1.1
+click==8.5.0
+cryptography==50.0.2
+h11==0.16.0
+httpcore2==2.16.0
+httpx2==2.16.0
+idna==3.20
+jsonschema==4.26.0
+jsonschema-specifications==2025.9.1
+mcp==2.3.0
+mcp-types==2.3.0
+opentelemetry-api==1.45.2
+pycparser==3.12
+pydantic==2.14.2
+pydantic_core==2.50.2
+PyJWT==2.15.1
+python-multipart==0.0.33
+referencing==0.37.0
+rpds-py==2026.9.1
+sse-starlette==3.6.0
+starlette==1.10.0
+truststore==0.10.5
+typing-inspection==0.4.4
+typing_extensions==4.16.0
+uvicorn==0.54.0
+websockets==17.4
