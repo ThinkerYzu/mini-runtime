@@ -6480,12 +6480,13 @@
     if (isLink(el)) return followHyperlink(el, user, e.ctrlKey || e.shiftKey || e.metaKey);
     if (el.hasAttribute("disabled")) return;
     const form = formOwner(el);
-    if (form) submitForm(form, el, { request: true, user });
+    // (the submit event is trusted as the click that activated was: Gecko's, not element.click()'s)
+    if (form) submitForm(form, el, { request: true, user, trusted: e.isTrusted === true });
   }
   // Implicit submission (HTMLInputElement's Enter keypress, nsIFormControl::MaybeSubmitForm): the
   // form's default button is clicked, or with none and at most one field that blocks it, submitted
   const IMPLICIT_TYPES = new Set(["", "text", "search", "url", "tel", "email", "password", "date", "month", "week", "time", "datetime-local", "number"]);
-  function implicitSubmit(el, e) {
+  function implicitSubmit(el, e, user = true) {
     if (!navigable || e.defaultPrevented || e.key !== "Enter" || !isHTMLElement(el) || el.localName !== "input" || !IMPLICIT_TYPES.has(typeOf(el))) return;
     const form = formOwner(el);
     if (!form) return;
@@ -6495,9 +6496,9 @@
       if (button.hasAttribute("disabled")) return;
       const click = Object.assign(new MouseEvent("click", { bubbles: true, cancelable: true, composed: true, view: global }), { isTrusted: true });
       button.dispatchEvent(click);
-      activate(button, click, true, true);
+      activate(button, click, user, true);
     } else if (controls.filter(c => c.localName === "input" && IMPLICIT_TYPES.has(typeOf(c))).length <= 1) {
-      submitForm(form, null, { request: true, user: true });
+      submitForm(form, null, { request: true, user, trusted: e.isTrusted === true });
     }
   }
   // The form's entry list (constructing the entry list; Gecko's HTMLFormElement::ConstructEntryList):
@@ -6542,12 +6543,12 @@
   }
   // Form submission (HTMLFormElement::SubmitSubmission): `request` is requestSubmit's path (validity,
   // then the submit event), else form.submit()'s or a submit event that was not canceled
-  function submitForm(form, submitter, { request, user }) {
+  function submitForm(form, submitter, { request, user, trusted = user }) {
     const attr = (name, formName) => (submitter && submitter.hasAttribute(formName) ? submitter.getAttribute(formName) : form.getAttribute(name));
     if (request) {
       const novalidate = form.hasAttribute("novalidate") || (submitter && submitter.hasAttribute("formnovalidate"));
       if (!novalidate && invalidControls(form).length) return;
-      const submit = Object.assign(new SubmitEvent("submit", { bubbles: true, cancelable: true, submitter }), { isTrusted: !!user });
+      const submit = Object.assign(new SubmitEvent("submit", { bubbles: true, cancelable: true, submitter }), { isTrusted: !!trusted });
       if (!form.dispatchEvent(submit)) return;
     }
     if (!navigable) return;
@@ -10938,6 +10939,26 @@
     // (HTTP viewer) an input event on a node of this frame's document, from the page's window's
     // queue (fireInput), run here as the page's window runs its own
     fireViewerInput(ev) { fireInput(ev); },
+    // (HTTP viewer control) the default action the runtime makes after an input event it fired
+    // itself (fireInputDefault: a link followed, a form submitted, Enter's implicit submission),
+    // for event `e` a driver helper dispatched at `target` as basic input
+    // (bench/runtime_control.js). Not the owner's input: its navigation is not a user one.
+    controlDefault(target, e) {
+      if (!env.httpViewer || e.defaultPrevented) return;
+      if (e.type === "submit" && target.localName === "form") submitForm(target, e.submitter || null, { request: false, user: false });
+      else if (e.type === "click") activate(target, e, false, true);
+      else if (e.type === "keypress") implicitSubmit(target, e, false);
+    },
+    // (HTTP viewer control) where the page's session history is, which no web API tells: the
+    // current entry, how many there are, whether the entries before and after are this document's
+    // (go() traverses within it) or another's (go() loads it), and a navigation not yet started
+    historyPosition() {
+      if (isWorker || isFrameWindow) return null;
+      const entries = historyEntries(), i = historyState.index;
+      const kind = e => (e ? (e.other ? "other-document" : "same-document") : null);
+      return { index: i, length: entries.length, back: kind(entries[i - 1]), forward: kind(entries[i + 1]),
+               pending: navigation.pending ? navigation.pending.url : null };
+    },
     mirrorNodeId(node) {
       let id = mirror.ids.get(node);
       if (!id) { id = mirror.next++; mirror.ids.set(node, id); }

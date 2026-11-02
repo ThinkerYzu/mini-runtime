@@ -7,7 +7,10 @@
 //
 //   start(request)       compile `request.script` (a function expression), call it once as
 //                        fn(args, context) and answer with an envelope string
-//   poll(id)             the envelope of a pending evaluation, once it has settled
+//   act(request)         a basic action (click, type, key, scroll, navigate; below), its first step
+//   poll(id)             the envelope of a pending evaluation once it has settled, or an action's
+//                        next step
+//   state()              the document's URL, title and session-history position
 //   cancel(id, reason)   end a pending evaluation: abort its signal, run its cleanups, forget it
 //   stats()              what the tables hold, for the checks
 //
@@ -325,10 +328,16 @@
     return '{"s":"pending"}';
   }
 
-  // A settled evaluation's envelope (and it is forgotten), or pending.
+  // A settled evaluation's or action's envelope (and it is forgotten), or pending. An action's
+  // next step runs here, in this poll's task.
   function take(id) {
     const entry = pending[id];
     if (!entry) return errorEnvelope("execution_unknown", "result", "no such evaluation in this document");
+    if (!entry.settled && entry.next) {
+      const fn = entry.next;
+      entry.next = null;
+      step(id, entry, fn);
+    }
     if (!entry.settled) return '{"s":"pending"}';
     delete pending[id];
     pendingCount--;
@@ -357,8 +366,761 @@
                        cleanupErrors: counts.cleanupErrors });
   }
 
+  // ---- basic interactions: page.click, page.type, page.key, page.scroll, page.navigate ----
+  //
+  // With a renderer attached, the owner's browser makes the native part of an action (focus, the
+  // edit, the caret, a checkbox's toggle) and the runtime replays its events (bridge.js fireInput).
+  // A driver action has no browser behind it, so this makes that part itself, in Firefox's order,
+  // with the built-ins captured here, and dispatches the events at their place in it. The
+  // runtime's own default actions after an event (a link followed, a form submitted, Enter's
+  // implicit submission) are its own (__mrt.controlDefault); a navigation they start is not a user
+  // navigation. The events are trusted, as the runtime's replayed input is, and no user activation
+  // is given (the runtime keeps none). The edit changes the runtime's value, which reaches an
+  // attached renderer as the page's own changes do (its "v" op), so the browser never edits twice.
+  //
+  // An action runs in steps, one per input task: a click's press, then its release; a key each.
+  // The first step runs in the start record, each next one in a poll record, so other tasks (a 0 ms
+  // timer set in pointerdown, the owner's input) run between them. A step that starts a navigation
+  // ends the action: its result goes back in the same record, before the navigation's task runs.
+
+  const W = global;
+  const findMember = (obj, name, kind) => {
+    for (let p = obj; p; p = getPrototype(p)) {
+      const d = getDescriptor(p, name);
+      if (d) return d[kind];
+    }
+    return undefined;
+  };
+  const protoOf = name => (typeof W[name] === "function" ? W[name].prototype : null);
+  const NodeProto = protoOf("Node"), ElementProto = protoOf("Element"), HTMLElementProto = protoOf("HTMLElement");
+  const DocumentProto = protoOf("Document"), InputProto = protoOf("HTMLInputElement"), TextAreaProto = protoOf("HTMLTextAreaElement");
+  const prim = {
+    qsa: findMember(DocumentProto, "querySelectorAll", "value"),
+    qsaElement: findMember(ElementProto, "querySelectorAll", "value"),
+    getElementById: findMember(DocumentProto, "getElementById", "value"),
+    elementFromPoint: findMember(DocumentProto, "elementFromPoint", "value"),
+    activeElement: findMember(DocumentProto, "activeElement", "get"),
+    body: findMember(DocumentProto, "body", "get"),
+    title: findMember(DocumentProto, "title", "get"),
+    getSelection: findMember(DocumentProto, "getSelection", "value"),
+    createTextNode: findMember(DocumentProto, "createTextNode", "value"),
+    createElement: findMember(DocumentProto, "createElement", "value"),
+    contains: findMember(NodeProto, "contains", "value"),
+    parentNode: findMember(NodeProto, "parentNode", "get"),
+    nodeType: findMember(NodeProto, "nodeType", "get"),
+    childNodes: findMember(NodeProto, "childNodes", "get"),
+    lastChild: findMember(NodeProto, "lastChild", "get"),
+    insertBefore: findMember(NodeProto, "insertBefore", "value"),
+    textContent: findMember(NodeProto, "textContent", "get"),
+    getRootNode: findMember(NodeProto, "getRootNode", "value"),
+    data: findMember(protoOf("CharacterData"), "data", "get"),
+    setData: findMember(protoOf("CharacterData"), "data", "set"),
+    nextSibling: findMember(NodeProto, "nextSibling", "get"),
+    localName: findMember(ElementProto, "localName", "get"),
+    namespaceURI: findMember(ElementProto, "namespaceURI", "get"),
+    getAttribute: findMember(ElementProto, "getAttribute", "value"),
+    hasAttribute: findMember(ElementProto, "hasAttribute", "value"),
+    closest: findMember(ElementProto, "closest", "value"),
+    rect: findMember(ElementProto, "getBoundingClientRect", "value"),
+    scrollIntoView: findMember(ElementProto, "scrollIntoView", "value"),
+    elementScrollTo: findMember(ElementProto, "scrollTo", "value"),
+    scrollTop: findMember(ElementProto, "scrollTop", "get"),
+    scrollLeft: findMember(ElementProto, "scrollLeft", "get"),
+    scrollWidth: findMember(ElementProto, "scrollWidth", "get"),
+    scrollHeight: findMember(ElementProto, "scrollHeight", "get"),
+    clientWidth: findMember(ElementProto, "clientWidth", "get"),
+    clientHeight: findMember(ElementProto, "clientHeight", "get"),
+    focus: findMember(ElementProto, "focus", "value") || findMember(HTMLElementProto, "focus", "value"),
+    blur: findMember(ElementProto, "blur", "value") || findMember(HTMLElementProto, "blur", "value"),
+    isContentEditable: findMember(HTMLElementProto, "isContentEditable", "get"),
+    dispatch: findMember(protoOf("EventTarget"), "dispatchEvent", "value"),
+    addListener: findMember(protoOf("EventTarget"), "addEventListener", "value"),
+    removeListener: findMember(protoOf("EventTarget"), "removeEventListener", "value"),
+    inputValue: findMember(InputProto, "value", "get"), setInputValue: findMember(InputProto, "value", "set"),
+    areaValue: findMember(TextAreaProto, "value", "get"), setAreaValue: findMember(TextAreaProto, "value", "set"),
+    inputType: findMember(InputProto, "type", "get"),
+    checked: findMember(InputProto, "checked", "get"), setChecked: findMember(InputProto, "checked", "set"),
+    selStart: findMember(InputProto, "selectionStart", "get"), selEnd: findMember(InputProto, "selectionEnd", "get"),
+    setRange: findMember(InputProto, "setSelectionRange", "value"),
+    areaSelStart: findMember(TextAreaProto, "selectionStart", "get"), areaSelEnd: findMember(TextAreaProto, "selectionEnd", "get"),
+    areaSetRange: findMember(TextAreaProto, "setSelectionRange", "value"),
+    selAnchor: findMember(protoOf("Selection"), "anchorNode", "get"), selAnchorOffset: findMember(protoOf("Selection"), "anchorOffset", "get"),
+    selFocus: findMember(protoOf("Selection"), "focusNode", "get"), selFocusOffset: findMember(protoOf("Selection"), "focusOffset", "get"),
+    selCollapse: findMember(protoOf("Selection"), "collapse", "value"),
+    historyGo: findMember(protoOf("History"), "go", "value"),
+    setTimeout: W.setTimeout,
+    getComputedStyle: W.getComputedStyle,
+    windowScrollTo: W.scrollTo,
+    scrollX: findMember(W, "scrollX", "get"), scrollY: findMember(W, "scrollY", "get"),
+  };
+  const ownHistory = W.history, ownLocation = W.location;
+  const locationAssign = ownLocation && findMember(ownLocation, "assign", "value");
+  const locationReload = ownLocation && findMember(ownLocation, "reload", "value");
+  const locationHref = ownLocation && findMember(ownLocation, "href", "get");
+  const controlDefault = mrt && mrt.controlDefault, historyPosition = mrt && mrt.historyPosition;
+  const EventCtors = { Event: W.Event, MouseEvent: W.MouseEvent, PointerEvent: W.PointerEvent || W.MouseEvent,
+                       KeyboardEvent: W.KeyboardEvent, InputEvent: W.InputEvent || W.Event, FocusEvent: W.FocusEvent };
+  const XHTML = "http://www.w3.org/1999/xhtml";
+  const MAX_TEXT = 1024, MAX_LOG = 256;
+  const call = (fn, self, ...args) => apply(fn, self, args);
+  const toLower = String.prototype.toLowerCase, toUpper = String.prototype.toUpperCase, indexOf = String.prototype.indexOf;
+  const lastIndexOf = String.prototype.lastIndexOf, regexpTest = RegExp.prototype.test;
+  const lower = s => apply(toLower, s, []);
+  const fromCodePoint = String.fromCodePoint, codePointAt = String.prototype.codePointAt;
+  const test = (re, s) => apply(regexpTest, re, [s]);
+  const inList = (list, x) => { for (let i = 0; i < list.length; i++) if (list[i] === x) return true; return false; };
+  const assign = (target, ...sources) => {
+    for (let i = 0; i < sources.length; i++) {
+      const src = sources[i];
+      if (!src) continue;
+      const keys = ownKeys(src);
+      for (let k = 0; k < keys.length; k++) target[keys[k]] = src[keys[k]];
+    }
+    return target;
+  };
+  const sliceOf = (s, a, b) => apply(slice, s, b === undefined ? [a] : [a, b]);
+
+  const isElement = n => n !== null && typeof n === "object" && call(prim.nodeType, n) === 1;
+  const tag = el => (isElement(el) && call(prim.namespaceURI, el) === XHTML ? call(prim.localName, el) : "");
+  const attr = (el, name) => call(prim.getAttribute, el, name);
+  const has = (el, name) => call(prim.hasAttribute, el, name);
+  const typeOf = el => lower(attr(el, "type") || "");
+  const parentOf = n => call(prim.parentNode, n);
+  // (an element named for a result: tag, id and the caller's reference, never its content)
+  function nodeName(n) {
+    if (!isElement(n)) return n === ownDocument ? "#document" : n ? "#node" : null;
+    const id = attr(n, "id");
+    return call(prim.localName, n) + (id ? "#" + id : "");
+  }
+  const activeElement = () => call(prim.activeElement, ownDocument);
+  const TEXT_TYPES = { "": 1, text: 1, search: 1, url: 1, tel: 1, email: 1, password: 1, number: 1 };
+  const isTextInput = el => tag(el) === "input" && hasOwn(TEXT_TYPES, typeOf(el));
+  const isTextControl = el => isTextInput(el) || tag(el) === "textarea";
+  const editingHost = el => {
+    if (!isElement(el) || !prim.isContentEditable || !call(prim.isContentEditable, el)) return null;
+    let host = el;
+    for (let p = parentOf(host); isElement(p) && call(prim.isContentEditable, p); p = parentOf(p)) host = p;
+    return host;
+  };
+  const disabled = el => {
+    if (!isElement(el)) return false;
+    if (inList(["button", "input", "select", "textarea", "optgroup", "option", "fieldset"], tag(el)) && has(el, "disabled")) return true;
+    const set = parentOf(el) && isElement(parentOf(el)) ? call(prim.closest, parentOf(el), "fieldset[disabled]") : null;
+    if (!set || !inList(["button", "input", "select", "textarea"], tag(el))) return false;
+    const legend = call(prim.qsaElement, set, ":scope > legend")[0];
+    return !(legend && call(prim.contains, legend, el));
+  };
+
+  // ---- targets ----
+
+  // The one element `target` names: {selector} (in this document; not into frames or shadow trees)
+  // or {node_ref} (a reference context.ref gave).
+  function resolveTarget(target) {
+    if (target === null || typeof target !== "object") throw makeError("invalid_request", "target must be {selector} or {node_ref}");
+    const hasSel = typeof target.selector === "string", hasRef = typeof target.node_ref === "string";
+    if (hasSel === hasRef) throw makeError("invalid_request", "target needs exactly one of selector and node_ref");
+    if (hasRef) {
+      const node = nodeFor(target.node_ref);
+      if (!isElement(node)) throw makeError("invalid_request", "the referenced node is not an element");
+      return node;
+    }
+    let list;
+    try { list = call(prim.qsa, ownDocument, target.selector); }
+    catch (e) { throw makeError("invalid_request", "the selector is not valid: " + describe(e)); }
+    if (list.length === 0) throw makeError("target_not_found", "no element matches the selector");
+    if (list.length > 1) throw makeError("ambiguous_target", list.length + " elements match the selector; it must match one");
+    return list[0];
+  }
+  // (a getter, or a value the driver's resize sets)
+  const windowNumber = name => { const d = getDescriptor(W, name); return d ? (d.get ? call(d.get, W) : d.value) : 0; };
+  const viewport = () => ({ width: windowNumber("innerWidth"), height: windowNumber("innerHeight") });
+  // The target's box, visible and in the viewport (scrolled there if not, as Firefox's WebDriver
+  // does), and the point at its centre
+  function pointOf(el) {
+    let r = call(prim.rect, el);
+    const style = prim.getComputedStyle ? call(prim.getComputedStyle, W, el) : null;
+    if (!(r.width > 0 && r.height > 0) || (style && (style.visibility !== "visible" || style.display === "none")))
+      throw makeError("target_not_visible", nodeName(el) + " is not rendered or not visible");
+    const v = viewport();
+    const inside = r => r.left + r.width / 2 >= 0 && r.top + r.height / 2 >= 0 && r.left + r.width / 2 < v.width && r.top + r.height / 2 < v.height;
+    if (!inside(r)) {
+      call(prim.scrollIntoView, el, { block: "center", inline: "center", behavior: "instant" });
+      r = call(prim.rect, el);
+      if (!inside(r)) throw makeError("target_not_visible", nodeName(el) + "'s centre cannot be scrolled into the viewport");
+    }
+    return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+  }
+  // what is at the point: the target or a node inside it, else the target is covered
+  function hitAt(el, p) {
+    if (!prim.elementFromPoint) return el;
+    const hit = call(prim.elementFromPoint, ownDocument, p.x, p.y);
+    if (hit === el || (hit && call(prim.contains, el, hit))) return hit;
+    throw makeError("target_obscured", nodeName(el) + " is covered at its centre by " + (nodeName(hit) || "nothing"));
+  }
+
+  // ---- events ----
+
+  // Dispatch a trusted `type` event of interface `iface` at `target`, with `fields` as its own
+  // values (as fireInput sets the browser's); logged. Returns whether it was cancelled.
+  function fire(run, target, iface, type, init, fields) {
+    const C = EventCtors[iface] || EventCtors.Event;
+    const e = new C(type, init);
+    defineProperty(e, "isTrusted", { value: true, writable: true, enumerable: true, configurable: true });
+    if (fields) {
+      const keys = ownKeys(fields);
+      for (let i = 0; i < keys.length; i++) defineProperty(e, keys[i], { value: fields[keys[i]], writable: true, enumerable: true, configurable: true });
+    }
+    const cancelled = !call(prim.dispatch, target, e);
+    if (run.log.length < MAX_LOG) run.log[run.log.length] = { type, target: nodeName(target), cancelled };
+    else run.logDropped++;
+    run.dispatched = true;
+    run.lastEvent = e;
+    return cancelled;
+  }
+  const modifierFields = m => ({ ctrlKey: !!m.ctrl, shiftKey: !!m.shift, altKey: !!m.alt, metaKey: !!m.meta });
+  function mouse(run, target, type, p, extra) {
+    const pointer = sliceOf(type, 0, 7) === "pointer";
+    const bubbles = !test(/(enter|leave)$/, type);
+    const fields = assign(modifierFields(run.modifiers), {
+      clientX: p.x, clientY: p.y, screenX: p.x, screenY: p.y, x: p.x, y: p.y,
+      pageX: p.x + call(prim.scrollX, W), pageY: p.y + call(prim.scrollY, W),
+      button: run.button, buttons: 0, detail: 0, view: W,
+    }, extra || {});
+    if (pointer) assign(fields, { pointerId: 1, pointerType: "mouse", isPrimary: true, width: 1, height: 1, pressure: fields.buttons ? 0.5 : 0 });
+    return fire(run, target, pointer ? "PointerEvent" : "MouseEvent", type, { bubbles, cancelable: bubbles, composed: true, view: W }, fields);
+  }
+
+  // ---- pointer: hover, press, release, click ----
+
+  let hovered = null;   // the element the last action's pointer was over, in this document
+  const ancestry = el => { const out = []; for (let n = el; isElement(n); n = parentOf(n)) out[out.length] = n; return out; };
+  function moveTo(run, el, p) {
+    if (hovered !== el) {
+      const from = hovered && call(prim.contains, ownDocument, hovered) ? hovered : null;
+      const fromChain = from ? ancestry(from) : [], toChain = ancestry(el);
+      const inTo = n => inList(toChain, n), inFrom = n => inList(fromChain, n);
+      if (from) {
+        mouse(run, from, "pointerout", p, { relatedTarget: el });
+        for (let i = 0; i < fromChain.length; i++) if (!inTo(fromChain[i])) mouse(run, fromChain[i], "pointerleave", p, { relatedTarget: el });
+        mouse(run, from, "mouseout", p, { relatedTarget: el });
+        for (let i = 0; i < fromChain.length; i++) if (!inTo(fromChain[i])) mouse(run, fromChain[i], "mouseleave", p, { relatedTarget: el });
+      }
+      mouse(run, el, "pointerover", p, { relatedTarget: from });
+      for (let i = toChain.length - 1; i >= 0; i--) if (!inFrom(toChain[i])) mouse(run, toChain[i], "pointerenter", p, { relatedTarget: from });
+      mouse(run, el, "mouseover", p, { relatedTarget: from });
+      for (let i = toChain.length - 1; i >= 0; i--) if (!inFrom(toChain[i])) mouse(run, toChain[i], "mouseenter", p, { relatedTarget: from });
+      hovered = el;
+    }
+    mouse(run, el, "pointermove", p);
+    mouse(run, el, "mousemove", p);
+  }
+  // nsFocusManager on mousedown: the nearest focusable element from the target up takes the focus;
+  // with none, the focused element loses it
+  function focusFrom(el) {
+    for (let n = el; isElement(n); n = parentOf(n)) {
+      call(prim.focus, n, { preventScroll: true });
+      if (activeElement() === n) return n;
+    }
+    const old = activeElement();
+    if (old && old !== call(prim.body, ownDocument)) call(prim.blur, old);
+    return null;
+  }
+  // A text control or editing host the action focused: its caret at the end (no text positions
+  // are hit-tested here), as Firefox's WebDriver puts it when it focuses an element to type.
+  function caretToEnd(el) {
+    if (isTextControl(el)) {
+      const n = textValue(el).length;
+      setTextSelection(el, n, n);
+      return;
+    }
+    const host = editingHost(el);
+    if (!host) return;
+    const sel = call(prim.getSelection, ownDocument);
+    const last = lastText(host);
+    if (last) call(prim.selCollapse, sel, last, call(prim.data, last).length);
+    else call(prim.selCollapse, sel, host, call(prim.childNodes, host).length);
+  }
+  const lastText = n => {
+    const kids = call(prim.childNodes, n);
+    for (let i = kids.length - 1; i >= 0; i--) {
+      const k = kids[i];
+      if (call(prim.nodeType, k) === 3) return k;
+      const t = lastText(k);
+      if (t) return t;
+    }
+    return null;
+  };
+  // the control a label labels (as bridge.js labeledControl)
+  function labeled(label) {
+    const f = attr(label, "for");
+    const kinds = ["button", "input", "meter", "output", "progress", "select", "textarea"];
+    if (f !== null) {
+      const el = call(prim.getElementById, ownDocument, f);
+      return el && inList(kinds, tag(el)) ? el : null;
+    }
+    return call(prim.qsaElement, label, "button,input,meter,output,progress,select,textarea")[0] || null;
+  }
+  // A click's activation (HTML's activation behavior; legacy-pre-activation for a checkbox or a
+  // radio, which toggles before click and back if click is cancelled), then the runtime's own
+  // default (a link, a submit button). `dispatchClick` fires click itself.
+  function activateClick(run, el, dispatchClick) {
+    const box = tag(el) === "input" && (typeOf(el) === "checkbox" || typeOf(el) === "radio") && !disabled(el) ? el : null;
+    let restore = null;
+    if (box) {
+      if (typeOf(el) === "radio") {
+        // (the group's checked radio is unchecked by the checked setter; it is checked again if
+        // the click is cancelled)
+        const name = attr(el, "name"), form = call(prim.closest, el, "form"), all = call(prim.qsa, ownDocument, "input");
+        let was = null;
+        for (let i = 0; i < all.length; i++) {
+          const o = all[i];
+          if (name && typeOf(o) === "radio" && attr(o, "name") === name && call(prim.closest, o, "form") === form && call(prim.checked, o)) was = o;
+        }
+        restore = call(prim.checked, el) ? null : () => { call(prim.setChecked, el, false); if (was) call(prim.setChecked, was, true); };
+        call(prim.setChecked, el, true);
+      } else {
+        const was = call(prim.checked, el);
+        restore = () => call(prim.setChecked, el, was);
+        call(prim.setChecked, el, !was);
+      }
+    }
+    const cancelled = dispatchClick();
+    const click = run.lastEvent;
+    if (box) {
+      if (cancelled) { if (restore) restore(); }
+      else if (restore) {
+        fire(run, el, "InputEvent", "input", { bubbles: true, composed: true }, null);
+        fire(run, el, "Event", "change", { bubbles: true }, null);
+      }
+      return;
+    }
+    if (cancelled) return;
+    if (controlDefault) call(controlDefault, mrt, el, click);
+    // a label's activation: its control is focused and clicked (not when the click was on it)
+    const label = call(prim.closest, el, "label");
+    if (label && !run.labelled) {
+      const control = labeled(label);
+      if (control && control !== el && !call(prim.contains, control, el) && !disabled(control)) {
+        run.labelled = true;
+        call(prim.focus, control, { preventScroll: true });
+        activateClick(run, control, () => fire(run, control, "MouseEvent", "click", { bubbles: true, cancelable: true, composed: true, view: W },
+                                                assign(modifierFields(run.modifiers), { button: 0, detail: 0 })));
+      }
+    }
+  }
+  const BUTTONS = { left: 0, middle: 1, right: 2 };
+  function clickAction(run, params) {
+    const el = resolveTarget(params.target);
+    if (disabled(el)) throw makeError("target_disabled", nodeName(el) + " is disabled");
+    if (tag(el) === "select" || (tag(el) === "input" && inList(["file", "color", "date", "time", "datetime-local", "month", "week"], typeOf(el))))
+      throw makeError("unsupported_target", nodeName(el) + " opens a browser picker, which actions do not drive; set it with page.evaluate");
+    const button = params.button === undefined ? "left" : params.button;
+    if (!hasOwn(BUTTONS, button)) throw makeError("invalid_request", "button must be left, middle or right");
+    run.button = BUTTONS[button];
+    const p = pointOf(el);
+    const hit = hitAt(el, p);
+    const bit = [1, 4, 2][run.button];
+    run.target = hit;
+    // press: one task (pointerdown, mousedown and the focus they move)
+    moveTo(run, hit, p);
+    const downCancelled = mouse(run, hit, "pointerdown", p, { buttons: bit, detail: 1 });
+    // (a cancelled pointerdown suppresses the compatibility mouse events)
+    const mouseDownCancelled = downCancelled ? true : mouse(run, hit, "mousedown", p, { buttons: bit, detail: 1 });
+    if (!mouseDownCancelled) {
+      const was = activeElement();
+      const focused = focusFrom(hit);
+      if (focused && focused !== was && (isTextControl(focused) || editingHost(focused))) caretToEnd(focused);
+    }
+    // release, in the next task
+    return () => {
+      if (!call(prim.contains, ownDocument, hit)) throw makeError("stale_node", "the target left the document between press and release");
+      mouse(run, hit, "pointerup", p, { detail: 1 });
+      if (!downCancelled) mouse(run, hit, "mouseup", p, { detail: 1 });
+      if (run.button === 0) activateClick(run, hit, () => mouse(run, hit, "click", p, { detail: 1 }));
+      else {
+        mouse(run, hit, "auxclick", p, { detail: 1 });
+        if (run.button === 2) mouse(run, hit, "contextmenu", p, { detail: 1 });
+      }
+      return null;
+    };
+  }
+
+  // ---- keys and editing ----
+
+  const textValue = el => call(tag(el) === "textarea" ? prim.areaValue : prim.inputValue, el);
+  const setTextValue = (el, v) => call(tag(el) === "textarea" ? prim.setAreaValue : prim.setInputValue, el, v);
+  const textSelection = el => tag(el) === "textarea" ? [call(prim.areaSelStart, el), call(prim.areaSelEnd, el)] : [call(prim.selStart, el), call(prim.selEnd, el)];
+  const setTextSelection = (el, s, e) => call(tag(el) === "textarea" ? prim.areaSetRange : prim.setRange, el, s, e);
+
+  const NAMED = {
+    Enter: { code: "Enter", keyCode: 13, press: true }, Backspace: { code: "Backspace", keyCode: 8 },
+    Delete: { code: "Delete", keyCode: 46 }, Escape: { code: "Escape", keyCode: 27 }, Tab: { code: "Tab", keyCode: 9, refuse: true },
+    ArrowLeft: { code: "ArrowLeft", keyCode: 37 }, ArrowRight: { code: "ArrowRight", keyCode: 39 },
+    ArrowUp: { code: "ArrowUp", keyCode: 38, refuse: true }, ArrowDown: { code: "ArrowDown", keyCode: 40, refuse: true },
+    Home: { code: "Home", keyCode: 36 }, End: { code: "End", keyCode: 35 },
+  };
+  const PUNCT = { " ": ["Space", 32], "-": ["Minus", 173], "=": ["Equal", 61], "[": ["BracketLeft", 219], "]": ["BracketRight", 221],
+                  "\\": ["Backslash", 220], ";": ["Semicolon", 59], "'": ["Quote", 222], ",": ["Comma", 188], ".": ["Period", 190],
+                  "/": ["Slash", 191], "`": ["Backquote", 192] };
+  // A key's KeyboardEvent fields on a US layout, as Firefox gives them; a character elsewhere has
+  // no code and keyCode 0
+  function keyInfo(key) {
+    if (hasOwn(NAMED, key)) return { key, code: NAMED[key].code, keyCode: NAMED[key].keyCode, press: !!NAMED[key].press, refuse: !!NAMED[key].refuse, char: null };
+    const cp = typeof key === "string" ? call(codePointAt, key, 0) : undefined;
+    if (cp === undefined || fromCodePoint(cp) !== key || cp < 32 || cp === 127) return null;
+    let code = "", keyCode = 0;
+    if (test(/^[a-zA-Z]$/, key)) { code = "Key" + apply(toUpper, key, []); keyCode = call(codePointAt, code, 3); }
+    else if (test(/^[0-9]$/, key)) { code = "Digit" + key; keyCode = cp; }
+    else if (hasOwn(PUNCT, key)) { code = PUNCT[key][0]; keyCode = PUNCT[key][1]; }
+    return { key, code, keyCode, press: true, refuse: false, char: key };
+  }
+  // What an uncancelled key does in `el` (the focused element): an edit {inputType, data} of a
+  // text control or of the basic editing-host subset, a caret move, or nothing
+  function keyEdit(el, info, m) {
+    const chord = m.ctrl || m.alt || m.meta;
+    if (chord) return null;
+    const host = isTextControl(el) ? null : editingHost(el);
+    if (!isTextControl(el) && !host) return null;
+    if (isTextControl(el) && (has(el, "readonly") || disabled(el))) return null;
+    if (info.char !== null) return { inputType: "insertText", data: info.char };
+    switch (info.key) {
+      case "Enter": return tag(el) === "textarea" || host ? { inputType: "insertLineBreak", data: null } : null;
+      case "Backspace": return { inputType: "deleteContentBackward", data: null };
+      case "Delete": return { inputType: "deleteContentForward", data: null };
+      case "ArrowLeft": case "ArrowRight": case "Home": case "End": return { move: info.key, extend: !!m.shift };
+    }
+    return null;
+  }
+  // The text control's edit: the new value and caret, or null when there is nothing to change
+  function controlEdit(el, edit) {
+    const v = textValue(el), [s, e] = textSelection(el);
+    let from = s, to = e, text = "";
+    if (edit.inputType === "insertText") text = edit.data;
+    else if (edit.inputType === "insertLineBreak") text = "\n";
+    else if (s === e) {
+      // (one code point: a surrogate pair together)
+      if (edit.inputType === "deleteContentBackward") from = s > 0 ? s - 1 - (s > 1 && test(/[\udc00-\udfff]/, v[s - 1]) && test(/[\ud800-\udbff]/, v[s - 2]) ? 1 : 0) : s;
+      else to = e < v.length ? e + 1 + (test(/[\ud800-\udbff]/, v[e]) && test(/[\udc00-\udfff]/, v[e + 1] || "") ? 1 : 0) : e;
+      if (from === to) return null;
+    }
+    const max = has(el, "maxlength") ? Number(attr(el, "maxlength")) : -1;
+    if (text && max >= 0 && Number.isFinite(max) && v.length - (to - from) + text.length > max) return null;
+    return { value: sliceOf(v, 0, from) + text + sliceOf(v, to), caret: from + text.length };
+  }
+  // The basic editing-host subset: a caret, or a selection within one text node, inside the host.
+  // Text is inserted into that text node (or a new one at an element boundary); a delete removes
+  // one character within the text node; Enter inserts a <br> (a line break: Firefox would split
+  // the paragraph). Anything else is refused.
+  function hostEdit(host, edit) {
+    const sel = call(prim.getSelection, ownDocument);
+    const a = call(prim.selAnchor, sel), ao = call(prim.selAnchorOffset, sel), f = call(prim.selFocus, sel), fo = call(prim.selFocusOffset, sel);
+    if (!a || !call(prim.contains, host, a)) throw makeError("unsupported_edit", "the selection is not inside the editing host");
+    if (a !== f) throw makeError("unsupported_edit", "the selection spans nodes; only a caret or a selection in one text node is edited");
+    const isText = call(prim.nodeType, a) === 3;
+    const start = ao < fo ? ao : fo, end = ao < fo ? fo : ao;
+    if (!isText) {
+      if (start !== end || edit.inputType !== "insertText" && edit.inputType !== "insertLineBreak")
+        throw makeError("unsupported_edit", "the caret is not in a text node");
+      return () => {
+        const node = edit.inputType === "insertText" ? call(prim.createTextNode, ownDocument, edit.data) : call(prim.createElement, ownDocument, "br");
+        call(prim.insertBefore, a, node, call(prim.childNodes, a)[start] || null);
+        if (edit.inputType === "insertText") call(prim.selCollapse, sel, node, edit.data.length);
+        else call(prim.selCollapse, sel, a, start + 1);
+      };
+    }
+    const data = call(prim.data, a);
+    let from = start, to = end;
+    if (start === end && edit.inputType === "deleteContentBackward") { if (start === 0) throw makeError("unsupported_edit", "deleting across nodes is not in the basic subset"); from = start - 1; }
+    if (start === end && edit.inputType === "deleteContentForward") { if (end >= data.length) throw makeError("unsupported_edit", "deleting across nodes is not in the basic subset"); to = end + 1; }
+    return () => {
+      const text = edit.inputType === "insertText" ? edit.data : "";
+      call(prim.setData, a, sliceOf(data, 0, from) + text + sliceOf(data, to));
+      if (edit.inputType === "insertLineBreak") {
+        // (Text.splitText: the rest of the text in a new node after it)
+        const whole = call(prim.data, a);
+        const rest = call(prim.createTextNode, ownDocument, sliceOf(whole, from));
+        call(prim.setData, a, sliceOf(whole, 0, from));
+        call(prim.insertBefore, parentOf(a), rest, call(prim.nextSibling, a));
+        const br = call(prim.createElement, ownDocument, "br");
+        call(prim.insertBefore, parentOf(a), br, rest);
+        call(prim.selCollapse, sel, rest, 0);
+      } else call(prim.selCollapse, sel, a, from + text.length);
+    };
+  }
+  function moveCaret(el, move) {
+    if (!isTextControl(el)) return false;
+    const v = textValue(el), [s, e] = textSelection(el);
+    const multi = tag(el) === "textarea";
+    let to;
+    if (move.move === "ArrowLeft") to = s !== e && !move.extend ? s : Math.max(0, (move.extend ? e : s) - 1);
+    else if (move.move === "ArrowRight") to = s !== e && !move.extend ? e : Math.min(v.length, e + 1);
+    else if (move.move === "Home") to = multi && s > 0 ? apply(lastIndexOf, v, ["\n", s - 1]) + 1 : 0;
+    else { const i = multi ? apply(indexOf, v, ["\n", e]) : -1; to = i < 0 ? v.length : i; }
+    if (move.extend) setTextSelection(el, Math.min(s, to), Math.max(s, to));
+    else setTextSelection(el, to, to);
+    return true;
+  }
+  // One key, in Firefox's order: keydown; keypress for a character or Enter (not for a chord);
+  // then for an edit beforeinput, the edit and input; keyup. A cancelled keydown, keypress or
+  // beforeinput stops the rest of the edit (keyup still fires). Enter's keypress in a text input is
+  // implicit submission, and on a button or link a click; Space's keyup clicks a button, checkbox
+  // or radio.
+  function pressKey(run, el, info, m) {
+    const base = assign(modifierFields(m), { key: info.key, code: info.code, keyCode: info.keyCode, charCode: 0, which: info.keyCode,
+                                                    location: 0, repeat: false, isComposing: false, view: W });
+    const init = { bubbles: true, cancelable: true, composed: true, view: W };
+    const edit = keyEdit(el, info, m);
+    // (refused before any event: an edit outside the basic subset)
+    const host = edit && edit.inputType && !isTextControl(el) ? editingHost(el) : null;
+    if (host) hostEdit(host, edit);
+    let cancelled = fire(run, el, "KeyboardEvent", "keydown", init, base);
+    const chord = m.ctrl || m.alt || m.meta;
+    if (!cancelled && info.press && !chord) {
+      const ch = info.char !== null ? call(codePointAt, info.char, 0) : 13;
+      cancelled = fire(run, el, "KeyboardEvent", "keypress", init, assign({}, base, { keyCode: info.char !== null ? 0 : 13, charCode: ch, which: ch }));
+      if (!cancelled && info.key === "Enter" && !edit) {
+        if (isTextInput(el) && controlDefault) call(controlDefault, mrt, el, run.lastEvent);
+        else if (tag(el) === "button" || (tag(el) === "a" && has(el, "href")) || (tag(el) === "input" && inList(["submit", "button", "reset", "image"], typeOf(el))))
+          activateClick(run, el, () => fire(run, el, "MouseEvent", "click", init, assign(modifierFields(m), { button: 0, detail: 0 })));
+      }
+    }
+    if (!cancelled && edit) {
+      if (edit.move) { if (moveCaret(el, edit)) run.edits++; }
+      else {
+        const doEdit = isTextControl(el) ? controlEdit(el, edit) : hostEdit(editingHost(el), edit);
+        if (doEdit) {
+          const fields = { inputType: edit.inputType, data: edit.data, isComposing: false };
+          if (!fire(run, el, "InputEvent", "beforeinput", { bubbles: true, cancelable: true, composed: true, view: W }, fields)) {
+            if (typeof doEdit === "function") doEdit();
+            else { setTextValue(el, doEdit.value); setTextSelection(el, doEdit.caret, doEdit.caret); }
+            run.edits++;
+            fire(run, el, "InputEvent", "input", { bubbles: true, cancelable: false, composed: true, view: W }, fields);
+          }
+        }
+      }
+    }
+    fire(run, el, "KeyboardEvent", "keyup", init, base);
+    if (info.key === " " && !chord && !cancelled && (tag(el) === "button" || (tag(el) === "input" && inList(["checkbox", "radio", "submit", "button", "reset"], typeOf(el)))))
+      activateClick(run, el, () => fire(run, el, "MouseEvent", "click", init, assign(modifierFields(m), { button: 0, detail: 0 })));
+  }
+  // The element keys go to: `target` focused first (its caret at the end when the action moved
+  // the focus to it), else the focused element, else the body
+  function keyTarget(run, params, needEditable) {
+    if (params.target === undefined || params.target === null) {
+      const el = activeElement() || call(prim.body, ownDocument);
+      if (!el) throw makeError("target_not_found", "nothing is focused and the document has no body");
+      if (needEditable && !isTextControl(el) && !editingHost(el)) throw makeError("target_not_editable", nodeName(el) + " is not a text control or editing host");
+      return el;
+    }
+    const el = resolveTarget(params.target);
+    if (disabled(el)) throw makeError("target_disabled", nodeName(el) + " is disabled");
+    if (needEditable) {
+      if (tag(el) === "input" && !isTextInput(el)) throw makeError("unsupported_target", nodeName(el) + " is an input of type " + typeOf(el) + ", which typing does not edit");
+      if (!isTextControl(el) && !editingHost(el)) throw makeError("target_not_editable", nodeName(el) + " is not a text control or editing host");
+      if (isTextControl(el) && has(el, "readonly")) throw makeError("target_not_editable", nodeName(el) + " is read-only");
+    }
+    if (activeElement() !== el && !(editingHost(el) && activeElement() === editingHost(el))) {
+      pointOf(el);
+      call(prim.focus, editingHost(el) || el, { preventScroll: true });
+      const now = activeElement();
+      if (now !== el && now !== editingHost(el)) throw makeError("target_not_focusable", nodeName(el) + " cannot take the focus");
+      caretToEnd(el);
+    }
+    return el;
+  }
+  function modifiersOf(params) {
+    const list = params.modifiers === undefined ? [] : params.modifiers;
+    if (!isArray(list)) throw makeError("invalid_request", "modifiers must be an array");
+    const m = { ctrl: false, shift: false, alt: false, meta: false };
+    for (let i = 0; i < list.length; i++) {
+      if (typeof list[i] !== "string" || !hasOwn(m, list[i])) throw makeError("invalid_request", "modifiers are ctrl, shift, alt and meta");
+      m[list[i]] = true;
+    }
+    return m;
+  }
+  function keyAction(run, params) {
+    const m = run.modifiers = modifiersOf(params);
+    const info = typeof params.key === "string" ? keyInfo(params.key) : null;
+    if (!info) throw makeError("unsupported_key", "key must be one character or one of Enter, Backspace, Delete, Escape, ArrowLeft, ArrowRight, Home, End");
+    if (info.refuse) throw makeError("unsupported_key", info.key + "'s default action (focus or line navigation) is not made here");
+    const el = keyTarget(run, params, false);
+    run.target = el;
+    if ((m.ctrl || m.alt || m.meta)) run.defaultAction = "none: a chord's browser shortcut is not made; the page's handlers get the events";
+    pressKey(run, el, info, m);
+    return null;
+  }
+  function typeAction(run, params) {
+    if (typeof params.text !== "string" || params.text.length === 0 || params.text.length > MAX_TEXT)
+      throw makeError("invalid_request", "text must be a string of 1 to " + MAX_TEXT + " characters");
+    const keys = [];
+    for (let i = 0; i < params.text.length;) {
+      const cp = call(codePointAt, params.text, i);
+      const ch = fromCodePoint(cp);
+      i += ch.length;
+      const info = ch === "\n" ? keyInfo("Enter") : ch === "\r" ? null : keyInfo(ch);
+      if (ch === "\r") continue;
+      if (!info) throw makeError("invalid_request", "text has a control character other than a line break");
+      keys[keys.length] = info;
+    }
+    run.modifiers = modifiersOf({});
+    const el = keyTarget(run, params, true);
+    run.target = el;
+    let i = 0;
+    const next = () => {
+      if (activeElement() !== el && activeElement() !== editingHost(el)) throw makeError("focus_lost", "the target lost the focus after " + i + " of " + keys.length + " keys");
+      pressKey(run, el, keys[i++], run.modifiers);
+      run.typed = i;
+      return i < keys.length ? next : null;
+    };
+    return next();
+  }
+
+  // ---- scrolling ----
+
+  function scrollAction(run, params) {
+    const to = params.to, by = params.by;
+    const pair = v => isArray(v) && v.length === 2 && isFiniteNumber(v[0]) && isFiniteNumber(v[1]);
+    if ((to === undefined) === (by === undefined) || !pair(to === undefined ? by : to))
+      throw makeError("invalid_request", "give exactly one of to: [x, y] and by: [dx, dy]");
+    if (params.target === undefined || params.target === null) {
+      const before = [call(prim.scrollX, W), call(prim.scrollY, W)];
+      const x = to ? to[0] : before[0] + by[0], y = to ? to[1] : before[1] + by[1];
+      call(prim.windowScrollTo, W, { left: x, top: y, behavior: "instant" });
+      run.dispatched = true;
+      run.scroll = { element: null, before, after: [call(prim.scrollX, W), call(prim.scrollY, W)] };
+      return null;
+    }
+    const el = resolveTarget(params.target);
+    run.target = el;
+    const style = prim.getComputedStyle ? call(prim.getComputedStyle, W, el) : null;
+    const scrollable = style && test(/(auto|scroll|hidden)/, style.overflowX + " " + style.overflowY) &&
+      (call(prim.scrollHeight, el) > call(prim.clientHeight, el) || call(prim.scrollWidth, el) > call(prim.clientWidth, el));
+    if (!scrollable) throw makeError("target_not_scrollable", nodeName(el) + " is not a scroll container with anything to scroll");
+    const before = [call(prim.scrollLeft, el), call(prim.scrollTop, el)];
+    call(prim.elementScrollTo, el, { left: to ? to[0] : before[0] + by[0], top: to ? to[1] : before[1] + by[1], behavior: "instant" });
+    run.dispatched = true;
+    run.scroll = { element: nodeName(el), before, after: [call(prim.scrollLeft, el), call(prim.scrollTop, el)] };
+    return null;
+  }
+
+  // ---- navigation ----
+
+  const position = () => (historyPosition ? call(historyPosition, mrt) : null);
+  function navigateAction(run, params) {
+    if (!position()) throw makeError("invalid_request", "only the page's own document (frame main) navigates");
+    const before = locationHref ? call(locationHref, ownLocation) : null;
+    const pos = position();
+    run.navigation = { action: params.action, from: before };
+    if (params.action === "goto") {
+      call(locationAssign, ownLocation, params.url);
+    } else if (params.action === "reload") {
+      call(locationReload, ownLocation);
+    } else if (params.action === "back" || params.action === "forward") {
+      const kind = pos[params.action];
+      if (!kind) throw makeError("no_history_entry", "there is no session history entry to go " + params.action + " to");
+      const target = pos.index + (params.action === "back" ? -1 : 1);
+      call(prim.historyGo, ownHistory, params.action === "back" ? -1 : 1);
+      if (kind === "same-document") {
+        // (go() traverses in a later task: done once the history is there)
+        run.dispatched = true;
+        const wait = () => {
+          const now = position();
+          if (now.index === target) { run.navigation.kind = "same_document"; return null; }
+          return wait;
+        };
+        return wait;
+      }
+    } else throw makeError("invalid_request", "action must be goto, reload, back or forward");
+    run.dispatched = true;
+    const now = position();
+    run.navigation.kind = now.pending ? "new_document" : (call(locationHref, ownLocation) !== before ? "same_document" : "none");
+    return null;
+  }
+
+  // ---- the action ----
+
+  function pageState() {
+    const pos = position();
+    let title = "";
+    try { title = call(prim.title, ownDocument); } catch (_) {}
+    return { url: locationHref ? call(locationHref, ownLocation) : null, title: sliceOf(toStr(title), 0, 1024),
+             history: pos ? { index: pos.index, length: pos.length, can_go_back: !!pos.back, can_go_forward: !!pos.forward } : null };
+  }
+  function describeFocus(el) {
+    const out = { element: nodeName(el) };
+    if (isTextControl(el)) {
+      const v = textValue(el);
+      out.value = v.length > 4096 ? sliceOf(v, 0, 4096) : v;
+      out.selection = textSelection(el);
+    } else if (editingHost(el)) {
+      const t = call(prim.textContent, editingHost(el));
+      out.text = t.length > 4096 ? sliceOf(t, 0, 4096) : t;
+    } else if (tag(el) === "input" && (typeOf(el) === "checkbox" || typeOf(el) === "radio")) out.checked = call(prim.checked, el);
+    return out;
+  }
+  function actionResult(run) {
+    const out = { action: run.action, events: run.log, input: { source: "mcp", trusted_events: true, user_activation: false } };
+    if (run.logDropped) out.events_dropped = run.logDropped;
+    if (run.target) out.target = describeFocus(run.target);
+    const active = activeElement();
+    out.focused = active ? describeFocus(active) : null;
+    if (run.action === "type") out.typed = run.typed;
+    if (run.action === "type" || run.action === "key") out.edits = run.edits;
+    if (run.defaultAction) out.default_action = run.defaultAction;
+    if (run.scroll) out.scroll = run.scroll;
+    if (run.navigation) out.navigation = run.navigation;
+    const pos = position();
+    if (pos && pos.pending) out.navigation_pending = pos.pending;
+    if (run.stopped) out.stopped = run.stopped;
+    out.page = pageState();
+    return out;
+  }
+  const ACTIONS = { click: clickAction, type: typeAction, key: keyAction, scroll: scrollAction, navigate: navigateAction };
+  // Run one step of `entry`'s action; settles it when the action ends or fails
+  function step(id, entry, fn) {
+    const run = entry.run;
+    let next;
+    try {
+      next = fn();
+    } catch (e) {
+      const code = e && typeof e.code === "string" && e.name === "ControlError" ? e.code : "execution_unknown";
+      const message = code === "execution_unknown" ? "the action threw: " + describe(e) : e.message;
+      settle(id, entry, errorEnvelope(code, run.dispatched ? "execution" : "admission", message));
+      return;
+    }
+    const pos = position();
+    if (next && pos && pos.pending) {
+      // (a navigation started: the rest would go to a document about to be replaced)
+      run.stopped = "navigation";
+      next = null;
+    }
+    if (next) { entry.next = next; return; }
+    settle(id, entry, valueEnvelope(actionResult(run), { maxBytes: MAX_BYTES, maxDepth: MAX_DEPTH }));
+  }
+  // Start an action. `request`: {id, operation, action, params (JSON text)}.
+  function act(request) {
+    const id = request.id;
+    if (typeof id !== "string" || !hasOwn(ACTIONS, request.action) || typeof request.params !== "string")
+      return errorEnvelope("invalid_request", "admission", "malformed action request");
+    if (id in pending) return errorEnvelope("invalid_request", "admission", "the action is already running");
+    if (pendingCount >= MAX_PENDING) return errorEnvelope("queue_full", "admission", "too many operations are awaiting");
+    let params;
+    try { params = parse(request.params); } catch (e) { return errorEnvelope("invalid_request", "admission", "params are not JSON"); }
+    if (params === null || typeof params !== "object" || isArray(params)) return errorEnvelope("invalid_request", "admission", "params must be an object");
+    counts.started++;
+    const entry = { settled: false, envelope: null, cleanups: [], controller: null, cancelled: false, next: null,
+                    run: { action: request.action, log: [], logDropped: 0, dispatched: false, edits: 0, typed: 0, button: 0,
+                           modifiers: { ctrl: false, shift: false, alt: false, meta: false }, target: null } };
+    pending[id] = entry;
+    pendingCount++;
+    step(id, entry, () => ACTIONS[request.action](entry.run, params));
+    return entry.settled ? take(id) : '{"s":"pending"}';
+  }
+
   const api = create(null);
   api.start = start;
+  api.act = act;
+  api.state = () => valueEnvelope(pageState(), { maxBytes: MAX_BYTES, maxDepth: MAX_DEPTH });
   api.poll = take;
   api.cancel = cancel;
   api.stats = stats;

@@ -35,7 +35,8 @@ class Runtime:
         self.broker, self.viewer = broker, viewer
 
     def take(self):
-        return [e for e in self.viewer.wait({"busy": True, "until": None, "now": 0})["ok"]["events"]]
+        # (not the page-state reads the broker sends at readiness: nothing waits for their answer)
+        return [e for e in self.viewer.wait({"busy": True, "until": None, "now": 0})["ok"]["events"] if not e.get("id", "").startswith("p-")]
 
     def answer(self, record, value=None, **reply):
         self.broker.control_result(None, dict({"id": record["id"]}, **({"value": value} if value is not None else {}), **reply))
@@ -66,8 +67,9 @@ class BrokerChecks(unittest.TestCase):
         self.viewer.input(session, 0, [{"type": "click", "task": 2}])
         events = self.rt.take()
         self.assertEqual([e.get("id", e.get("task")) for e in events], [a.record["id"], 1, b.record["id"], 2])
-        self.assertEqual(a.sequence, [1])
-        self.assertEqual(b.sequence, [3])
+        # (sequence 1: the page-state read at readiness)
+        self.assertEqual(a.sequence, [2])
+        self.assertEqual(b.sequence, [4])
         self.assertEqual(a.state, "running")
         self.rt.answer(events[2], '"b"')
         self.rt.answer(events[0], '"a"')
@@ -345,6 +347,40 @@ Object.prototype.then = undefined;
 Promise.prototype.then = function () { throw new Error('tampered then'); };
 Reflect.ownKeys = () => []; Function = function () { throw new Error('tampered Function'); };
 </script>""",
+    # the basic actions' page: every event the actions fire, in order, in `log`
+    "form.html": """<!doctype html><title>form</title>
+<form id=f action="/second.html" method=get>
+<input id=q name=q value="ab"> <input id=cb type=checkbox name=cb> <label id=lab for=cb>check</label>
+<input id=r1 type=radio name=r value=1 checked> <input id=r2 type=radio name=r value=2>
+<textarea id=ta name=ta></textarea> <button id=go type=submit>go</button>
+</form>
+<div id=ce contenteditable>hello</div>
+<input id=dis disabled> <input id=ro readonly value=x> <input id=nofocus> <button id=keep>keep</button>
+<p class=two>1</p><p class=two>2</p><div id=hidden style="display:none">h</div>
+<div style="position:relative;height:40px"><button id=covered>c</button>
+<div id=cover style="position:absolute;left:0;top:0;width:300px;height:40px;background:red"></div></div>
+<a id=frag href="#here">frag</a> <a id=away href="/second.html">away</a>
+<div id=box style="overflow:auto;height:50px;width:100px"><div style="height:500px">tall</div></div>
+<div id=here style="height:3000px">here</div>
+<script>
+window.log = [];
+const name = t => t === document ? 'document' : t === window ? 'window' : (t.id || t.localName);
+for (const t of ['pointerdown', 'mousedown', 'focus', 'blur', 'pointerup', 'mouseup', 'click', 'keydown', 'keypress',
+                 'beforeinput', 'input', 'keyup', 'change', 'submit', 'contextmenu', 'auxclick'])
+  document.addEventListener(t, e => log.push(e.type + ':' + name(e.target) + (e.isTrusted ? '' : ':untrusted')), true);
+document.getElementById('q').addEventListener('keydown', e => { if (e.key === 'z') e.preventDefault(); });
+document.getElementById('q').addEventListener('beforeinput', e => { if (e.data === 'y') e.preventDefault(); });
+document.getElementById('cb').addEventListener('click', e => { if (window.cancelBox) e.preventDefault(); });
+document.getElementById('nofocus').addEventListener('mousedown', e => e.preventDefault());
+document.getElementById('keep').addEventListener('pointerdown', () => setTimeout(() => log.push('timer'), 0));
+document.getElementById('f').addEventListener('submit', e => { if (window.cancelSubmit) e.preventDefault(); });
+window.addEventListener('beforeunload', e => { if (window.stay) e.preventDefault(); });
+window.addEventListener('popstate', e => log.push('popstate:' + location.hash));
+</script>""",
+    "framed.html": """<!doctype html><title>framed</title><p>outer</p>
+<iframe id=other src="http://127.0.0.1:@PORT@/childform.html" width=300 height=100></iframe>""",
+    "childform.html": """<!doctype html><title>childform</title><input id=c value="in">
+<script>window.log = []; document.addEventListener('input', e => log.push('input:' + e.target.id), true);</script>""",
 }
 
 
@@ -564,7 +600,9 @@ class Service(unittest.TestCase):
         click(2)
         last = self.run_js(info, "log.push('C'); return JSON.stringify(log)", "C")
         self.assertEqual(last["result"]["result"]["value"], ["A", "click", "B", "click", "C"])
-        self.assertEqual([self.ok("operation.status", {"operation_id": k})["sequence"][0] for k in "ABC"], [1, 3, 5])
+        # (consecutive dispatches, renderer batches between; what came first was the page-state read at readiness)
+        seqs = [self.ok("operation.status", {"operation_id": k})["sequence"][0] for k in "ABC"]
+        self.assertEqual([n - seqs[0] for n in seqs], [0, 2, 4])
         # two callers at once; the renderer keeps its session
         results = {}
 
@@ -613,6 +651,10 @@ class Service(unittest.TestCase):
         info = self.ok("runtime.open", {"url": self.base + "second.html"})
         self.run_js(info, "return JSON.stringify({pending: true})", "forever", wait=False, poll="return JSON.stringify({pending: true})",
                     timeout_ms=60000)
+        end = time.monotonic() + 10
+        while self.ok("operation.status", {"operation_id": "forever"})["state"] != "awaiting":
+            self.assertLess(time.monotonic(), end)
+            time.sleep(0.05)
         os.kill(info["pid"], signal.SIGKILL)
         end = time.monotonic() + 15
         while self.ok("runtime.list")["runtimes"]:
@@ -908,6 +950,242 @@ class Evaluate(Service):
             time.sleep(0.1)
         self.assertEqual(self.error(info, "() => 1", "stale")["code"], "stale_document")
         self.assertEqual(self.value(now, "() => [document.title, JSON.parse(__mrtControl.stats()).started]", "fresh")["value"], ["second", 1])
+
+
+class Actions(Evaluate):
+    """page.click, page.type, page.key, page.scroll and page.navigate in the real runtime, with no
+    renderer attached unless a check attaches the protocol-level one."""
+
+    def act(self, info, tool, op_id, frame="main", **params):
+        info = info if any(f["frame_id"] == frame for f in info["frames"]) else self.ok("page.info", {"runtime_id": info["runtime_id"]})
+        doc = next(f["document_id"] for f in info["frames"] if f["frame_id"] == frame)
+        return self.control(tool, {"operation_id": op_id, "runtime_id": info["runtime_id"], "frame_id": frame, "document_id": doc, **params})
+
+    def done(self, info, tool, op_id, **params):
+        out = self.act(info, tool, op_id, **params)
+        self.assertIn("result", out, out)
+        return out["result"]["result"]["value"]
+
+    def fails(self, info, tool, op_id, **params):
+        out = self.act(info, tool, op_id, **params)
+        self.assertIn("error", out, out)
+        return out["error"]
+
+    def log(self, info, op_id):
+        return self.value(info, "() => log.splice(0)", op_id)["value"]
+
+    def test_click_type_and_keys(self):
+        info = self.open("form.html")
+        self.log(info, "l0")
+        out = self.done(info, "page.click", "c1", target={"selector": "#q"})
+        self.assertEqual(self.log(info, "l1"), ["pointerdown:q", "mousedown:q", "focus:q", "pointerup:q", "mouseup:q", "click:q"])
+        self.assertEqual(out["input"], {"source": "mcp", "trusted_events": True, "user_activation": False})
+        self.assertEqual((out["focused"]["element"], out["focused"]["value"], out["focused"]["selection"]), ("input#q", "ab", [2, 2]))
+        self.assertEqual(out["page"]["title"], "form")
+        # typed at the caret, each key in order
+        out = self.done(info, "page.type", "t1", target={"selector": "#q"}, text="cd")
+        self.assertEqual((out["focused"]["value"], out["typed"], out["edits"]), ("abcd", 2, 2))
+        self.assertEqual(self.log(info, "l2"), ["keydown:q", "keypress:q", "beforeinput:q", "input:q", "keyup:q"] * 2)
+        self.done(info, "page.key", "k1", key="ArrowLeft")
+        out = self.done(info, "page.type", "t2", target={"selector": "#q"}, text="X")
+        self.assertEqual((out["focused"]["value"], out["focused"]["selection"]), ("abcXd", [4, 4]))
+        out = self.done(info, "page.key", "k2", key="Backspace")
+        self.assertEqual((out["focused"]["value"], out["focused"]["selection"]), ("abcd", [3, 3]))
+        self.log(info, "l3")
+        # a cancelled keydown: no keypress, no edit; keyup still; a cancelled beforeinput: no input
+        out = self.done(info, "page.key", "k3", key="z")
+        self.assertEqual((out["focused"]["value"], out["edits"]), ("abcd", 0))
+        self.assertEqual(self.log(info, "l4"), ["keydown:q", "keyup:q"])
+        self.assertEqual([e["cancelled"] for e in out["events"]], [True, False])
+        self.done(info, "page.key", "k4", key="y")
+        self.assertEqual(self.log(info, "l5"), ["keydown:q", "keypress:q", "beforeinput:q", "keyup:q"])
+        # a chord fires its key events only, and says so
+        out = self.done(info, "page.key", "k5", key="a", modifiers=["ctrl"])
+        self.assertEqual(self.log(info, "l6"), ["keydown:q", "keyup:q"])
+        self.assertIn("none", out["default_action"])
+        self.assertEqual(self.fails(info, "page.key", "k6", key="Tab")["code"], "unsupported_key")
+        self.assertEqual(self.fails(info, "page.key", "k7", key="F13")["code"], "unsupported_key")
+        # a textarea's line break; an editing host's text, line break and delete
+        out = self.done(info, "page.type", "t3", target={"selector": "#ta"}, text="a\nb")
+        self.assertEqual(out["focused"]["value"], "a\nb")
+        self.assertIn("blur:q", self.log(info, "l7"))
+        out = self.done(info, "page.type", "t4", target={"selector": "#ce"}, text=" w")
+        self.assertEqual(out["focused"]["text"], "hello w")
+        self.done(info, "page.key", "k8", key="Backspace")
+        self.done(info, "page.key", "k9", key="Enter")
+        self.assertEqual(self.value(info, "() => document.getElementById('ce').innerHTML", "ce")["value"], "hello <br>")
+        self.done(info, "page.type", "t5", target={"selector": "#ce"}, text="x")
+        self.assertEqual(self.value(info, "() => document.getElementById('ce').innerHTML", "ce2")["value"], "hello <br>x")
+        # a mousedown the page cancels moves no focus; a 0 ms timer set in pointerdown runs before pointerup
+        self.done(info, "page.click", "c2", target={"selector": "#nofocus"})
+        self.assertNotIn("focus:nofocus", self.log(info, "l8"))
+        self.done(info, "page.click", "c3", target={"selector": "#keep"})
+        events = self.log(info, "l9")
+        self.assertLess(events.index("timer"), events.index("pointerup:keep"), events)
+
+    def test_checkbox_radio_label_and_submit(self):
+        info = self.open("form.html")
+        out = self.done(info, "page.click", "c1", target={"selector": "#cb"})
+        self.assertTrue(out["target"]["checked"])
+        events = self.log(info, "l1")
+        self.assertEqual(events[events.index("click:cb"):], ["click:cb", "input:cb", "change:cb"])
+        self.value(info, "() => { window.cancelBox = true; }", "cancel")
+        self.assertTrue(self.done(info, "page.click", "c2", target={"selector": "#cb"})["target"]["checked"])
+        self.value(info, "() => { window.cancelBox = false; }", "uncancel")
+        out = self.done(info, "page.click", "c3", target={"selector": "#lab"})
+        self.assertEqual(self.value(info, "() => document.getElementById('cb').checked", "cb")["value"], False)
+        self.assertIn("click:cb", self.log(info, "l2"))
+        self.done(info, "page.click", "c4", target={"selector": "#r2"})
+        self.assertEqual(self.value(info, "() => ['r1', 'r2'].map(id => document.getElementById(id).checked)", "radios")["value"], [False, True])
+        # Enter in a text input submits the form (implicit submission: its submit button's click),
+        # which starts a navigation the runtime makes; the action says so and ends there
+        self.value(info, "() => { window.cancelSubmit = true; }", "hold")
+        self.log(info, "l3")
+        self.done(info, "page.key", "enter1", target={"selector": "#q"}, key="Enter")
+        self.assertEqual(self.log(info, "l4")[-5:], ["keydown:q", "keypress:q", "click:go", "submit:f", "keyup:q"])
+        self.value(info, "() => { window.cancelSubmit = false; }", "release")
+        out = self.done(info, "page.type", "t1", target={"selector": "#q"}, text="c\nnot typed")
+        self.assertEqual(out["stopped"], "navigation")
+        self.assertEqual(out["typed"], 2)
+        self.assertIn("/second.html?q=abc", out["navigation_pending"])
+        now = self.wait_document(info)
+        # (the label's click unchecked the box again)
+        self.assertIn("/second.html?q=abc&r=2&ta=", now["url"])
+
+    def wait_document(self, info, timeout=30):
+        end = time.monotonic() + timeout
+        while (now := self.ok("page.info", {"runtime_id": info["runtime_id"]}))["frames"][0]["document_id"] == info["frames"][0]["document_id"]:
+            self.assertLess(time.monotonic(), end)
+            time.sleep(0.1)
+        return now
+
+    def test_targets(self):
+        info = self.open("form.html")
+        for selector, code in (("#none", "target_not_found"), (".two", "ambiguous_target"), ("#hidden", "target_not_visible"),
+                               ("#dis", "target_disabled"), ("#covered", "target_obscured"), ("[", "invalid_request")):
+            error = self.fails(info, "page.click", "e" + code + selector, target={"selector": selector})
+            self.assertEqual((error["code"], error["execution_state"]), (code, "not_started"), (selector, error))
+        self.assertEqual(self.fails(info, "page.type", "ro", target={"selector": "#ro"}, text="a")["code"], "target_not_editable")
+        self.assertEqual(self.fails(info, "page.type", "cbt", target={"selector": "#cb"}, text="a")["code"], "unsupported_target")
+        self.assertEqual(self.fails(info, "page.type", "two-targets", target={"selector": "#q", "node_ref": "n-1"}, text="a")["code"], "invalid_request")
+        self.assertEqual(self.fails(info, "page.click", "no-target")["code"], "invalid_request")
+        # a reference, then the node removed; and nothing reaches another document
+        ref = self.value(info, "(a, context) => context.ref(document.getElementById('go'))", "ref")["value"]
+        self.value(info, "() => { window.cancelSubmit = true; }", "nosubmit")
+        self.assertEqual(self.done(info, "page.click", "by-ref", target={"node_ref": ref})["target"]["element"], "button#go")
+        self.assertIn("submit:f", self.log(info, "submitted"))
+        self.value(info, "() => { document.getElementById('go').remove(); }", "remove")
+        self.assertEqual(self.fails(info, "page.click", "stale-ref", target={"node_ref": ref})["code"], "stale_node")
+        stale = dict(info, frames=[dict(info["frames"][0], document_id="d-0")])
+        self.assertEqual(self.fails(stale, "page.click", "stale-doc", target={"selector": "#q"})["code"], "stale_document")
+
+    def test_scroll(self):
+        info = self.open("form.html")
+        out = self.done(info, "page.scroll", "s1", by=[0, 500])
+        self.assertEqual(out["scroll"], {"element": None, "before": [0, 0], "after": [0, 500]})
+        out = self.done(info, "page.scroll", "s2", target={"selector": "#box"}, to=[0, 100])
+        self.assertEqual(out["scroll"]["after"], [0, 100])
+        self.assertEqual(self.value(info, "() => [scrollY, document.getElementById('box').scrollTop]", "read")["value"], [500, 100])
+        self.assertEqual(self.fails(info, "page.scroll", "s3", target={"selector": "#q"}, by=[0, 10])["code"], "target_not_scrollable")
+        self.assertEqual(self.fails(info, "page.scroll", "s4", to=[0, 1], by=[0, 1])["code"], "invalid_request")
+        # an element out of view is scrolled to before it is clicked
+        self.done(info, "page.scroll", "s5", to=[0, 0])
+        self.done(info, "page.click", "far", target={"selector": "#here"})
+        self.assertGreater(self.value(info, "() => scrollY", "y")["value"], 0)
+
+    def test_navigation(self):
+        info = self.open("form.html")
+        doc = info["frames"][0]["document_id"]
+        # a fragment link: the same document
+        out = self.done(info, "page.click", "frag", target={"selector": "#frag"})
+        self.assertTrue(self.ok("page.info", {"runtime_id": info["runtime_id"]})["frames"][0]["state"]["url"].endswith("#here"))
+        out = self.done(info, "page.navigate", "back1", action="back")
+        self.assertEqual((out["navigation"]["kind"], out["page"]["url"].endswith("/form.html")), ("same_document", True))
+        self.assertIn("popstate:", self.log(info, "l1"))
+        self.assertEqual(self.fails(info, "page.navigate", "back2", action="back")["code"], "no_history_entry")
+        # a load that fails keeps the document; a beforeunload the page cancels refuses the navigation
+        error = self.fails(info, "page.navigate", "bad", action="goto", url="http://127.0.0.1:9/")
+        self.assertEqual((error["code"], error["execution_state"], error["document_id"]), ("navigation_failed", "started", doc))
+        self.value(info, "() => { window.stay = true; }", "stay")
+        self.assertEqual(self.fails(info, "page.navigate", "refused", action="goto", url=self.base + "second.html")["code"], "navigation_refused")
+        self.value(info, "() => { window.stay = false; }", "go")
+        # another document: done once it is ready, with its identity
+        out = self.done(info, "page.navigate", "to-second", action="goto", url=self.base + "second.html")
+        self.assertEqual((out["navigation"]["kind"], out["previous_document_id"]), ("new_document", doc))
+        second = self.ok("page.info", {"runtime_id": info["runtime_id"]})
+        self.assertEqual(second["frames"][0]["document_id"], out["document_id"])
+        self.assertEqual(self.fails(info, "page.click", "old-doc", target={"selector": "#q"})["code"], "stale_document")
+        end = time.monotonic() + 10
+        while (state := self.ok("page.info", {"runtime_id": info["runtime_id"]})["frames"][0]["state"]) is None or state["title"] != "second":
+            self.assertLess(time.monotonic(), end)
+            time.sleep(0.05)
+        self.assertEqual(state["history"]["can_go_back"], True)
+        out = self.done(second, "page.navigate", "back3", action="back")
+        self.assertEqual(out["navigation"]["kind"], "new_document")
+        third = self.ok("page.info", {"runtime_id": info["runtime_id"]})
+        self.assertTrue(third["url"].endswith("/form.html#here") or third["url"].endswith("/form.html"), third["url"])
+        out = self.done(third, "page.navigate", "reload", action="reload")
+        self.assertNotEqual(out["document_id"], third["frames"][0]["document_id"])
+        fake = dict(third, frames=third["frames"] + [{"frame_id": "f-x", "document_id": "d-x"}])
+        self.assertEqual(self.fails(fake, "page.navigate", "frame", frame="f-x", action="reload")["code"], "invalid_request")
+
+    def test_child_frame(self):
+        self.start()
+        info = self.ok("runtime.open", {"url": self.base + "framed.html"})
+        info, frame = self.wait_frame(info["runtime_id"])
+        fid = frame["frame_id"]
+        out = self.done(info, "page.type", "frame-type", frame=fid, target={"selector": "#c"}, text="!")
+        self.assertEqual(out["focused"]["value"], "in!")
+        self.assertEqual(self.value(info, "() => log", "frame-log", frame=fid)["value"], ["input:c"])
+
+    def test_cancel_between_keys(self):
+        info = self.open("form.html")
+        # each key is its own input task: a cancel stops the keys not yet pressed, and undoes none
+        self.act(info, "page.type", "long", target={"selector": "#q"}, text="x" * 1000, wait=False)
+        end = time.monotonic() + 10
+        while len(self.value(info, "() => document.getElementById('q').value", "n" + str(time.monotonic()))["value"]) < 5:
+            self.assertLess(time.monotonic(), end)
+        status = self.ok("operation.cancel", {"operation_id": "long"})
+        self.assertEqual((status["state"], status["error"]["execution_state"]), ("cancelled", "started"))
+        typed = len(self.value(info, "() => document.getElementById('q').value", "after")["value"]) - 2
+        self.assertTrue(3 <= typed < 1000, typed)
+        time.sleep(0.3)
+        self.assertEqual(len(self.value(info, "() => document.getElementById('q').value", "later")["value"]) - 2, typed)
+        self.assertEqual(self.stats(info, "st")["pending"], 1)   # (the stats evaluation itself)
+        # the focus moved away by the page between keys ends the action
+        self.value(info, "() => { document.getElementById('q').addEventListener('keyup', () => document.getElementById('ta').focus(), {once: true}); }", "steal")
+        error = self.fails(info, "page.type", "lost", target={"selector": "#q"}, text="ab")
+        self.assertEqual((error["code"], error["execution_state"]), ("focus_lost", "started"))
+
+    def test_mixed_human_and_mcp_edits(self):
+        info = self.open("form.html")
+        session, batches = self.snapshot()
+        q, seq = self.element(batches, "q"), batches[-1]["seq"]
+        self.api("input", {"session": session, "ack": seq, "events": []})
+        # MCP types into the runtime's value; the human's next key was made on the tab's older value
+        self.assertEqual(self.done(info, "page.type", "mcp", target={"selector": "#q"}, text="c")["focused"]["value"], "abc")
+        self.api("input", {"session": session, "ack": seq, "events": [
+            {"type": "input", "iface": "InputEvent", "target": q, "task": 1, "bubbles": True, "cancelable": False, "composed": True,
+             "value": ["abX", False], "base": "ab", "fields": {"inputType": "insertText", "data": "X"}}]})
+        end = time.monotonic() + 5
+        while (value := self.value(info, "() => document.getElementById('q').value", "v" + str(time.monotonic()))["value"]) != "abcX":
+            self.assertLess(time.monotonic(), end, value)
+            time.sleep(0.05)
+        # the renderer gets the runtime's value back as a page change, not as a second edit
+        end = time.monotonic() + 5
+        seen = ""
+        while "abcX" not in seen:
+            self.assertLess(time.monotonic(), end, seen)
+            seen = json.dumps(self.api("poll?session=" + session + "&after=" + str(seq)))
+            time.sleep(0.05)
+        self.assertNotIn("abcXX", seen)
+        self.assertNotIn("abcc", seen)
+
+
+# (Actions reuses Evaluate's helpers, not its checks)
+for _name in [n for n in dir(Evaluate) if n.startswith("test_")]:
+    if _name not in Actions.__dict__:
+        setattr(Actions, _name, None)
 
 
 class Launcher(unittest.TestCase):

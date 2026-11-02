@@ -454,11 +454,15 @@ class Viewer:
             self.navigating = None
             self.stats["navigation_failures"] += 1
             self._notice(f"Navigation to {url} failed: {why}")
+        if self.observer:
+            self.observer.navigation_outcome("failed", url, f"the load of {url} failed: {why}; the document stays")
 
-    def navigation_notice(self, text):
+    def navigation_notice(self, text, url=None):
         with self.lock:
             self.stats["navigation_refusals"] += 1
             self._notice(text)
+        if self.observer:
+            self.observer.navigation_outcome("refused", url, text)
 
     def _notice(self, text):
         self.notice, self.notice_seq = text[:2000], self.notice_seq + 1

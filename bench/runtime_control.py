@@ -16,7 +16,10 @@ the ingress lock while page timers, network completions and human input go on.
 page.evaluate is built on that path: its in-page half is runtime_control.js, injected before the
 page's scripts in each runtime document (mini_realsites.py sets MRT_EVAL_BEFORE in control mode),
 which compiles the caller's function, awaits it and encodes its value strictly; here its envelope
-becomes a result or a structured error.
+becomes a result or a structured error. The basic actions (page.click, page.type, page.key,
+page.scroll, page.navigate) use the same path: the helper runs each step of an action as one input
+task, and page.navigate then waits here for the driver's evidence (the new document's commit, a
+failed load or a refusal).
 
 A started operation that is cancelled or passes its deadline is not just forgotten: a cancel record
 goes to the runtime (the helper's cancel for an evaluation, a no-op for a plain execute) and the
@@ -62,7 +65,16 @@ CLOSE_GRACE_S = 15                  # a close waits this long for the runtime to
 FINAL = ("done", "failed", "cancelled")
 
 # the codes a helper envelope may carry (runtime_control.js); anything else is a protocol failure
-HELPER_CODES = ("script_error", "unsupported_value", "result_too_large", "stale_node", "invalid_request", "queue_full", "execution_unknown")
+HELPER_CODES = ("script_error", "unsupported_value", "result_too_large", "stale_node", "invalid_request", "queue_full", "execution_unknown",
+                # (the basic actions')
+                "target_not_found", "ambiguous_target", "target_not_visible", "target_obscured", "target_disabled", "target_not_editable",
+                "target_not_focusable", "target_not_scrollable", "unsupported_target", "unsupported_key", "unsupported_edit",
+                "focus_lost", "no_history_entry")
+
+# the basic actions (DESIGN "Basic interaction semantics"): tool -> the helper's action name
+ACTIONS = {"page.click": "click", "page.type": "type", "page.key": "key", "page.scroll": "scroll", "page.navigate": "navigate"}
+HELPER_TOOLS = ("evaluate",) + tuple(ACTIONS)
+MAX_TYPE = 1024                     # page.type's text, in characters
 
 # the evaluation half of the helper's protocol: present, or a clear error instead of a ReferenceError
 HELPER_GUARD = ("if (typeof __mrtControl !== 'object' || __mrtControl === null) return "
@@ -114,6 +126,53 @@ def http_url(value):
     return value
 
 
+IDENTITY_KEYS = ("operation_id", "runtime_id", "frame_id", "document_id", "timeout_ms", "wait")
+ACTION_KEYS = {"page.click": {"target", "button", "modifiers"}, "page.type": {"target", "text"},
+               "page.key": {"key", "modifiers", "target"}, "page.scroll": {"target", "to", "by"},
+               "page.navigate": {"action", "url"}}
+
+
+def action_params(tool, frame_id, params):
+    """A basic action's parameters, checked before admission (the helper checks them again)."""
+    def bad(message):
+        raise ControlError("invalid_request", message)
+    if not isinstance(params, dict):
+        bad("parameters must be an object")
+    extra = set(params) - ACTION_KEYS[tool]
+    if extra:
+        bad(f"{tool} does not take {', '.join(sorted(extra))}")
+    target = params.get("target")
+    if target is not None or tool in ("page.click", "page.type"):
+        if not isinstance(target, dict) or len(target) != 1 or not set(target) <= {"selector", "node_ref"} \
+                or not isinstance(next(iter(target.values())), str) or not 1 <= len(next(iter(target.values()))) <= 4096:
+            bad("target must be {\"selector\": css} or {\"node_ref\": ref}")
+    modifiers = params.get("modifiers", [])
+    if not isinstance(modifiers, list) or any(m not in ("ctrl", "shift", "alt", "meta") for m in modifiers) or len(set(modifiers)) != len(modifiers):
+        bad("modifiers must be a list of ctrl, shift, alt, meta")
+    if tool == "page.click" and params.get("button", "left") not in ("left", "middle", "right"):
+        bad("button must be left, middle or right")
+    if tool == "page.type" and (not isinstance(params.get("text"), str) or not 1 <= len(params["text"]) <= MAX_TYPE):
+        bad(f"text must be a string of 1 to {MAX_TYPE} characters")
+    if tool == "page.key" and (not isinstance(params.get("key"), str) or not 1 <= len(params["key"]) <= 16):
+        bad("key must be one character or a key name such as Enter")
+    if tool == "page.scroll":
+        given = [k for k in ("to", "by") if k in params]
+        pair = params.get(given[0]) if len(given) == 1 else None
+        if not isinstance(pair, list) or len(pair) != 2 or any(type(n) not in (int, float) or n != n or n in (float("inf"), float("-inf")) for n in pair):
+            bad("give exactly one of to: [x, y] and by: [dx, dy], finite numbers")
+    if tool == "page.navigate":
+        if frame_id != "main":
+            bad("only the main frame navigates")
+        action = params.get("action")
+        if action not in ("goto", "reload", "back", "forward"):
+            bad("action must be goto, reload, back or forward")
+        if action == "goto":
+            http_url(params.get("url"))
+        elif "url" in params:
+            bad("url is only for goto")
+    return params
+
+
 class Operation:
     """One admitted operation: its arguments' fingerprint for deduplication, its target identity,
     its state (queued, running, awaiting, done, failed, cancelled) and its outcome."""
@@ -157,6 +216,7 @@ class Document:
         self.fid, self.epoch = fid, epoch
         self.id = opaque("d-")
         self.ready = False
+        self.state = None           # its URL, title and history position, as last read: {..., "sequence"}
 
 
 class Broker:
@@ -172,6 +232,7 @@ class Broker:
         self.kill_runtime = self._kill_runtime   # (the checks replace it)
         self.ops = {}               # operation id -> Operation, not finished
         self.records = {}           # record id -> Operation, records sent and not answered
+        self.probes = {}            # record id -> Document, page-state reads sent and not answered
         self.retained = OrderedDict()   # operation id -> Operation, finished
         self.retained_bytes = 0
         self.stats = {"admitted": 0, "deduplicated": 0, "rejected_full": 0, "dispatched": 0, "polls": 0, "late_results": 0,
@@ -250,6 +311,7 @@ class Broker:
                 doc.ready = True
                 if fid is None and self.slot and self.slot["state"] == "starting":
                     self.slot["state"] = "ready"
+                self._probe(doc)
                 self.lock.notify_all()
 
     def frame_added(self, fid):
@@ -273,6 +335,8 @@ class Broker:
             frame = self.frame_id(fid)
             if frame is None or self.slot is None:
                 return
+            old = self.documents.get(frame)
+            navigating = [op for op in self.ops.values() if op.state == "navigating" and op.frame_id == frame]
             self._document_gone(frame)
             viewer = self.slot["viewer"]
             doc = self.documents[frame] = Document(fid, viewer.doc_epoch if fid is None else None)
@@ -280,11 +344,34 @@ class Broker:
             doc.ready = True
             if fid is None:
                 self.slot.update(pid=pid, url=viewer.page_url)
+            # a page.navigate waiting for this document: done, with the new identity
+            for op in navigating:
+                value = dict(op.result["value"]) if op.result else {}
+                value["navigation"] = dict(value.get("navigation") or {}, kind="new_document", to=viewer.page_url if fid is None else None)
+                value.update(document_id=doc.id, previous_document_id=old.id if old else None)
+                value.pop("page", None)
+                op.result = {"kind": "value", "value": value}
+                self._finish(op, "done")
+            self._probe(doc)
             self.lock.notify_all()
+
+    def navigation_outcome(self, kind, url, message):
+        """The viewer's navigation did not commit (`kind` failed: its load failed; refused: the runtime
+        did not start it, as when beforeunload is cancelled): a page.navigate waiting for it fails,
+        and the document it started from stays."""
+        with self.lock:
+            for op in list(self.ops.values()):
+                if op.state == "navigating" and op.frame_id == "main":
+                    self._fail(op, "navigation_failed" if kind == "failed" else "navigation_refused",
+                               str(message)[:2000], "navigation", "started")
 
     def control_result(self, fid, req):
         """A runtime answered a control record (bridge.js runControl)."""
         with self.lock:
+            doc = self.probes.pop(req.get("id"), None)
+            if doc is not None:
+                self._probed(doc, req)
+                return
             op = self.records.pop(req.get("id"), None)
             if op is None or op.state in FINAL:
                 self.stats["late_results"] += 1
@@ -323,7 +410,7 @@ class Broker:
             except ValueError:
                 self._fail(op, "unsupported_value", "the result is not JSON", "result", "started")
                 return
-            if op.tool == "evaluate":
+            if op.tool in HELPER_TOOLS:
                 self._envelope(op, parsed)
                 return
             if op.poll is not None and parsed == {"pending": True}:
@@ -337,18 +424,33 @@ class Broker:
         """(under the lock) a runtime_control.js envelope for evaluation `op`."""
         kind = env.get("s") if isinstance(env, dict) else None
         if kind == "pending":
-            awaiting = sum(1 for o in self.ops.values() if o.tool == "evaluate" and o.state == "awaiting")
-            if awaiting >= MAX_AWAITING:
-                self._begin_cancel(op, "queue_full", f"more than {MAX_AWAITING} evaluations would be awaiting")
-                return
+            if op.state != "awaiting":
+                awaiting = sum(1 for o in self.ops.values() if o.tool in HELPER_TOOLS and o.state == "awaiting")
+                if awaiting >= MAX_AWAITING:
+                    self._begin_cancel(op, "queue_full", f"more than {MAX_AWAITING} evaluations or actions would be awaiting")
+                    return
             op.state = "awaiting"
-            op.next_poll = time.monotonic() + POLL_S
+            # (an action's next step is its next input task: polled at once, behind what is queued)
+            op.next_poll = time.monotonic() + (0 if op.tool in ACTIONS else POLL_S)
+            self.lock.notify_all()
         elif kind == "done" and env.get("k") == "undefined":
             op.result = {"kind": "undefined"}
             self._finish(op, "done")
         elif kind == "done" and env.get("k") == "value" and "v" in env:
             op.result = {"kind": "value", "value": env["v"]}
+            value = env["v"]
+            doc = self.documents.get(op.frame_id)
+            if op.tool in ACTIONS and isinstance(value, dict) and isinstance(value.get("page"), dict) and doc is not None \
+                    and doc.id == op.document_id:
+                doc.state = dict(value["page"], sequence=op.sequence[-1] if op.sequence else None)
+            if op.tool == "page.navigate" and isinstance(value, dict) and (value.get("navigation") or {}).get("kind") == "new_document":
+                # (the document is replaced once the destination is ready: Broker.document_replaced;
+                # or the load fails or is refused: navigation_outcome)
+                op.state = "navigating"
+                return
             self._finish(op, "done")
+            if op.tool == "evaluate" and doc is not None and doc.id == op.document_id:
+                self._probe(doc)
         elif kind == "error" and env.get("code") in HELPER_CODES:
             phase = env.get("phase") if env.get("phase") in ("admission", "compile", "execution", "result") else "execution"
             self._fail(op, env["code"], str(env.get("message", ""))[:4096], phase,
@@ -386,7 +488,9 @@ class Broker:
             for frame, doc in self.documents.items():
                 url = out["url"] if doc.fid is None else (frames.frame_url.get(doc.fid) if frames else None)
                 docs.append({"frame_id": frame, "document_id": doc.id, "url": url, "ready": doc.ready,
-                             **({"parent": "main"} if doc.fid is not None else {})})
+                             **({"parent": "main"} if doc.fid is not None else {}),
+                             # (as the helper last read it: at readiness, after an evaluation or an action)
+                             "state": doc.state})
             out.update(frames=docs, viewport=list(viewer.viewport) if viewer else None,
                        navigation={"state": "loading", "url": viewer.navigating} if viewer and viewer.navigating else None)
             return out
@@ -445,6 +549,42 @@ class Broker:
         # (the envelope: the value's bound plus its wrapping)
         return self._admit(op_id, "evaluate", fp, (runtime_id, frame_id, document_id), source, poll, timeout_ms,
                            MAX_RESULT + 4096, cancel)
+
+    def act(self, tool, op_id, runtime_id, frame_id, document_id, params, timeout_ms=None):
+        """Admit a basic action (`tool`, one of ACTIONS) with its validated `params`: run by
+        runtime_control.js in the frame's document as input, one step per input task."""
+        params = action_params(tool, frame_id, params)
+        encoded = json.dumps(params, separators=(",", ":"))
+        ident = opaque("a-")
+        request = {"id": ident, "operation": op_id, "action": ACTIONS[tool], "params": encoded}
+        source = HELPER_GUARD + "return __mrtControl.act(" + json.dumps(request) + ");"
+        poll = HELPER_GUARD + "return __mrtControl.poll(" + json.dumps(ident) + ");"
+        cancel = HELPER_GUARD + "return __mrtControl.cancel(" + json.dumps(ident) + ", 'cancelled');"
+        fp = fingerprint(tool, {"runtime_id": runtime_id, "frame_id": frame_id, "document_id": document_id,
+                                "params": params, "timeout_ms": timeout_ms})
+        return self._admit(op_id, tool, fp, (runtime_id, frame_id, document_id), source, poll, timeout_ms, MAX_RESULT + 4096, cancel)
+
+    def _probe(self, doc):
+        """(under the lock) read `doc`'s URL, title and history position (page.info's state) at its
+        place in the order; not an operation: nothing waits for it."""
+        viewer = self.slot["viewer"] if self.slot else None
+        if viewer is None or len(self.probes) >= MAX_QUEUED:
+            return
+        ident = opaque("p-")
+        record = {"type": "control", "id": ident, "task": "control:" + ident,
+                  "source": HELPER_GUARD + "return __mrtControl.state();", "limit": 64 * 1024}
+        if viewer.control(doc.fid, record, doc.epoch) is not None:
+            self.probes[ident] = doc
+
+    def _probed(self, doc, req):
+        if self.documents.get(self.frame_id(doc.fid) or "") is not doc:
+            return
+        try:
+            env = json.loads(req.get("value") or "")
+        except ValueError:
+            return
+        if isinstance(env, dict) and env.get("s") == "done" and isinstance(env.get("v"), dict):
+            doc.state = dict(env["v"], sequence=None)
 
     def _admit(self, op_id, tool, fp, target, source, poll, timeout_ms, limit, cancel_source):
         runtime_id, frame_id, document_id = target
@@ -528,6 +668,10 @@ class Broker:
             if op.state in ("cancelling", "terminating"):
                 return op.outcome()
             self.stats["cancelled_running"] += 1
+            if op.state == "navigating":
+                self._fail(op, "cancelled", "no longer awaited; the navigation was started and is not stopped", "navigation",
+                           "started", state="cancelled")
+                return op.outcome()
             self._begin_cancel(op, "cancelled", "cancelled after dispatch; its effects are not undone")
             # (the runtime answers within the grace period, or is being terminated: either is reported)
             end = time.monotonic() + CANCEL_GRACE_S + 1
@@ -556,7 +700,7 @@ class Broker:
         """(under the lock) every operation on `frame`'s document ends: queued ones never ran."""
         self.stats["document_changes"] += 1
         for op in list(self.ops.values()):
-            if op.frame_id == frame and op.state != "terminating":
+            if op.frame_id == frame and op.state not in ("terminating", "navigating"):
                 if self._started(op):
                     self._fail(op, "document_changed", "the document was replaced or removed", "execution", "started")
                 else:
@@ -644,6 +788,13 @@ class Broker:
                     if op.state == "cancelling":
                         if now >= op.ack_deadline:
                             self._terminate(op)
+                        continue
+                    if op.state == "navigating":
+                        # (the old runtime is blocked while the destination loads: no cancel record)
+                        if now >= op.deadline:
+                            self.stats["deadlines"] += 1
+                            self._fail(op, "deadline_exceeded", "the navigation did not commit, fail or get refused in time; "
+                                       "it may still commit (see page.info)", "navigation", "started")
                         continue
                     if now >= op.deadline:
                         self.stats["deadlines"] += 1
@@ -818,6 +969,13 @@ class Application:
         if op == "page.evaluate":
             operation = broker.evaluate(req.get("operation_id"), req.get("runtime_id"), req.get("frame_id", "main"),
                                         req.get("document_id"), req.get("script"), req.get("args"), req.get("timeout_ms"))
+            outcome = broker.status(operation.id) if req.get("wait", True) is False else broker.wait(operation)
+            if "error" in outcome:
+                raise OperationFailed(outcome)
+            return outcome
+        if op in ACTIONS:
+            operation = broker.act(op, req.get("operation_id"), req.get("runtime_id"), req.get("frame_id", "main"),
+                                   req.get("document_id"), {k: v for k, v in req.items() if k not in IDENTITY_KEYS}, req.get("timeout_ms"))
             outcome = broker.status(operation.id) if req.get("wait", True) is False else broker.wait(operation)
             if "error" in outcome:
                 raise OperationFailed(outcome)

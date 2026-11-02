@@ -2836,7 +2836,7 @@ def run(name, url, app=None):
             if req.get("refused"):
                 if len(navigations) < 200:
                     navigations.append({"url": req.get("url"), "refused": req["refused"]})
-                viewer.navigation_notice(f"Not navigated to {req.get('url')}: {req['refused']}")
+                viewer.navigation_notice(f"Not navigated to {req.get('url')}: {req['refused']}", req.get("url"))
                 return {"ok": None}
             if rt is not page or frames.pending_page is not None:
                 return {"err": "another navigation is committing"}
