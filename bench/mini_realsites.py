@@ -2592,8 +2592,21 @@ def run(name, url, app=None):
             rt.fetches.write(json.dumps({"method": "WEBSOCKET", "url": req["url"], "events": [e["type"] for e in ok.get("events") or []],
                                          "throws": (ok.get("throws") or {}).get("name"), "err": reply.get("err")}) + "\n")
 
+        def request_outcome(rt, req, reply):
+            """A network request's reply, for runtime control's page.diagnostics (failed requests);
+            only the page's and its frames' runtimes, not a navigation's destination before it commits"""
+            observer = frames.viewer.observer if frames.viewer else None
+            if observer is not None and (rt is frames.page or rt in frames.runtimes[1:]):
+                observer.request_outcome(rt.id, req["op"], req, reply)
+
         def serve(rt, req):
             """A request of runtime `rt` that is not about the merged event loop: its reply."""
+            reply = serve_request(rt, req)
+            if req["op"] in ("fetch", "image", "ws") and isinstance(reply, dict):
+                request_outcome(rt, req, reply)
+            return reply
+
+        def serve_request(rt, req):
             nonlocal report, heap, bridge_mem, api_mem, rendered, mirrored
             requests[req["op"]] = requests.get(req["op"], 0) + 1
             if frames.viewer and req["op"] == "mediaType":

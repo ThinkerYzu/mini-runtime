@@ -376,6 +376,21 @@ document.getElementById('f').addEventListener('submit', e => { if (window.cancel
 window.addEventListener('beforeunload', e => { if (window.stay) e.preventDefault(); });
 window.addEventListener('popstate', e => log.push('popstate:' + location.hash));
 </script>""",
+    # page.diagnostics: console errors and warnings, uncaught errors and rejections, at load
+    "diag.html": """<!doctype html><title>diag</title>
+<iframe id=other src="http://127.0.0.1:@PORT@/diagchild.html" width=200 height=100></iframe>
+<script>
+console.log('a log line is not recorded');
+console.warn('warned', 1, {a: [1, 2]});
+console.error(new TypeError('bad thing'));
+setTimeout(() => { throw new Error('timer threw'); }, 0);
+Promise.reject(new RangeError('nobody caught'));
+reportError(new Error('reported'));
+window.addEventListener('error', e => { if (String(e.message).includes('cancel me')) e.preventDefault(); });
+reportError(new Error('cancel me'));
+</script>
+<script>throw new SyntaxError('script threw');</script>""",
+    "diagchild.html": "<!doctype html><title>diagchild</title><script>console.error('child error', location.host);</script>",
     "framed.html": """<!doctype html><title>framed</title><p>outer</p>
 <iframe id=other src="http://127.0.0.1:@PORT@/childform.html" width=300 height=100></iframe>""",
     "childform.html": """<!doctype html><title>childform</title><input id=c value="in">
@@ -1181,10 +1196,143 @@ class Actions(Evaluate):
         self.assertNotIn("abcc", seen)
 
 
-# (Actions reuses Evaluate's helpers, not its checks)
-for _name in [n for n in dir(Evaluate) if n.startswith("test_")]:
-    if _name not in Actions.__dict__:
-        setattr(Actions, _name, None)
+class Diagnostics(Evaluate):
+    """page.diagnostics with the real runtime: the helper's records of the page and a child frame,
+    the driver's failed requests, paging and the bounds."""
+
+    def diag(self, info, **kw):
+        return self.ok("page.diagnostics", dict({"runtime_id": info["runtime_id"]}, **kw))
+
+    def read_all(self, info, cursor=0):
+        """Every record after `cursor`, page by page: (records, last cursor)"""
+        out = []
+        while True:
+            page = self.diag(info, cursor=cursor)
+            out += page["entries"]
+            cursor = page["next_cursor"]
+            if not page["has_more"]:
+                return out, cursor
+
+    def test_quiet_page(self):
+        info = self.open()
+        self.assertEqual(self.diag(info), {"runtime_id": info["runtime_id"], "entries": [], "next_cursor": 0, "has_more": False,
+                                           "missed": 0, "evicted_total": 0, "page_lost_total": 0})
+        self.value(info, "() => { console.log('only a log'); return 1; }", "log")
+        self.assertEqual(self.diag(info)["entries"], [])
+        self.assertEqual(self.control("page.diagnostics", {"runtime_id": info["runtime_id"], "cursor": 5})["error"]["code"], "invalid_request")
+
+    def test_page_and_frame_records_in_order(self):
+        self.start()
+        info = self.ok("runtime.open", {"url": self.base + "diag.html"})
+        info, frame = self.wait_frame(info["runtime_id"])
+        main_doc = info["frames"][0]["document_id"]
+        # (the timer's exception and the rejection's event come in tasks after the load)
+        end = time.monotonic() + 20
+        records = []
+        while time.monotonic() < end:
+            records += self.diag(info, cursor=records[-1]["seq"] if records else 0)["entries"]
+            kinds = {(r["frame_id"], r["kind"]) for r in records}
+            if {("main", "unhandled_rejection"), (frame["frame_id"], "console")} <= kinds and \
+                    sum(r["kind"] == "uncaught_error" for r in records if r["frame_id"] == "main") >= 3:
+                break
+            time.sleep(0.2)
+        mine = [r for r in records if r["frame_id"] == "main"]
+        self.assertTrue(all(r["document_id"] == main_doc for r in mine), mine)
+        got = [(r["kind"], r.get("level"), r["message"]) for r in mine]
+        self.assertEqual(got[:2], [("console", "warn", 'warned 1 {"a":[1,2]}'), ("console", "error", "TypeError: bad thing")], got)
+        self.assertIn("diag.html:6", mine[1]["stack"])
+        messages = [m for _, _, m in got]
+        self.assertTrue(any("reported" in m for m in messages), got)
+        self.assertFalse(any("cancel me" in m for m in messages), got)       # cancelled: Firefox does not log it
+        self.assertEqual(sum("reported" in m for m in messages), 1, got)      # the error event and its console line: one record
+        self.assertTrue(any(k == "uncaught_error" and "script threw" in m for k, _, m in got), got)
+        self.assertTrue(any(k == "uncaught_error" and "timer threw" in m for k, _, m in got), got)
+        self.assertTrue(any(k == "unhandled_rejection" and m == "RangeError: nobody caught" for k, _, m in got), got)
+        self.assertFalse(any("log line" in m for m in messages), got)
+        # the reported error's place and stack
+        reported = next(r for r in mine if "reported" in r["message"])
+        self.assertEqual(reported["kind"], "uncaught_error")
+        child = [r for r in records if r["frame_id"] == frame["frame_id"]]
+        self.assertEqual([(r["kind"], r["level"], r["message"]) for r in child],
+                         [("console", "error", f"child error 127.0.0.1:{self.server.server_port}")])
+        self.assertEqual(child[0]["document_id"], frame["document_id"])
+        # one order: seq rises with time
+        self.assertEqual([r["seq"] for r in records], list(range(1, len(records) + 1)))
+        self.assertEqual([r["time"] for r in records], sorted(r["time"] for r in records))
+        # nothing new: nothing more
+        self.assertEqual(self.diag(info, cursor=records[-1]["seq"])["entries"], [])
+
+    def test_records_outlive_a_close(self):
+        info = self.open()
+        self.value(info, "() => { console.error('last words'); return 1; }", "last")
+        self.ok("runtime.close", {"runtime_id": info["runtime_id"]})
+        after = self.diag(info)
+        self.assertEqual([(r["kind"], r["message"]) for r in after["entries"]], [("console", "last words")])
+        again = self.ok("runtime.open", {"url": self.base + "second.html"})
+        self.assertEqual(self.control("page.diagnostics", {"runtime_id": info["runtime_id"]})["error"]["code"], "runtime_not_found")
+        self.assertEqual(self.diag(again)["entries"], [])
+
+    def test_failed_requests(self):
+        info = self.open()
+        self.value(info, """async () => {
+            const ok = await fetch('/second.html'); await ok.text();
+            const missing = await fetch('/missing.json', {method: 'POST', body: 'x'});
+            try { await fetch('http://127.0.0.1:1/refused'); } catch (e) {}
+            await new Promise(r => { const img = new Image(); img.onerror = img.onload = r; img.src = '/missing.png'; document.body.append(img); });
+            return missing.status; }""", "requests")
+        records = [r for r in self.read_all(info)[0] if r["kind"] == "request_failed"]
+        got = [(r["resource"], r["method"], r["url"]) for r in records]
+        port = self.server.server_port
+        self.assertEqual(got, [("fetch", "POST", f"http://localhost:{port}/missing.json"), ("fetch", "GET", "http://127.0.0.1:1/refused"),
+                               ("image", "GET", f"http://localhost:{port}/missing.png")], records)
+        # (SimpleHTTPRequestHandler answers POST with 501)
+        self.assertGreaterEqual(records[0]["status"], 400)
+        self.assertIn("NetworkError", records[1]["error"])
+        self.assertTrue(all(r["frame_id"] == "main" and r["document_id"] == info["frames"][0]["document_id"] for r in records))
+
+    def test_paging_bounds_and_lost_records(self):
+        info = self.open()
+        self.value(info, "() => { for (let i = 0; i < 250; i++) console.error('e' + i); }", "250")
+        first = self.diag(info)
+        self.assertEqual((len(first["entries"]), first["next_cursor"], first["has_more"]), (100, 100, True))
+        second = self.diag(info, cursor=first["next_cursor"], limit=100)
+        third = self.diag(info, cursor=second["next_cursor"], limit=100)
+        self.assertEqual((len(second["entries"]), len(third["entries"]), third["has_more"], third["next_cursor"]), (100, 50, False, 250))
+        self.assertEqual([r["message"] for r in first["entries"] + second["entries"] + third["entries"]], [f"e{i}" for i in range(250)])
+        self.assertEqual(self.control("page.diagnostics", {"runtime_id": info["runtime_id"], "limit": 101})["error"]["code"], "invalid_request")
+        # past the page's own buffer (500) between two reads: the oldest are dropped there, and said so
+        self.value(info, "() => { for (let i = 0; i < 700; i++) console.error('f' + i); }", "700")
+        after, cursor = self.read_all(info, cursor=250)
+        self.assertEqual(after[0]["kind"], "records_dropped", after[:3])
+        self.assertEqual(after[0]["count"], 200)
+        self.assertEqual([r["message"] for r in after[1:]], [f"f{i}" for i in range(200, 700)])
+        self.assertEqual(self.diag(info, cursor=cursor)["page_lost_total"], 200)
+        # past the service's ring (1000): a cursor before the oldest kept is told how many it missed
+        for n in range(2):
+            self.value(info, f"() => {{ for (let i = 0; i < 400; i++) console.error('g{n}-' + i); }}", f"400-{n}")
+            self.diag(info, cursor=cursor)
+        old = self.diag(info, cursor=0)
+        last = self.read_all(info, cursor=cursor)[1]
+        self.assertEqual(last, 751 + 800)
+        self.assertEqual(old["entries"][0]["seq"], last - 999)
+        self.assertEqual((old["missed"], old["evicted_total"]), (last - 1000, last - 1000))
+        cursor = last
+        # a document replaced before its records were read: how many is said
+        self.value(info, "() => { console.error('unread'); }", "unread")
+        self.value(info, "() => { location.href = '/second.html'; }", "leave")
+        end = time.monotonic() + 30
+        while self.ok("page.info", {"runtime_id": info["runtime_id"]})["frames"][0]["document_id"] == info["frames"][0]["document_id"]:
+            self.assertLess(time.monotonic(), end)
+            time.sleep(0.1)
+        lost = self.diag(info, cursor=cursor)["entries"]
+        self.assertEqual([(r["kind"], r["count"], r["document_id"]) for r in lost], [("records_lost", 1, info["frames"][0]["document_id"])], lost)
+
+
+# (Actions and Diagnostics reuse Evaluate's helpers, not its checks)
+for _cls in (Actions, Diagnostics):
+    for _name in [n for n in dir(Evaluate) if n.startswith("test_")]:
+        if _name not in _cls.__dict__:
+            setattr(_cls, _name, None)
 
 
 if __name__ == "__main__":

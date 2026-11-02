@@ -37,7 +37,7 @@ from test_runtime_control import FIXTURES
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
 TOOLS = {"runtime.list", "runtime.open", "runtime.close", "page.info", "page.evaluate", "page.click", "page.type", "page.key",
-         "page.scroll", "page.navigate", "operation.status", "operation.cancel"}
+         "page.scroll", "page.navigate", "page.diagnostics", "operation.status", "operation.cancel"}
 MODERN = {"Accept": "application/json, text/event-stream", "Content-Type": "application/json", "MCP-Protocol-Version": "2026-07-28"}
 
 
@@ -266,6 +266,56 @@ class Endpoint(Driver):
         self.assertIn("tool page.evaluate op=v1 ok", log)
         for secret in (self.token, self.viewer_token, "boom", "document.title", "deep"):
             self.assertNotIn(secret, log)
+
+    def test_diagnostics(self):
+        """page.diagnostics through both client modes: the page's and its child frame's errors, a
+        failed request, cursor paging; a quiet page has none; nothing of it in the service log"""
+        self.start(self.base + "diag.html")
+
+        async def flow():
+            async with self.client() as client:
+                rid = (await self.ok(client, "runtime.list"))["runtimes"][0]["runtime_id"]
+                tools = {t.name: t for t in (await client.list_tools()).tools}
+                self.assertTrue(tools["page.diagnostics"].annotations.read_only_hint)
+                end = time.monotonic() + 30
+                records, cursor = [], 0
+                while time.monotonic() < end:
+                    info = await self.ok(client, "page.info", runtime_id=rid)
+                    out = await self.ok(client, "page.diagnostics", runtime_id=rid, cursor=cursor, limit=3)
+                    self.assertLessEqual(len(out["entries"]), 3)
+                    records += out["entries"]
+                    cursor = out["next_cursor"]
+                    frames = {r["frame_id"] for r in records}
+                    if len(frames) == 2 and any(r["kind"] == "unhandled_rejection" for r in records) and not out["has_more"]:
+                        break
+                    await asyncio.sleep(0.2 if not out["has_more"] else 0)
+                self.assertEqual([r["seq"] for r in records], list(range(1, len(records) + 1)))
+                kinds = {r["kind"] for r in records}
+                self.assertLessEqual({"console", "uncaught_error", "unhandled_rejection"}, kinds)
+                child = next(f for f in info["frames"] if f["frame_id"] != "main")
+                self.assertIn(("console", "error"), {(r["kind"], r.get("level")) for r in records if r["frame_id"] == child["frame_id"]})
+                doc = info["frames"][0]["document_id"]
+                await self.evaluate(client, info, doc, "async () => (await fetch('/nothing-here')).status")
+                failed = (await self.ok(client, "page.diagnostics", runtime_id=rid, cursor=cursor))["entries"]
+                self.assertEqual([(r["kind"], r["resource"], r["status"]) for r in failed], [("request_failed", "fetch", 404)])
+                await self.fails(client, "page.diagnostics", "invalid_request", runtime_id=rid, limit=500)
+                await self.fails(client, "page.diagnostics", "runtime_not_found", runtime_id="r-gone")
+                return rid
+        rid = self.run_async(flow())
+
+        async def legacy():
+            async with self.client("legacy") as client:
+                again = await self.ok(client, "page.diagnostics", runtime_id=rid, limit=1)
+                self.assertEqual((again["entries"][0]["seq"], again["has_more"]), (1, True))
+                await self.ok(client, "runtime.close", runtime_id=rid, operation_id=self.op("close"))
+                info, _ = await self.open(client)
+                quiet = await self.ok(client, "page.diagnostics", runtime_id=info["runtime_id"])
+                self.assertEqual((quiet["entries"], quiet["next_cursor"], quiet["has_more"]), ([], 0, False))
+        self.run_async(legacy())
+        log = (self.root / "logs" / "mcp.log").read_text()
+        self.assertIn("tool page.diagnostics", log)
+        for text in ("bad thing", "nobody caught", "nothing-here"):
+            self.assertNotIn(text, log)
 
     def test_legacy_client_and_sse(self):
         """2025-11-25 client (initialize handshake, a protocol session, SSE responses): same tools;

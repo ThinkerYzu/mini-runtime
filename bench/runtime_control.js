@@ -10,7 +10,10 @@
 //   act(request)         a basic action (click, type, key, scroll, navigate; below), its first step
 //   poll(id)             the envelope of a pending evaluation once it has settled, or an action's
 //                        next step
-//   state()              the document's URL, title and session-history position
+//   state()              the document's URL, title and session-history position, and how many
+//                        diagnostics it has recorded
+//   drain(maxBytes)      page.diagnostics: hand over the console, error and rejection records made
+//                        since the last drain (below)
 //   cancel(id, reason)   end a pending evaluation: abort its signal, run its cleanups, forget it
 //   stats()              what the tables hold, for the checks
 //
@@ -1117,10 +1120,203 @@
     return entry.settled ? take(id) : '{"s":"pending"}';
   }
 
+  // ---- page.diagnostics: console errors and warnings, uncaught errors and rejections ----
+  //
+  // Captured from here on, before the page's scripts run: console.error and console.warn are
+  // wrapped (the wrapper records, then calls the runtime's own method), and two capture listeners
+  // on the window take the error event (reportError, ResizeObserver's loop limit) and
+  // unhandledrejection. In a window the runtime reports an uncaught exception of a script, a
+  // listener or a timer with console.error("uncaught exception in a ...:", ...) and fires no error
+  // event (GAPS B31), so such a line is recorded as an uncaught error. Records wait here, oldest
+  // first, until the driver drains them (drain); past DIAG_MAX records or DIAG_BYTES the oldest
+  // is dropped and counted (half the driver's ring, so the ring keeps the record of the drop). Not seen: what the runtime reports natively (a MutationObserver or
+  // custom element callback's exception, the "uncaught (in promise)" line), and console.error once
+  // the page replaces it with a function that does not call the previous one.
+  const DIAG_MAX = 500, DIAG_BYTES = 512 * 1024, DIAG_TEXT = 4096, DIAG_STACK = 8192;
+  const UNCAUGHT_PREFIX = "uncaught exception in a ";
+  const wallNow = Date.now;                // (the wall clock, as the driver's: a page may replace Date)
+  const queueMicrotask_ = global.queueMicrotask;
+  const startsWith = String.prototype.startsWith;
+  const isError = typeof Error.isError === "function" ? Error.isError : v => v instanceof Error;
+  const errorStack = getDescriptor(Error.prototype, "stack");
+  const SymbolToString = Symbol.prototype.toString;
+  const eventGetter = (proto, name) => {
+    for (let p = proto; p; p = getPrototype(p)) {
+      const d = getDescriptor(p, name);
+      if (d && d.get) return d.get;
+    }
+    return function () { return this[name]; };
+  };
+  const EventProto = typeof global.Event === "function" ? global.Event.prototype : null;
+  const eventTarget = eventGetter(EventProto, "target"), eventPrevented = eventGetter(EventProto, "defaultPrevented");
+  const ErrorEventProto = typeof global.ErrorEvent === "function" ? global.ErrorEvent.prototype : EventProto;
+  const errorEventField = name => eventGetter(ErrorEventProto, name);
+  const errMessage = errorEventField("message"), errFilename = errorEventField("filename"), errLineno = errorEventField("lineno"),
+        errColno = errorEventField("colno"), errError = errorEventField("error");
+  const RejectionProto = typeof global.PromiseRejectionEvent === "function" ? global.PromiseRejectionEvent.prototype : EventProto;
+  const rejectionReason = eventGetter(RejectionProto, "reason");
+
+  const diag = [];                         // records not drained yet, oldest first, from diagHead
+  let diagHead = 0, diagBytes = 0, diagCaptured = 0, diagDropped = 0;
+  const clip = (s, n) => (s.length > n ? sliceOf(s, 0, n) + "…" : s);
+  // A data property along the prototype chain, never a getter (a proxy's traps still run)
+  const dataProp = (o, key) => {
+    for (let p = o, i = 0; p && i < 32; p = getPrototype(p), i++) {
+      const d = getDescriptor(p, key);
+      if (d) return hasOwn(d, "value") ? d.value : undefined;
+    }
+    return undefined;
+  };
+  const stackOf = v => {
+    try {
+      const s = isError(v) && errorStack && errorStack.get ? apply(errorStack.get, v, []) : undefined;
+      return typeof s === "string" && s ? clip(s, DIAG_STACK) : undefined;
+    } catch (_) { return undefined; }
+  };
+  // One console argument as text, without running page code: strings as they are, an error as
+  // "Name: message", plain data as JSON (the strict encoder), other objects as [object Class].
+  function formatArg(v) {
+    try {
+      switch (typeof v) {
+        case "string": return v;
+        case "symbol": return apply(SymbolToString, v, []);
+        case "function": { const n = dataProp(v, "name"); return "function " + (typeof n === "string" ? n : "") + "()"; }
+        case "object": break;
+        default: return toStr(v);
+      }
+      if (v === null) return "null";
+      if (isError(v)) {
+        const name = dataProp(v, "name"), message = dataProp(v, "message");
+        return (typeof name === "string" ? name : "Error") + ": " + (typeof message === "string" ? message : "");
+      }
+      try { return encode(v, DIAG_TEXT, 8); } catch (_) {}
+      const ctor = dataProp(v, "constructor"), cname = ctor ? dataProp(ctor, "name") : undefined;
+      return "[object " + (typeof cname === "string" && cname ? cname : "Object") + "]";
+    } catch (_) {
+      return "[value]";
+    }
+  }
+  // A new record (null prototype: no setter of the page's Object.prototype runs)
+  const makeRecord = (kind, message) => { const rec = create(null); rec.kind = kind; rec.message = clip(message, DIAG_TEXT); return rec; };
+  function record(rec) {
+    rec.t = wallNow();
+    const keys = ownKeys(rec);
+    let size = 64;
+    for (let i = 0; i < keys.length; i++) if (typeof rec[keys[i]] === "string") size += rec[keys[i]].length;
+    rec.size = size;
+    diag[diag.length] = rec;
+    diagBytes += size;
+    diagCaptured++;
+    while (diag.length - diagHead > DIAG_MAX || diagBytes > DIAG_BYTES) {
+      diagBytes -= diag[diagHead].size;
+      diag[diagHead] = undefined;
+      diagHead++;
+      diagDropped++;
+    }
+    if (diagHead > 512) { apply(splice, diag, [0, diagHead]); diagHead = 0; }
+  }
+  // An error event at the window, waiting for its console line (reportOn writes it just after
+  // dispatch unless the event was cancelled): the line is not recorded twice
+  let reported = null;
+  function consoleRecord(level, args) {
+    try {
+      if (level === "error" && reported !== null && typeof args[0] === "string" && apply(startsWith, args[0], [reported.message])) {
+        reported.lined = true;
+        return;
+      }
+      let kind = "console", stack;
+      const parts = [];
+      for (let i = 0; i < args.length; i++) {
+        const a = args[i];
+        if (stack === undefined && isError(a)) stack = stackOf(a);
+        // (the runtime's uncaught-exception line repeats the error's stack as its last argument)
+        if (i > 0 && typeof a === "string" && stack !== undefined && isError(args[i - 1]) && a === apply(errorStack.get, args[i - 1], [])) continue;
+        parts[parts.length] = clip(formatArg(a), DIAG_TEXT);
+      }
+      let message = "";
+      for (let i = 0; i < parts.length; i++) message += (i ? " " : "") + parts[i];
+      if (level === "error" && typeof args[0] === "string" && apply(startsWith, args[0], [UNCAUGHT_PREFIX])) kind = "uncaught_error";
+      const rec = makeRecord(kind, message);
+      if (kind === "console") rec.level = level;
+      if (stack !== undefined) rec.stack = stack;
+      record(rec);
+    } catch (_) {}
+  }
+  const ownConsole = global.console;
+  for (const level of ["error", "warn"]) {
+    const original = ownConsole && ownConsole[level];
+    if (typeof original !== "function") continue;
+    // (named as the original; it calls it with the page's `this` and arguments)
+    const wrapper = { [level](...args) { consoleRecord(level, args); return apply(original, this, args); } }[level];
+    ownConsole[level] = wrapper;
+  }
+  const addListener = global.addEventListener;
+  if (typeof addListener === "function") {
+    apply(addListener, global, ["error", event => {
+      try {
+        // (an element's error event passes the window in its capture phase: not an uncaught error)
+        if (apply(eventTarget, event, []) !== global) return;
+        const message = toStr(apply(errMessage, event, []) ?? "");
+        const err = apply(errError, event, []);
+        const entry = { message, filename: toStr(apply(errFilename, event, []) ?? ""), line: apply(errLineno, event, []) | 0,
+                        column: apply(errColno, event, []) | 0, stack: stackOf(err), lined: false };
+        reported = entry;
+        // (after the dispatch and its console line: recorded unless the page cancelled the event)
+        apply(queueMicrotask_, global, [() => {
+          if (reported === entry) reported = null;
+          let prevented = false;
+          try { prevented = apply(eventPrevented, event, []); } catch (_) {}
+          if (prevented && !entry.lined) return;
+          const rec = makeRecord("uncaught_error", entry.message);
+          if (entry.filename) rec.filename = clip(entry.filename, DIAG_TEXT);
+          if (entry.line) { rec.line = entry.line; rec.column = entry.column; }
+          if (entry.stack !== undefined) rec.stack = entry.stack;
+          record(rec);
+        }]);
+      } catch (_) {}
+    }, true]);
+    apply(addListener, global, ["unhandledrejection", event => {
+      try {
+        if (apply(eventTarget, event, []) !== global) return;
+        const reason = apply(rejectionReason, event, []);
+        const rec = makeRecord("unhandled_rejection", formatArg(reason));
+        const stack = stackOf(reason);
+        if (stack !== undefined) rec.stack = stack;
+        record(rec);
+      } catch (_) {}
+    }, true]);
+  }
+  // The records not drained yet, oldest first, as many as fit in `maxBytes` characters; they leave
+  // the buffer. `dropped`: records dropped since the last drain; `captured`: all ever recorded.
+  function drain(maxBytes) {
+    const budget = typeof maxBytes === "number" && maxBytes > 1024 && maxBytes <= MAX_BYTES ? maxBytes : MAX_BYTES;
+    let out = "", size = 0, n = 0;
+    while (diagHead < diag.length) {
+      const rec = diag[diagHead];
+      const copy = create(null), keys = ownKeys(rec);
+      for (let i = 0; i < keys.length; i++) if (keys[i] !== "size") copy[keys[i]] = rec[keys[i]];
+      const text = stringify(copy);
+      if (n && size + text.length + 256 > budget) break;
+      out += (n ? "," : "") + text;
+      size += text.length + 1;
+      n++;
+      diagBytes -= rec.size;
+      diag[diagHead] = undefined;
+      diagHead++;
+    }
+    if (diagHead === diag.length) { diag.length = 0; diagHead = 0; }
+    const dropped = diagDropped;
+    diagDropped = 0;
+    return '{"s":"done","k":"value","v":{"records":[' + out + '],"dropped":' + dropped + ',"captured":' + diagCaptured +
+           ',"more":' + (diagHead < diag.length ? "true" : "false") + "}}";
+  }
+
   const api = create(null);
   api.start = start;
   api.act = act;
-  api.state = () => valueEnvelope(pageState(), { maxBytes: MAX_BYTES, maxDepth: MAX_DEPTH });
+  api.drain = drain;
+  // (with the count of diagnostics recorded so far: a replaced document's unread ones are disclosed)
+  api.state = () => valueEnvelope(assign(pageState(), { diagnostics: diagCaptured }), { maxBytes: MAX_BYTES, maxDepth: MAX_DEPTH });
   api.poll = take;
   api.cancel = cancel;
   api.stats = stats;

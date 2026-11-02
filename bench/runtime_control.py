@@ -21,6 +21,10 @@ page.scroll, page.navigate) use the same path: the helper runs each step of an a
 task, and page.navigate then waits here for the driver's evidence (the new document's commit, a
 failed load or a refusal).
 
+page.diagnostics collects, on each call, what each document's helper recorded (console errors and
+warnings, uncaught errors and rejections) and the failed requests the driver saw (request_outcome),
+into one bounded ring per runtime, numbered in the order they happened (Diagnostics).
+
 A started operation that is cancelled or passes its deadline is not just forgotten: a cancel record
 goes to the runtime (the helper's cancel for an evaluation, a no-op for a plain execute) and the
 runtime must answer it within CANCEL_GRACE_S. So must a record the runtime took, within
@@ -61,6 +65,12 @@ MAX_ARGS = 256 * 1024               # page.evaluate's arguments, encoded, in cha
 MAX_DEPTH = 64                      # nesting of a page.evaluate value
 OPEN_TIMEOUT_S = 120                # an open waits this long for document readiness
 CLOSE_GRACE_S = 15                  # a close waits this long for the runtime to stop before killing it
+DIAG_MAX = 1000                     # page.diagnostics: records kept per runtime
+DIAG_BYTES = 1024 * 1024            # and their encoded size
+DIAG_PAGE = 100                     # records returned by one call, at most
+DIAG_DRAIN_S = 2.0                  # how long a call waits for the documents' helpers to hand over their records
+DIAG_DRAIN_BYTES = 1024 * 1024      # one helper's hand-over, at most (the rest waits for the next call)
+DIAG_JOBS = 4096                    # live request jobs remembered for their URL until their last poll
 
 FINAL = ("done", "failed", "cancelled")
 
@@ -217,6 +227,63 @@ class Document:
         self.id = opaque("d-")
         self.ready = False
         self.state = None           # its URL, title and history position, as last read: {..., "sequence"}
+        self.diag_captured = 0      # diagnostics its helper had recorded, as last read (state or drain)
+        self.diag_drained = 0       # of those, handed over to the runtime's ring
+
+
+class Diagnostics:
+    """page.diagnostics' records for one runtime (DESIGN "Bounds, authentication and evidence"):
+    console errors and warnings, uncaught errors and rejections (handed over by each document's
+    helper, runtime_control.js drain) and failed requests (seen here: Broker.request_outcome,
+    navigation_outcome), in a ring of DIAG_MAX records / DIAG_BYTES with increasing `seq`. New
+    records are staged and merged by their wall-clock time when a call collects them, so the
+    frames' records and the driver's interleave as they happened; the oldest are evicted first and
+    a cursor before them is told how many it missed."""
+
+    def __init__(self):
+        self.ring = OrderedDict()   # seq -> (record, encoded size)
+        self.bytes = 0
+        self.next_seq = 1
+        self.evicted = 0
+        self.lost = 0               # records pages dropped or lost before handing them over (counted)
+        self.staged = []            # (time, arrival, record) not in the ring yet
+        self.arrival = 0
+        self.jobs = OrderedDict()   # (driver frame, op, job) -> (method, url) of a live request job
+
+    def stage(self, rec, t=None):
+        if rec["kind"] in ("records_dropped", "records_lost"):
+            self.lost += rec["count"]
+        self.arrival += 1
+        rec["time"] = round(t if t is not None else time.time() * 1000)
+        self.staged.append((rec["time"], self.arrival, rec))
+
+    def commit(self):
+        for _, _, rec in sorted(self.staged, key=lambda x: (x[0], x[1])):
+            rec = dict(seq=self.next_seq, **rec)
+            size = len(json.dumps(rec, separators=(",", ":")))
+            self.ring[self.next_seq] = (rec, size)
+            self.next_seq += 1
+            self.bytes += size
+            while len(self.ring) > DIAG_MAX or self.bytes > DIAG_BYTES:
+                _, (_, old) = self.ring.popitem(last=False)
+                self.bytes -= old
+                self.evicted += 1
+        self.staged.clear()
+
+    def read(self, cursor, limit):
+        last = self.next_seq - 1
+        if cursor > last:
+            raise ControlError("invalid_request", f"cursor {cursor} is past the newest record ({last})")
+        first = next(iter(self.ring), self.next_seq)
+        entries = []
+        for seq in range(max(cursor + 1, first), last + 1):
+            if len(entries) >= limit:
+                break
+            entries.append(self.ring[seq][0])
+        return {"entries": entries, "next_cursor": entries[-1]["seq"] if entries else max(cursor, first - 1),
+                "has_more": bool(entries) and entries[-1]["seq"] < last,
+                # (records evicted from the ring between the cursor and the first returned)
+                "missed": max(0, first - 1 - cursor), "evicted_total": self.evicted, "page_lost_total": self.lost}
 
 
 class Broker:
@@ -233,6 +300,8 @@ class Broker:
         self.ops = {}               # operation id -> Operation, not finished
         self.records = {}           # record id -> Operation, records sent and not answered
         self.probes = {}            # record id -> Document, page-state reads sent and not answered
+        self.drains = {}            # record id -> Document, diagnostics hand-overs sent and not answered
+        self.diag = Diagnostics()   # the slot's runtime's page.diagnostics records
         self.retained = OrderedDict()   # operation id -> Operation, finished
         self.retained_bytes = 0
         self.stats = {"admitted": 0, "deduplicated": 0, "rejected_full": 0, "dispatched": 0, "polls": 0, "late_results": 0,
@@ -253,6 +322,8 @@ class Broker:
                          "opened": time.time(), "close": False, "error": None, "terminating": None}
             self.documents.clear()
             self.frame_ids.clear()
+            self.diag = Diagnostics()
+            self.drains.clear()
             self.lock.notify_all()
             return self.slot["id"]
 
@@ -280,6 +351,8 @@ class Broker:
                              **({"terminated_by": terminating} if terminating else {})}
             if slot["viewer"] is not None:
                 slot["viewer"].observer = None
+            for frame, doc in list(self.documents.items()):
+                self._diag_lost(frame, doc, "the runtime ended")
             if state != "closed":
                 self.stats["runtime_exits"] += 1
             for op in list(self.ops.values()):
@@ -326,7 +399,7 @@ class Broker:
         with self.lock:
             frame = self.frame_ids.pop(fid, None)
             if frame is not None:
-                self.documents.pop(frame, None)
+                self._diag_lost(frame, self.documents.pop(frame, None), "the frame was removed")
                 self._document_gone(frame)
 
     def document_replaced(self, fid, pid=None):
@@ -336,6 +409,7 @@ class Broker:
             if frame is None or self.slot is None:
                 return
             old = self.documents.get(frame)
+            self._diag_lost(frame, old, "the document was replaced")
             navigating = [op for op in self.ops.values() if op.state == "navigating" and op.frame_id == frame]
             self._document_gone(frame)
             viewer = self.slot["viewer"]
@@ -360,6 +434,10 @@ class Broker:
         did not start it, as when beforeunload is cancelled): a page.navigate waiting for it fails,
         and the document it started from stays."""
         with self.lock:
+            if kind == "failed" and self.slot is not None:
+                doc = self.documents.get("main")
+                self.diag.stage({"kind": "request_failed", "frame_id": "main", "document_id": doc.id if doc else None,
+                                 "resource": "document", "method": "GET", "url": str(url)[:8192], "error": str(message)[:4096]})
             for op in list(self.ops.values()):
                 if op.state == "navigating" and op.frame_id == "main":
                     self._fail(op, "navigation_failed" if kind == "failed" else "navigation_refused",
@@ -371,6 +449,11 @@ class Broker:
             doc = self.probes.pop(req.get("id"), None)
             if doc is not None:
                 self._probed(doc, req)
+                return
+            doc = self.drains.pop(req.get("id"), None)
+            if doc is not None:
+                self._drained(doc, req)
+                self.lock.notify_all()
                 return
             op = self.records.pop(req.get("id"), None)
             if op is None or op.state in FINAL:
@@ -436,6 +519,9 @@ class Broker:
         elif kind == "done" and env.get("k") == "undefined":
             op.result = {"kind": "undefined"}
             self._finish(op, "done")
+            doc = self.documents.get(op.frame_id)
+            if op.tool == "evaluate" and doc is not None and doc.id == op.document_id:
+                self._probe(doc)
         elif kind == "done" and env.get("k") == "value" and "v" in env:
             op.result = {"kind": "value", "value": env["v"]}
             value = env["v"]
@@ -584,7 +670,168 @@ class Broker:
         except ValueError:
             return
         if isinstance(env, dict) and env.get("s") == "done" and isinstance(env.get("v"), dict):
+            captured = env["v"].pop("diagnostics", None)
+            if type(captured) is int:
+                doc.diag_captured = max(doc.diag_captured, captured)
             doc.state = dict(env["v"], sequence=None)
+
+    # ---- page.diagnostics ----
+
+    def _diag_lost(self, frame, doc, why):
+        """(under the lock) `doc` of `frame` is gone with its helper: records it had and did not
+        hand over are lost; how many, as far as the last read of it knew, is recorded."""
+        if doc is None:
+            return
+        for ident in [i for i, d in self.drains.items() if d is doc]:
+            del self.drains[ident]
+        unread = doc.diag_captured - doc.diag_drained
+        if unread > 0:
+            self.diag.stage({"kind": "records_lost", "frame_id": frame, "document_id": doc.id, "count": unread,
+                             "message": f"{why} before at least {unread} of its records were read"})
+
+    def _drained(self, doc, req):
+        """(under the lock) a helper's hand-over (runtime_control.js drain): its records, staged."""
+        frame = self.frame_id(doc.fid)
+        if frame is None or self.documents.get(frame) is not doc:
+            return
+        try:
+            env = json.loads(req.get("value") or "")
+            out = env["v"] if env.get("s") == "done" else None
+        except (ValueError, TypeError, AttributeError, KeyError):
+            out = None
+        if not isinstance(out, dict) or not isinstance(out.get("records"), list):
+            return
+        if type(out.get("captured")) is int:
+            doc.diag_captured = max(doc.diag_captured, out["captured"])
+        records = [r for r in out["records"] if isinstance(r, dict) and r.get("kind") in ("console", "uncaught_error", "unhandled_rejection")]
+        doc.diag_drained += len(out["records"])
+        dropped = out.get("dropped") if type(out.get("dropped")) is int else 0
+        if dropped > 0:
+            doc.diag_drained += dropped
+            t = records[0].get("t") if records and isinstance(records[0].get("t"), (int, float)) else None
+            self.diag.stage({"kind": "records_dropped", "frame_id": frame, "document_id": doc.id, "count": dropped,
+                             "message": f"the page made {dropped} records more than its buffer holds between reads; the oldest were dropped"}, t)
+        for r in records:
+            t = r.pop("t", None)
+            rec = {"kind": r["kind"], "frame_id": frame, "document_id": doc.id}
+            for key in ("level", "message", "stack", "filename", "line", "column"):
+                if key in r and isinstance(r[key], (str, int)) and not isinstance(r[key], bool):
+                    rec[key] = r[key]
+            self.diag.stage(rec, t if isinstance(t, (int, float)) else None)
+
+    def request_outcome(self, fid, op, req, reply):
+        """The driver served a request of runtime `fid` (None: the page) that the network answered:
+        a failed one (a network error, an HTTP error status, an image that did not load, a
+        WebSocket that did not open) becomes a page.diagnostics record. Live jobs are polled: their
+        method and URL are kept from their start until their last poll."""
+        ok = reply.get("ok") if isinstance(reply.get("ok"), dict) else {}
+        call = req.get("call")
+        if (op == "ws" and call != "open") or "bridgeNew" in reply:
+            # (a global sent back to make its request again is not an answer)
+            return
+        with self.lock:
+            if self.slot is None:
+                return
+            frame = self.frame_id(fid)
+            doc = self.documents.get(frame or "")
+            if frame is None or doc is None:
+                return
+            jobs = self.diag.jobs
+            if call == "cancel":
+                jobs.pop((fid, op, req.get("id")), None)
+                return
+            if call == "start" and ok.get("job") is not None and "err" not in reply:
+                jobs[(fid, op, ok["job"])] = (req.get("method") or "GET", req.get("url"))
+                while len(jobs) > DIAG_JOBS:
+                    jobs.popitem(last=False)
+                return
+            if ok.get("pending") or ok.get("job") is not None:
+                return
+            method, url = (jobs.pop((fid, op, req.get("id")), None) or (None, None)) if call == "poll" else (req.get("method") or "GET", req.get("url"))
+            url = url or ok.get("url")
+            error, status = reply.get("err"), ok.get("status")
+            if op == "fetch":
+                failed = error is not None or (type(status) is int and status >= 400)
+                resource = "fetch"
+            elif op == "image":
+                failed = error is not None or ok.get("ok") is False
+                method, resource = "GET", "image"
+            elif op == "ws":
+                events = [e.get("type") for e in ok.get("events") or [] if isinstance(e, dict)]
+                throws = ok.get("throws") if isinstance(ok.get("throws"), dict) else None
+                failed = error is not None or throws is not None or "error" in events
+                if throws is not None and error is None:
+                    error = f"{throws.get('name')}: {throws.get('message')}"
+                elif "error" in events and error is None:
+                    error = "the connection failed"
+                method, url, resource = "GET", req.get("url"), "websocket"
+            else:
+                return
+            if not failed:
+                return
+            rec = {"kind": "request_failed", "frame_id": frame, "document_id": doc.id, "resource": resource, "method": method,
+                   "url": str(url)[:8192] if url else None}
+            if type(status) is int and status:
+                rec["status"] = status
+            if error is not None:
+                rec["error"] = str(error)[:4096]
+            self.diag.stage(rec)
+
+    def diagnostics(self, runtime_id, cursor=0, limit=DIAG_PAGE):
+        """page.diagnostics: collect the records the runtime's documents and the driver have made
+        since the last call, then return those after `cursor` (a seq; 0 for the oldest kept), at
+        most `limit`. A document that does not hand over within DIAG_DRAIN_S is named in
+        `unanswered`; its records come with a later call."""
+        if type(cursor) is not int or cursor < 0:
+            raise ControlError("invalid_request", "cursor must be a non-negative integer (a seq, or 0)")
+        if type(limit) is not int or not 1 <= limit <= DIAG_PAGE:
+            raise ControlError("invalid_request", f"limit must be an integer from 1 to {DIAG_PAGE}")
+        with self.lock:
+            if self.slot is None or self.slot["id"] != runtime_id:
+                # (the last runtime's records stay readable until the next open)
+                if self.slot is not None or not self.previous or self.previous["runtime_id"] != runtime_id:
+                    self._require_runtime(runtime_id)
+                self.diag.commit()
+                return dict({"runtime_id": runtime_id}, **self.diag.read(cursor, limit))
+            unanswered = self._collect(runtime_id, DIAG_DRAIN_S)
+            self.diag.commit()
+            out = self.diag.read(cursor, limit)
+            return dict({"runtime_id": runtime_id}, **out, **({"unanswered": unanswered} if unanswered else {}))
+
+    def collect_diagnostics(self, runtime_id, wait_s):
+        """Have the runtime's documents hand over their records now (before a close stops them)."""
+        with self.lock:
+            if self.slot is not None and self.slot["id"] == runtime_id:
+                self._collect(runtime_id, wait_s)
+
+    def _collect(self, runtime_id, wait_s):
+        """(under the lock) send each ready document of the slot's runtime a hand-over record and
+        wait up to `wait_s` for them: the frames that did not answer."""
+        viewer = self.slot["viewer"]
+        sent = {}
+        if viewer is not None and not self.slot["close"] and not self.slot["terminating"]:
+            outstanding = {}
+            for ident, doc in self.drains.items():
+                outstanding[id(doc)] = ident
+            for frame, doc in self.documents.items():
+                if not doc.ready:
+                    continue
+                if id(doc) in outstanding:
+                    # (an earlier call's hand-over is still queued or running there: wait for it)
+                    sent[outstanding[id(doc)]] = frame
+                    continue
+                ident = opaque("g-")
+                record = {"type": "control", "id": ident, "task": "control:" + ident,
+                          "source": HELPER_GUARD + f"return __mrtControl.drain({DIAG_DRAIN_BYTES - 4096});",
+                          "limit": DIAG_DRAIN_BYTES}
+                if viewer.control(doc.fid, record, doc.epoch) is not None:
+                    self.drains[ident] = doc
+                    sent[ident] = frame
+        end = time.monotonic() + wait_s
+        while any(i in self.drains for i in sent) and time.monotonic() < end and self.slot and self.slot["id"] == runtime_id:
+            self.lock.wait(0.05)
+        # (a runtime that ended meanwhile: its records are read as the previous runtime's)
+        return sorted({frame for i, frame in sent.items() if i in self.drains})
 
     def _admit(self, op_id, tool, fp, target, source, poll, timeout_ms, limit, cancel_source):
         runtime_id, frame_id, document_id = target
@@ -930,8 +1177,12 @@ class Application:
         with broker.lock:
             broker._require_runtime(runtime_id)
             slot = broker.slot
-            slot["close"] = True
             viewer, frames = slot["viewer"], slot["frames"]
+        # (what the documents recorded stays readable with page.diagnostics after the close)
+        broker.collect_diagnostics(runtime_id, 1.0)
+        with broker.lock:
+            broker._require_runtime(runtime_id)
+            slot["close"] = True
         if viewer is not None:
             viewer.stop()
         end = time.monotonic() + CLOSE_GRACE_S
@@ -962,6 +1213,8 @@ class Application:
             return self.close(req)
         if op == "page.info":
             return broker.info(req.get("runtime_id"))
+        if op == "page.diagnostics":
+            return broker.diagnostics(req.get("runtime_id"), req.get("cursor", 0), req.get("limit", DIAG_PAGE))
         if op == "operation.status":
             return broker.status(req.get("operation_id"))
         if op == "operation.cancel":

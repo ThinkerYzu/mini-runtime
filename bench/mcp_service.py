@@ -134,6 +134,32 @@ TOOLS = {
                       document_tool({"action": {"enum": ["goto", "reload", "back", "forward"]},
                                      "url": {"type": "string", "pattern": "^https?://", "maxLength": 8192}}, ("action",)),
                       OUTCOME, MUTATING),
+    "page.diagnostics": ("The page's console errors and warnings, uncaught errors, unhandled promise rejections and failed "
+                         "requests (network errors, HTTP error statuses, images that did not load, WebSockets that did not "
+                         "open), of the top document and its frames, oldest first. Records since the last call are collected "
+                         f"first. Pass the previous next_cursor as cursor to read on; at most {runtime_control.DIAG_PAGE} per "
+                         f"call. The service keeps the latest {runtime_control.DIAG_MAX} records (1 MiB): `missed` counts records "
+                         "evicted after your cursor, and records_dropped/records_lost entries say where a page lost its own. "
+                         "Read-only; the records can contain page data.",
+                         obj({"runtime_id": RUNTIME,
+                              "cursor": {"type": "integer", "minimum": 0, "default": 0,
+                                         "description": "Return records after this seq: 0 for the oldest kept, else the "
+                                                        "previous call's next_cursor"},
+                              "limit": {"type": "integer", "minimum": 1, "maximum": runtime_control.DIAG_PAGE,
+                                        "default": runtime_control.DIAG_PAGE}}, ("runtime_id",)),
+                         obj({"runtime_id": {"type": "string"},
+                              "entries": {"type": "array", "items": obj({"seq": {"type": "integer"}, "time": {"type": "integer"},
+                                                                         "kind": {"enum": ["console", "uncaught_error", "unhandled_rejection",
+                                                                                           "request_failed", "records_dropped", "records_lost"]},
+                                                                         "frame_id": {"type": "string"},
+                                                                         "document_id": {"type": ["string", "null"]}},
+                                                                        ("seq", "time", "kind", "frame_id"), extra=True)},
+                              "next_cursor": {"type": "integer"}, "has_more": {"type": "boolean"},
+                              "missed": {"type": "integer"}, "evicted_total": {"type": "integer"},
+                              "page_lost_total": {"type": "integer"},
+                              "unanswered": {"type": "array", "items": {"type": "string"}}},
+                             ("runtime_id", "entries", "next_cursor", "has_more", "missed")),
+                         READ_ONLY),
     "operation.status": ("An operation's state and retained outcome (up to 32, for 5 minutes); 'unknown' once evicted. Do "
                          "not retry an unknown mutating operation automatically.",
                          obj({"operation_id": ID}, ("operation_id",)),
@@ -148,8 +174,8 @@ TOOLS = {
 
 INSTRUCTIONS = ("Controls one mini-runtime page. Open one with runtime.open (or find it with runtime.list), read frame and "
                 "document ids with page.info, then use page.evaluate for custom inspection, waiting and scripted "
-                "interaction, and page.click/type/key/scroll/navigate for basic input. Every page tool needs the current "
-                "document_id; mutating tools need a fresh operation_id. A person can watch the same page at the viewer URL.")
+                "interaction, page.click/type/key/scroll/navigate for basic input, and page.diagnostics for the page's "
+                "errors and failed requests. Every page tool needs the current document_id; mutating tools need a fresh operation_id. A person can watch the same page at the viewer URL.")
 
 
 class Lifecycle:
@@ -310,6 +336,9 @@ class Endpoint:
             return await self.blocking(broker.list)
         if name == "page.info":
             return await self.blocking(broker.info, args["runtime_id"])
+        if name == "page.diagnostics":
+            return await self.blocking(broker.diagnostics, args["runtime_id"], args.get("cursor", 0),
+                                       args.get("limit", runtime_control.DIAG_PAGE))
         if name == "operation.status":
             return await self.blocking(self.status, args["operation_id"])
         if name == "operation.cancel":

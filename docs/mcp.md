@@ -89,6 +89,7 @@ Every page tool takes `runtime_id`, `frame_id` (default `main`) and the frame's 
 | `page.info` | URL, state, viewport, viewer state; each frame's id, document id, and last-read URL, title and Back/Forward availability |
 | `page.evaluate` | Call a JavaScript function expression as `fn(args, context)` in the page and await its Promise ([details](viewer.md#runtime-control)) |
 | `page.click`, `page.type`, `page.key`, `page.scroll`, `page.navigate` | Basic input through the runtime's own event and default-action path, with or without a viewer tab ([details](viewer.md#runtime-control)) |
+| `page.diagnostics` | The page's console errors and warnings, uncaught errors, unhandled rejections and failed requests, of the page and its frames, oldest first, 100 at a time ([below](#page-diagnostics)) |
 | `operation.status` | An operation's state and kept outcome; `unknown` after eviction (32 outcomes, 5 minutes) |
 | `operation.cancel` | A queued operation never runs; a started one is asked to stop, and is not undone |
 
@@ -110,6 +111,33 @@ A successful call returns the outcome as `structuredContent`, with the same JSON
 
 `execution_state` says whether any of the operation ran: `not_started`, `started` (it may have changed the page), `unknown`, or `runtime_terminated` (the runtime was killed; its page state is gone). Codes include `invalid_request`, `operation_conflict`, `runtime_not_found`, `runtime_exists`, `frame_not_found`, `stale_document`, `document_changed`, `target_not_found`, `ambiguous_target`, `target_not_visible`, `target_obscured`, `unsupported_value`, `result_too_large`, `script_error`, `stale_node`, `deadline_exceeded`, `cancelled`, `queue_full`, `navigation_failed`, `navigation_refused`, `no_history_entry`, `runtime_exited` and `execution_unknown`. Wrong credentials, hosts and malformed protocol messages are HTTP or protocol errors, not tool results.
 
+### Page diagnostics
+
+`page.diagnostics` takes `runtime_id` and optionally `cursor` and `limit` (1 to 100, default 100). Each call first collects what the page's documents and the service recorded since the last call, then returns the records after `cursor`. Start with `cursor` 0 and pass each answer's `next_cursor` to the next call; `has_more` says another page is ready now.
+
+```json
+{"runtime_id": "r-…", "next_cursor": 3, "has_more": false, "missed": 0, "evicted_total": 0, "page_lost_total": 0,
+ "entries": [
+  {"seq": 1, "time": 1793646575860, "kind": "console", "level": "warn", "frame_id": "main", "document_id": "d-…", "message": "warned 1 {\"a\":[1,2]}"},
+  {"seq": 2, "time": 1793646575862, "kind": "uncaught_error", "frame_id": "main", "document_id": "d-…",
+   "message": "uncaught exception in a timer: Error: timer threw", "stack": "@http://…/diag.html:7:30\n…"},
+  {"seq": 3, "time": 1793646575901, "kind": "request_failed", "frame_id": "f-…", "document_id": "d-…",
+   "resource": "fetch", "method": "GET", "url": "http://…/missing.json", "status": 404}]}
+```
+
+| `kind` | Recorded when |
+|---|---|
+| `console` | The page calls `console.error` or `console.warn` (`level`); `console.log` and `console.info` are not recorded |
+| `uncaught_error` | A script, listener or timer throws and nothing catches it, or `reportError` reports an error whose event the page did not cancel (with `filename`, `line`, `column` when known) |
+| `unhandled_rejection` | A Promise is rejected with no handler (the `unhandledrejection` event) |
+| `request_failed` | A `fetch` or `XMLHttpRequest` ends in a network error or an HTTP status of 400 or more, an image does not load, a WebSocket does not open, or a top-level navigation's load fails (`resource`: `fetch`, `image`, `websocket`, `document`; `status` or `error`) |
+| `records_dropped` | A page made more records between two calls than its own buffer holds (500 records or 512 KiB); `count` of the oldest were dropped |
+| `records_lost` | A document was replaced or its frame removed before its records were read; `count` is at least how many |
+
+`time` is the wall clock in milliseconds; records of the page, its frames and the service are in time order, and `seq` follows it. A frame that cannot hand over its records within 2 seconds (a busy page) is listed in `unanswered`; its records come with a later call, after the ones already numbered. The service keeps the latest 1000 records (1 MiB) of the open runtime; `missed` counts records evicted between your cursor and the first one returned, `evicted_total` all evicted so far and `page_lost_total` the counts of `records_dropped` and `records_lost`. A closed or exited runtime's records stay readable with its `runtime_id` until the next `runtime.open`, which starts over at `seq` 1; `runtime.close` collects the documents' records first (for up to a second).
+
+Messages are bounded (4 KiB, stacks 8 KiB) and made without running page code: an error argument is "Name: message", plain data is JSON, other objects are `[object Class]`. Not recorded: reports the runtime writes itself rather than through the page's console (an exception in a `MutationObserver` or custom element callback), what a page logs after replacing `console.error` with a function that does not call the previous one, and the consoles of same-origin frames that share their parent's runtime (they have no `frame_id` of their own). The records can contain page data; they are returned to the client and never written to `mcp.log`.
+
 ### Cancellation and lost replies
 
 A call whose request goes away cancels its own operation, and only that one: a 2026-07-28 client closing the response stream, or a 2025-11-25 client's `notifications/cancelled`. A cancelled operation that had started is asked to stop in the page (its cleanup handlers run); it is not rolled back. A runtime that cannot answer within a second is killed, as described in [cancellation and runaway scripts](viewer.md#runtime-control). `runtime.open` and `runtime.close` are not cancelled by a lost request; they finish.
@@ -126,8 +154,9 @@ A lost reply is not evidence that nothing happened. Ask `operation.status` with 
 | Pending operations | 64 (4 MiB of sources), 8 awaiting Promises |
 | Deadline | 1 to 60,000 ms from admission, default 10,000 |
 | Legacy protocol sessions | 16 at once, ended after 10 idle minutes |
+| Page diagnostics | 1000 records / 1 MiB kept per runtime, 100 per call; 500 records / 512 KiB per document between calls |
 
-The endpoint listens on IPv4 loopback with the viewer. It requires the listener's own `Host`, an `Origin` (when sent) equal to the viewer's origin, no query string, and the bearer token; these are checked before the SDK reads the request. Not supported: remote hosting, OAuth, stdio transport, more than one top-level page per service, screenshots, `page.diagnostics` (designed, not built yet), isolated script worlds and scripts that run on every new document.
+The endpoint listens on IPv4 loopback with the viewer. It requires the listener's own `Host`, an `Origin` (when sent) equal to the viewer's origin, no query string, and the bearer token; these are checked before the SDK reads the request. Not supported: remote hosting, OAuth, stdio transport, more than one top-level page per service, screenshots, isolated script worlds and scripts that run on every new document.
 
 The service writes one line per call to `mcp.log` in the session directory: time, tool, operation id, outcome code, duration and sizes. Tokens, scripts, arguments, results and page content are not logged. Values an authenticated client asks for can contain page data; keep client transcripts as private as the profile.
 
