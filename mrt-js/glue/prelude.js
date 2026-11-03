@@ -2566,7 +2566,11 @@
     }
   }
   // A frame in the document whose src or srcdoc changed navigates, in a task (LoadSrc from
-  // AfterSetAttr): srcdoc first, else a src other than about:blank; nothing for about:blank (GAPS B52).
+  // AfterSetAttr): srcdoc first, else its src. An about:blank src loads a new, empty about:blank
+  // document of this window's origin and fires load, whatever the frame had (a cross-origin document
+  // in another runtime, which ends, a same-origin one, or about:blank itself; GAPS B258), as Firefox
+  // navigates to it. Nothing for a javascript: URL, nor for an about:blank that only changes the
+  // fragment of the frame's about:blank (a fragment navigation; GAPS B52).
   function frameSrcChanged(el) {
     const srcdoc = el.getAttribute("srcdoc");
     const src = el.getAttribute("src");
@@ -2576,7 +2580,20 @@
     } else if (src !== null && src.trim() !== "" && !isInitialBlank(src)) {
       const unblock = global.__mrt.blockOnload("frame " + (srcdoc !== null ? "srcdoc" : src));
       global.__mrt.queueTask(() => global.__mrt.loadFrame(el, null, src, unblock));
+    } else if (src !== null && /^\s*about:blank([?#].*)?\s*$/is.test(src) && !blankFragmentOnly(el, src.trim())) {
+      const unblock = global.__mrt.blockOnload("frame " + src);
+      global.__mrt.queueTask(() => global.__mrt.loadFrame(el, "", src.trim(), unblock));
     }
+  }
+  // whether an about:blank URL with a fragment differs from the frame's about:blank document's URL
+  // only in its fragment (a frame in another runtime has no document here)
+  function blankFragmentOnly(el, url) {
+    const hash = url.indexOf("#");
+    if (hash < 0) return false;
+    const doc = el.contentDocument;
+    if (!doc) return false;
+    const current = doc.URL, at = current.indexOf("#");
+    return (at < 0 ? current : current.slice(0, at)) === url.slice(0, hash);
   }
   // A frame's document from its HTML (srcdoc) or its URL (bridge.js fetches it): the frame's window
   // takes the new document, sets its URL and runs its scripts; once the frame's window has its load

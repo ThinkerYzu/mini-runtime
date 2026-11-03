@@ -161,6 +161,8 @@ from a local server, and the two logs it writes to `window.__log` are diffed. Th
                 (GAPS B254, DESIGN G3): its timers stop with its document, as Firefox discards it
   frame-first-close  a navigated frame whose runtime also runs other frames of its site as root windows
                 (GAPS B257): its timers stop with its document, the other frames keep running
+  frame-blank   a frame navigated to about:blank (GAPS B258): a cross-origin, a same-origin and an initial
+                about:blank one get a new about:blank document of the page's origin and a load event
 
 usage (from a Firefox source tree):
   FIREFOX_BIN=.../firefox xvfb-run -a ./mach python /path/to/bench/compare_bridge.py [CASE ...]

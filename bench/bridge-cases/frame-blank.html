@@ -1,0 +1,69 @@
+<!doctype html>
+<!-- A frame navigated to about:blank, against release Firefox: bench/compare_bridge.py frame-blank
+     (GAPS B258). Firefox's frame navigation to about:blank loads a new about:blank document of the
+     embedder's origin (it inherits the principal of the document that navigated it) and fires load at
+     the element, whatever document the frame had: a cross-origin one (the runtime runs it in a
+     runtime of its own), a same-origin one, or its initial about:blank. -->
+<html><head><meta charset="utf-8"><title>frame-blank</title></head><body><p>frame blank</p>
+<script>
+(async function () {
+  const log = window.__log = [];
+  const L = (...a) => log.push(a.join(" "));
+  const sleep = ms => new Promise(r => setTimeout(r, ms));
+  // the element's load events within a second, and what its document is then
+  const loads = (f, timeout = 1000) => new Promise(resolve => {
+    let n = 0;
+    f.addEventListener("load", () => n++);
+    sleep(timeout).then(() => resolve(n));
+  });
+  const doc = f => {
+    let d;
+    try { d = f.contentDocument; } catch (e) { return "throws " + e.name; }
+    if (!d) return "null";
+    return `${d.URL} ${d.readyState} body ${d.body ? d.body.childNodes.length : "none"} same ${f.contentWindow.location.origin === location.origin}`;
+  };
+  const insert = src => new Promise(resolve => {
+    const f = document.createElement("iframe");
+    f.addEventListener("load", () => resolve(f), { once: true });
+    f.src = src;
+    document.body.appendChild(f);
+  });
+
+  // (a) a cross-origin frame
+  const other = `http://127.0.0.1:${location.port}/frame-root-close-child.html?idle`;
+  const a = await insert(other);
+  L("cross before", doc(a));
+  a.src = "about:blank";
+  L("cross sync", doc(a));
+  L("cross loads", await loads(a));
+  L("cross after", doc(a));
+
+  // (b) a same-origin frame with a document
+  const b = await insert("frame-root-close-child.html?idle");
+  L("same before", doc(b));
+  b.contentDocument.body.appendChild(document.createElement("hr"));
+  b.src = "about:blank";
+  L("same sync", doc(b));
+  L("same loads", await loads(b));
+  L("same after", doc(b));
+
+  // (c) a frame at its initial about:blank, to about:blank again
+  const c = await insert("about:blank");
+  L("initial before", doc(c));
+  c.src = "about:blank";
+  L("initial loads", await loads(c));
+  L("initial after", doc(c));
+
+  // (e) a frame at a navigated about:blank (b's), to about:blank again
+  b.contentDocument.body.appendChild(document.createElement("hr"));
+  b.src = "about:blank";
+  L("blank again loads", await loads(b));
+  L("blank again", doc(b));
+
+  // (d) a cross-origin frame to about:blank, then back to a cross-origin document
+  a.src = other;
+  L("cross again loads", await loads(a, 2000));
+  L("cross again", doc(a));
+  L("done");
+})();
+</script></body></html>
