@@ -1752,20 +1752,21 @@ class Frames:
         with its descendants, as Firefox discards the browsing context's old document:
           - a frame runtime that runs only that frame ends, with the frames it opened (recursively);
           - a frame run as a root window of its site's runtime (the Firefox bridge, DESIGN G3) is
-            closed there (the driver's "close", bridge.js closeRootWindow, B254); that window's
-            windowClosed hook sends frameClose for the cross-origin frames it opened.
+            closed there (the driver's "close", bridge.js closeRootWindow, B254), and so is a frame
+            runtime's first window while the runtime runs other frames as root windows (its main
+            window, B257); that window's windowClosed hook sends frameClose for the cross-origin
+            frames it opened. A runtime whose last window closes ends.
         Each leaves the viewer and runtime control at once, so that their pending operations fail and
-        their frame and document ids are gone, and its <iframe> leaves the bridge tab.
-
-        A frame runtime that also runs other frames of its site as root windows only stops getting
-        messages for its first window: that window is the runtime's main global, which also carries
-        the runtime's own tasks, and cannot be closed alone (GAPS B257)."""
+        their frame and document ids are gone, and its <iframe> leaves the bridge tab (but a first
+        window's, the context of the runtime's own requests, until the runtime ends)."""
         fid = req.get("to")
         with self.serving:
             if self.frame_parent.get(fid) is not rt:
                 return {"ok": None}
-            alone = lambda r: r.id is not None and [f for f, _ in r.frames] == [r.id]
+            # `closed`: the frames whose <iframe> leaves the bridge tab and the viewer
             ended, closed, todo = [], [], [fid]
+            # a first window closed in a runtime that goes on: its <iframe> stays (the runtime's own context)
+            viewer_only = []
             while todo:
                 f = todo.pop()
                 host = self.frame_host.pop(f, None)
@@ -1773,26 +1774,35 @@ class Frames:
                 self.frame_url.pop(f, None)
                 if host is None or host.done:
                     continue
-                if host.id == f and alone(host):
+                # (the page's runtime, which may run frames of its site too, never ends here)
+                if host.id is not None and [g for g, _ in host.frames] == [f]:
                     ended.append(host)
+                    closed += [g for g in (host.id, f) if g not in closed]
                     # the frames it opened, wherever they run
                     todo += [g for g, p in self.frame_parent.items() if p is host]
-                elif host.id != f:
+                else:
                     host.frames = [(g, u) for g, u in host.frames if g != f]
                     # messages still queued for it are dropped; an open not yet taken is taken back
                     opening = any(m.get("kind") == "open" and m.get("frame") == f for m in host.queue)
                     host.queue = [m for m in host.queue if m.get("to") != f and m.get("frame") != f]
                     if not opening:
-                        host.queue.append({"kind": "close", "frame": f, "time": float(req.get("time") or rt.time)})
-                    closed.append(f)
-                    self.closed_contexts.add(f"mrt-frame-{f}")
+                        host.queue.append({"kind": "close", "frame": f, "time": float(req.get("time") or rt.time),
+                                           **({"main": True} if host.id == f else {})})
+                    if host.id != f:
+                        closed.append(f)
+                        self.closed_contexts.add(f"mrt-frame-{f}")
+                    else:
+                        viewer_only.append(f)
             for r in ended:
                 r.error = r.error or "closed: its frame element took another document"
                 r.waiting = None
                 r.done = True
                 if r.proc and r.proc.poll() is None:
                     r.proc.kill()
-        for f in [r.id for r in ended] + closed:
+        for f in viewer_only:
+            if self.viewer:
+                self.viewer.remove_frame(f)
+        for f in closed:
             if self.viewer:
                 self.viewer.remove_frame(f)
             # its <iframe> in the bridge tab, which serves its requests (none without Firefox)

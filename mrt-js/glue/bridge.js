@@ -11558,9 +11558,11 @@
   // The driver's "close": a root window's frame took another document, or its element left its
   // document (GAPS B254), so the window is discarded as a removed frame's is (__mrtWindows 15), with
   // the cross-origin frames it opened (its windowClosed hook)
+  // (B257) `main`: the frame is this runtime's first, its main window, closed the same way while the
+  // runtime goes on with its root windows (the runtime's own tasks are of no window, queueRuntimeAt)
   function closeRootWindow(m) {
     const roots = share("rootWindows", () => new Map());
-    const win = roots.get(m.frame);
+    const win = m.main ? global : roots.get(m.frame);
     if (!win) return;
     roots.delete(m.frame);
     __mrtWindows(15, win);
@@ -11628,7 +11630,8 @@
     crossFrameOf.set(el, r.id);
     // its messages are this window's (a frame opened by a same-origin frame's window is that
     // window's child); takeStep, run in the page's window, hands them here
-    share("crossFrameOwners", () => new Map()).set(r.id, deliverFrameMessage);
+    // (with this window's __mrt, which queues them as its tasks)
+    share("crossFrameOwners", () => new Map()).set(r.id, { deliver: deliverFrameMessage, mrt: global.__mrt });
     // counted for the whole runtime (a frame of a same-origin frame's window counts too): realsite
     // steps the page's tasks while there is one
     shared.crossFrames = (shared.crossFrames || 0) + 1;
@@ -11667,20 +11670,24 @@
     takeStep(reply) {
       const r = (reply && reply.ok) || {};
       for (const m of r.messages || []) {
+        // (the runtime's own tasks, which stay when this window closes, GAPS B257)
         if (m.kind === "open") {
-          global.__mrt.queueAt(() => openRootWindow(m), m.time);
+          global.__mrt.queueRuntimeAt(() => openRootWindow(m), m.time);
           continue;
         }
         if (m.kind === "close") {
-          global.__mrt.queueAt(() => closeRootWindow(m), m.time);
+          global.__mrt.queueRuntimeAt(() => closeRootWindow(m), m.time);
           continue;
         }
         const owners = shared.crossFrameOwners;
-        // from its embedder to a root window of this runtime: that window's
+        // from its embedder to a root window of this runtime: that window's; from a frame: the
+        // window's that opened it. A task of that window, dropped if it closes
         const root = m.from === "parent" && m.to !== undefined && share("rootWindows", () => new Map()).get(m.to);
-        const deliver = root ? root.__mrt.deliverFromEmbedder : (m.from !== "parent" && owners && owners.get(m.from)) || deliverFrameMessage;
-        if (m.kind === "load" || m.kind === "gone") global.__mrt.queueAt(() => deliver(m), m.time);
-        else global.__mrt.queueAt(() => global.__mrt.queueTask(() => deliver(m)), m.time);
+        const owner = !root && m.from !== "parent" && owners && owners.get(m.from);
+        const deliver = root ? root.__mrt.deliverFromEmbedder : owner ? owner.deliver : deliverFrameMessage;
+        const mrt = root ? root.__mrt : owner ? owner.mrt : global.__mrt;
+        if (m.kind === "load" || m.kind === "gone") mrt.queueAt(() => deliver(m), m.time);
+        else mrt.queueAt(() => mrt.queueTask(() => deliver(m)), m.time);
       }
       return r.finish ? 0 : 1;
     },

@@ -159,6 +159,8 @@ from a local server, and the two logs it writes to `window.__log` are diffed. Th
                 BotGuard types childNodes): members, indexed access, iteration, form.elements, labels, anchors
   frame-root-close  a navigated frame that the runtime runs as a root window of its site's runtime
                 (GAPS B254, DESIGN G3): its timers stop with its document, as Firefox discards it
+  frame-first-close  a navigated frame whose runtime also runs other frames of its site as root windows
+                (GAPS B257): its timers stop with its document, the other frames keep running
 
 usage (from a Firefox source tree):
   FIREFOX_BIN=.../firefox xvfb-run -a ./mach python /path/to/bench/compare_bridge.py [CASE ...]

@@ -2958,7 +2958,9 @@ NATIVE(Global_mrtEachWindow) {
   if (!name) return false;
   // the documents first: a hook may open or close a window
   std::vector<uint32_t> docs;
-  WindowTree(1, docs);
+  // (the main window closed, __mrtWindows 15: none of its)
+  MrtJs::FrameWindow* main = FrameWindowOf(*tJs->global);
+  if (!main || !main->closed) WindowTree(1, docs);
   for (auto& w : tJs->windows)
     if (w.frame == 0 && !w.closed) WindowTree(w.doc, docs);
   for (uint32_t doc : docs) {
@@ -6737,6 +6739,13 @@ static bool Global_mrtWindows(JSContext* cx, unsigned argc, JS::Value* vp) {
       // and frames end, and its windowClosed hook ends the cross-origin frames it opened
       JSObject* g = args.get(1).isObject() ? js::UncheckedUnwrap(&args.get(1).toObject()) : nullptr;
       MrtJs::FrameWindow* w = g ? FrameWindowOf(g) : nullptr;
+      // The runtime's main window, a frame runtime's first frame whose element took another document
+      // while the runtime still runs root windows of its site (GAPS B257): it gets an entry as a root
+      // window has (doc 1, no frame), so that op 5 and the closed checks see it closed
+      if (!w && g && g == *js->global) {
+        js->windows.push_back({1, 0, std::make_unique<JS::PersistentRootedObject>(cx, g), false});
+        w = &js->windows.back();
+      }
       if (w) CloseWindow(size_t(w - js->windows.data()));
       args.rval().setUndefined();
       return true;

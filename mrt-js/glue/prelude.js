@@ -433,6 +433,13 @@
     if (timeout && visibility.background) backgroundTimeoutAdded(id, global, now + delay);
     return id;
   }
+  // A task of the runtime's own, of no window (the refresh tick; bridge.js's opens and closes of
+  // root windows): it stays when the window that queued it closes, as a frame runtime's first window
+  // may while the runtime runs others (GAPS B257)
+  function runtimeTask(id) {
+    timers.get(id).win = null;
+    return id;
+  }
   // A hibernated page is a background tab (SPEC decision 22, GAPS B79): `background` from
   // __mrt.hide() on, for every window of the runtime (nsDocShell::ActivenessMaybeChanged's
   // SetIsBackground). A background window's TimeoutManager has a minimum scheduling delay of
@@ -571,7 +578,7 @@
       if (clock.ranFrame) at = clock.now;
       else if (!visibility.background) for (const t of timers.values()) if (t.frame && t.at < at) at = Math.max(t.at, clock.now);
       refresh.at = at;
-      addTimer(refreshTick, at - clock.now, [], false);
+      runtimeTask(addTimer(refreshTick, at - clock.now, [], false));
     }
     // a timeout that waits goes behind the others once (twice, the count is wrong: it runs)
     let next = null;
@@ -2910,6 +2917,8 @@
     nextTimerTime() { const next = nextDueTimer(); return next ? next[2] : -1; },
     setClock(ms) { clock.now = Math.max(clock.now, Number(ms) || 0); },
     queueAt(fn, at) { addTimer(fn, Math.max(0, (Number(at) || 0) - clock.now), [], false); },
+    // the same, a task of the runtime's own (runtimeTask)
+    queueRuntimeAt(fn, at) { runtimeTask(addTimer(fn, Math.max(0, (Number(at) || 0) - clock.now), [], false)); },
     runNextTimer,
     // once profileTimers was called, what the timer runNextTimer ran last was, for the interactive
     // loop's profile (realsite's MRT_TIMER_PROFILE, GAPS A22): its kind, delay and the start of its
