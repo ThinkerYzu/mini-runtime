@@ -352,7 +352,14 @@ Promise.prototype.then = function () { throw new Error('tampered then'); };
 Reflect.ownKeys = () => []; Function = function () { throw new Error('tampered Function'); };
 JSON.stringify = () => '"tampered"'; JSON.parse = () => ({tampered: true});
 Object.defineProperty(Object.prototype, 'ok', {get() { return 'tampered'; }, configurable: true});
+Object.prototype.toJSON = function () { return 'tampered'; };
+Array.prototype.toJSON = function () { return 'tampered'; };
 Object.defineProperty(Object.prototype, 'value', {get() { return 'tampered'; }, configurable: true});
+</script>""",
+    # (a page whose Object.prototype has a `get`: a descriptor literal the runtime makes after the
+    # page's scripts would inherit it, GAPS B256; querySelectorAll's NodeList is built then)
+    "inherited-get.html": """<!doctype html><title>inherited get</title><script>
+Object.defineProperty(Object.prototype, 'get', {value: function () { return 'tampered'; }, configurable: true});
 </script>""",
     # the basic actions' page: every event the actions fire, in order, in `log`
     "form.html": """<!doctype html><title>form</title>
@@ -833,6 +840,10 @@ class Evaluate(Service):
         self.assertEqual(got, {"kind": "value", "value": {"list": [1, {"x": "y"}], "ok": False}})
         hidden = "() => { const o = {shown: 1}; Reflect.defineProperty(o, 'hidden', {value: 2, enumerable: false}); return o; }"
         self.assertEqual(self.value(info, hidden, "t2"), {"kind": "value", "value": {"shown": 1}})
+        # a list the runtime builds after the page's scripts, with descriptors that would inherit `get`
+        info = self.open("inherited-get.html")
+        listed = "() => { const l = document.querySelectorAll('title'); return [String(l), l.length, l[0].localName]; }"
+        self.assertEqual(self.value(info, listed, "t3"), {"kind": "value", "value": ["[object NodeList]", 1, "title"]})
 
     def test_observer_promise_and_cleanup(self):
         info = self.open()

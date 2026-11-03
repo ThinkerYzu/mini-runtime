@@ -6,10 +6,26 @@
 // are written here too; Firefox has them in C++ or Rust.
 "use strict";
 (function (global) {
+  // Object.defineProperty with a copy of the descriptor's own fields in a null-prototype object: a
+  // descriptor literal inherits from Object.prototype, and a get, set or value the page put there
+  // would join it (making a data descriptor invalid, or replacing an accessor's half) when the
+  // descriptor is made after the page's scripts (GAPS B256). The function is the one the window had
+  // at load, so the page cannot replace it either.
+  const objectDefineProperty = Object.defineProperty;
+  const descOwn = Function.prototype.call.bind(Object.prototype.hasOwnProperty);
+  const DESCRIPTOR_FIELDS = ["value", "writable", "get", "set", "enumerable", "configurable"];
+  function defineOwn(obj, key, desc) {
+    const copy = { __proto__: null };
+    for (let i = 0; i < DESCRIPTOR_FIELDS.length; i++) {
+      const field = DESCRIPTOR_FIELDS[i];
+      if (desc !== null && typeof desc === "object" && descOwn(desc, field)) copy[field] = desc[field];
+    }
+    return objectDefineProperty(obj, key, desc !== null && typeof desc === "object" ? copy : desc);
+  }
   const define = (obj, name, value) =>
-    Object.defineProperty(obj, name, { __proto__: null, value, writable: true, configurable: true, enumerable: false });
+    defineOwn(obj, name, { __proto__: null, value, writable: true, configurable: true, enumerable: false });
   const getter = (obj, name, get, set) =>
-    Object.defineProperty(obj, name, { __proto__: null, get, set, configurable: true, enumerable: true });
+    defineOwn(obj, name, { __proto__: null, get, set, configurable: true, enumerable: true });
 
   // What all the runtime's windows share (prelude.js): the counts of the report, and the state
   // Gecko keeps on a node (DESIGN, "Same-origin frames: the build plan", S3).
@@ -66,6 +82,61 @@
   // the page's reach (GAPS B250). The reply's members are read only as its own.
   const bridgeStringify = JSON.stringify, bridgeParse = JSON.parse;
   const bridgeOwn = Function.prototype.call.bind(Object.prototype.hasOwnProperty);
+  // JSON.stringify's text for a request, except that a toJSON the page put on Object.prototype or
+  // Array.prototype (where the runtime has none) is neither read nor called, at any depth: the native
+  // stringify would call it on the request and on every object and array in it (GAPS B256). Any
+  // other toJSON (a Date's, the runtime's URL) runs as before, so the text is what it was. Requests
+  // hold no Number, String or Boolean objects, which JSON.stringify would unwrap.
+  const bridgeKeys = Object.keys, bridgeIsArray = Array.isArray, bridgeProtoOf = Object.getPrototypeOf;
+  const bridgeDescOf = Object.getOwnPropertyDescriptor, bridgeIsFinite = Number.isFinite;
+  const bridgeObjectProto = Object.prototype, bridgeArrayProto = Array.prototype;
+  const bridgeCall = Function.prototype.call.bind(Function.prototype.call);
+  const bridgeToJSON = v => {
+    for (let o = v; o !== null && o !== bridgeObjectProto && o !== bridgeArrayProto; o = bridgeProtoOf(o)) {
+      const d = bridgeDescOf(o, "toJSON");
+      if (d) return bridgeOwn(d, "value") ? d.value : d.get === undefined ? undefined : bridgeCall(d.get, v);
+    }
+    return undefined;
+  };
+  function bridgeEncode(value) {
+    // the objects being written, by depth (no array: the page may have put an indexed setter on
+    // Array.prototype)
+    const stack = { __proto__: null };
+    let depth = 0;
+    // the text of `v` (the member `key` of its holder), or undefined where JSON leaves it out
+    const walk = (key, v) => {
+      if (v !== null && (typeof v === "object" || typeof v === "bigint")) {
+        const toJSON = bridgeToJSON(v);
+        if (typeof toJSON === "function") v = bridgeCall(toJSON, v, key);
+      }
+      if (v === null || typeof v !== "object") {
+        if (typeof v === "number") return bridgeIsFinite(v) ? bridgeStringify(v) : "null";
+        return typeof v === "function" ? undefined : bridgeStringify(v);
+      }
+      for (let i = 0; i < depth; i++) if (stack[i] === v) throw new TypeError("cyclic object value");
+      stack[depth++] = v;
+      let out;
+      if (bridgeIsArray(v)) {
+        out = "[";
+        for (let i = 0, n = v.length; i < n; i++) out += (i ? "," : "") + (walk("" + i, v[i]) ?? "null");
+        out += "]";
+      } else {
+        out = "{";
+        let first = true;
+        const keys = bridgeKeys(v);
+        for (let i = 0; i < keys.length; i++) {
+          const k = keys[i], text = walk(k, v[k]);
+          if (text === undefined) continue;
+          out += (first ? "" : ",") + bridgeStringify(k) + ":" + text;
+          first = false;
+        }
+        out += "}";
+      }
+      depth--;
+      return out;
+    };
+    return walk("", value);
+  }
   function bridge(op, args) {
     calls[op] = (calls[op] || 0) + 1;
     let req = { op, t: bridgeClock(), ...(bridgeContext !== null ? { ctx: bridgeContext } : {}), ...(bridgeGen !== null ? { gen: bridgeGen } : {}),
@@ -92,7 +163,7 @@
     else if (op === "idb") req = { ...req, origin: global.origin, client: idbClient };
     else if (op === "permissions") req = { ...req, origin: global.origin, secure: global.isSecureContext, worker: isWorker };
     else if (op === "env") req = { ...req, secure: global.isSecureContext, isolated: global.crossOriginIsolated };
-    const reply = bridgeParse(__mrtBridge(bridgeStringify(req)));
+    const reply = bridgeParse(__mrtBridge(bridgeEncode(req)));
     if (reply && bridgeOwn(reply, "bridgeNew") && reply.bridgeNew !== undefined) {
       bridgeGen = reply.bridgeNew;
       calls["bridge-new"] = (calls["bridge-new"] || 0) + 1;
@@ -392,10 +463,10 @@
       const C = { [name]: function () { throw new TypeError("Illegal constructor."); } }[name];
       for (const m of members) {
         for (const [key, value] of Object.entries(Object.getOwnPropertyDescriptors(m))) {
-          Object.defineProperty(C.prototype, key, { ...value, enumerable: true });
+          defineOwn(C.prototype, key, { ...value, enumerable: true });
         }
       }
-      Object.defineProperty(C.prototype, Symbol.toStringTag, { value: name, configurable: true });
+      defineOwn(C.prototype, Symbol.toStringTag, { value: name, configurable: true });
       define(global, name, C);
       return C;
     };
@@ -427,14 +498,14 @@
       get enabledPlugin() { return state(this, "get enabledPlugin", "MimeType").plugin; },
     });
     for (const C of [PluginArray, Plugin, MimeTypeArray]) {
-      Object.defineProperty(C.prototype, Symbol.iterator, { value: Array.prototype.values, writable: true, configurable: true });
+      defineOwn(C.prototype, Symbol.iterator, { value: Array.prototype.values, writable: true, configurable: true });
     }
     // an object of the interface, its items as own properties: indexes, then names
     const make = (C, st, items) => {
       const o = Object.create(C.prototype);
       states.set(o, Object.assign(st, { iface: C.name, items }));
-      items.forEach((x, i) => Object.defineProperty(o, i, { value: x, writable: false, enumerable: true, configurable: true }));
-      for (const x of items) Object.defineProperty(o, states.get(x).name, { value: x, writable: false, enumerable: false, configurable: true });
+      items.forEach((x, i) => defineOwn(o, i, { value: x, writable: false, enumerable: true, configurable: true }));
+      for (const x of items) defineOwn(o, states.get(x).name, { value: x, writable: false, enumerable: false, configurable: true });
       return o;
     };
     const on = env.navigator.pdfViewerEnabled !== false;
@@ -450,8 +521,8 @@
     // each plugin's items are the MIME type array's (nsPluginElement::IndexedGetter)
     const pluginOf = (o, name) => {
       states.set(o, { iface: "Plugin", name, items: mimeTypeItems });
-      mimeTypeItems.forEach((x, i) => Object.defineProperty(o, i, { value: x, writable: false, enumerable: true, configurable: true }));
-      for (const x of mimeTypeItems) Object.defineProperty(o, states.get(x).name, { value: x, writable: false, enumerable: false, configurable: true });
+      mimeTypeItems.forEach((x, i) => defineOwn(o, i, { value: x, writable: false, enumerable: true, configurable: true }));
+      for (const x of mimeTypeItems) defineOwn(o, states.get(x).name, { value: x, writable: false, enumerable: false, configurable: true });
       return o;
     };
     plugins.push(pluginOf(main, names[0]));
@@ -1132,7 +1203,7 @@
   global.__mrt.defineEventHandlers(XMLHttpRequest.prototype, ["onreadystatechange"]);
   Object.assign(XMLHttpRequest, { UNSENT: 0, OPENED: 1, HEADERS_RECEIVED: 2, LOADING: 3, DONE: 4 });
   for (const C of [XMLHttpRequestEventTarget, XMLHttpRequestUpload, XMLHttpRequest]) {
-    Object.defineProperty(C.prototype, Symbol.toStringTag, { value: C.name, configurable: true });
+    defineOwn(C.prototype, Symbol.toStringTag, { value: C.name, configurable: true });
     define(global, C.name, C);
   }
 
@@ -1153,14 +1224,14 @@
     const get = (o, k) => { const m = members.get(o); if (!m) throw new TypeError("'" + k + "' getter called on an object that does not implement interface Exception."); return m[k]; };
     const proto = {};
     for (const k of ["message", "result", "name", "filename", "lineNumber", "columnNumber", "data", "stack"])
-      Object.defineProperty(proto, k, { get: Object.defineProperty(function () { return get(this, k); }, "name", { value: "get " + k }), enumerable: true, configurable: true });
-    Object.defineProperty(proto, "toString", { value: function toString() {
+      defineOwn(proto, k, { get: defineOwn(function () { return get(this, k); }, "name", { value: "get " + k }), enumerable: true, configurable: true });
+    defineOwn(proto, "toString", { value: function toString() {
       const m = members.get(this);
       if (!m) throw new TypeError("'toString' called on an object that does not implement interface Exception.");
       const location = m.filename ? `JS frame :: ${m.filename} :: ${m.caller} :: line ${m.lineNumber}` : "<unknown>";
       return `[Exception... "${m.message || m.defaultMessage}"  nsresult: "0x${(m.result >>> 0).toString(16)} (${m.name})"  location: "${location}"  data: no]`;
     }, writable: true, enumerable: true, configurable: true });
-    Object.defineProperty(proto, Symbol.toStringTag, { value: "Exception", configurable: true });
+    defineOwn(proto, Symbol.toStringTag, { value: "Exception", configurable: true });
     return (name, result, defaultMessage) => {
       const e = Object.create(proto);
       const stack = String(new Error().stack).split("\n").filter(f => f && !/@(bridge|prelude)\.js:/.test(f));
@@ -1341,17 +1412,17 @@
     return Reflect.construct(WebSocketImpl, arguments, new.target);
   };
   Object.setPrototypeOf(WebSocket, EventTarget);
-  Object.defineProperty(WebSocket, "prototype", { value: WebSocketImpl.prototype, writable: false });
+  defineOwn(WebSocket, "prototype", { value: WebSocketImpl.prototype, writable: false });
   define(WebSocketImpl.prototype, "constructor", WebSocket);
   global.__mrt.defineEventHandlers(WebSocket.prototype, ["onopen", "onerror", "onclose", "onmessage"]);
   for (const [k, v] of Object.entries({ CONNECTING, OPEN, CLOSING, CLOSED })) {
-    Object.defineProperty(WebSocket, k, { value: v, enumerable: true });
-    Object.defineProperty(WebSocket.prototype, k, { value: v, enumerable: true });
+    defineOwn(WebSocket, k, { value: v, enumerable: true });
+    defineOwn(WebSocket.prototype, k, { value: v, enumerable: true });
   }
   for (const name of ["url", "readyState", "bufferedAmount", "extensions", "protocol", "binaryType", "send", "close"]) {
-    Object.defineProperty(WebSocket.prototype, name, Object.assign(Object.getOwnPropertyDescriptor(WebSocket.prototype, name), { enumerable: true }));
+    defineOwn(WebSocket.prototype, name, Object.assign(Object.getOwnPropertyDescriptor(WebSocket.prototype, name), { enumerable: true }));
   }
-  Object.defineProperty(WebSocket.prototype, Symbol.toStringTag, { value: "WebSocket", configurable: true });
+  defineOwn(WebSocket.prototype, Symbol.toStringTag, { value: "WebSocket", configurable: true });
   define(global, "WebSocket", WebSocket);
 
   // ---- storage ----
@@ -1482,9 +1553,9 @@
     clear() { backendOf(this, "clear").clear(); }
   }
   for (const m of ["length", "key", "getItem", "setItem", "removeItem", "clear"]) {
-    Object.defineProperty(Storage.prototype, m, { enumerable: true });
+    defineOwn(Storage.prototype, m, { enumerable: true });
   }
-  Object.defineProperty(Storage.prototype, Symbol.toStringTag, { value: "Storage", configurable: true });
+  defineOwn(Storage.prototype, Symbol.toStringTag, { value: "Storage", configurable: true });
   const makeStorage = area => {
     const target = Object.create(Storage.prototype);
     const b = backends[area];
@@ -1797,8 +1868,8 @@
     const HE = HTMLElement.prototype, EP = Element.prototype;
     const method = (proto, name, f, length) => {
       const fn = { [name](...a) { return f.apply(this, a); } }[name];
-      Object.defineProperty(fn, "length", { value: length, configurable: true });
-      Object.defineProperty(proto, name, { value: fn, writable: true, enumerable: true, configurable: true });
+      defineOwn(fn, "length", { value: length, configurable: true });
+      defineOwn(proto, name, { value: fn, writable: true, enumerable: true, configurable: true });
     };
     const notSupported = msg => new DOMException(msg, "NotSupportedError");
     const isMainSummary = el => el.localName === "summary" && el.parentElement && el.parentElement.localName === "details" &&
@@ -1972,7 +2043,7 @@
   // getter still reads the attribute only, not force-async.
   if (!isWorker) {
     const d = Object.getOwnPropertyDescriptor(HTMLScriptElement.prototype, "async");
-    Object.defineProperty(HTMLScriptElement.prototype, "async", Object.assign({}, d, {
+    defineOwn(HTMLScriptElement.prototype, "async", Object.assign({}, d, {
       set(v) { global.__mrt.scriptAsyncSet(this); d.set.call(this, v); },
     }));
   }
@@ -1981,8 +2052,8 @@
   // per element ([SameObject]). A Proxy whose target has DOMStringMap.prototype as its prototype.
   if (!isWorker) if (!("dataset" in HTMLElement.prototype)) {
     const DOMStringMap = { DOMStringMap: function () { throw new TypeError("Illegal constructor."); } }.DOMStringMap;
-    Object.defineProperty(DOMStringMap.prototype, Symbol.toStringTag, { value: "DOMStringMap", configurable: true });
-    Object.defineProperty(global, "DOMStringMap", { value: DOMStringMap, writable: true, configurable: true, enumerable: false });
+    defineOwn(DOMStringMap.prototype, Symbol.toStringTag, { value: "DOMStringMap", configurable: true });
+    defineOwn(global, "DOMStringMap", { value: DOMStringMap, writable: true, configurable: true, enumerable: false });
     // DataPropToAttr: aBigFish to data-a-big-fish; null for a "-" followed by a to z
     const dataPropToAttr = prop => /-[a-z]/.test(prop) ? null : "data-" + prop.replace(/[A-Z]/g, c => "-" + c.toLowerCase());
     // AttrToDataProp: data-a-big-fish to aBigFish; null without the data- prefix
@@ -2262,7 +2333,7 @@
     get prefix() { attrState(this, "prefix"); return null; },
     get ownerElement() { return attrState(this, "ownerElement").element; },
     get specified() { attrState(this, "specified"); return true; },
-  }))) Object.defineProperty(Attr.prototype, key, { ...desc, enumerable: true });
+  }))) defineOwn(Attr.prototype, key, { ...desc, enumerable: true });
   for (const [key, desc] of Object.entries(Object.getOwnPropertyDescriptors({
     get nodeType() { attrState(this, "nodeType"); return 2; },
     get nodeName() { return attrState(this, "nodeName").name; },
@@ -2272,8 +2343,8 @@
     set textContent(v) { this.value = v === null ? "" : v; },
     get parentNode() { attrState(this, "parentNode"); return null; },
     get ownerDocument() { const st = attrState(this, "ownerDocument"); return st.element ? st.element.ownerDocument : document; },
-  }))) Object.defineProperty(Attr.prototype, key, { ...desc, enumerable: false });
-  Object.defineProperty(Attr.prototype, Symbol.toStringTag, { value: "Attr", configurable: true });
+  }))) defineOwn(Attr.prototype, key, { ...desc, enumerable: false });
+  defineOwn(Attr.prototype, Symbol.toStringTag, { value: "Attr", configurable: true });
   define(global, "Attr", Attr);
   // the stored name of an attribute: lowercased for an HTML element only, as getAttribute (an SVG
   // element's viewBox)
@@ -2386,10 +2457,10 @@
         if (!attr) throw new DOMException("NamedNodeMap.removeNamedItemNS: Attribute not found", "NotFoundError");
         return removeNamed(el, attr.name, "removeNamedItemNS");
       },
-    }))) Object.defineProperty(NamedNodeMap.prototype, key, { ...desc, enumerable: true });
+    }))) defineOwn(NamedNodeMap.prototype, key, { ...desc, enumerable: true });
     // an indexed getter makes it iterable as an array is (WebIDL's @@iterator)
-    Object.defineProperty(NamedNodeMap.prototype, Symbol.iterator, { value: Array.prototype.values, writable: true, configurable: true });
-    Object.defineProperty(NamedNodeMap.prototype, Symbol.toStringTag, { value: "NamedNodeMap", configurable: true });
+    defineOwn(NamedNodeMap.prototype, Symbol.iterator, { value: Array.prototype.values, writable: true, configurable: true });
+    defineOwn(NamedNodeMap.prototype, Symbol.toStringTag, { value: "NamedNodeMap", configurable: true });
     define(global, "NamedNodeMap", NamedNodeMap);
     const index = k => typeof k === "string" && /^(0|[1-9][0-9]*)$/.test(k) && Number(k) < 2 ** 32 - 1 ? Number(k) : -1;
     const makeAttrMap = el => {
@@ -2621,7 +2692,7 @@
   const RULE_TYPES = { STYLE_RULE: 1, CHARSET_RULE: 2, IMPORT_RULE: 3, MEDIA_RULE: 4, FONT_FACE_RULE: 5, PAGE_RULE: 6,
     NAMESPACE_RULE: 10, KEYFRAMES_RULE: 7, KEYFRAME_RULE: 8, COUNTER_STYLE_RULE: 11, SUPPORTS_RULE: 12, FONT_FEATURE_VALUES_RULE: 14 };
   for (const [k, v] of Object.entries(RULE_TYPES)) {
-    for (const o of [CSSRule, CSSRule.prototype]) Object.defineProperty(o, k, { value: v, enumerable: true });
+    for (const o of [CSSRule, CSSRule.prototype]) defineOwn(o, k, { value: v, enumerable: true });
   }
   // the child rules of a grouping rule or of @keyframes, made once
   const childRules = rule => rule._kids || (rule._kids = (rule._d.r || []).map(d => makeRule(d, rule._sheet, rule)));
@@ -3052,7 +3123,7 @@
     DOCUMENT_TYPE_NODE: 10, DOCUMENT_FRAGMENT_NODE: 11, NOTATION_NODE: 12, DOCUMENT_POSITION_DISCONNECTED: 1, DOCUMENT_POSITION_PRECEDING: 2,
     DOCUMENT_POSITION_FOLLOWING: 4, DOCUMENT_POSITION_CONTAINS: 8, DOCUMENT_POSITION_CONTAINED_BY: 16,
     DOCUMENT_POSITION_IMPLEMENTATION_SPECIFIC: 32 })) {
-    for (const o of [Node, Node.prototype]) Object.defineProperty(o, name, { value, writable: false, enumerable: true, configurable: false });
+    for (const o of [Node, Node.prototype]) defineOwn(o, name, { value, writable: false, enumerable: true, configurable: false });
   }
   // Gecko's nsINode::LookupPrefix, LookupNamespaceURI and IsDefaultNamespace. The node's namespace
   // element (GetNameSpaceElement) is an element itself, a document's root element, an attribute's
@@ -3110,9 +3181,9 @@
     return (namespace == null ? "" : String(namespace)) === (lookupNamespaceURI.call(this, null) ?? "");
   };
   if (!isWorker) {
-    Object.defineProperty(Node.prototype, "lookupPrefix", { value: { lookupPrefix(namespace) { return lookupPrefix.apply(this, arguments); } }.lookupPrefix, writable: true, enumerable: true, configurable: true });
-    Object.defineProperty(Node.prototype, "lookupNamespaceURI", { value: { lookupNamespaceURI(prefix) { return lookupNamespaceURI.apply(this, arguments); } }.lookupNamespaceURI, writable: true, enumerable: true, configurable: true });
-    Object.defineProperty(Node.prototype, "isDefaultNamespace", { value: { isDefaultNamespace(namespace) { return isDefaultNamespace.apply(this, arguments); } }.isDefaultNamespace, writable: true, enumerable: true, configurable: true });
+    defineOwn(Node.prototype, "lookupPrefix", { value: { lookupPrefix(namespace) { return lookupPrefix.apply(this, arguments); } }.lookupPrefix, writable: true, enumerable: true, configurable: true });
+    defineOwn(Node.prototype, "lookupNamespaceURI", { value: { lookupNamespaceURI(prefix) { return lookupNamespaceURI.apply(this, arguments); } }.lookupNamespaceURI, writable: true, enumerable: true, configurable: true });
+    defineOwn(Node.prototype, "isDefaultNamespace", { value: { isDefaultNamespace(namespace) { return isDefaultNamespace.apply(this, arguments); } }.isDefaultNamespace, writable: true, enumerable: true, configurable: true });
   }
   if (!isWorker) for (const m of ["setPointerCapture", "releasePointerCapture"]) {
     define(Element.prototype, m, function () {});
@@ -3317,7 +3388,7 @@
   };
   const listClass = (name, members = {}) => {
     const C = function () { throw new TypeError("Illegal constructor."); };
-    Object.defineProperty(C, "name", { value: name });
+    defineOwn(C, "name", { value: name });
     const proto = C.prototype;
     for (const [key, desc] of Object.entries(Object.getOwnPropertyDescriptors({
       item(index) {
@@ -3328,9 +3399,9 @@
       },
       get length() { return listLength(this, "length", name); },
       ...members,
-    }))) Object.defineProperty(proto, key, { ...desc, enumerable: true });
-    Object.defineProperty(proto, Symbol.iterator, { value: Array.prototype.values, writable: true, configurable: true });
-    Object.defineProperty(proto, Symbol.toStringTag, { value: name, configurable: true });
+    }))) defineOwn(proto, key, { ...desc, enumerable: true });
+    defineOwn(proto, Symbol.iterator, { value: Array.prototype.values, writable: true, configurable: true });
+    defineOwn(proto, Symbol.toStringTag, { value: name, configurable: true });
     define(global, name, C);
     return C;
   };
@@ -3340,7 +3411,7 @@
       for (let i = 0; i < listLength(this, "forEach", "NodeList"); i++) callback.call(thisArg, this[i], i, this);
     },
   });
-  for (const m of ["entries", "keys", "values"]) Object.defineProperty(NodeList.prototype, m, { value: Array.prototype[m], writable: true, enumerable: true, configurable: true });
+  for (const m of ["entries", "keys", "values"]) defineOwn(NodeList.prototype, m, { value: Array.prototype[m], writable: true, enumerable: true, configurable: true });
   const HTMLCollection = listClass("HTMLCollection", {
     // HTMLCollection::NamedItem: the first element whose id is the name, or an HTML element of the
     // named tags whose name attribute is
@@ -3355,7 +3426,7 @@
   const DOMRectList = listClass("DOMRectList");
   const makeList = (C, items) => {
     const list = Object.create(C.prototype);
-    for (let i = 0; i < items.length; i++) Object.defineProperty(list, i, { value: items[i], writable: false, enumerable: true, configurable: true });
+    for (let i = 0; i < items.length; i++) defineOwn(list, i, { value: items[i], writable: false, enumerable: true, configurable: true });
     listLengths.set(list, items.length);
     return list;
   };
@@ -3372,7 +3443,7 @@
                                   [Document.prototype, "styleSheets", StyleSheetList]]) {
     const o = ownerOf(proto, name);
     const d = o && Object.getOwnPropertyDescriptor(o, name);
-    if (d && d.get) Object.defineProperty(proto, name, { configurable: true, enumerable: true, get() { return asList(C, d.get.call(this)); } });
+    if (d && d.get) defineOwn(proto, name, { configurable: true, enumerable: true, get() { return asList(C, d.get.call(this)); } });
   }
   if (!isWorker) for (const proto of [Element.prototype, Document.prototype, DocumentFragment.prototype]) {
     for (const [name, C] of [["querySelectorAll", NodeList], ["getElementsByTagName", HTMLCollection], ["getElementsByTagNameNS", HTMLCollection],
@@ -3390,7 +3461,7 @@
   if (!isWorker) {
     getter(Document.prototype, "anchors", function () { return makeList(HTMLCollection, Array.from(Document.prototype.querySelectorAll.call(this, "a[name]"))); });
     const HTMLFormControlsCollection = function () { throw new TypeError("Illegal constructor."); };
-    Object.defineProperty(HTMLFormControlsCollection, "name", { value: "HTMLFormControlsCollection" });
+    defineOwn(HTMLFormControlsCollection, "name", { value: "HTMLFormControlsCollection" });
     HTMLFormControlsCollection.prototype = Object.create(HTMLCollection.prototype, {
       constructor: { value: HTMLFormControlsCollection, writable: true, configurable: true },
       [Symbol.toStringTag]: { value: "HTMLFormControlsCollection", configurable: true },
@@ -3399,7 +3470,7 @@
     // RadioNodeList: a NodeList whose value is its checked radio button's (HTMLFormControlsCollection::
     // NamedGetter gives one when several controls have the name)
     const RadioNodeList = function () { throw new TypeError("Illegal constructor."); };
-    Object.defineProperty(RadioNodeList, "name", { value: "RadioNodeList" });
+    defineOwn(RadioNodeList, "name", { value: "RadioNodeList" });
     RadioNodeList.prototype = Object.create(NodeList.prototype, {
       constructor: { value: RadioNodeList, writable: true, configurable: true },
       [Symbol.toStringTag]: { value: "RadioNodeList", configurable: true },
@@ -3415,7 +3486,7 @@
       for (let i = 0; i < n; i++) if (isRadio(this[i]) && this[i].value === v) { this[i].checked = true; return; }
     });
     define(global, "RadioNodeList", RadioNodeList);
-    Object.defineProperty(HTMLFormControlsCollection.prototype, "namedItem", { value: { namedItem(name) {
+    defineOwn(HTMLFormControlsCollection.prototype, "namedItem", { value: { namedItem(name) {
       const n = listLength(this, "namedItem", "HTMLFormControlsCollection");
       name = String(name);
       if (name === "") return null;
@@ -3463,8 +3534,8 @@
   if (!isWorker) {
     const allStates = new WeakMap();
     const HTMLAllCollection = function () { throw new TypeError("Illegal constructor."); };
-    Object.defineProperty(HTMLAllCollection, "name", { value: "HTMLAllCollection" });
-    Object.defineProperty(HTMLAllCollection, "length", { value: 0 });
+    defineOwn(HTMLAllCollection, "name", { value: "HTMLAllCollection" });
+    defineOwn(HTMLAllCollection, "length", { value: 0 });
     const allState = (self, member) => {
       const doc = allStates.get(self);
       if (!doc) throw new TypeError(`'${member}' called on an object that does not implement interface HTMLAllCollection.`);
@@ -3497,9 +3568,9 @@
     // its argument is optional: length 0
     define(HTMLAllCollection.prototype, "item", function item() { return allItem(allState(this, "item"), arguments[0]); });
     getter(HTMLAllCollection.prototype, "length", function () { return allElements(allState(this, "get length")).length; });
-    for (const name of ["namedItem", "item"]) Object.defineProperty(HTMLAllCollection.prototype, name, { enumerable: true });
+    for (const name of ["namedItem", "item"]) defineOwn(HTMLAllCollection.prototype, name, { enumerable: true });
     define(HTMLAllCollection.prototype, Symbol.iterator, Array.prototype.values);
-    Object.defineProperty(HTMLAllCollection.prototype, Symbol.toStringTag, { value: "HTMLAllCollection", configurable: true });
+    defineOwn(HTMLAllCollection.prototype, Symbol.toStringTag, { value: "HTMLAllCollection", configurable: true });
     define(global, "HTMLAllCollection", HTMLAllCollection);
 
     const makeAll = doc => {
@@ -3582,16 +3653,16 @@
       const method = { [name]() {
         if (!externals.has(this)) throw new TypeError(`'${name}' called on an object that does not implement interface External.`);
       } }[name];
-      Object.defineProperty(externalProto, name, { value: method, writable: true, enumerable: true, configurable: true });
+      defineOwn(externalProto, name, { value: method, writable: true, enumerable: true, configurable: true });
     }
-    Object.defineProperty(externalProto, Symbol.toStringTag, { value: "External", configurable: true });
+    defineOwn(externalProto, Symbol.toStringTag, { value: "External", configurable: true });
     let external;
     externalOf.set(global, () => {
       if (!external) externals.add(external = Object.create(externalProto));
       return external;
     });
     // [Replaceable]: an assignment makes an own data property
-    Object.defineProperty(global, "external", {
+    defineOwn(global, "external", {
       get: Object.getOwnPropertyDescriptor({ get external() {
         // undefined or null is the global, as a [Global] interface's attribute takes it
         const of = externalOf.get(this ?? global);
@@ -3599,7 +3670,7 @@
         return of();
       } }, "external").get,
       set: Object.getOwnPropertyDescriptor({ set external(value) {
-        Object.defineProperty(global, "external", { value, writable: true, enumerable: true, configurable: true });
+        defineOwn(global, "external", { value, writable: true, enumerable: true, configurable: true });
       } }, "external").set,
       enumerable: true,
       configurable: true,
@@ -3620,13 +3691,13 @@
     };
     for (const [name, key] of [["screenX", "screenX"], ["screenY", "screenY"], ["screenLeft", "screenX"], ["screenTop", "screenY"]]) {
       // [Replaceable]: an assignment makes an own data property on the window it is made on
-      Object.defineProperty(global, name, {
+      defineOwn(global, name, {
         get: Object.getOwnPropertyDescriptor({ get [name]() {
           windowOf(this, `get ${name}`);
           return env[key] ?? 0;
         } }, name).get,
         set: Object.getOwnPropertyDescriptor({ set [name](value) {
-          Object.defineProperty(windowOf(this, `set ${name}`), name, { value, writable: true, enumerable: true, configurable: true });
+          defineOwn(windowOf(this, `set ${name}`), name, { value, writable: true, enumerable: true, configurable: true });
         } }, name).set,
         enumerable: true,
         configurable: true,
@@ -3685,7 +3756,7 @@
     // nsIScriptGlobalObject::HandleScriptError: an error the browser reports at this window, with no
     // error value (ResizeObserver's loop limit); `parts` may set the event's bubbles and cancelable
     define(global.__mrt, "reportScriptError", parts => reportOn(global, undefined, parts));
-    Object.defineProperty(global, "reportError", { value: { reportError(e) {
+    defineOwn(global, "reportError", { value: { reportError(e) {
       const stack = new Error().stack;
       // undefined or null is the global, as a [Global] interface's operation takes it
       const win = this ?? global;
@@ -3999,7 +4070,7 @@
     toString() { return this._s.text; }
   }
   const selectionToken = Symbol("selection");
-  Object.defineProperty(Selection.prototype, Symbol.toStringTag, { value: "Selection", configurable: true });
+  defineOwn(Selection.prototype, Symbol.toStringTag, { value: "Selection", configurable: true });
   define(global, "Selection", Selection);
   const selection = isWorker ? null : new Selection(selectionToken);
   if (!isWorker) define(Document.prototype, "getSelection", function getSelection() { return this === global.document ? selection : null; });
@@ -4036,12 +4107,12 @@
         super(type, init);
         for (const f of fields) {
           const value = init[f] === undefined ? (f in own ? own[f] : f in EVENT_INIT_DEFAULTS ? EVENT_INIT_DEFAULTS[f] : f.endsWith("Key") || f === "repeat" ? false : f === "ports" ? [] : 0) : init[f];
-          Object.defineProperty(this, f, { value, writable: true, enumerable: true, configurable: true });
+          defineOwn(this, f, { value, writable: true, enumerable: true, configurable: true });
         }
       }
     };
-    Object.defineProperty(C, "name", { value: name });
-    Object.defineProperty(C.prototype, Symbol.toStringTag, { value: name, configurable: true });
+    defineOwn(C, "name", { value: name });
+    defineOwn(C.prototype, Symbol.toStringTag, { value: name, configurable: true });
     define(global, name, C);
   }
   // UIEvent::InitUIEvent and MouseEvent::InitMouseEvent (the legacy initializers of createEvent's
@@ -4080,10 +4151,10 @@
   {
     const ui = global.UIEvent, mouse = global.MouseEvent;
     const accessors = (C, members) => {
-      for (const [key, desc] of Object.entries(Object.getOwnPropertyDescriptors(members))) Object.defineProperty(C.prototype, key, { ...desc, enumerable: true });
+      for (const [key, desc] of Object.entries(Object.getOwnPropertyDescriptors(members))) defineOwn(C.prototype, key, { ...desc, enumerable: true });
     };
     const constants = (C, table) => {
-      for (const [name, value] of Object.entries(table)) for (const o of [C, C.prototype]) Object.defineProperty(o, name, { value, writable: false, enumerable: true, configurable: false });
+      for (const [name, value] of Object.entries(table)) for (const o of [C, C.prototype]) defineOwn(o, name, { value, writable: false, enumerable: true, configurable: false });
     };
     const viewOf = e => (e.view && e.view.scrollX !== undefined ? e.view : global);
     const page = (e, axis) => (axis === "x" ? e.clientX + viewOf(e).scrollX : e.clientY + viewOf(e).scrollY);
@@ -4396,12 +4467,12 @@
       st.closed = true;
       routePort(st.other, { c: 1 }, false);
     },
-  }))) Object.defineProperty(MessagePort.prototype, key, { ...desc, enumerable: true });
+  }))) defineOwn(MessagePort.prototype, key, { ...desc, enumerable: true });
   global.__mrt.defineEventHandlers(MessagePort.prototype, ["onmessage", "onmessageerror"]);
   {
     // MessagePort::SetOnmessage: setting onmessage starts the port
     const desc = Object.getOwnPropertyDescriptor(MessagePort.prototype, "onmessage");
-    Object.defineProperty(MessagePort.prototype, "onmessage", { ...desc, set(v) { desc.set.call(this, v); MessagePort.prototype.start.call(this); } });
+    defineOwn(MessagePort.prototype, "onmessage", { ...desc, set(v) { desc.set.call(this, v); MessagePort.prototype.start.call(this); } });
   }
   // a pair of ports of this realm, entangled
   const portPair = () => {
@@ -4414,7 +4485,7 @@
     channelPorts.set(this, portPair());
   };
   for (const [i, name] of [[0, "port1"], [1, "port2"]]) {
-    Object.defineProperty(MessageChannel.prototype, name, {
+    defineOwn(MessageChannel.prototype, name, {
       get() {
         const ports = this !== null && typeof this === "object" ? channelPorts.get(this) : undefined;
         if (!ports) throw new TypeError(`'get ${name}' called on an object that does not implement interface MessageChannel.`);
@@ -4423,8 +4494,8 @@
       configurable: true, enumerable: true,
     });
   }
-  Object.defineProperty(MessagePort.prototype, Symbol.toStringTag, { value: "MessagePort", configurable: true });
-  Object.defineProperty(MessageChannel.prototype, Symbol.toStringTag, { value: "MessageChannel", configurable: true });
+  defineOwn(MessagePort.prototype, Symbol.toStringTag, { value: "MessagePort", configurable: true });
+  defineOwn(MessageChannel.prototype, Symbol.toStringTag, { value: "MessageChannel", configurable: true });
   define(global, "MessagePort", MessagePort);
   define(global, "MessageChannel", MessageChannel);
   class BroadcastChannel { constructor(name) { this.name = name; } postMessage() {} close() {} }
@@ -4768,7 +4839,7 @@
     // HTMLOptionsCollection: the select's options, with selectedIndex, add and remove
     const optionsOwners = new WeakMap();
     const HTMLOptionsCollection = function () { throw new TypeError("Illegal constructor."); };
-    Object.defineProperty(HTMLOptionsCollection, "name", { value: "HTMLOptionsCollection" });
+    defineOwn(HTMLOptionsCollection, "name", { value: "HTMLOptionsCollection" });
     HTMLOptionsCollection.prototype = Object.create(HTMLCollection.prototype, {
       constructor: { value: HTMLOptionsCollection, writable: true, configurable: true },
       [Symbol.toStringTag]: { value: "HTMLOptionsCollection", configurable: true },
@@ -4959,7 +5030,7 @@
       this._tracks.push(track);
       global.__mrt.queueTask(() => {
         const e = new Event("addtrack");
-        Object.defineProperty(e, "track", { value: track, enumerable: true });
+        defineOwn(e, "track", { value: track, enumerable: true });
         this.dispatchEvent(e);
       });
     }
@@ -4967,7 +5038,7 @@
   }
   for (const c of [TextTrackCue, VTTCue, TextTrack, TextTrackList, TextTrackCueList]) define(global, c.name, c);
   if (typeof HTMLMediaElement !== "undefined") {
-    Object.defineProperty(HTMLMediaElement.prototype, "textTracks", {
+    defineOwn(HTMLMediaElement.prototype, "textTracks", {
       configurable: true, enumerable: true,
       get() { return this._textTracks || (this._textTracks = new TextTrackList(trackToken)); },
     });
@@ -5173,7 +5244,7 @@
       return d[m] || 0;
     });
   }
-  Object.defineProperty(TextMetrics.prototype, Symbol.toStringTag, { value: "TextMetrics", configurable: true });
+  defineOwn(TextMetrics.prototype, Symbol.toStringTag, { value: "TextMetrics", configurable: true });
   define(global, "TextMetrics", TextMetrics);
   const makeTextMetrics = values => { const o = Object.create(TextMetrics.prototype); textMetrics.set(o, values); return o; };
   // <canvas>: a 2D context drawn by the HTTP viewer (canvas2d.js, B242), and WebGL forwarded to the
@@ -5269,10 +5340,10 @@
   DOMRect.prototype = Object.create(DOMRectReadOnly.prototype);
   {
     const ro = DOMRectReadOnly.prototype, rw = DOMRect.prototype;
-    Object.defineProperty(DOMRectReadOnly, "fromRect", { value: { fromRect(other) { return makeRect(DOMRectReadOnly.prototype, false, ...rectInit(other, "DOMRectReadOnly")); } }.fromRect, writable: true, enumerable: true, configurable: true });
-    Object.defineProperty(DOMRect, "fromRect", { value: { fromRect(other) { return makeRect(DOMRect.prototype, true, ...rectInit(other, "DOMRect")); } }.fromRect, writable: true, enumerable: true, configurable: true });
+    defineOwn(DOMRectReadOnly, "fromRect", { value: { fromRect(other) { return makeRect(DOMRectReadOnly.prototype, false, ...rectInit(other, "DOMRectReadOnly")); } }.fromRect, writable: true, enumerable: true, configurable: true });
+    defineOwn(DOMRect, "fromRect", { value: { fromRect(other) { return makeRect(DOMRect.prototype, true, ...rectInit(other, "DOMRect")); } }.fromRect, writable: true, enumerable: true, configurable: true });
     // the operations, then the attributes, as Gecko's bindings define them
-    Object.defineProperty(ro, "toJSON", { value: { toJSON() {
+    defineOwn(ro, "toJSON", { value: { toJSON() {
       rectOf(this, "DOMRectReadOnly", "toJSON");
       const out = {};
       for (const k of ["x", "y", "width", "height", "top", "right", "bottom", "left"]) out[k] = this[k];
@@ -5285,19 +5356,19 @@
     };
     for (const [k, read] of Object.entries(edges)) {
       const get = Object.getOwnPropertyDescriptor({ get [k]() { return read(rectOf(this, "DOMRectReadOnly", `get ${k}`)); } }, k).get;
-      Object.defineProperty(ro, k, { get, enumerable: true, configurable: true });
+      defineOwn(ro, k, { get, enumerable: true, configurable: true });
     }
     for (const k of ["x", "y", "width", "height"]) {
       const d = Object.getOwnPropertyDescriptor({
         get [k]() { return rectOf(this, "DOMRect", `get ${k}`)[k]; },
         set [k](v) { rectOf(this, "DOMRect", `set ${k}`)[k] = Number(v); },
       }, k);
-      Object.defineProperty(rw, k, { get: d.get, set: d.set, enumerable: true, configurable: true });
+      defineOwn(rw, k, { get: d.get, set: d.set, enumerable: true, configurable: true });
     }
     for (const [C, name] of [[DOMRectReadOnly, "DOMRectReadOnly"], [DOMRect, "DOMRect"]]) {
-      Object.defineProperty(C.prototype, "constructor", { value: C, writable: true, enumerable: false, configurable: true });
-      Object.defineProperty(C.prototype, Symbol.toStringTag, { value: name, configurable: true });
-      Object.defineProperty(C, "prototype", { writable: false, enumerable: false, configurable: false });
+      defineOwn(C.prototype, "constructor", { value: C, writable: true, enumerable: false, configurable: true });
+      defineOwn(C.prototype, Symbol.toStringTag, { value: name, configurable: true });
+      defineOwn(C, "prototype", { writable: false, enumerable: false, configurable: false });
     }
   }
   define(global, "DOMRectReadOnly", DOMRectReadOnly);
@@ -5375,11 +5446,11 @@
           if (!st) throw new TypeError(`'get ${k}' called on an object that does not implement interface ${name}.`);
           return st[k];
         } }, k).get;
-        Object.defineProperty(C.prototype, k, { get, enumerable: true, configurable: true });
+        defineOwn(C.prototype, k, { get, enumerable: true, configurable: true });
       }
-      Object.defineProperty(C.prototype, "constructor", { value: C, writable: true, enumerable: false, configurable: true });
-      Object.defineProperty(C.prototype, Symbol.toStringTag, { value: name, configurable: true });
-      Object.defineProperty(C, "prototype", { writable: false, enumerable: false, configurable: false });
+      defineOwn(C.prototype, "constructor", { value: C, writable: true, enumerable: false, configurable: true });
+      defineOwn(C.prototype, Symbol.toStringTag, { value: name, configurable: true });
+      defineOwn(C, "prototype", { writable: false, enumerable: false, configurable: false });
       define(global, name, C);
       return C;
     };
@@ -5459,10 +5530,10 @@
           if (registered) removeResizeObserver(this);
         },
       };
-      for (const name of ["observe", "unobserve", "disconnect"]) Object.defineProperty(proto, name, { value: methods[name], writable: true, enumerable: true, configurable: true });
-      Object.defineProperty(proto, "constructor", { value: ResizeObserver, writable: true, enumerable: false, configurable: true });
-      Object.defineProperty(proto, Symbol.toStringTag, { value: "ResizeObserver", configurable: true });
-      Object.defineProperty(ResizeObserver, "prototype", { writable: false, enumerable: false, configurable: false });
+      for (const name of ["observe", "unobserve", "disconnect"]) defineOwn(proto, name, { value: methods[name], writable: true, enumerable: true, configurable: true });
+      defineOwn(proto, "constructor", { value: ResizeObserver, writable: true, enumerable: false, configurable: true });
+      defineOwn(proto, Symbol.toStringTag, { value: "ResizeObserver", configurable: true });
+      defineOwn(ResizeObserver, "prototype", { writable: false, enumerable: false, configurable: false });
     }
     define(global, "ResizeObserver", ResizeObserver);
 
@@ -5606,11 +5677,11 @@
           if (!st) throw new TypeError(`'get ${k}' called on an object that does not implement interface IntersectionObserverEntry.`);
           return st[k];
         } }, k).get;
-        Object.defineProperty(proto, k, { get, enumerable: true, configurable: true });
+        defineOwn(proto, k, { get, enumerable: true, configurable: true });
       }
-      Object.defineProperty(proto, "constructor", { value: IntersectionObserverEntry, writable: true, enumerable: false, configurable: true });
-      Object.defineProperty(proto, Symbol.toStringTag, { value: "IntersectionObserverEntry", configurable: true });
-      Object.defineProperty(IntersectionObserverEntry, "prototype", { writable: false, enumerable: false, configurable: false });
+      defineOwn(proto, "constructor", { value: IntersectionObserverEntry, writable: true, enumerable: false, configurable: true });
+      defineOwn(proto, Symbol.toStringTag, { value: "IntersectionObserverEntry", configurable: true });
+      defineOwn(IntersectionObserverEntry, "prototype", { writable: false, enumerable: false, configurable: false });
     }
     define(global, "IntersectionObserverEntry", IntersectionObserverEntry);
     // DOMRect::SetLayoutRect: app units to CSS px in 1/65536 px steps (the far edges rounded too)
@@ -5708,7 +5779,7 @@
           return records;
         },
       };
-      for (const name of ["observe", "unobserve", "disconnect", "takeRecords"]) Object.defineProperty(proto, name, { value: methods[name], writable: true, enumerable: true, configurable: true });
+      for (const name of ["observe", "unobserve", "disconnect", "takeRecords"]) defineOwn(proto, name, { value: methods[name], writable: true, enumerable: true, configurable: true });
       // the operations, then the attributes, as Gecko's bindings define them here
       const attributes = {
         root: st => st.root,
@@ -5719,11 +5790,11 @@
       };
       for (const [k, read] of Object.entries(attributes)) {
         const get = Object.getOwnPropertyDescriptor({ get [k]() { return read(observerOf(this, `get ${k}`)); } }, k).get;
-        Object.defineProperty(proto, k, { get, enumerable: true, configurable: true });
+        defineOwn(proto, k, { get, enumerable: true, configurable: true });
       }
-      Object.defineProperty(proto, "constructor", { value: IntersectionObserver, writable: true, enumerable: false, configurable: true });
-      Object.defineProperty(proto, Symbol.toStringTag, { value: "IntersectionObserver", configurable: true });
-      Object.defineProperty(IntersectionObserver, "prototype", { writable: false, enumerable: false, configurable: false });
+      defineOwn(proto, "constructor", { value: IntersectionObserver, writable: true, enumerable: false, configurable: true });
+      defineOwn(proto, Symbol.toStringTag, { value: "IntersectionObserver", configurable: true });
+      defineOwn(IntersectionObserver, "prototype", { writable: false, enumerable: false, configurable: false });
     }
     define(global, "IntersectionObserver", IntersectionObserver);
 
@@ -5841,8 +5912,8 @@
     get message() { return this._message || ""; }
   }
   Object.entries({ MEDIA_ERR_ABORTED: 1, MEDIA_ERR_NETWORK: 2, MEDIA_ERR_DECODE: 3, MEDIA_ERR_SRC_NOT_SUPPORTED: 4 }).forEach(([k, v]) => {
-    Object.defineProperty(MediaError, k, { value: v, enumerable: true });
-    Object.defineProperty(MediaError.prototype, k, { value: v, enumerable: true });
+    defineOwn(MediaError, k, { value: v, enumerable: true });
+    defineOwn(MediaError.prototype, k, { value: v, enumerable: true });
   });
   define(global, "MediaError", MediaError);
 
@@ -6123,7 +6194,7 @@
     let proto = HTMLMediaElement.prototype, desc;
     while (proto && !(desc = Object.getOwnPropertyDescriptor(proto, "src"))) proto = Object.getPrototypeOf(proto);
     if (desc) {
-      Object.defineProperty(HTMLMediaElement.prototype, "src", {
+      defineOwn(HTMLMediaElement.prototype, "src", {
         configurable: true, enumerable: true,
         get() { return desc.get.call(this); },
         set(v) {
@@ -6155,7 +6226,7 @@
                        seekable: null, played: null };
   const MEDIA_FORWARDED = new Set(["currentTime", "volume", "muted", "playbackRate", "defaultPlaybackRate"]);
   if (!isWorker) for (const [name, value] of Object.entries(mediaState)) {
-    Object.defineProperty(HTMLMediaElement.prototype, name, {
+    defineOwn(HTMLMediaElement.prototype, name, {
       configurable: true,
       get() {
         if (!isMedia(this)) return undefined;
@@ -6167,18 +6238,18 @@
       set(v) {
         if (isMedia(this) && mediaLink.on() && MEDIA_FORWARDED.has(name)) mediaLink.set(this, name, v);
         else if (isMedia(this)) this["_" + name] = v;
-        else Object.defineProperty(this, name, { value: v, writable: true, configurable: true, enumerable: true });
+        else defineOwn(this, name, { value: v, writable: true, configurable: true, enumerable: true });
       },
     });
   }
   // the element's MediaError (one comes only from the tab) and a video's size (0 until the tab's
   // element has its metadata)
   if (!isWorker) {
-    Object.defineProperty(HTMLMediaElement.prototype, "error", {
+    defineOwn(HTMLMediaElement.prototype, "error", {
       configurable: true, enumerable: true, get() { return isMedia(this) ? this._error || null : undefined; },
     });
     if (global.HTMLVideoElement) for (const name of ["videoWidth", "videoHeight"]) {
-      Object.defineProperty(global.HTMLVideoElement.prototype, name, {
+      defineOwn(global.HTMLVideoElement.prototype, name, {
         configurable: true, enumerable: true, get() { return this.tagName === "VIDEO" ? this["_" + name] || 0 : undefined; },
       });
     }
@@ -6297,8 +6368,8 @@
     forward() { historyOf(this, "forward").go(1); },
     pushState(state, t, u) { historyOf(this, "pushState").pushState(state, u); },
     replaceState(state, t, u) { historyOf(this, "replaceState").replaceState(state, u); },
-  }))) Object.defineProperty(History.prototype, key, { ...desc, enumerable: true });
-  Object.defineProperty(History.prototype, Symbol.toStringTag, { value: "History", configurable: true });
+  }))) defineOwn(History.prototype, key, { ...desc, enumerable: true });
+  defineOwn(History.prototype, Symbol.toStringTag, { value: "History", configurable: true });
   define(global, "History", History);
   const pageHistory = Object.create(History.prototype);
   histories.set(pageHistory, historyImpl);
@@ -6428,7 +6499,7 @@
     if (!nav) return;
     // (no "Leave page?" prompt: a canceled beforeunload stops the navigation, and the viewer says so)
     // (BeforeUnloadEvent's own DOMString returnValue shadows Event's boolean one)
-    const before = Object.defineProperty(Object.assign(new Event("beforeunload", { cancelable: true }), { isTrusted: true }), "returnValue",
+    const before = defineOwn(Object.assign(new Event("beforeunload", { cancelable: true }), { isTrusted: true }), "returnValue",
       { value: "", writable: true, enumerable: true, configurable: true });
     global.dispatchEvent(before);
     if (before.defaultPrevented || (typeof before.returnValue === "string" && before.returnValue !== "")) {
@@ -6755,8 +6826,8 @@
     // [Cached]: the same object every time; usages also [Frozen]
     get algorithm() { return keyState(this, "get algorithm").algorithm; },
     get usages() { return keyState(this, "get usages").usages; },
-  }))) Object.defineProperty(CryptoKey.prototype, key, { ...desc, enumerable: true });
-  Object.defineProperty(CryptoKey.prototype, Symbol.toStringTag, { value: "CryptoKey", configurable: true });
+  }))) defineOwn(CryptoKey.prototype, key, { ...desc, enumerable: true });
+  defineOwn(CryptoKey.prototype, Symbol.toStringTag, { value: "CryptoKey", configurable: true });
 
   // A value for the bridge (crypto_bridge.js has the other half). An object crosses as the members a
   // dictionary of SubtleCrypto.webidl may read, in order; `ids` collects the keys it refers to.
@@ -6888,7 +6959,7 @@
         });
       },
     }[name];
-    Object.defineProperty(f, "length", { value: required });
+    defineOwn(f, "length", { value: required });
     return f;
   }
   const subtleProto = {
@@ -6941,8 +7012,8 @@
     }),
   };
   for (const [key, value] of Object.entries(subtleProto))
-    Object.defineProperty(SubtleCrypto.prototype, key, { value, writable: true, enumerable: true, configurable: true });
-  Object.defineProperty(SubtleCrypto.prototype, Symbol.toStringTag, { value: "SubtleCrypto", configurable: true });
+    defineOwn(SubtleCrypto.prototype, key, { value, writable: true, enumerable: true, configurable: true });
+  defineOwn(SubtleCrypto.prototype, Symbol.toStringTag, { value: "SubtleCrypto", configurable: true });
   const subtle = Object.create(SubtleCrypto.prototype);
   SUBTLE_BRAND.add(subtle);
 
@@ -6954,9 +7025,9 @@
     get subtle() { return subtle; },
   }))) {
     if (key === "subtle" && !global.isSecureContext) continue;
-    Object.defineProperty(Crypto.prototype, key, { ...desc, enumerable: true });
+    defineOwn(Crypto.prototype, key, { ...desc, enumerable: true });
   }
-  Object.defineProperty(Crypto.prototype, Symbol.toStringTag, { value: "Crypto", configurable: true });
+  defineOwn(Crypto.prototype, Symbol.toStringTag, { value: "Crypto", configurable: true });
   define(global, "Crypto", Crypto);
   // SubtleCrypto and CryptoKey are [SecureContext]
   if (global.isSecureContext) {
@@ -7105,10 +7176,10 @@
         return anySignal(signalSequence(signals, "AbortSignal.any"), () => createSignal(AbortSignal.prototype));
       },
     };
-    for (const name of ["abort", "timeout", "any"]) Object.defineProperty(AbortSignal, name, { value: statics[name], writable: true, enumerable: true, configurable: true });
+    for (const name of ["abort", "timeout", "any"]) defineOwn(AbortSignal, name, { value: statics[name], writable: true, enumerable: true, configurable: true });
     const proto = AbortSignal.prototype;
     // the operations, then the attributes, as Gecko's bindings define them
-    Object.defineProperty(proto, "throwIfAborted", { value: { throwIfAborted() {
+    defineOwn(proto, "throwIfAborted", { value: { throwIfAborted() {
       const st = abortSignalOf(this, "throwIfAborted");
       if (st.aborted) throw reasonOf(st);
     } }.throwIfAborted, writable: true, enumerable: true, configurable: true });
@@ -7116,7 +7187,7 @@
       get aborted() { return abortSignalOf(this, "get aborted").aborted; },
       get reason() { return reasonOf(abortSignalOf(this, "get reason")); },
     };
-    for (const name of ["aborted", "reason"]) Object.defineProperty(proto, name, { get: Object.getOwnPropertyDescriptor(accessors, name).get, enumerable: true, configurable: true });
+    for (const name of ["aborted", "reason"]) defineOwn(proto, name, { get: Object.getOwnPropertyDescriptor(accessors, name).get, enumerable: true, configurable: true });
     const handlers = {};
     global.__mrt.defineEventHandlers(handlers, ["onabort"]);
     const inner = Object.getOwnPropertyDescriptor(handlers, "onabort");
@@ -7124,10 +7195,10 @@
       get onabort() { abortSignalOf(this, "get onabort"); return inner.get.call(this); },
       set onabort(value) { abortSignalOf(this, "set onabort"); inner.set.call(this, value); },
     }, "onabort");
-    Object.defineProperty(proto, "onabort", { get: onabort.get, set: onabort.set, enumerable: true, configurable: true });
-    Object.defineProperty(proto, "constructor", { value: AbortSignal, writable: true, enumerable: false, configurable: true });
-    Object.defineProperty(proto, Symbol.toStringTag, { value: "AbortSignal", configurable: true });
-    Object.defineProperty(AbortSignal, "prototype", { writable: false, enumerable: false, configurable: false });
+    defineOwn(proto, "onabort", { get: onabort.get, set: onabort.set, enumerable: true, configurable: true });
+    defineOwn(proto, "constructor", { value: AbortSignal, writable: true, enumerable: false, configurable: true });
+    defineOwn(proto, Symbol.toStringTag, { value: "AbortSignal", configurable: true });
+    defineOwn(AbortSignal, "prototype", { writable: false, enumerable: false, configurable: false });
   }
 
   // AbortController: its signal made with it ([SameObject]); a subclass's prototype from new.target
@@ -7146,11 +7217,11 @@
       return s;
     };
     const proto = AbortController.prototype;
-    Object.defineProperty(proto, "abort", { value: { abort() { signalAbort(controllerOf(this, "abort"), arguments[0]); } }.abort, writable: true, enumerable: true, configurable: true });
-    Object.defineProperty(proto, "signal", { get: Object.getOwnPropertyDescriptor({ get signal() { return controllerOf(this, "get signal"); } }, "signal").get, enumerable: true, configurable: true });
-    Object.defineProperty(proto, "constructor", { value: AbortController, writable: true, enumerable: false, configurable: true });
-    Object.defineProperty(proto, Symbol.toStringTag, { value: "AbortController", configurable: true });
-    Object.defineProperty(AbortController, "prototype", { writable: false, enumerable: false, configurable: false });
+    defineOwn(proto, "abort", { value: { abort() { signalAbort(controllerOf(this, "abort"), arguments[0]); } }.abort, writable: true, enumerable: true, configurable: true });
+    defineOwn(proto, "signal", { get: Object.getOwnPropertyDescriptor({ get signal() { return controllerOf(this, "get signal"); } }, "signal").get, enumerable: true, configurable: true });
+    defineOwn(proto, "constructor", { value: AbortController, writable: true, enumerable: false, configurable: true });
+    defineOwn(proto, Symbol.toStringTag, { value: "AbortController", configurable: true });
+    defineOwn(AbortController, "prototype", { writable: false, enumerable: false, configurable: false });
   }
   define(global, "AbortSignal", AbortSignal);
   define(global, "AbortController", AbortController);
@@ -7180,7 +7251,7 @@
     // HasScheduledNormalOrHighPriorityWebTasks, for prelude.js's timeouts
     const webTasks = global.__mrt.webTasks;
     if (!Object.getOwnPropertyDescriptor(webTasks, "scheduled").get) {
-      Object.defineProperty(webTasks, "scheduled", { get() {
+      defineOwn(webTasks, "scheduled", { get() {
         for (const t of loop.tasks) if (t.scheduled && priorityOf(t) !== "background") return 1;
         return 0;
       } });
@@ -7213,7 +7284,7 @@
     const TaskSignal = function TaskSignal() { throw new TypeError("Illegal constructor."); };
     Object.setPrototypeOf(TaskSignal, AbortSignal);
     Object.setPrototypeOf(TaskSignal.prototype, AbortSignal.prototype);
-    Object.defineProperty(TaskSignal, "prototype", { writable: false, enumerable: false, configurable: false });
+    defineOwn(TaskSignal, "prototype", { writable: false, enumerable: false, configurable: false });
     const makeTaskSignal = (priority, dependent = false) => {
       const s = createSignal(TaskSignal.prototype);
       signalData.set(s, { priority, priorityChanging: false, dependent, source: null, dependents: [] });
@@ -7226,7 +7297,7 @@
     };
     // TaskSignal::Any: a dependent signal, aborted with the first of its sources; its priority fixed,
     // or following a source TaskSignal's (that one's own source when it is dependent itself)
-    Object.defineProperty(TaskSignal, "any", { value: { any(signals) {
+    defineOwn(TaskSignal, "any", { value: { any(signals) {
       if (arguments.length < 1) throw new TypeError("TaskSignal.any: At least 1 argument required, but only 0 passed");
       const list = signalSequence(signals, "TaskSignal.any");
       const init = arguments[1];
@@ -7250,7 +7321,7 @@
       }
       return result;
     } }.any, writable: true, enumerable: true, configurable: true });
-    Object.defineProperty(TaskSignal.prototype, "priority", {
+    defineOwn(TaskSignal.prototype, "priority", {
       get: Object.getOwnPropertyDescriptor({ get priority() { return taskSignalOf(this, "get priority").priority; } }, "priority").get,
       enumerable: true, configurable: true,
     });
@@ -7263,9 +7334,9 @@
         set onprioritychange(value) { taskSignalOf(this, "set onprioritychange"); inner.set.call(this, value); },
       };
       const d = Object.getOwnPropertyDescriptor(accessors, "onprioritychange");
-      Object.defineProperty(TaskSignal.prototype, "onprioritychange", { get: d.get, set: d.set, enumerable: true, configurable: true });
+      defineOwn(TaskSignal.prototype, "onprioritychange", { get: d.get, set: d.set, enumerable: true, configurable: true });
     }
-    Object.defineProperty(TaskSignal.prototype, Symbol.toStringTag, { value: "TaskSignal", configurable: true });
+    defineOwn(TaskSignal.prototype, Symbol.toStringTag, { value: "TaskSignal", configurable: true });
 
     // ---- TaskPriorityChangeEvent : Event ----
     const changeEvents = share("taskPriorityChangeEvents", () => new WeakMap());
@@ -7283,15 +7354,15 @@
     };
     Object.setPrototypeOf(TaskPriorityChangeEvent, Event);
     Object.setPrototypeOf(TaskPriorityChangeEvent.prototype, Event.prototype);
-    Object.defineProperty(TaskPriorityChangeEvent, "prototype", { writable: false, enumerable: false, configurable: false });
-    Object.defineProperty(TaskPriorityChangeEvent.prototype, "previousPriority", {
+    defineOwn(TaskPriorityChangeEvent, "prototype", { writable: false, enumerable: false, configurable: false });
+    defineOwn(TaskPriorityChangeEvent.prototype, "previousPriority", {
       get: Object.getOwnPropertyDescriptor({ get previousPriority() {
         if (this === null || typeof this !== "object" || !changeEvents.has(this)) throw new TypeError("'get previousPriority' called on an object that does not implement interface TaskPriorityChangeEvent.");
         return changeEvents.get(this);
       } }, "previousPriority").get,
       enumerable: true, configurable: true,
     });
-    Object.defineProperty(TaskPriorityChangeEvent.prototype, Symbol.toStringTag, { value: "TaskPriorityChangeEvent", configurable: true });
+    defineOwn(TaskPriorityChangeEvent.prototype, Symbol.toStringTag, { value: "TaskPriorityChangeEvent", configurable: true });
 
     // ---- TaskController : AbortController ----
     // WebTaskController::SignalPriorityChange: NotAllowedError while the signal's priority is changing;
@@ -7328,17 +7399,17 @@
     };
     Object.setPrototypeOf(TaskController, AbortController);
     Object.setPrototypeOf(TaskController.prototype, AbortController.prototype);
-    Object.defineProperty(TaskController, "prototype", { writable: false, enumerable: false, configurable: false });
-    Object.defineProperty(TaskController.prototype, "setPriority", { value: { setPriority(priority) {
+    defineOwn(TaskController, "prototype", { writable: false, enumerable: false, configurable: false });
+    defineOwn(TaskController.prototype, "setPriority", { value: { setPriority(priority) {
       if (this === null || typeof this !== "object" || !controllers.has(this)) throw new TypeError("'setPriority' called on an object that does not implement interface TaskController.");
       if (arguments.length < 1) throw new TypeError("TaskController.setPriority: At least 1 argument required, but only 0 passed");
       signalPriorityChange(controllerSignals.get(this), taskPriority(priority, "argument 1", "TaskController.setPriority"));
     } }.setPriority, writable: true, enumerable: true, configurable: true });
-    Object.defineProperty(TaskController.prototype, Symbol.toStringTag, { value: "TaskController", configurable: true });
+    defineOwn(TaskController.prototype, Symbol.toStringTag, { value: "TaskController", configurable: true });
 
     // ---- Scheduler ----
     const Scheduler = function Scheduler() { throw new TypeError("Illegal constructor."); };
-    Object.defineProperty(Scheduler, "prototype", { writable: false, enumerable: false, configurable: false });
+    defineOwn(Scheduler, "prototype", { writable: false, enumerable: false, configurable: false });
     // the scheduler's state: the scheduling state of the task running (yield's inheritance)
     const schedulerOf = (self, member) => {
       const d = self !== null && typeof self === "object" ? schedulerData.get(self) : undefined;
@@ -7393,7 +7464,7 @@
       if (i < 0 || i > Number.MAX_SAFE_INTEGER) throw new TypeError(`Scheduler.postTask: ${what} is out of range for unsigned long long.`);
       return i;
     };
-    Object.defineProperty(Scheduler.prototype, "postTask", { value: { postTask(callback) {
+    defineOwn(Scheduler.prototype, "postTask", { value: { postTask(callback) {
       // a Promise-returning operation: every failure, the brand check's too, is a rejection
       let sched, delay = 0, priority, signal;
       try {
@@ -7429,7 +7500,7 @@
         else dispatch(t);
       });
     } }.postTask, writable: true, enumerable: true, configurable: true });
-    Object.defineProperty(Scheduler.prototype, "yield", { value: { yield() {
+    defineOwn(Scheduler.prototype, "yield", { value: { yield() {
       let sched;
       try { sched = schedulerOf(this, "yield"); } catch (e) { return Promise.reject(e); }
       return new Promise((resolve, reject) => {
@@ -7441,7 +7512,7 @@
         dispatch(createTask(sched, abortSource, source, true, null, null, resolve, reject));
       });
     } }.yield, writable: true, enumerable: true, configurable: true });
-    Object.defineProperty(Scheduler.prototype, Symbol.toStringTag, { value: "Scheduler", configurable: true });
+    defineOwn(Scheduler.prototype, Symbol.toStringTag, { value: "Scheduler", configurable: true });
 
     define(global, "Scheduler", Scheduler);
     define(global, "TaskController", TaskController);
@@ -7461,10 +7532,10 @@
       if (!schedulerGlobals.has(g)) throw new TypeError(`'${what}' called on an object that does not implement interface ${scope}.`);
       return g;
     };
-    Object.defineProperty(isWorker ? global.WorkerGlobalScope.prototype : global, "scheduler", {
+    defineOwn(isWorker ? global.WorkerGlobalScope.prototype : global, "scheduler", {
       get: Object.getOwnPropertyDescriptor({ get scheduler() { return schedulerGlobals.get(globalOf(this, "get scheduler")); } }, "scheduler").get,
       set: Object.getOwnPropertyDescriptor({ set scheduler(value) {
-        Object.defineProperty(globalOf(this, "set scheduler"), "scheduler", { value, writable: true, enumerable: true, configurable: true });
+        defineOwn(globalOf(this, "set scheduler"), "scheduler", { value, writable: true, enumerable: true, configurable: true });
       } }, "scheduler").set,
       enumerable: true,
       configurable: true,
@@ -7615,7 +7686,7 @@
   const illegalLockClass = name => ({ [name]: function () { throw new TypeError("Illegal constructor."); } })[name];
   const Lock = illegalLockClass("Lock");
   for (const member of ["name", "mode"]) {
-    Object.defineProperty(Lock.prototype, member, {
+    defineOwn(Lock.prototype, member, {
       get() {
         const d = this !== null && typeof this === "object" ? lockData.get(this) : undefined;
         if (!d) throw new TypeError(`'get ${member}' called on an object that does not implement interface Lock.`);
@@ -7624,7 +7695,7 @@
       configurable: true, enumerable: true,
     });
   }
-  Object.defineProperty(Lock.prototype, Symbol.toStringTag, { value: "Lock", configurable: true });
+  defineOwn(Lock.prototype, Symbol.toStringTag, { value: "Lock", configurable: true });
   const LockManager = illegalLockClass("LockManager");
   // a principal Gecko makes no lock manager actor for (an opaque origin): its methods throw
   const lockManagerWorks = () => global.origin !== "null";
@@ -7704,8 +7775,8 @@
         locksToHub({ op: "query", id, origin: global.origin });
       });
     },
-  }))) Object.defineProperty(LockManager.prototype, key, { ...desc, enumerable: true });
-  Object.defineProperty(LockManager.prototype, Symbol.toStringTag, { value: "LockManager", configurable: true });
+  }))) defineOwn(LockManager.prototype, key, { ...desc, enumerable: true });
+  defineOwn(LockManager.prototype, Symbol.toStringTag, { value: "LockManager", configurable: true });
   // [SecureContext]: neither interface nor navigator.locks elsewhere
   const lockManager = Object.create(LockManager.prototype);
   if (global.isSecureContext) {
@@ -7741,7 +7812,7 @@
   Object.setPrototypeOf(PermissionStatus, EventTarget);
   Object.setPrototypeOf(PermissionStatus.prototype, EventTarget.prototype);
   for (const member of ["name", "state"]) {
-    Object.defineProperty(PermissionStatus.prototype, member, {
+    defineOwn(PermissionStatus.prototype, member, {
       get() {
         const d = this !== null && typeof this === "object" ? permissionStatusData.get(this) : undefined;
         if (!d) throw new TypeError(`'get ${member}' called on an object that does not implement interface PermissionStatus.`);
@@ -7751,7 +7822,7 @@
     });
   }
   global.__mrt.defineEventHandlers(PermissionStatus.prototype, ["onchange"]);
-  Object.defineProperty(PermissionStatus.prototype, Symbol.toStringTag, { value: "PermissionStatus", configurable: true });
+  defineOwn(PermissionStatus.prototype, Symbol.toStringTag, { value: "PermissionStatus", configurable: true });
 
   const Permissions = illegalPermClass("Permissions");
   const isPermissions = new WeakSet();
@@ -7787,10 +7858,10 @@
       });
     });
   };
-  Object.defineProperty(Permissions.prototype, "query", {
+  defineOwn(Permissions.prototype, "query", {
     value: { query(permission) { return permissionsQuery(this, arguments); } }.query, writable: true, configurable: true, enumerable: true,
   });
-  Object.defineProperty(Permissions.prototype, Symbol.toStringTag, { value: "Permissions", configurable: true });
+  defineOwn(Permissions.prototype, Symbol.toStringTag, { value: "Permissions", configurable: true });
   const permissions = Object.create(Permissions.prototype);
   isPermissions.add(permissions);
   define(global, "Permissions", Permissions);
@@ -7814,14 +7885,14 @@
     const GEO_CODES = { PERMISSION_DENIED: 1, POSITION_UNAVAILABLE: 2, TIMEOUT: 3 };
     const GEO_MESSAGES = { 1: "User denied geolocation prompt", 2: "Unknown error acquiring position", 3: "Position acquisition timed out" };
     for (const [k, v] of Object.entries(GEO_CODES)) {
-      Object.defineProperty(GeolocationPositionError, k, { value: v, enumerable: true });
-      Object.defineProperty(GeolocationPositionError.prototype, k, { value: v, enumerable: true });
+      defineOwn(GeolocationPositionError, k, { value: v, enumerable: true });
+      defineOwn(GeolocationPositionError.prototype, k, { value: v, enumerable: true });
     }
     // each object's data, read by its interface's getters (brand-checked)
     const geoData = new WeakMap();
     const geoGetters = (C, members, read) => {
       for (const member of members) {
-        Object.defineProperty(C.prototype, member, {
+        defineOwn(C.prototype, member, {
           get() {
             const d = geoData.get(this);
             if (!d || d.iface !== C) throw new TypeError(`'get ${member}' called on an object that does not implement interface ${C.name}.`);
@@ -7835,7 +7906,7 @@
     geoGetters(GeolocationPosition, ["coords", "timestamp"], (d, m) => d[m]);
     geoGetters(GeolocationCoordinates, ["latitude", "longitude", "altitude", "accuracy", "altitudeAccuracy", "heading", "speed"], (d, m) => d.values[m] ?? null);
     for (const C of [Geolocation, GeolocationPositionError, GeolocationPosition, GeolocationCoordinates]) {
-      Object.defineProperty(C.prototype, Symbol.toStringTag, { value: C.name, configurable: true });
+      defineOwn(C.prototype, Symbol.toStringTag, { value: C.name, configurable: true });
       define(global, C.name, C);
     }
     const make = (C, data) => {
@@ -7886,7 +7957,7 @@
       },
     };
     for (const [name, fn] of Object.entries(geoMembers)) {
-      Object.defineProperty(Geolocation.prototype, name, { value: fn, writable: true, configurable: true, enumerable: true });
+      defineOwn(Geolocation.prototype, name, { value: fn, writable: true, configurable: true, enumerable: true });
     }
     getter(navigator, "geolocation", () => geolocation);
   }
@@ -7920,9 +7991,9 @@
     estimate() { return storageCall(this, "estimate"); },
   };
   for (const key of isWorker ? ["persisted", "estimate"] : ["persisted", "persist", "estimate"]) {
-    Object.defineProperty(StorageManager.prototype, key, { value: storageMembers[key], writable: true, configurable: true, enumerable: true });
+    defineOwn(StorageManager.prototype, key, { value: storageMembers[key], writable: true, configurable: true, enumerable: true });
   }
-  Object.defineProperty(StorageManager.prototype, Symbol.toStringTag, { value: "StorageManager", configurable: true });
+  defineOwn(StorageManager.prototype, Symbol.toStringTag, { value: "StorageManager", configurable: true });
   const storageManager = Object.create(StorageManager.prototype);
   isStorageManager.add(storageManager);
   if (global.isSecureContext) {
@@ -8044,7 +8115,7 @@
     };
     Object.setPrototypeOf(Notification, EventTarget);
     Object.setPrototypeOf(Notification.prototype, EventTarget.prototype);
-    Object.defineProperty(Notification, "prototype", { writable: false, enumerable: false, configurable: false });
+    defineOwn(Notification, "prototype", { writable: false, enumerable: false, configurable: false });
     const notificationOf = (self, member) => {
       const d = self !== null && typeof self === "object" ? notificationData.get(self) : undefined;
       if (!d) throw new TypeError(`'${member}' called on an object that does not implement interface Notification.`);
@@ -8052,7 +8123,7 @@
     };
     // the statics: requestPermission only on the main thread (RequestPermissionEnabledForScope)
     if (!isWorker) {
-      Object.defineProperty(Notification, "requestPermission", {
+      defineOwn(Notification, "requestPermission", {
         value: { requestPermission() {
           // the optional callback's conversion, its error a rejection (the method returns a Promise)
           const callback = arguments[0];
@@ -8075,16 +8146,16 @@
         writable: true, enumerable: true, configurable: true,
       });
     }
-    Object.defineProperty(Notification, "permission", {
+    defineOwn(Notification, "permission", {
       get: Object.getOwnPropertyDescriptor({ get permission() { return notificationPermission(); } }, "permission").get,
       enumerable: true, configurable: true,
     });
-    Object.defineProperty(Notification, "maxActions", {
+    defineOwn(Notification, "maxActions", {
       get: Object.getOwnPropertyDescriptor({ get maxActions() { return actionsMax; } }, "maxActions").get,
       enumerable: true, configurable: true,
     });
     // the prototype: close(), then the attributes in WebIDL order
-    Object.defineProperty(Notification.prototype, "close", {
+    defineOwn(Notification.prototype, "close", {
       value: { close() { notificationOf(this, "close"); } }.close, writable: true, enumerable: true, configurable: true,
     });
     // the event handlers: prelude.js's, behind Gecko's names and brand checks
@@ -8097,7 +8168,7 @@
         set [name](value) { notificationOf(this, `set ${name}`); inner.set.call(this, value); },
       };
       const d = Object.getOwnPropertyDescriptor(accessors, name);
-      Object.defineProperty(Notification.prototype, name, { get: d.get, set: d.set, enumerable: true, configurable: true });
+      defineOwn(Notification.prototype, name, { get: d.get, set: d.set, enumerable: true, configurable: true });
     }
     for (const member of ["title", "dir", "lang", "body", "tag", "icon", "requireInteraction", "silent", "data", "actions"]) {
       const get = {
@@ -8109,9 +8180,9 @@
           return d.actionsArray;
         },
       };
-      Object.defineProperty(Notification.prototype, member, { get: Object.getOwnPropertyDescriptor(get, member).get, enumerable: true, configurable: true });
+      defineOwn(Notification.prototype, member, { get: Object.getOwnPropertyDescriptor(get, member).get, enumerable: true, configurable: true });
     }
-    Object.defineProperty(Notification.prototype, Symbol.toStringTag, { value: "Notification", configurable: true });
+    defineOwn(Notification.prototype, Symbol.toStringTag, { value: "Notification", configurable: true });
     define(global, "Notification", Notification);
   }
   // ---- Blob and File (dom/file), their bytes kept in the runtime (GAPS B69) ----
@@ -8337,14 +8408,14 @@
       if (name === "File" && arguments.length < 2) throw new TypeError(`File constructor: At least 2 arguments required, but only ${arguments.length} passed`);
       return Reflect.construct(Impl, arguments, new.target);
     } }[name];
-    Object.defineProperty(F, "length", { value: length });
+    defineOwn(F, "length", { value: length });
     if (parent) Object.setPrototypeOf(F, parent);
-    Object.defineProperty(F, "prototype", { value: Impl.prototype, writable: false });
-    Object.defineProperty(Impl.prototype, "constructor", { value: F, writable: true, configurable: true });
-    Object.defineProperty(Impl.prototype, Symbol.toStringTag, { value: name, configurable: true });
+    defineOwn(F, "prototype", { value: Impl.prototype, writable: false });
+    defineOwn(Impl.prototype, "constructor", { value: F, writable: true, configurable: true });
+    defineOwn(Impl.prototype, Symbol.toStringTag, { value: name, configurable: true });
     // WebIDL members are enumerable
     for (const k of Object.getOwnPropertyNames(Impl.prototype)) {
-      if (k !== "constructor") Object.defineProperty(Impl.prototype, k, { enumerable: true });
+      if (k !== "constructor") defineOwn(Impl.prototype, k, { enumerable: true });
     }
     return F;
   };
@@ -8462,14 +8533,14 @@
     });
   };
   for (const [name, format] of [["readAsArrayBuffer", "arraybuffer"], ["readAsBinaryString", "binary"], ["readAsText", "text"], ["readAsDataURL", "dataurl"]]) {
-    Object.defineProperty(FileReader.prototype, name, { value: { [name]: readAs(format, name) }[name], writable: true, enumerable: true, configurable: true });
+    defineOwn(FileReader.prototype, name, { value: { [name]: readAs(format, name) }[name], writable: true, enumerable: true, configurable: true });
   }
   for (const [k, v] of [["EMPTY", EMPTY], ["LOADING", LOADING], ["DONE", DONE]]) {
-    Object.defineProperty(FileReader, k, { value: v, enumerable: true });
-    Object.defineProperty(FileReader.prototype, k, { value: v, enumerable: true });
+    defineOwn(FileReader, k, { value: v, enumerable: true });
+    defineOwn(FileReader.prototype, k, { value: v, enumerable: true });
   }
   global.__mrt.defineEventHandlers(FileReader.prototype, ["onloadstart", "onprogress", "onload", "onabort", "onerror", "onloadend"]);
-  Object.defineProperty(FileReader.prototype, Symbol.toStringTag, { value: "FileReader", configurable: true });
+  defineOwn(FileReader.prototype, Symbol.toStringTag, { value: "FileReader", configurable: true });
   define(global, "FileReader", FileReader);
   // FileReaderSync (workers only): the same results, at once
   if (isWorker) {
@@ -8479,9 +8550,9 @@
         const impl = fileReaderArgs(`FileReaderSync.${name}`, arguments);
         return blobResult(format, readBlobImpl(impl), impl, format === "text" && label !== undefined ? String(label) : null);
       } }[name];
-      Object.defineProperty(FileReaderSync.prototype, name, { value: method, writable: true, enumerable: true, configurable: true });
+      defineOwn(FileReaderSync.prototype, name, { value: method, writable: true, enumerable: true, configurable: true });
     }
-    Object.defineProperty(FileReaderSync.prototype, Symbol.toStringTag, { value: "FileReaderSync", configurable: true });
+    defineOwn(FileReaderSync.prototype, Symbol.toStringTag, { value: "FileReaderSync", configurable: true });
     define(global, "FileReaderSync", FileReaderSync);
   }
   // The legacy factory functions (WebIDL LegacyFactoryFunction): `new` is required, and `prototype`
@@ -8491,8 +8562,8 @@
       if (!new.target) throw new TypeError(`${name} constructor: 'new' is required`);
       return make(...args);
     };
-    Object.defineProperty(F, "name", { value: name });
-    Object.defineProperty(F, "prototype", { value: global[iface].prototype });
+    defineOwn(F, "name", { value: name });
+    defineOwn(F, "prototype", { value: global[iface].prototype });
     define(global, name, F);
   };
   if (!isWorker) legacyFactory("Image", "HTMLImageElement", (w, h) => {
@@ -9484,7 +9555,7 @@
   }
   for (const C of [IDBFactory, IDBDatabase, IDBTransaction, IDBObjectStore, IDBIndex, IDBCursor, IDBCursorWithValue, IDBKeyRange,
                    IDBRequest, IDBOpenDBRequest, IDBVersionChangeEvent, DOMStringList]) {
-    Object.defineProperty(C.prototype, Symbol.toStringTag, { value: C.name, configurable: true });
+    defineOwn(C.prototype, Symbol.toStringTag, { value: C.name, configurable: true });
     if (!Object.prototype.hasOwnProperty.call(global, C.name)) define(global, C.name, C);
   }
   define(global, "indexedDB", new IDBFactory(INTERNAL));
@@ -9518,7 +9589,7 @@
         const d = Object.getOwnPropertyDescriptor(proto, name);
         if (!d || !d.set) return;
         const set = d.set;
-        Object.defineProperty(proto, name, { ...d, set: { [name](v) { const s = checked(v, type, sink, `${iface}.${name} setter`); within(() => set.call(this, s)); } }[name] });
+        defineOwn(proto, name, { ...d, set: { [name](v) { const s = checked(v, type, sink, `${iface}.${name} setter`); within(() => set.call(this, s)); } }[name] });
       };
       // a method whose argument at `index` is checked (all of them for document.write)
       const methodSink = (proto, name, index, type, sink) => {
@@ -9535,7 +9606,7 @@
           else if (args.length > index) args[index] = checked(args[index], type, sink, context);
           return within(() => f.apply(this, args));
         } }[name];
-        Object.defineProperty(wrapped, "length", { value: f.length });
+        defineOwn(wrapped, "length", { value: f.length });
         define(proto, name, wrapped);
       };
       setterSink(Element.prototype, "innerHTML", "TrustedHTML", "Element innerHTML");
@@ -9552,7 +9623,7 @@
       // HTMLScriptElement's own textContent and innerText (HTMLScriptElement.webidl)
       for (const [name, from] of [["textContent", Node.prototype], ["innerText", HTMLElement.prototype]]) {
         const d = Object.getOwnPropertyDescriptor(from, name);
-        if (d) Object.defineProperty(HTMLScriptElement.prototype, name, { ...d, set: { [name](v) {
+        if (d) defineOwn(HTMLScriptElement.prototype, name, { ...d, set: { [name](v) {
           const s = checked(v, "TrustedScript", "HTMLScriptElement " + name, `HTMLScriptElement.${name} setter`);
           within(() => d.set.call(this, s));
         } }[name] });
@@ -10829,7 +10900,7 @@
     if ("submitter" in ev) extra.submitter = node(ev.submitter);
     // the tab's values (Firefox's own: pageX, which, charCode, ...) as the event's own, over the
     // prototype's computed ones, which have no setters
-    for (const [k, v] of Object.entries({ ...ev.fields, ...extra })) Object.defineProperty(e, k, { value: v, writable: true, enumerable: true, configurable: true });
+    for (const [k, v] of Object.entries({ ...ev.fields, ...extra })) defineOwn(e, k, { value: v, writable: true, enumerable: true, configurable: true });
     // (the tab made the click's toggle and label forwarding: clickDispatch leaves it alone)
     replayedInput.add(e);
     navigation.input++;
@@ -11445,7 +11516,7 @@
     const above = Object.getPrototypeOf(windowProto);
     const named = name => (hasFrames && typeof name === "string" ? framesByName().get(name) : undefined);
     const properties = Object.create(above);
-    Object.defineProperty(properties, Symbol.toStringTag, { value: "WindowProperties", configurable: true });
+    defineOwn(properties, Symbol.toStringTag, { value: "WindowProperties", configurable: true });
     Object.setPrototypeOf(windowProto, new Proxy(properties, {
       get(target, name, receiver) {
         const win = named(name);
@@ -11566,11 +11637,11 @@
   const frameProto = global.HTMLIFrameElement.prototype;
   const ownContentWindow = Object.getOwnPropertyDescriptor(frameProto, "contentWindow");
   const ownContentDocument = Object.getOwnPropertyDescriptor(frameProto, "contentDocument");
-  Object.defineProperty(frameProto, "contentWindow", { configurable: true, enumerable: true, get() {
+  defineOwn(frameProto, "contentWindow", { configurable: true, enumerable: true, get() {
     const id = crossFrameOf.get(this);
     return id !== undefined && this.isConnected ? crossOriginWindow(id) : ownContentWindow.get.call(this);
   } });
-  Object.defineProperty(frameProto, "contentDocument", { configurable: true, enumerable: true, get() {
+  defineOwn(frameProto, "contentDocument", { configurable: true, enumerable: true, get() {
     return crossFrameOf.has(this) ? null : ownContentDocument.get.call(this);
   } });
   }
@@ -11650,8 +11721,8 @@
     becomeFrameRuntime() {
       if (rootFrameId === null) shared.frameProcess = true;
       isFrameRuntime = true;
-      Object.defineProperty(global, "parent", { get: () => crossOriginWindow("parent"), configurable: true, enumerable: true });
-      Object.defineProperty(global, "top", { get: () => crossOriginWindow("parent"), configurable: true, enumerable: true });
+      defineOwn(global, "parent", { get: () => crossOriginWindow("parent"), configurable: true, enumerable: true });
+      defineOwn(global, "top", { get: () => crossOriginWindow("parent"), configurable: true, enumerable: true });
     },
   });
 
@@ -11827,9 +11898,9 @@
         endNestedOf(st.id);
         shared.workers.delete(st.id);
       },
-    }))) Object.defineProperty(Worker.prototype, key, { ...desc, enumerable: true });
+    }))) defineOwn(Worker.prototype, key, { ...desc, enumerable: true });
     global.__mrt.defineEventHandlers(Worker.prototype, ["onmessage", "onmessageerror", "onerror"]);
-    Object.defineProperty(Worker.prototype, Symbol.toStringTag, { value: "Worker", configurable: true });
+    defineOwn(Worker.prototype, Symbol.toStringTag, { value: "Worker", configurable: true });
     define(global, "Worker", Worker);
 
     // ---- the page's side: SharedWorker (GAPS B85; Gecko's SharedWorker.cpp, SharedWorkerManager.cpp,
@@ -11927,7 +11998,7 @@
     };
     Object.setPrototypeOf(SharedWorker, EventTarget);
     Object.setPrototypeOf(SharedWorker.prototype, EventTarget.prototype);
-    Object.defineProperty(SharedWorker.prototype, "port", {
+    defineOwn(SharedWorker.prototype, "port", {
       get() {
         const st = this !== null && typeof this === "object" ? sharedWorkerStates.get(this) : undefined;
         if (!st) throw new TypeError("'get port' called on an object that does not implement interface SharedWorker.");
@@ -11936,7 +12007,7 @@
       configurable: true, enumerable: true,
     });
     global.__mrt.defineEventHandlers(SharedWorker.prototype, ["onerror"]);
-    Object.defineProperty(SharedWorker.prototype, Symbol.toStringTag, { value: "SharedWorker", configurable: true });
+    defineOwn(SharedWorker.prototype, Symbol.toStringTag, { value: "SharedWorker", configurable: true });
     define(global, "SharedWorker", SharedWorker);
   } else {
     // ---- a worker's side: DedicatedWorkerGlobalScope or SharedWorkerGlobalScope, and WorkerGlobalScope ----
@@ -11990,19 +12061,19 @@
     const WorkerLocation = illegal("WorkerLocation");
     let scriptURL = null;
     for (const part of ["href", "origin", "protocol", "host", "hostname", "port", "pathname", "search", "hash"]) {
-      Object.defineProperty(WorkerLocation.prototype, part, { get() { return scriptURL[part]; }, configurable: true, enumerable: true });
+      defineOwn(WorkerLocation.prototype, part, { get() { return scriptURL[part]; }, configurable: true, enumerable: true });
     }
-    Object.defineProperty(WorkerLocation.prototype, "toString", { value: function toString() { return scriptURL.href; }, writable: true, configurable: true, enumerable: true });
-    Object.defineProperty(WorkerLocation.prototype, Symbol.toStringTag, { value: "WorkerLocation", configurable: true });
+    defineOwn(WorkerLocation.prototype, "toString", { value: function toString() { return scriptURL.href; }, writable: true, configurable: true, enumerable: true });
+    defineOwn(WorkerLocation.prototype, Symbol.toStringTag, { value: "WorkerLocation", configurable: true });
     const workerLocation = Object.create(WorkerLocation.prototype);
     const WorkerNavigator = illegal("WorkerNavigator");
     for (const member of isShared ? SHARED_WORKER_NAVIGATOR_MEMBERS : WORKER_NAVIGATOR_MEMBERS) {
-      if (member in env.navigator) Object.defineProperty(WorkerNavigator.prototype, member, { get() { return env.navigator[member]; }, configurable: true, enumerable: true });
+      if (member in env.navigator) defineOwn(WorkerNavigator.prototype, member, { get() { return env.navigator[member]; }, configurable: true, enumerable: true });
     }
-    if (global.isSecureContext) Object.defineProperty(WorkerNavigator.prototype, "locks", { get() { return lockManager; }, configurable: true, enumerable: true });
-    Object.defineProperty(WorkerNavigator.prototype, "permissions", { get() { return permissions; }, configurable: true, enumerable: true });
-    if (global.isSecureContext) Object.defineProperty(WorkerNavigator.prototype, "storage", { get() { return storageManager; }, configurable: true, enumerable: true });
-    Object.defineProperty(WorkerNavigator.prototype, Symbol.toStringTag, { value: "WorkerNavigator", configurable: true });
+    if (global.isSecureContext) defineOwn(WorkerNavigator.prototype, "locks", { get() { return lockManager; }, configurable: true, enumerable: true });
+    defineOwn(WorkerNavigator.prototype, "permissions", { get() { return permissions; }, configurable: true, enumerable: true });
+    if (global.isSecureContext) defineOwn(WorkerNavigator.prototype, "storage", { get() { return storageManager; }, configurable: true, enumerable: true });
+    defineOwn(WorkerNavigator.prototype, Symbol.toStringTag, { value: "WorkerNavigator", configurable: true });
     const workerNavigator = Object.create(WorkerNavigator.prototype);
     define(global, "WorkerLocation", WorkerLocation);
     define(global, "WorkerNavigator", WorkerNavigator);
@@ -12078,7 +12149,7 @@
     };
     if (isShared) delete ownMembers.postMessage;
     for (const [key, desc] of Object.entries(Object.getOwnPropertyDescriptors(ownMembers))) {
-      Object.defineProperty(global, key, { ...desc, enumerable: true, configurable: true });
+      defineOwn(global, key, { ...desc, enumerable: true, configurable: true });
     }
     global.__mrt.defineEventHandlers(global, isShared ? ["onconnect"] : ["onmessage", "onmessageerror", "onrtctransform"]);
     global.__mrt.defineEventHandlers(global, ["onerror", "onlanguagechange", "onoffline", "ononline", "onrejectionhandled", "onunhandledrejection"]);
@@ -12093,7 +12164,7 @@
         if (WORKER_GLOBAL_SCOPE_MEMBERS.includes(name)) {
           const desc = Object.getOwnPropertyDescriptor(global, name);
           delete global[name];
-          Object.defineProperty(wgs, name, { ...desc, enumerable: true, configurable: true });
+          defineOwn(wgs, name, { ...desc, enumerable: true, configurable: true });
         } else if (!(isShared ? SHARED_WORKER_GLOBAL_NAMES : WORKER_GLOBAL_NAMES).has(name)) {
           delete global[name];
         }
@@ -12174,9 +12245,9 @@
         nestedWorkers.delete(st.tag);
         out({ terminateChild: st.tag });
       },
-    }))) Object.defineProperty(NestedWorker.prototype, key, { ...desc, enumerable: true });
+    }))) defineOwn(NestedWorker.prototype, key, { ...desc, enumerable: true });
     global.__mrt.defineEventHandlers(NestedWorker.prototype, ["onmessage", "onmessageerror", "onerror"]);
-    Object.defineProperty(NestedWorker.prototype, Symbol.toStringTag, { value: "Worker", configurable: true });
+    defineOwn(NestedWorker.prototype, Symbol.toStringTag, { value: "Worker", configurable: true });
     define(global, "Worker", NestedWorker);
 
     Object.assign(global.__mrt, {
