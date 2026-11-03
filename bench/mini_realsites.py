@@ -925,7 +925,7 @@ const base64 = buf => {
         // (Gecko's Exception for an nsresult, CSP's NS_ERROR_CONTENT_BLOCKED: its result, and the
         // nsresult's text its stringifier shows)
         if (e.result !== undefined && !(e instanceof window.DOMException))
-          return {throws: {name: String(e.name), result: e.result, message: (/^\[Exception\.\.\. "(.*?)"/.exec(String(e)) || [])[1] || ""}};
+          return {throws: {name: String(e.name), result: e.result, message: (/^\\[Exception\\.\\.\\. "(.*?)"/.exec(String(e)) || [])[1] || ""}};
         return {throws: {name: String(e.name), message: String(e.message)}};
       }
       ws.binaryType = "arraybuffer";
