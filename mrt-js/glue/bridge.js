@@ -7,9 +7,9 @@
 "use strict";
 (function (global) {
   const define = (obj, name, value) =>
-    Object.defineProperty(obj, name, { value, writable: true, configurable: true, enumerable: false });
+    Object.defineProperty(obj, name, { __proto__: null, value, writable: true, configurable: true, enumerable: false });
   const getter = (obj, name, get, set) =>
-    Object.defineProperty(obj, name, { get, set, configurable: true, enumerable: true });
+    Object.defineProperty(obj, name, { __proto__: null, get, set, configurable: true, enumerable: true });
 
   // What all the runtime's windows share (prelude.js): the counts of the report, and the state
   // Gecko keeps on a node (DESIGN, "Same-origin frames: the build plan", S3).
@@ -57,10 +57,17 @@
   let docMetaReferrer = () => "";
   const bridgeLostHooks = [];
   const bridgeClock = global.performance.now;
+  // A request is built with object literals and spread, which define its properties, never with
+  // Object.assign or assignment, which would run a setter (or throw at a getter-only accessor) that
+  // the page put on Object.prototype under the same name; and it is sent with the JSON the window
+  // had before the page's scripts, which the page cannot replace. Firefox's own requests are out of
+  // the page's reach (GAPS B250). The reply's members are read only as its own.
+  const bridgeStringify = JSON.stringify, bridgeParse = JSON.parse;
+  const bridgeOwn = Function.prototype.call.bind(Object.prototype.hasOwnProperty);
   function bridge(op, args) {
     calls[op] = (calls[op] || 0) + 1;
-    const req = Object.assign({ op, t: bridgeClock() }, bridgeContext !== null ? { ctx: bridgeContext } : {}, bridgeGen !== null ? { gen: bridgeGen } : {},
-      foreignAncestor ? { ancestor: true } : {}, args);
+    let req = { op, t: bridgeClock(), ...(bridgeContext !== null ? { ctx: bridgeContext } : {}), ...(bridgeGen !== null ? { gen: bridgeGen } : {}),
+      ...(foreignAncestor ? { ancestor: true } : {}), ...args };
     // a request made in the API process (mini_realsites.py API_PROCESS) needs whose it is: the
     // global's origin and its document's URL, the referrer (the tab's fetch takes both from its own
     // document and ignores them)
@@ -69,23 +76,22 @@
     // (webgl: the images its textures load, GAPS B169; mediaResource: a media element's, loaded by
     // the HTTP viewer through the API process, GAPS B172)
     if (op === "fetch" || op === "image" || op === "webgl" || op === "mediaResource") {
-      Object.assign(req, { origin: global.origin, referrer: referrerURL() });
       const meta = docMetaReferrer();
-      if (meta) req.metaReferrer = meta;
-      if (isWorker && !/^(blob|data):/i.test(referrerURL())) req.docless = true;
+      req = { ...req, origin: global.origin, referrer: referrerURL(), ...(meta ? { metaReferrer: meta } : {}),
+        ...(isWorker && !/^(blob|data):/i.test(referrerURL()) ? { docless: true } : {}) };
     }
     // as do a WebSocket (its origin, whether it is a secure context: the mixed-content check, and
     // its document's policies: connect-src) and the browser's identity (the interface names differ
     // by the kind of global)
     else if (op === "ws" && args.call === "open") {
-      Object.assign(req, { origin: global.origin, secure: global.isSecureContext });
-      if (isWorker && !/^(blob|data):/i.test(referrerURL())) req.docless = true;
+      req = { ...req, origin: global.origin, secure: global.isSecureContext,
+        ...(isWorker && !/^(blob|data):/i.test(referrerURL()) ? { docless: true } : {}) };
     }
-    else if (op === "idb") Object.assign(req, { origin: global.origin, client: idbClient });
-    else if (op === "permissions") Object.assign(req, { origin: global.origin, secure: global.isSecureContext, worker: isWorker });
-    else if (op === "env") Object.assign(req, { secure: global.isSecureContext, isolated: global.crossOriginIsolated });
-    const reply = JSON.parse(__mrtBridge(JSON.stringify(req)));
-    if (reply && reply.bridgeNew !== undefined) {
+    else if (op === "idb") req = { ...req, origin: global.origin, client: idbClient };
+    else if (op === "permissions") req = { ...req, origin: global.origin, secure: global.isSecureContext, worker: isWorker };
+    else if (op === "env") req = { ...req, secure: global.isSecureContext, isolated: global.crossOriginIsolated };
+    const reply = bridgeParse(__mrtBridge(bridgeStringify(req)));
+    if (reply && bridgeOwn(reply, "bridgeNew") && reply.bridgeNew !== undefined) {
       bridgeGen = reply.bridgeNew;
       calls["bridge-new"] = (calls["bridge-new"] || 0) + 1;
       for (const hook of bridgeLostHooks) hook();
@@ -95,9 +101,9 @@
       if (op === "ws" && args.call === "poll") return {};
       return bridge(op, args);
     }
-    if (reply && reply.gen !== undefined) bridgeGen = reply.gen;
-    if (reply && "err" in reply) throw new TypeError(`${op}: ${reply.err}`);
-    return reply.ok;
+    if (reply && bridgeOwn(reply, "gen") && reply.gen !== undefined) bridgeGen = reply.gen;
+    if (reply && bridgeOwn(reply, "err")) throw new TypeError(`${op}: ${reply.err}`);
+    return bridgeOwn(reply, "ok") ? reply.ok : undefined;
   }
   // the page's bridge tab dropped, as at hibernation under memory pressure (realsite's MRT_BRIDGE_DROP;
   // a bridge case calls it): the driver closes the tab and makes a new one when a request needs it
@@ -1173,7 +1179,7 @@
     return st;
   };
   const wsBridge = (call, args) => {
-    const r = bridge("ws", Object.assign({ call }, args));
+    const r = bridge("ws", { call, ...args });
     if (r && r.throws && r.throws.result !== undefined) throw geckoException(r.throws.name, r.throws.result, r.throws.message);
     if (r && r.throws) throw new DOMException(r.throws.message, r.throws.name);
     return r;
@@ -6423,9 +6429,9 @@
     const items = __mrtSessionStorage(pageURL.origin, "names").map(k => [k, __mrtSessionStorage(pageURL.origin, "getItem", k)]);
     let reply;
     try {
-      reply = bridge("navigate", Object.assign({}, nav, { origin: global.origin, referrer: nav.noReferrer ? "" : referrerURL(),
+      reply = bridge("navigate", { ...nav, origin: global.origin, referrer: nav.noReferrer ? "" : referrerURL(),
         metaReferrer: docMetaReferrer(), history: { entries: entries.map(e => e.url), index: historyState.index },
-        sessionStorage: { origin: pageURL.origin, items } }));
+        sessionStorage: { origin: pageURL.origin, items } });
     } catch (e) {
       console.warn("navigation failed:", nav.url, String(e.message).replace(/^navigate: /, ""));
       return;
@@ -8714,9 +8720,9 @@
     }
     if (idbReopen) {
       const moved = reopenDatabases();
-      if (args.db !== undefined && moved.has(args.db)) args = Object.assign({}, args, { db: moved.get(args.db) });
+      if (args.db !== undefined && moved.has(args.db)) args = { ...args, db: moved.get(args.db) };
     }
-    const reply = bridge("idb", Object.assign({ call }, args));
+    const reply = bridge("idb", { call, ...args });
     if (reply.native) {
       idbNative = true;
       if (call !== "poll" && !idbPollQueued) {
@@ -10504,7 +10510,7 @@
       try { message = controlString(e); } catch (_) { message = "exception that cannot be converted to a string"; }
       reply = { error: "threw", message: controlApply(controlSlice, message, [0, 4096]) };
     }
-    bridge("controlResult", Object.assign({ id: ev.id }, reply));
+    bridge("controlResult", { id: ev.id, ...reply });
   }
   function inputEvents(list) {
     // the tasks queued so far wait for these events' (queueInputTask)

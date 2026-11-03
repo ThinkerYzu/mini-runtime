@@ -341,14 +341,18 @@ document.getElementById('b').addEventListener('click', () => { log.push('click')
     "nested.html": """<!doctype html><title>nested</title><iframe id=outer src="outer.html"></iframe>""",
     "outer.html": """<!doctype html><title>outer</title>
 <iframe src="http://127.0.0.1:@PORT@/child.html?nested" width=200 height=100></iframe>""",
-    # (a page that replaces what an encoder would use: the helper's captured built-ins are unaffected.
-    # Not JSON: bridge.js sends every request with the page's JSON, GAPS B250)
+    # (a page that replaces what an encoder would use: the helper's captured built-ins are unaffected;
+    # nor are the bridge's requests, built without Object.assign and sent with the JSON the window had
+    # before the page's scripts, GAPS B250: a result goes back in a request with a `value` member)
     "tampered.html": """<!doctype html><title>tampered</title><script>
 Array.isArray = () => false; Object.keys = () => []; Object.getOwnPropertyDescriptor = () => undefined;
 Object.defineProperty(Object.prototype, 'enumerable', {get() { return true; }, configurable: true});
 Object.prototype.then = undefined;
 Promise.prototype.then = function () { throw new Error('tampered then'); };
 Reflect.ownKeys = () => []; Function = function () { throw new Error('tampered Function'); };
+JSON.stringify = () => '"tampered"'; JSON.parse = () => ({tampered: true});
+Object.defineProperty(Object.prototype, 'ok', {get() { return 'tampered'; }, configurable: true});
+Object.defineProperty(Object.prototype, 'value', {get() { return 'tampered'; }, configurable: true});
 </script>""",
     # the basic actions' page: every event the actions fire, in order, in `log`
     "form.html": """<!doctype html><title>form</title>

@@ -254,10 +254,10 @@
 
   function makeContext(id, operation, entry) {
     const context = create(null);
-    defineProperty(context, "operation_id", { value: operation, enumerable: true });
-    defineProperty(context, "ref", { value: node => refFor(node), enumerable: true });
-    defineProperty(context, "node", { value: ref => nodeFor(ref), enumerable: true });
-    defineProperty(context, "onCleanup", {
+    defineProperty(context, "operation_id", { __proto__: null, value: operation, enumerable: true });
+    defineProperty(context, "ref", { __proto__: null, value: node => refFor(node), enumerable: true });
+    defineProperty(context, "node", { __proto__: null, value: ref => nodeFor(ref), enumerable: true });
+    defineProperty(context, "onCleanup", { __proto__: null,
       enumerable: true,
       value: fn => {
         if (typeof fn !== "function") throw new TypeError("context.onCleanup: not a function");
@@ -266,8 +266,8 @@
         entry.cleanups[entry.cleanups.length] = fn;
       },
     });
-    defineProperty(context, "cancelled", { get: () => entry.cancelled, enumerable: true });
-    if (entry.controller) defineProperty(context, "signal", { value: apply(signalOf, entry.controller, []), enumerable: true });
+    defineProperty(context, "cancelled", { __proto__: null, get: () => entry.cancelled, enumerable: true });
+    if (entry.controller) defineProperty(context, "signal", { __proto__: null, value: apply(signalOf, entry.controller, []), enumerable: true });
     return freeze(context);
   }
 
@@ -568,10 +568,10 @@
   function fire(run, target, iface, type, init, fields) {
     const C = EventCtors[iface] || EventCtors.Event;
     const e = new C(type, init);
-    defineProperty(e, "isTrusted", { value: true, writable: true, enumerable: true, configurable: true });
+    defineProperty(e, "isTrusted", { __proto__: null, value: true, writable: true, enumerable: true, configurable: true });
     if (fields) {
       const keys = ownKeys(fields);
-      for (let i = 0; i < keys.length; i++) defineProperty(e, keys[i], { value: fields[keys[i]], writable: true, enumerable: true, configurable: true });
+      for (let i = 0; i < keys.length; i++) defineProperty(e, keys[i], { __proto__: null, value: fields[keys[i]], writable: true, enumerable: true, configurable: true });
     }
     const cancelled = !call(prim.dispatch, target, e);
     if (run.log.length < MAX_LOG) run.log[run.log.length] = { type, target: nodeName(target), cancelled };
@@ -1320,5 +1320,5 @@
   api.poll = take;
   api.cancel = cancel;
   api.stats = stats;
-  defineProperty(global, "__mrtControl", { value: freeze(api), writable: false, enumerable: false, configurable: false });
+  defineProperty(global, "__mrtControl", { __proto__: null, value: freeze(api), writable: false, enumerable: false, configurable: false });
 })(globalThis);
