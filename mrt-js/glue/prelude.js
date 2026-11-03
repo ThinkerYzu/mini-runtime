@@ -196,9 +196,24 @@
   // reports it as Gecko does (setWorkerErrorReport: an ErrorEvent at the worker's global, then at its
   // Worker in the parent, WorkerErrorReport).
   let workerErrorReport = null;
-  function reportException(e, what) {
+  function reportException(e, what, win = global) {
     if (workerErrorReport) workerErrorReport(e);
-    else console.error(what, e, e && e.stack);
+    else report("uncaught", "error", [what, e, e && e.stack], win);
+  }
+  // The runtime's own console reports (an uncaught exception, a failed load, a navigation not made):
+  // written with this window's console methods as the C++ layer made them, not through the page's
+  // console object, which a page may replace (Firefox's reports never pass it). The runtime's report
+  // observer (__mrt.observeReports, one for all its windows: the driver's helper) is given each,
+  // with its kind ("uncaught" or "console"), level, arguments and window (the one whose script it
+  // was, when the runtime knows: a timer's, a listener's); it keeps nothing here.
+  const nativeConsole = { error: global.console.error, warn: global.console.warn }, applyNative = Reflect.apply;
+  function report(kind, level, args, win = global) {
+    applyNative(nativeConsole[level], undefined, args);
+    notifyReport(kind, level, args, win);
+  }
+  function notifyReport(kind, level, args, win = global) {
+    const observer = shared.reportObserver;
+    if (typeof observer === "function") try { observer(kind, level, args, win); } catch (_) {}
   }
   // HTML's "clean up after running script" (Gecko's nsAutoMicroTask and CallbackObject::CallSetup,
   // EnterMicroTask and LeaveMicroTask): each call of page code by the runtime (a listener, a timer, a
@@ -246,7 +261,7 @@
       } catch (e) {
         // WidgetEvent::mFlags.mExceptionWasRaised: IndexedDB aborts a transaction on it
         event._exceptionWasRaised = true;
-        reportException(e, "uncaught exception in a listener:");
+        reportException(e, "uncaught exception in a listener:", now[i + 2] || global);
       }
       // the checkpoint with window.event still this event (nsAutoMicroTask's scope ends before
       // HandleEventSingleListener puts the old one back)
@@ -662,7 +677,7 @@
       try {
         if (typeof t.callback === "function") t.callback(...t.args);
       } catch (e) {
-        reportException(e, "uncaught exception in a timer:");
+        reportException(e, "uncaught exception in a timer:", t.win || global);
       }
       if (t.page) leaveCallback();
       clock.nesting = outer;
@@ -691,7 +706,7 @@
     try {
       if (typeof t.callback === "function") t.callback(...t.args);
     } catch (e) {
-      reportException(e, "uncaught exception in a timer:");
+      reportException(e, "uncaught exception in a timer:", t.win || global);
     }
     if (t.page) leaveCallback();
     clock.nesting = outer;
@@ -2610,7 +2625,7 @@
       Object.assign(e, fields, { isTrusted: true });
       doc.dispatchEvent(e);
     }, 0, [], false);
-    console.error(`Content-Security-Policy: The page's settings blocked the ${directive === "trusted-types" ? "creation of a Trusted Types policy" : "use of a string at a Trusted Types sink"} (${sample}).`);
+    report("console", "error", [`Content-Security-Policy: The page's settings blocked the ${directive === "trusted-types" ? "creation of a Trusted Types policy" : "use of a string at a Trusted Types sink"} (${sample}).`]);
   };
   // CSPViolationData::MaybeTruncateSample: 40 UTF-16 units, without splitting a surrogate pair
   const ttTruncateSample = text => {
@@ -2932,6 +2947,15 @@
     webTasks,
     // a worker's global: how its uncaught exceptions are reported (bridge.js's worker section)
     setWorkerErrorReport(fn) { workerErrorReport = fn; },
+    // the runtime's own console report (reportException above): bridge.js's
+    report,
+    // an exception the C++ layer wrote to the console itself (a MutationObserver or custom element
+    // callback's, a module script's): the report observer is told
+    reported(what, e) { notifyReport("uncaught", "error", [what, e, e && e.stack]); },
+    // The runtime's report observer, and its window observer, which is given each window the
+    // runtime makes from now on (a same-origin frame's) before the window's scripts run: the
+    // driver's helper (bench/runtime_control.js), for page.diagnostics. One of each per runtime.
+    observeReports(onReport, onWindow) { shared.reportObserver = onReport; shared.windowObserver = onWindow; },
     // unhandledrejection (cancelable) and rejectionhandled at the window, from the C++ layer's
     // rejection tracking (Gecko's NotifyUnhandledRejections and PromiseRejectionTrackerCallback)
     rejectionEvent(type, promise, reason) {
@@ -3010,4 +3034,8 @@
       fireWindowLoad();
     },
   });
+  // (a frame's window: its parent's helper sees its console before its scripts run)
+  if (global.__mrtShared && typeof shared.windowObserver === "function") {
+    try { shared.windowObserver(global); } catch (_) {}
+  }
 })(this);

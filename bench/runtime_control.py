@@ -714,7 +714,7 @@ class Broker:
         for r in records:
             t = r.pop("t", None)
             rec = {"kind": r["kind"], "frame_id": frame, "document_id": doc.id}
-            for key in ("level", "message", "stack", "filename", "line", "column"):
+            for key in ("level", "message", "stack", "url", "filename", "line", "column"):
                 if key in r and isinstance(r[key], (str, int)) and not isinstance(r[key], bool):
                     rec[key] = r[key]
             self.diag.stage(rec, t if isinstance(t, (int, float)) else None)

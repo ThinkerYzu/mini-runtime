@@ -399,6 +399,27 @@ reportError(new Error('cancel me'));
 </script>
 <script>throw new SyntaxError('script threw');</script>""",
     "diagchild.html": "<!doctype html><title>diagchild</title><script>console.error('child error', location.host);</script>",
+    # page.diagnostics: what the runtime reports itself, with the page's console silenced (B252)
+    "diagnative.html": """<!doctype html><title>diagnative</title>
+<iframe id=same src="/diagsame.html" width=200 height=100></iframe>
+<script>
+console.error = () => {};
+console.warn = function () {};
+console.error('silenced call');
+const mo = new MutationObserver(() => { mo.disconnect(); throw new Error('observer threw'); });
+mo.observe(document.body, {childList: true});
+document.body.append(document.createElement('p'));
+customElements.define('x-bad', class extends HTMLElement { connectedCallback() { throw new Error('reaction threw'); } });
+document.body.append(document.createElement('x-bad'));
+setTimeout(() => { throw new Error('silenced timer threw'); }, 0);
+addEventListener('custom', () => { throw new Error('listener threw'); });
+dispatchEvent(new Event('custom'));
+</script>
+<script>throw new Error('silenced script threw');</script>""",
+    "diagsame.html": """<!doctype html><title>diagsame</title><script>
+console.warn('same warn');
+setTimeout(() => { throw new Error('same timer threw'); }, 0);
+</script>""",
     "framed.html": """<!doctype html><title>framed</title><p>outer</p>
 <iframe id=other src="http://127.0.0.1:@PORT@/childform.html" width=300 height=100></iframe>""",
     "childform.html": """<!doctype html><title>childform</title><input id=c value="in">
@@ -1298,6 +1319,33 @@ class Diagnostics(Evaluate):
         self.assertEqual([r["time"] for r in records], sorted(r["time"] for r in records))
         # nothing new: nothing more
         self.assertEqual(self.diag(info, cursor=records[-1]["seq"])["entries"], [])
+
+    def test_runtime_reports_and_same_runtime_frame(self):
+        # (B252) exceptions the C++ layer reports, and the runtime's uncaught-exception lines once
+        # the page silenced console.error; a same-origin frame's console and reports, with its URL
+        self.start()
+        info = self.ok("runtime.open", {"url": self.base + "diagnative.html"})
+        want = ["observer threw", "reaction threw", "silenced timer threw", "listener threw", "silenced script threw", "same timer threw"]
+        end = time.monotonic() + 20
+        records = []
+        while time.monotonic() < end:
+            records += self.diag(info, cursor=records[-1]["seq"] if records else 0)["entries"]
+            if all(any(w in r["message"] for r in records) for w in want) and any("same warn" in r["message"] for r in records):
+                break
+            time.sleep(0.2)
+        got = [(r["kind"], r.get("level"), r["message"].split("\n")[0], r.get("url")) for r in records]
+        for w in want:
+            hits = [g for g in got if w in g[2]]
+            self.assertEqual(len(hits), 1, (w, got))
+            self.assertEqual(hits[0][0], "uncaught_error", hits)
+        self.assertIn(("uncaught_error", None, "uncaught exception in a MutationObserver callback: Error: observer threw", None), got)
+        self.assertTrue(any(m.startswith("uncaught exception in a custom element callback:") and "reaction threw" in m for _, _, m, _ in got), got)
+        self.assertFalse(any("silenced call" in m for _, _, m, _ in got), got)
+        same = f"http://localhost:{self.server.server_port}/diagsame.html"
+        self.assertIn(("console", "warn", "same warn", same), got)
+        self.assertEqual(next(g for g in got if "same timer threw" in g[2])[3], same)
+        self.assertTrue(all(r["frame_id"] == "main" for r in records), records)
+        self.assertTrue(all(g[3] in (None, same) for g in got), got)
 
     def test_records_outlive_a_close(self):
         info = self.open()

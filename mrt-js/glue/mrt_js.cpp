@@ -764,6 +764,24 @@ static CustomElementDefinition* LookupCustomElementDefinition(JSObject* aConstru
   return nullptr;
 }
 
+// The runtime's report observer (prelude.js __mrt.reported, the driver's helper) is told of an
+// exception the C++ layer wrote to the console itself: `aWhat` is the line's lead, as
+// "uncaught exception in a MutationObserver callback:". A window's only; nothing is kept.
+static void NotifyReported(JSContext* cx, const std::string& aWhat, JS::HandleValue aExn) {
+  if (tJs->worker) return;
+  JS::RootedObject global(cx, JS::CurrentGlobalOrNull(cx));
+  JS::RootedValue mrt(cx), fn(cx), rval(cx);
+  if (!global || !JS_GetProperty(cx, global, "__mrt", &mrt) || !mrt.isObject()) return JS_ClearPendingException(cx);
+  JS::RootedObject mrtObj(cx, &mrt.toObject());
+  if (!JS_GetProperty(cx, mrtObj, "reported", &fn) || !fn.isObject()) return JS_ClearPendingException(cx);
+  JS::RootedValueArray<2> args(cx);
+  JSString* what = JS_NewStringCopyN(cx, aWhat.data(), aWhat.size());
+  if (!what) return JS_ClearPendingException(cx);
+  args[0].setString(what);
+  args[1].set(aExn);
+  if (!JS_CallFunctionValue(cx, mrtObj, fn, args, &rval)) JS_ClearPendingException(cx);
+}
+
 // An exception from a reaction or a custom element constructor goes to the console and not to the
 // caller, as Gecko reports it (AutoEntryScript::ReportException).
 static void ReportCustomElementException(JSContext* cx, const char* aWhere) {
@@ -782,6 +800,7 @@ static void ReportCustomElementException(JSContext* cx, const char* aWhere) {
   }
   JS_ClearPendingException(cx);
   mrt_console(tJs->host, line.data(), line.size());
+  NotifyReported(cx, std::string("uncaught exception in a custom element ") + aWhere + ":", exn);
 }
 
 static void InvokeBackupQueue(JSContext* cx);
@@ -1406,6 +1425,7 @@ static void ReportCallbackException(JSContext* cx, const char* aWhat) {
   }
   JS_ClearPendingException(cx);
   mrt_console(tJs->host, line.data(), line.size());
+  NotifyReported(cx, std::string("uncaught exception in a ") + aWhat + ":", exn);
 }
 
 // ---- mutation observers (dom/base/nsDOMMutationObserver.cpp, MutationObservers.cpp) ----
@@ -4838,6 +4858,7 @@ static void ReportModuleException(JSContext* cx) {
   }
   JS_ClearPendingException(cx);
   mrt_console(tJs->host, line.data(), line.size());
+  NotifyReported(cx, "uncaught exception in a module script:", exn);
 }
 
 // CycleCollectedJSRuntime::EnvironmentPreparer

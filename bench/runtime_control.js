@@ -1076,15 +1076,17 @@
   // Captured from here on, before the page's scripts run: console.error and console.warn are
   // wrapped (the wrapper records, then calls the runtime's own method), and two capture listeners
   // on the window take the error event (reportError, ResizeObserver's loop limit) and
-  // unhandledrejection. In a window the runtime reports an uncaught exception of a script, a
-  // listener or a timer with console.error("uncaught exception in a ...:", ...) and fires no error
-  // event (GAPS B31), so such a line is recorded as an uncaught error. Records wait here, oldest
-  // first, until the driver drains them (drain); past DIAG_MAX records or DIAG_BYTES the oldest
-  // is dropped and counted (half the driver's ring, so the ring keeps the record of the drop). Not seen: what the runtime reports natively (a MutationObserver or
-  // custom element callback's exception, the "uncaught (in promise)" line), and console.error once
-  // the page replaces it with a function that does not call the previous one.
+  // unhandledrejection. The runtime's own reports (an uncaught exception of a script, a listener, a
+  // timer, a MutationObserver or custom element callback; a failed load) do not pass the page's
+  // console object, which the page may replace: the runtime's report observer (__mrt.observeReports)
+  // gives them here with their kind, and those of the runtime's other windows (same-origin frames,
+  // whose console is wrapped too as each is made), which carry the frame's URL. Records wait here,
+  // oldest first, until the driver drains them (drain); past DIAG_MAX records or DIAG_BYTES the
+  // oldest is dropped and counted (half the driver's ring, so the ring keeps the record of the
+  // drop). Not seen: the "uncaught (in promise)" line (its unhandledrejection event is), and a
+  // page's own calls once it replaces console.error with a function that does not call the previous
+  // one (Firefox does not show those either).
   const DIAG_MAX = 500, DIAG_BYTES = 512 * 1024, DIAG_TEXT = 4096, DIAG_STACK = 8192;
-  const UNCAUGHT_PREFIX = "uncaught exception in a ";
   const wallNow = Date.now;                // (the wall clock, as the driver's: a page may replace Date)
   const queueMicrotask_ = global.queueMicrotask;
   const startsWith = String.prototype.startsWith;
@@ -1169,7 +1171,15 @@
   // An error event at the window, waiting for its console line (reportOn writes it just after
   // dispatch unless the event was cancelled): the line is not recorded twice
   let reported = null;
-  function consoleRecord(level, args) {
+  // A frame window's URL (the getter of its document's class, not a property the page set on it)
+  const documentURL = win => {
+    try {
+      const doc = win.document, get = eventGetter(getPrototype(doc), "URL");
+      return toStr(apply(get, doc, []));
+    } catch (_) { return ""; }
+  };
+  // A console call or a runtime report of `win` (the uncaught kind: an uncaught error)
+  function consoleRecord(level, args, uncaught, win) {
     try {
       if (level === "error" && reported !== null && typeof args[0] === "string" && apply(startsWith, args[0], [reported.message])) {
         reported.lined = true;
@@ -1186,20 +1196,30 @@
       }
       let message = "";
       for (let i = 0; i < parts.length; i++) message += (i ? " " : "") + parts[i];
-      if (level === "error" && typeof args[0] === "string" && apply(startsWith, args[0], [UNCAUGHT_PREFIX])) kind = "uncaught_error";
+      if (uncaught) kind = "uncaught_error";
       const rec = makeRecord(kind, message);
       if (kind === "console") rec.level = level;
       if (stack !== undefined) rec.stack = stack;
+      if (win !== undefined && win !== global) rec.url = clip(documentURL(win), DIAG_TEXT);
       record(rec);
     } catch (_) {}
   }
-  const ownConsole = global.console;
-  for (const level of ["error", "warn"]) {
-    const original = ownConsole && ownConsole[level];
-    if (typeof original !== "function") continue;
-    // (named as the original; it calls it with the page's `this` and arguments)
-    const wrapper = { [level](...args) { consoleRecord(level, args); return apply(original, this, args); } }[level];
-    ownConsole[level] = wrapper;
+  function wrapConsole(win) {
+    const winConsole = win.console;
+    for (const level of ["error", "warn"]) {
+      const original = winConsole && winConsole[level];
+      if (typeof original !== "function") continue;
+      // (named as the original; it calls it with the page's `this` and arguments)
+      const wrapper = { [level](...args) { consoleRecord(level, args, false, win); return apply(original, this, args); } }[level];
+      winConsole[level] = wrapper;
+    }
+  }
+  wrapConsole(global);
+  if (mrt && typeof mrt.observeReports === "function") {
+    apply(mrt.observeReports, mrt, [
+      (kind, level, args, win) => consoleRecord(level, args, kind === "uncaught", win),
+      win => { try { wrapConsole(win); } catch (_) {} },
+    ]);
   }
   const addListener = global.addEventListener;
   if (typeof addListener === "function") {

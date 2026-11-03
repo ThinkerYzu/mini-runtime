@@ -14,6 +14,8 @@
   // What all the runtime's windows share (prelude.js): the counts of the report, and the state
   // Gecko keeps on a node (DESIGN, "Same-origin frames: the build plan", S3).
   const shared = global.__mrt.shared;
+  // the runtime's own console reports, past the page's console object (prelude.js)
+  const report = global.__mrt.report;
   const share = (name, make) => (Object.prototype.hasOwnProperty.call(shared, name) ? shared[name] : (shared[name] = make()));
   // a frame's window (CreateFrameWindow gave it the page's shared state)
   const isFrameWindow = !!global.__mrtShared;
@@ -1069,7 +1071,7 @@
         if (isBlobURL(this._url)) return blobResponse(this._url, this._method, this._blobLive);
         // Keep bytes until the final response type and charset are known.
         try { return forward(this._url, this._method, this._headers, body, this.withCredentials ? "include" : "same-origin", { bytes: true, async: this._async }); }
-        catch (e) { console.error("XMLHttpRequest:", e); return null; }
+        catch (e) { report("console", "error", ["XMLHttpRequest:", e]); return null; }
       };
       const complete = r => {
         if (this._aborted) return;
@@ -1118,7 +1120,7 @@
             if (this._fetchGeneration === generation) complete(response);
           }, error => {
             if (this._fetchGeneration !== generation || this._aborted) return;
-            console.error("XMLHttpRequest:", error); complete(null);
+            report("console", "error", ["XMLHttpRequest:", error]); complete(null);
           }).finally(unblock);
         } else {
           if (r && r.pending) { unblock(); return; }
@@ -1245,7 +1247,7 @@
     // long (mrt-api ws.rs; the bridge tab ignores it)
     const live = [...liveSockets].map(ws => wsStates.get(ws));
     try { r = wsBridge("poll", { ids: live.map(st => st.id), ages: live.map(st => clockNow() - st.madeAt) }); }
-    catch (e) { console.error("WebSocket poll:", e); return; }
+    catch (e) { report("console", "error", ["WebSocket poll:", e]); return; }
     for (const ws of [...liveSockets]) {
       const events = r[wsStates.get(ws).id];
       if (events && events.length) deliverWsEvents(ws, events);
@@ -1546,7 +1548,7 @@
     try {
       r = bridge("fetch", { url, method: "GET", headers: [["accept", moduleType === "json" ? "application/json,*/*;q=0.5" : "*/*"]],
         body: null, credentials: "same-origin" });
-    } catch (e) { console.error("module fetch:", url, e); return null; }
+    } catch (e) { report("console", "error", ["module fetch:", url, e]); return null; }
     if (!(r.status >= 200 && r.status < 300) || r.body == null) return null;
     const type = (r.headers.find(([k]) => k.toLowerCase() === "content-type") || [, ""])[1];
     if (!global.__mrt.mimeTypeMatches(type, moduleType)) return null;
@@ -1571,7 +1573,7 @@
     // with the element's referrerpolicy (ScriptLoader: an invalid one is the document's)
     const referrerPolicy = el.getAttribute("referrerpolicy");
     try { r = bridge("fetch", { url: name, method: "GET", headers: [], body: null, script: true, dest: "script", referrerPolicy: referrerPolicy || "" }); }
-    catch (e) { console.error("script fetch:", name, e); }
+    catch (e) { report("console", "error", ["script fetch:", name, e]); }
     const f = { name, r };
     prefetched.set(el, f);
     return f;
@@ -1631,7 +1633,7 @@
       }
     } catch (e) {
       scripts.failed++;
-      console.error("uncaught exception in a script:", name || "inline", e, e && e.stack);
+      report("uncaught", "error", ["uncaught exception in a script:", name || "inline", e, e && e.stack]);
     }
     global.__mrt.leaveCallback();
     currentScript = prev;
@@ -3678,7 +3680,7 @@
           handling.now = false;
         }
       }
-      if (!cancelled) console.error(parts.message + (Error.isError(e) ? "\n" + e.stack : ""));
+      if (!cancelled) report("uncaught", "error", [parts.message + (Error.isError(e) ? "\n" + e.stack : "")]);
     };
     // nsIScriptGlobalObject::HandleScriptError: an error the browser reports at this window, with no
     // error value (ResizeObserver's loop limit); `parts` may set the event's bubbles and cancelable
@@ -5508,7 +5510,7 @@
         st.skipped = false;
         global.__mrt.enterCallback();
         try { st.callback.call(observer, entries, observer); }
-        catch (e) { console.error("uncaught exception in a ResizeObserver:", e); }
+        catch (e) { report("uncaught", "error", ["uncaught exception in a ResizeObserver:", e]); }
         global.__mrt.leaveCallback();
       }
       return shallowest;
@@ -5768,7 +5770,7 @@
           st.queued = [];
           global.__mrt.enterCallback();
           try { st.callback.call(observer, entries, observer); }
-          catch (e) { console.error("uncaught exception in an IntersectionObserver:", e); }
+          catch (e) { report("uncaught", "error", ["uncaught exception in an IntersectionObserver:", e]); }
           global.__mrt.leaveCallback();
         }
       });
@@ -6325,14 +6327,14 @@
   // A navigation that is not made: the console says why, the input record keeps it, and the driver
   // shows it in the viewer (an op that only records)
   function refuseNavigation(url, why) {
-    console.warn("navigation not made:", url, "(" + why + ")");
+    report("console", "warn", ["navigation not made:", url, "(" + why + ")"]);
     input.unhandled.push(why + " " + url);
     try { bridge("navigate", { url, refused: why }); } catch (e) {}
   }
   // navigate(): `opts` {replace, reload, traverse, method, body, contentType, target, noReferrer,
   // referrerPolicy, user, link} (link: from a hyperlink, whose bad URL is ignored, not thrown)
   function navigateTo(u, opts) {
-    if (!navigable) { console.warn("navigation is not supported:", u); return; }
+    if (!navigable) { report("console", "warn", ["navigation is not supported:", u]); return; }
     let url;
     try { url = new URL(resolve(u, opts.base || documentBase())); }
     catch (e) {
@@ -6359,7 +6361,7 @@
     // another document: only the HTTP viewer's driver loads one; elsewhere (the bridge tab, a
     // measurement) the document stays, with no beforeunload, as before (GAPS B151)
     if (!env.httpViewer) {
-      console.warn("navigation is not supported:", url.href);
+      report("console", "warn", ["navigation is not supported:", url.href]);
       input.unhandled.push("navigation " + url.href);
       return;
     }
@@ -6443,7 +6445,7 @@
         metaReferrer: docMetaReferrer(), history: { entries: entries.map(e => e.url), index: historyState.index },
         sessionStorage: { origin: pageURL.origin, items } });
     } catch (e) {
-      console.warn("navigation failed:", nav.url, String(e.message).replace(/^navigate: /, ""));
+      report("console", "warn", ["navigation failed:", nav.url, String(e.message).replace(/^navigate: /, "")]);
       return;
     }
     if (!reply || !reply.committed) return;
@@ -11780,7 +11782,7 @@
               const ev = new ErrorEvent("error", { message: e.message, filename: e.filename, lineno: e.lineno, colno: e.colno, error: null, cancelable: true })
               // (the runtime's events have no isTrusted, GAPS B72; this one is the browser's)
               ev.isTrusted = true;
-              if (this.dispatchEvent(ev)) console.error(e.message);
+              if (this.dispatchEvent(ev)) report("uncaught", "error", [e.message]);
             } else if ("load" in item) {
               this.dispatchEvent(new Event("error"));
             }
@@ -11851,7 +11853,7 @@
                 const ev = new ErrorEvent("error", { message: e.message, filename: e.filename, lineno: e.lineno, colno: e.colno, cancelable: true })
                 // (the runtime's events have no isTrusted, GAPS B72; this one is the browser's)
                 ev.isTrusted = true;
-                if (target.dispatchEvent(ev)) console.error(e.message);
+                if (target.dispatchEvent(ev)) report("uncaught", "error", [e.message]);
               }
             } else if ("load" in item) {
               // SharedWorker::ErrorPropagation: a plain error event
@@ -11897,7 +11899,7 @@
         // the same URL and name with another type or credentials (ErrorMismatchOptions): the
         // console, then a plain error event; this one connects to nothing
         global.__mrt.queueTask(() => {
-          console.error("Failed to connect an existing shared worker because the type or credentials given on the SharedWorker constructor do not match the existing shared worker's type or credentials");
+          report("console", "error", ["Failed to connect an existing shared worker because the type or credentials given on the SharedWorker constructor do not match the existing shared worker's type or credentials"]);
           this.dispatchEvent(new Event("error"));
         });
         return;
