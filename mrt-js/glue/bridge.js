@@ -11059,8 +11059,9 @@
           // starts now, as Firefox's does at insertion
           const time = performance.now(), load = crossFrameLoads.get(el);
           share("refresh", () => null).opens.push(() => {
-            // the element loaded another document before this one opened: it never runs
-            if (crossFrameLoads.get(el) !== load) { unblock(); return; }
+            // the element loaded another document, or left its document, before this one opened: it
+            // never runs (B249)
+            if (crossFrameLoads.get(el) !== load || !el.isConnected) { unblock(); return; }
             openCrossOriginFrame(el, abs, unblock, time);
           });
         }
@@ -11394,6 +11395,15 @@
     crossFrameUnblocks.delete(id);
     if (unblock) unblock();
   }
+  Object.assign(global.__mrt, {
+    // (the C++ layer's RemoveChildNode, B249) a frame element left its document: its browsing
+    // context is discarded (nsFrameLoader::Destroy from UnbindFromTree), so the runtime of its
+    // cross-origin document ends as a replaced one does, and an open still queued is dropped
+    frameRemoved(el) { replaceCrossOriginFrame(el); },
+    // (the C++ layer's CloseWindow) this window is gone, a removed frame's or a navigated one's: the
+    // cross-origin frames it opened go with it
+    windowClosed() { for (const el of [...crossFrames.values()]) replaceCrossOriginFrame(el); },
+  });
   function openCrossOriginFrame(el, url, unblock, time) {
     const { width, height } = frameSize(el);
     // the driver could not fetch its document (Firefox would show an error page; GAPS B57), or

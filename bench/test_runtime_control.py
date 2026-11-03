@@ -337,6 +337,10 @@ document.getElementById('b').addEventListener('click', () => { log.push('click')
 <iframe id=same src="same.html"></iframe>
 <iframe id=other src="http://127.0.0.1:@PORT@/child.html" width=200 height=100></iframe>""",
     "same.html": "<!doctype html><title>same</title><p id=s>same-origin frame</p>",
+    # a cross-origin frame inside a same-origin frame (B249)
+    "nested.html": """<!doctype html><title>nested</title><iframe id=outer src="outer.html"></iframe>""",
+    "outer.html": """<!doctype html><title>outer</title>
+<iframe src="http://127.0.0.1:@PORT@/child.html?nested" width=200 height=100></iframe>""",
     # (a page that replaces what an encoder would use: the helper's captured built-ins are unaffected.
     # Not JSON: bridge.js sends every request with the page's JSON, GAPS B250)
     "tampered.html": """<!doctype html><title>tampered</title><script>
@@ -928,6 +932,14 @@ class Evaluate(Service):
                     return int(entry)
         self.fail("no child-frame runtime process")
 
+    @staticmethod
+    def proc_state(pid):
+        """The state line of process `pid`'s status, b"" once it is gone."""
+        try:
+            return next((l for l in Path(f"/proc/{pid}/status").read_bytes().splitlines() if l.startswith(b"State:")), b"")
+        except OSError:
+            return b""
+
     def test_frames_and_navigation(self):
         self.start()
         info = self.ok("runtime.open", {"url": self.base + "frames.html"})
@@ -941,16 +953,19 @@ class Evaluate(Service):
             f.contentDocument && f.contentDocument.getElementById('s') ? read() : f.addEventListener('load', read); })""", "same")["value"],
                          "same-origin frame")
         self.assertEqual(self.stats(info, "fs", frame=fid)["pending"], 1)
-        # the frame's document goes away while an evaluation in it awaits. (Removing a cross-origin
-        # frame element does not end its runtime yet, GAPS B249; its runtime ending is what the driver
-        # sees as the frame's end.)
+        # the frame's element is removed while an evaluation in its document awaits: the frame's
+        # runtime ends with it (B249), as Firefox discards a removed <iframe>'s browsing context
         self.evaluate(info, "() => new Promise(() => {})", "in-frame", frame=fid, wait=False)
         self.wait_state("in-frame", ("awaiting",))
         child = self.child_pid("child.html")
-        os.kill(child, signal.SIGKILL)
+        self.assertEqual(self.value(info, "() => { document.getElementById('other').remove(); return 'removed'; }", "remove")["value"], "removed")
         status = self.wait_state("in-frame", ("failed",))
         self.assertEqual((status["error"]["code"], status["error"]["execution_state"]), ("document_changed", "started"))
         self.assertEqual(self.error(info, "() => 1", "gone-frame", frame=fid)["code"], "frame_not_found")
+        end = time.monotonic() + 10
+        while Path(f"/proc/{child}").exists() and b"zombie" not in self.proc_state(child):
+            self.assertLess(time.monotonic(), end, "the removed frame's runtime process is still running")
+            time.sleep(0.1)
         # the page navigates while an evaluation awaits: it ends, and a late answer cannot reach the new document
         self.evaluate(info, "() => new Promise(r => setTimeout(() => r('old'), 400))", "awaiting", wait=False)
         self.wait_state("awaiting", ("awaiting",))
@@ -964,6 +979,24 @@ class Evaluate(Service):
             time.sleep(0.1)
         self.assertEqual(self.error(info, "() => 1", "stale")["code"], "stale_document")
         self.assertEqual(self.value(now, "() => [document.title, JSON.parse(__mrtControl.stats()).started]", "fresh")["value"], ["second", 1])
+
+    def test_nested_frame_removal(self):
+        """Removing a same-origin frame ends the runtime of the cross-origin frame in its document (B249)"""
+        self.start()
+        info = self.ok("runtime.open", {"url": self.base + "nested.html"})
+        info, frame = self.wait_frame(info["runtime_id"])
+        fid = frame["frame_id"]
+        self.evaluate(info, "() => new Promise(() => {})", "nested-frame", frame=fid, wait=False)
+        self.wait_state("nested-frame", ("awaiting",))
+        child = self.child_pid("child.html?nested")
+        self.assertEqual(self.value(info, "() => { document.getElementById('outer').remove(); return 'removed'; }", "remove-outer")["value"], "removed")
+        status = self.wait_state("nested-frame", ("failed",))
+        self.assertEqual((status["error"]["code"], status["error"]["execution_state"]), ("document_changed", "started"))
+        self.assertEqual(self.error(info, "() => 1", "gone-nested", frame=fid)["code"], "frame_not_found")
+        end = time.monotonic() + 10
+        while Path(f"/proc/{child}").exists() and b"zombie" not in self.proc_state(child):
+            self.assertLess(time.monotonic(), end, "the nested frame's runtime process is still running")
+            time.sleep(0.1)
 
 
 class Actions(Evaluate):

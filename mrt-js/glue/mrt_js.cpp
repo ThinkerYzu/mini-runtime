@@ -1873,13 +1873,18 @@ static void NotifyChildAdded(uint32_t aParent, uint32_t aChild, bool aAppending)
 static void FramesInserted(JSContext* cx, uint32_t aRoot);
 static std::vector<size_t> FramesIn(uint32_t aChild);
 static void CloseWindow(size_t aIndex);
+static void FrameRemoved(uint32_t aFrame);
 
-// nsINode::RemoveChildNode with notification; the windows of the frames removed are closed
-// (nsFrameLoader::Destroy from the frame element's UnbindFromTree)
+// nsINode::RemoveChildNode with notification; the frames removed end (nsFrameLoader::Destroy from
+// the frame element's UnbindFromTree): their embedding window's __mrt.frameRemoved ends a
+// cross-origin frame's runtime (B249), then their windows here are closed
 static bool RemoveChildNode(uint32_t aParent, uint32_t aChild) {
   NotifyContentWillBeRemoved(aParent, aChild);
   std::vector<size_t> frames = tJs->windows.empty() ? std::vector<size_t>() : FramesIn(aChild);
   bool removed = mrt_dom_remove(tJs->host, aParent, aChild);
+  std::vector<uint32_t> elements;
+  for (size_t i : frames) elements.push_back(tJs->windows[i].frame);
+  for (uint32_t el : elements) FrameRemoved(el);
   for (size_t i : frames) CloseWindow(i);
   return removed;
 }
@@ -6448,7 +6453,18 @@ static void FrameAttributeChanged(uint32_t aElement, const std::string& aName) {
   CallWindowHook(cx, parent, aName == "name" ? "frameNameChanged" : "frameSrcChanged", JS::HandleValueArray(el));
 }
 
-// Close window `aIndex` and the windows of the frames in its document.
+// Frame element `aFrame` left its document: its embedding window's __mrt.frameRemoved (bridge.js
+// ends the frame's runtime when its document runs in another one).
+static void FrameRemoved(uint32_t aFrame) {
+  JSContext* cx = tJs->cx;
+  JS::RootedObject parent(cx, WindowGlobalForDoc(mrt_dom_node_document(tJs->host, aFrame)));
+  JS::RootedValue el(cx);
+  if (!parent || !Wrap(cx, aFrame, &el)) return;
+  CallWindowHook(cx, parent, "frameRemoved", JS::HandleValueArray(el));
+}
+
+// Close window `aIndex` and the windows of the frames in its document; its __mrt.windowClosed ends
+// the cross-origin frames it opened (B249), as their browsing contexts are its descendants.
 static void CloseWindow(size_t aIndex) {
   MrtJs* js = tJs;
   if (js->windows[aIndex].closed) return;
@@ -6458,6 +6474,10 @@ static void CloseWindow(size_t aIndex) {
   for (size_t i = 0; i < js->windows.size(); i++) {
     if (!js->windows[i].closed && js->windows[i].frame && mrt_dom_node_document(js->host, js->windows[i].frame) == doc) CloseWindow(i);
   }
+  // (`windows` grows only when a window is created, never in these hooks; the global is rooted)
+  JSContext* cx = js->cx;
+  JS::RootedObject global(cx, *js->windows[aIndex].global);
+  CallWindowHook(cx, global, "windowClosed", JS::HandleValueArray::empty());
 }
 
 // Before `aChild` is removed: the windows of the frame elements in its subtree, to close after.
