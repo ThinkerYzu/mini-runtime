@@ -55,7 +55,7 @@
     const canvasSize = (canvas, name) => {
       const m = /^[\t\n\f\r ]*\+?(\d+)/.exec(canvas.getAttribute(name) || "");
       const v = m ? Number(m[1]) : NaN;
-      return Number.isFinite(v) && v <= 0x7fffffff ? v : (name === "width" ? 300 : 150);
+      return numberIsFinite(v) && v <= 0x7fffffff ? v : (name === "width" ? 300 : 150);
     };
     // An argument as it crosses the bridge (webgl_bridge.js's dec): numbers JSON cannot hold, WebGL
     // objects by id, typed arrays and buffers by their place in the batch's bytes, image sources by
@@ -63,13 +63,13 @@
     const enc = (v, st) => {
       if (v === undefined) return { $u: 1 };
       if (v === null || typeof v === "boolean" || typeof v === "string") return v;
-      if (typeof v === "number") return Number.isFinite(v) && !Object.is(v, -0) ? v : { $n: Object.is(v, -0) ? "-0" : String(v) };
+      if (typeof v === "number") return numberIsFinite(v) && !objectIs(v, -0) ? v : { $n: objectIs(v, -0) ? "-0" : String(v) };
       if (typeof v === "bigint") return { $n: String(v), big: 1 };
       if (typeof v !== "object" && typeof v !== "function") return String(v);
       const obj = glObjects.get(v);
       if (obj) return obj.gen === obj.ctx.gen ? { $o: obj.id } : null;
       if (ArrayBuffer.isView(v) || v instanceof ArrayBuffer || (typeof SharedArrayBuffer === "function" && v instanceof SharedArrayBuffer)) return binRef(v);
-      if (Array.isArray(v)) return v.map(x => enc(x, st));
+      if (arrayIsArray(v)) return v.map(x => enc(x, st));
       if (typeof HTMLImageElement === "function" && v instanceof HTMLImageElement) {
         const url = v.currentSrc;
         if (url && isBlobURL(url)) {
@@ -95,12 +95,12 @@
         return { $imageData: [v.width, v.height], data: binRef(v.data) };
       }
       stub("WebGL argument " + Object.prototype.toString.call(v));
-      return { $d: Object.fromEntries(Object.entries(v).map(([k, x]) => [k, enc(x, st)])) };
+      return { $d: objectFromEntries(objectEntries(v).map(([k, x]) => [k, enc(x, st)])) };
     };
     // An answer from the bridge (webgl_bridge.js's enc) as the page's value
     const dec = (v, st) => {
       if (v === null || typeof v !== "object") return v;
-      if (Array.isArray(v)) return v.map(x => dec(x, st));
+      if (arrayIsArray(v)) return v.map(x => dec(x, st));
       if ("$u" in v) return undefined;
       if ("$n" in v) return v.big ? BigInt(v.$n) : Number(v.$n);
       if ("$v" in v) {
@@ -115,7 +115,7 @@
       }
       if ("$ai" in v) return makeInfo(WebGLActiveInfo, { size: v.$ai[1], type: v.$ai[2], name: v.$ai[0] });
       if ("$pf" in v) return makeInfo(WebGLShaderPrecisionFormat, { rangeMin: v.$pf[0], rangeMax: v.$pf[1], precision: v.$pf[2] });
-      if ("$d" in v) return Object.fromEntries(Object.entries(v.$d).map(([k, x]) => [k, dec(x, st)]));
+      if ("$d" in v) return objectFromEntries(objectEntries(v.$d).map(([k, x]) => [k, dec(x, st)]));
       return v;
     };
 
@@ -197,19 +197,19 @@
     const ifaces = {};
     for (const name of WEBGL_GLOBALS) {
       const C = illegalGL(name);
-      Object.defineProperty(C.prototype, Symbol.toStringTag, { value: name, configurable: true });
+      defineOwn(C.prototype, Symbol.toStringTag, { value: name, configurable: true });
       ifaces[name] = C;
     }
     const WebGLActiveInfo = ifaces.WebGLActiveInfo, WebGLShaderPrecisionFormat = ifaces.WebGLShaderPrecisionFormat;
     const infoData = new WeakMap();
     const makeInfo = (C, data) => {
-      const o = Object.create(C.prototype);
-      infoData.set(o, Object.assign({ iface: C }, data));
+      const o = objectCreate(C.prototype);
+      infoData.set(o, objectAssign({ iface: C }, data));
       return o;
     };
     for (const [C, members] of [[WebGLActiveInfo, ["size", "type", "name"]], [WebGLShaderPrecisionFormat, ["rangeMin", "rangeMax", "precision"]]]) {
       for (const member of members) {
-        Object.defineProperty(C.prototype, member, {
+        defineOwn(C.prototype, member, {
           get() {
             const d = infoData.get(this);
             if (!d || d.iface !== C) throw glBrand(C.name, `get ${member}`);
@@ -220,7 +220,7 @@
       }
     }
     function makeObject(st, iface, id) {
-      const o = Object.create(ifaces[iface].prototype);
+      const o = objectCreate(ifaces[iface].prototype);
       glObjects.set(o, { ctx: st, id, iface, gen: st.gen });
       glObjectsById.set(id, new WeakRef(o));
       return o;
@@ -319,12 +319,12 @@
       return ret === "undefined" ? undefined : null;
     };
     // a binding's conversion of an argument to its IDL type
-    const toInt64 = v => { const n = Number(v); return Number.isFinite(n) ? Math.trunc(n) : 0; };
+    const toInt64 = v => { const n = Number(v); return numberIsFinite(n) ? mathTrunc(n) : 0; };
     const CONVERT = {
       GLenum: v => Number(v) >>> 0, GLuint: v => Number(v) >>> 0, GLbitfield: v => Number(v) >>> 0,
       GLint: v => Number(v) | 0, GLsizei: v => Number(v) | 0,
       GLintptr: toInt64, GLsizeiptr: toInt64, GLint64: toInt64, GLuint64: toInt64,
-      GLfloat: v => Math.fround(Number(v)), GLclampf: v => Math.fround(Number(v)),
+      GLfloat: v => mathFround(Number(v)), GLclampf: v => mathFround(Number(v)),
       GLboolean: v => !!v, DOMString: v => String(v),
     };
     // The arguments of a call with one overload converted, and its WebGL objects checked, as the binding
@@ -408,7 +408,7 @@
           // another origin's image may be tainted: the upload waits, so that its SecurityError throws here
           if (ret === "undefined" && sent.some(foreignImage)) { call(st, ext || 0, name, sent); return undefined; }
           if (ret === "undefined") { append(st, ext || 0, name, sent); return undefined; }
-          if (ret === "Promise<undefined>") { append(st, ext || 0, name, sent); return Promise.resolve(); }
+          if (ret === "Promise<undefined>") { append(st, ext || 0, name, sent); return promiseResolve(); }
           // Uniform locations need stable ids across dummy/real replay too.
           const id = name === "getUniformLocation" ? glIds.next++ : 0;
           return dec(call(st, ext || 0, name, sent, null, id).result, st);
@@ -420,13 +420,13 @@
     const PREF_ON = { "webgl.enable-webgl2": true, "webgl.drawing_buffer_color_space": true };
     const prefOn = p => !p || PREF_ON[p] === true;
     const defineConsts = (target, consts) => {
-      for (const [k, v] of Object.entries(consts)) Object.defineProperty(target, k, { value: v, enumerable: true });
+      for (const [k, v] of objectEntries(consts)) defineOwn(target, k, { value: v, enumerable: true });
     };
     const defineOps = (proto, iface, ext, ops) => {
-      for (const [name, spec] of Object.entries(ops)) {
+      for (const [name, spec] of objectEntries(ops)) {
         if (!prefOn(spec[3])) continue;
         if (CONTEXT_OWN[name] && !ext) continue;
-        Object.defineProperty(proto, name, { value: operation(iface, ext, name, spec), writable: true, configurable: true, enumerable: true });
+        defineOwn(proto, name, { value: operation(iface, ext, name, spec), writable: true, configurable: true, enumerable: true });
       }
     };
     // the operations the context answers itself (Gecko's client state)
@@ -436,7 +436,7 @@
       return fn(st, ...args);
     };
     const CONTEXT_OWN = {
-      getContextAttributes: st => (st.lost ? null : Object.assign({}, st.made.attrs)),
+      getContextAttributes: st => (st.lost ? null : objectAssign({}, st.made.attrs)),
       isContextLost: st => st.lost,
       getSupportedExtensions: st => (st.lost ? null : st.made.exts.slice()),
       getExtension(st, ...args) {
@@ -447,7 +447,7 @@
         if (!name) return null;
         let o = st.extObjects.get(name);
         if (o) return o;
-        o = Object.create(extProtos[name] || extProtos.$unknown);
+        o = objectCreate(extProtos[name] || extProtos.$unknown);
         if (!extProtos[name]) stub("WebGL extension without an interface: " + name);
         glExtensions.set(o, { st, name, gen: st.gen });
         st.extObjects.set(name, o);
@@ -459,14 +459,14 @@
     for (const name of WEBGL_EXTENSIONS) {
       const spec = WEBGL_IDL[name];
       const proto = {};
-      Object.defineProperty(proto, Symbol.toStringTag, { value: name, configurable: true });
+      defineOwn(proto, Symbol.toStringTag, { value: name, configurable: true });
       defineConsts(proto, spec.consts);
       defineOps(proto, name, name, spec.ops);
       extProtos[name] = proto;
     }
     // WEBGL_lose_context's two operations act on the client (EmulateLoseContext, RestoreContext)
     if (extProtos.WEBGL_lose_context) {
-      const own = (name, fn) => Object.defineProperty(extProtos.WEBGL_lose_context, name, {
+      const own = (name, fn) => defineOwn(extProtos.WEBGL_lose_context, name, {
         value: { [name]() { const e = glExtensions.get(this); if (!e || e.name !== "WEBGL_lose_context") throw glBrand("WEBGL_lose_context", name); fn(e.st); } }[name],
         writable: true, configurable: true, enumerable: true });
       own("loseContext", st => {
@@ -500,8 +500,8 @@
           if (!st.lost) append(st, 0, "$set", [which, v]);
         }));
       }
-      for (const [name, fn] of Object.entries(CONTEXT_OWN)) {
-        Object.defineProperty(proto, name, { value: { [name]: ownMember(iface, name, fn) }[name], writable: true, configurable: true, enumerable: true });
+      for (const [name, fn] of objectEntries(CONTEXT_OWN)) {
+        defineOwn(proto, name, { value: { [name]: ownMember(iface, name, fn) }[name], writable: true, configurable: true, enumerable: true });
       }
       defineOps(proto, iface, 0, spec.ops);
     }
@@ -521,7 +521,7 @@
         return eventMessages.get(this);
       }
     }
-    Object.defineProperty(WebGLContextEvent.prototype, Symbol.toStringTag, { value: "WebGLContextEvent", configurable: true });
+    defineOwn(WebGLContextEvent.prototype, Symbol.toStringTag, { value: "WebGLContextEvent", configurable: true });
     define(global, "WebGLContextEvent", WebGLContextEvent);
 
     // The WebGL context of a canvas (CanvasRenderingContextHelper::GetOrCreateContext): the same one
@@ -549,7 +549,7 @@
     global.__mrt.webglContext = (canvas, type, init) => {
       const kind = CONTEXT_TYPES[type];
       const iface = kind === 2 ? "WebGL2RenderingContext" : "WebGLRenderingContext";
-      const ctx = Object.create(ifaces[iface].prototype);
+      const ctx = objectCreate(ifaces[iface].prototype);
       const st = { id: glIds.next++, type, kind, iface, canvas, attrs: contextAttributes(init), gen: 0, lost: false, status: "Ready",
                    nextError: 0, made: null, extObjects: new Map(), w: 0, h: 0, dbSize: null,
                    drawingBufferColorSpace: "srgb", unpackColorSpace: "srgb", awaitingRestore: false };

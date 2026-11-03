@@ -361,6 +361,19 @@ Object.defineProperty(Object.prototype, 'value', {get() { return 'tampered'; }, 
     "inherited-get.html": """<!doctype html><title>inherited get</title><script>
 Object.defineProperty(Object.prototype, 'get', {value: function () { return 'tampered'; }, configurable: true});
 </script>""",
+    # (a page that replaces the built-ins' static functions with ones that throw: the runtime's code
+    # that runs after the page's scripts uses the ones the window had at load, GAPS B259)
+    "replaced-builtins.html": """<!doctype html><title>replaced</title><p>a</p><p>b</p><script>
+const no = (o, name) => { o[name] = function () { throw new Error('page ' + name); }; };
+for (const n of ['isArray', 'from', 'of']) no(Array, n);
+for (const n of ['getPrototypeOf', 'setPrototypeOf', 'assign', 'entries', 'keys', 'create', 'freeze',
+                 'getOwnPropertyDescriptor', 'getOwnPropertyDescriptors', 'defineProperty']) no(Object, n);
+for (const n of ['max', 'min', 'round', 'floor', 'trunc']) no(Math, n);
+for (const n of ['apply', 'get', 'has', 'ownKeys', 'construct']) no(Reflect, n);
+for (const n of ['isFinite', 'isNaN', 'isSafeInteger']) no(Number, n);
+for (const n of ['resolve', 'reject']) no(Promise, n);
+no(String, 'fromCharCode');
+</script>""",
     # the basic actions' page: every event the actions fire, in order, in `log`
     "form.html": """<!doctype html><title>form</title>
 <form id=f action="/second.html" method=get>
@@ -844,6 +857,41 @@ class Evaluate(Service):
         info = self.open("inherited-get.html")
         listed = "() => { const l = document.querySelectorAll('title'); return [String(l), l.length, l[0].localName]; }"
         self.assertEqual(self.value(info, listed, "t3"), {"kind": "value", "value": ["[object NodeList]", 1, "title"]})
+        # a descriptor prelude.js makes after the page's scripts (window.event's setter)
+        self.assertEqual(self.value(info, "() => { window.event = 1; return [window.event, Object.getOwnPropertyDescriptor(window, 'event').enumerable]; }", "t4"),
+                         {"kind": "value", "value": [1, True]})
+        # built-ins' static functions the page replaced, and Array.prototype methods replaced while
+        # the DOM's lists are made and read (GAPS B259)
+        info = self.open("replaced-builtins.html")
+        lists = """() => {
+            const names = ['map', 'forEach', 'slice', 'push', 'indexOf', 'filter', 'some', 'every', 'reduce', 'join', 'concat', 'includes', 'find'];
+            const saved = names.map(n => Array.prototype[n]);
+            for (const n of names) Array.prototype[n] = function () { throw new Error('page Array.prototype.' + n); };
+            try {
+                const out = [];
+                for (const l of [document.querySelectorAll('p'), document.getElementsByTagName('p'), document.body.childNodes,
+                                 document.body.children, document.getElementsByClassName('none')]) {
+                    const seen = [];
+                    if (l.forEach) l.forEach(x => { seen[seen.length] = x.nodeName; });
+                    else for (let i = 0; i < l.length; i++) seen[seen.length] = l.item(i).nodeName;
+                    out[out.length] = Object.prototype.toString.call(l) + ' ' + l.length + ' ' + seen.length;
+                }
+                return out;
+            } finally { for (let i = 0; i < names.length; i++) Array.prototype[names[i]] = saved[i]; }
+        }"""
+        got = self.value(info, lists, "t5")
+        body = self.value(info, "() => Array.prototype.map.call(document.body.childNodes, n => n.nodeName).length", "t6")["value"]
+        self.assertEqual(got, {"kind": "value", "value": ["[object NodeList] 2 2", "[object HTMLCollection] 2 2", f"[object NodeList] {body} {body}",
+                                                          "[object HTMLCollection] 3 3", "[object HTMLCollection] 0 0"]})
+        # other DOM work after the page's scripts: elements, attributes, events, timers, a promise
+        work = """() => new Promise(resolve => {
+            const d = document.createElement('div'); d.id = 'made'; d.className = 'x y'; d.style.color = 'red';
+            d.setAttribute('data-k', 'v'); document.body.append(d);
+            let clicked = 0; d.addEventListener('click', () => { clicked++; }); d.click();
+            setTimeout(() => resolve([document.getElementById('made').classList.length, d.dataset.k, d.style.color, clicked,
+                                      d.getBoundingClientRect().width >= 0, d.outerHTML.length > 0]), 0);
+        })"""
+        self.assertEqual(self.value(info, work, "t7"), {"kind": "value", "value": [2, "v", "red", 1, True, True]})
 
     def test_observer_promise_and_cleanup(self):
         info = self.open()

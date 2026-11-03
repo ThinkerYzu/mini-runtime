@@ -6,12 +6,38 @@
 // are written here too; Firefox has them in C++ or Rust.
 "use strict";
 (function (global) {
+  // The built-ins' static functions as the window had them when this file loaded (GAPS B259). Code
+  // that runs after the page's scripts calls these, not a replacement the page put in Array.isArray
+  // or Object.assign: Firefox's DOM, in C++, never sees such replacements. New code here uses these
+  // names too (webgl.js and canvas2d.js, put into this file's scope, share them). Still the page's: prototype methods (a.map, s.split), iteration and the global
+  // constructors themselves (GAPS B261).
+  const objectAssign = Object.assign, objectCreate = Object.create,
+    objectDefineProperty = Object.defineProperty, objectEntries = Object.entries,
+    objectFreeze = Object.freeze, objectFromEntries = Object.fromEntries,
+    objectGetOwnPropertyDescriptor = Object.getOwnPropertyDescriptor,
+    objectGetOwnPropertyDescriptors = Object.getOwnPropertyDescriptors,
+    objectGetOwnPropertyNames = Object.getOwnPropertyNames, objectGetPrototypeOf = Object.getPrototypeOf,
+    objectIs = Object.is, objectKeys = Object.keys, objectSetPrototypeOf = Object.setPrototypeOf;
+  const arrayFrom = Array.from.bind(Array), arrayIsArray = Array.isArray;
+  const numberIsFinite = Number.isFinite, numberIsInteger = Number.isInteger, numberIsNaN = Number.isNaN,
+    numberIsSafeInteger = Number.isSafeInteger;
+  const stringFromCharCode = String.fromCharCode;
+  const promiseReject = Promise.reject.bind(Promise), promiseResolve = Promise.resolve.bind(Promise);
+  const reflectApply = Reflect.apply, reflectConstruct = Reflect.construct,
+    reflectDefineProperty = Reflect.defineProperty, reflectDeleteProperty = Reflect.deleteProperty,
+    reflectGet = Reflect.get, reflectGetOwnPropertyDescriptor = Reflect.getOwnPropertyDescriptor,
+    reflectHas = Reflect.has, reflectOwnKeys = Reflect.ownKeys, reflectSet = Reflect.set;
+  const jsonParse = JSON.parse, jsonStringify = JSON.stringify;
+  const mathAbs = Math.abs, mathCeil = Math.ceil, mathCos = Math.cos, mathExp = Math.exp,
+    mathFloor = Math.floor, mathFround = Math.fround, mathMax = Math.max, mathMin = Math.min,
+    mathRandom = Math.random, mathRound = Math.round, mathSin = Math.sin, mathSqrt = Math.sqrt,
+    mathTrunc = Math.trunc;
+
   // Object.defineProperty with a copy of the descriptor's own fields in a null-prototype object: a
   // descriptor literal inherits from Object.prototype, and a get, set or value the page put there
   // would join it (making a data descriptor invalid, or replacing an accessor's half) when the
   // descriptor is made after the page's scripts (GAPS B256). The function is the one the window had
   // at load, so the page cannot replace it either.
-  const objectDefineProperty = Object.defineProperty;
   const descOwn = Function.prototype.call.bind(Object.prototype.hasOwnProperty);
   const DESCRIPTOR_FIELDS = ["value", "writable", "get", "set", "enumerable", "configurable"];
   function defineOwn(obj, key, desc) {
@@ -80,15 +106,15 @@
   // the page put on Object.prototype under the same name; and it is sent with the JSON the window
   // had before the page's scripts, which the page cannot replace. Firefox's own requests are out of
   // the page's reach (GAPS B250). The reply's members are read only as its own.
-  const bridgeStringify = JSON.stringify, bridgeParse = JSON.parse;
+  const bridgeStringify = jsonStringify, bridgeParse = jsonParse;
   const bridgeOwn = Function.prototype.call.bind(Object.prototype.hasOwnProperty);
   // JSON.stringify's text for a request, except that a toJSON the page put on Object.prototype or
   // Array.prototype (where the runtime has none) is neither read nor called, at any depth: the native
   // stringify would call it on the request and on every object and array in it (GAPS B256). Any
   // other toJSON (a Date's, the runtime's URL) runs as before, so the text is what it was. Requests
   // hold no Number, String or Boolean objects, which JSON.stringify would unwrap.
-  const bridgeKeys = Object.keys, bridgeIsArray = Array.isArray, bridgeProtoOf = Object.getPrototypeOf;
-  const bridgeDescOf = Object.getOwnPropertyDescriptor, bridgeIsFinite = Number.isFinite;
+  const bridgeKeys = objectKeys, bridgeIsArray = arrayIsArray, bridgeProtoOf = objectGetPrototypeOf;
+  const bridgeDescOf = objectGetOwnPropertyDescriptor, bridgeIsFinite = numberIsFinite;
   const bridgeObjectProto = Object.prototype, bridgeArrayProto = Array.prototype;
   const bridgeCall = Function.prototype.call.bind(Function.prototype.call);
   const bridgeToJSON = v => {
@@ -204,7 +230,7 @@
           this._list.push(i < 0 ? [dec(part), ""] : [dec(part.slice(0, i)), dec(part.slice(i + 1))]);
         }
       } else if (init && typeof init === "object") {
-        const pairs = Symbol.iterator in init ? init : Object.entries(init);
+        const pairs = Symbol.iterator in init ? init : objectEntries(init);
         for (const [k, v] of pairs) this._list.push([String(k), String(v)]);
       }
     }
@@ -229,7 +255,7 @@
   // The URL Standard's userinfo percent-encode set: C0 controls, space, '"#<>?`{}' (the path set)
   // and '/:;=@[\\]^|', DEL and every non-ASCII code point (as UTF-8); the rest is kept
   const USERINFO_SET = /[\u0000-\u0020"#<>?`{}\/:;=@[\\\]^|\u007f-\uffff]/;
-  const encodeUserinfo = v => Array.from(v, c => (USERINFO_SET.test(c) ? encodeURIComponent(c.isWellFormed() ? c : "\ufffd") : c)).join("");
+  const encodeUserinfo = v => arrayFrom(v, c => (USERINFO_SET.test(c) ? encodeURIComponent(c.isWellFormed() ? c : "\ufffd") : c)).join("");
   const SPECIAL_DEFAULT_PORTS = { "http:": 80, "https:": 443, "ws:": 80, "wss:": 443, "ftp:": 21 };
   class URL {
     constructor(input, base) {
@@ -274,7 +300,7 @@
       h = String(h);
       if (!h) { this._hash = ""; return; }
       const fragment = (h.startsWith("#") ? h.slice(1) : h).toWellFormed();
-      this._hash = "#" + Array.from(fragment, c => /[\u0000-\u0020"<>`\u007f-\uffff]/.test(c) || c.codePointAt(0) > 0xffff ? encodeURIComponent(c) : c).join("");
+      this._hash = "#" + arrayFrom(fragment, c => /[\u0000-\u0020"<>`\u007f-\uffff]/.test(c) || c.codePointAt(0) > 0xffff ? encodeURIComponent(c) : c).join("");
     }
     get search() { return this._search; }
     set search(s) { s = String(s); this._search = s && s !== "?" ? (s.startsWith("?") ? s : "?" + s) : ""; delete this._params; }
@@ -293,7 +319,7 @@
       const auth = this._user ? this._user + "@" : "";
       return this.protocol + (this.hostname ? "//" + auth + this.host : "") + this._path + this._search + this._hash;
     }
-    set href(v) { Object.assign(this, new URL(v)); }
+    set href(v) { objectAssign(this, new URL(v)); }
     toString() { return this.href; }
     toJSON() { return this.href; }
     static canParse(u, b) { try { new URL(u, b); return true; } catch (e) { return false; } }
@@ -433,7 +459,7 @@
   const cookiePrincipal = () => principalURL === null ? (isFrameWindow ? inheritedPrincipal() : pageURL.href) : principalURL;
   if (!isWorker) getter(Document.prototype, "cookie", () => bridge("cookie", { url: cookiePrincipal() }), v => { bridge("cookie", { url: cookiePrincipal(), value: String(v) }); });
 
-  const navigator = Object.assign({}, env.navigator);
+  const navigator = objectAssign({}, env.navigator);
   navigator.webdriver = false;
   navigator.javaEnabled = () => false;
   // A beacon is queued and the call returns (B222): in the HTTP viewer it is a live fetch job of
@@ -450,7 +476,7 @@
   };
   // Media Session: nothing plays, so what a site sets is kept and never used
   navigator.mediaSession = { metadata: null, playbackState: "none", setActionHandler() {}, setPositionState() {}, setMicrophoneActive() {}, setCameraActive() {} };
-  define(global, "MediaMetadata", class MediaMetadata { constructor(init = {}) { Object.assign(this, { title: "", artist: "", album: "", artwork: [] }, init); } });
+  define(global, "MediaMetadata", class MediaMetadata { constructor(init = {}) { objectAssign(this, { title: "", artist: "", album: "", artwork: [] }, init); } });
   // navigator.plugins and navigator.mimeTypes (Gecko's nsPluginArray, nsPluginElement, nsMimeTypeArray,
   // nsMimeType): the HTML spec's hard-coded PDF viewer plugins, five plugins sharing two MIME types,
   // none when the PDF viewer is off (ForceNoPlugins, Firefox's navigator.pdfViewerEnabled). Indexed
@@ -462,7 +488,7 @@
     const iface = (name, ...members) => {
       const C = { [name]: function () { throw new TypeError("Illegal constructor."); } }[name];
       for (const m of members) {
-        for (const [key, value] of Object.entries(Object.getOwnPropertyDescriptors(m))) {
+        for (const [key, value] of objectEntries(objectGetOwnPropertyDescriptors(m))) {
           defineOwn(C.prototype, key, { ...value, enumerable: true });
         }
       }
@@ -502,8 +528,8 @@
     }
     // an object of the interface, its items as own properties: indexes, then names
     const make = (C, st, items) => {
-      const o = Object.create(C.prototype);
-      states.set(o, Object.assign(st, { iface: C.name, items }));
+      const o = objectCreate(C.prototype);
+      states.set(o, objectAssign(st, { iface: C.name, items }));
       items.forEach((x, i) => defineOwn(o, i, { value: x, writable: false, enumerable: true, configurable: true }));
       for (const x of items) defineOwn(o, states.get(x).name, { value: x, writable: false, enumerable: false, configurable: true });
       return o;
@@ -511,9 +537,9 @@
     const on = env.navigator.pdfViewerEnabled !== false;
     const names = ["PDF Viewer", "Chrome PDF Viewer", "Chromium PDF Viewer", "Microsoft Edge PDF Viewer", "WebKit built-in PDF"];
     const mimeTypes = [], plugins = [];
-    const main = Object.create(Plugin.prototype);
+    const main = objectCreate(Plugin.prototype);
     for (const type of ["application/pdf", "text/pdf"]) {
-      const m = Object.create(MimeType.prototype);
+      const m = objectCreate(MimeType.prototype);
       states.set(m, { iface: "MimeType", name: type, plugin: main });
       mimeTypes.push(m);
     }
@@ -526,12 +552,12 @@
       return o;
     };
     plugins.push(pluginOf(main, names[0]));
-    for (const name of names.slice(1)) plugins.push(pluginOf(Object.create(Plugin.prototype), name));
+    for (const name of names.slice(1)) plugins.push(pluginOf(objectCreate(Plugin.prototype), name));
     navigator.plugins = make(PluginArray, {}, on ? plugins : []);
     navigator.mimeTypes = make(MimeTypeArray, {}, mimeTypeItems);
   }
   define(global, "navigator", navigator);
-  define(global, "screen", Object.assign({}, env.screen));
+  define(global, "screen", objectAssign({}, env.screen));
   define(global, "devicePixelRatio", 1);
   // The window's viewport in CSS px (DESIGN, "The frames' layout (S5)"): the page's is the bridge
   // tab's; a frame window's is its frame element's content box in its parent's layout (flushed), and
@@ -574,15 +600,15 @@
     const el = document.scrollingElement;
     if (!el) return [0, 0];
     const v = viewportSize();
-    return [Math.max(0, el.scrollWidth - v.width), Math.max(0, el.scrollHeight - v.height)];
+    return [mathMax(0, el.scrollWidth - v.width), mathMax(0, el.scrollHeight - v.height)];
   };
   // ScrollContainerFrame::ScrollToCSSPixels, instant: clamped to the range, whole pixels (`round`:
   // half up, or half down for scrollIntoView, whose range lets Gecko take the lower pixel)
-  function pageScrollTo(x, y, round = Math.round) {
+  function pageScrollTo(x, y, round = mathRound) {
     if (isFrameWindow || isWorker) return;
     const [mx, my] = scrollRange();
-    x = round(Math.min(Math.max(0, x), mx));
-    y = round(Math.min(Math.max(0, y), my));
+    x = round(mathMin(mathMax(0, x), mx));
+    y = round(mathMin(mathMax(0, y), my));
     if (x === rootScroll.x && y === rootScroll.y) return;
     setRootScroll(x, y);
     rootScroll.seq++;
@@ -593,7 +619,7 @@
       // a WidgetGUIEvent: a UIEvent, cancelable; scrollend is not cancelable
       for (const [type, cancelable] of [["scroll", true], ["scrollend", false]]) {
         const e = new UIEvent(type, { bubbles: true, cancelable, view: global });
-        Object.assign(e, { isTrusted: true });
+        objectAssign(e, { isTrusted: true });
         document.dispatchEvent(e);
       }
     });
@@ -602,7 +628,7 @@
   // ScrollToOptions, as [left, top] with undefined for a member not given; non-finite numbers are 0
   // (mozilla::ToZeroIfNonfinite)
   function scrollArgs(args, what) {
-    const num = v => { const n = Number(v); return Number.isFinite(n) ? n : 0; };
+    const num = v => { const n = Number(v); return numberIsFinite(n) ? n : 0; };
     if (args.length >= 2) return [num(args[0]), num(args[1])];
     const o = args[0];
     if (o === undefined || o === null) return [undefined, undefined];
@@ -641,7 +667,7 @@
   // pageScrollTo
   const clampElementScroll = (el, x, y, round) => {
     const [cw, ch, sw, sh] = __mrtClientScroll(el);
-    return [round(Math.min(Math.max(0, x), Math.max(0, sw - cw))), round(Math.min(Math.max(0, y), Math.max(0, sh - ch)))];
+    return [round(mathMin(mathMax(0, x), mathMax(0, sw - cw))), round(mathMin(mathMax(0, y), mathMax(0, sh - ch)))];
   };
   // the page moved the element: its new offset, numbered for the tab's "escroll"
   const moveElementScroll = (el, x, y) => {
@@ -652,7 +678,7 @@
   };
   // ScrollContainerFrame::ScrollToCSSPixels on an element's, instant: clamped to its scroll range.
   // It ends a smooth scroll of the element going on (CompleteAsyncScroll), even when it does not move.
-  function elementScrollTo(el, x, y, round = Math.round) {
+  function elementScrollTo(el, x, y, round = mathRound) {
     [x, y] = clampElementScroll(el, x, y, round);
     const old = elementOffset(el);
     if (old.smooth) old.smooth = null;
@@ -664,7 +690,7 @@
       state.posted = false;
       for (const [type, cancelable] of [["scroll", true], ["scrollend", false]]) {
         const e = new UIEvent(type, { bubbles: false, cancelable, view: null });
-        Object.assign(e, { isTrusted: true });
+        objectAssign(e, { isTrusted: true });
         el.dispatchEvent(e);
       }
     });
@@ -680,11 +706,11 @@
   // it. YouTube's shorts feed needs the scroll events of the frames between: its scroll handler
   // reacts one animation frame later, and only its second reaction puts the feed back after a Next
   // it was not ready for. Not done: snapping (GAPS B155), smooth scrolling of the document.
-  const SPRING_W = Math.sqrt(250) / 1000;
+  const SPRING_W = mathSqrt(250) / 1000;
   const smoothBehavior = (el, behavior) =>
     behavior === "smooth" || ((behavior === undefined || behavior === "auto") &&
       el.ownerDocument.defaultView?.getComputedStyle(el).scrollBehavior === "smooth");
-  function elementSmoothScrollTo(el, x, y, round = Math.round) {
+  function elementSmoothScrollTo(el, x, y, round = mathRound) {
     [x, y] = clampElementScroll(el, x, y, round);
     const old = elementOffset(el);
     if (x === old.x && y === old.y && !old.smooth) return;
@@ -693,11 +719,11 @@
     const smooth = state.smooth = { fromX: state.x, fromY: state.y, toX: x, toY: y, start: performance.now() };
     const step = () => {
       if (state.smooth !== smooth || !el.isConnected) return;
-      const t = Math.max(0, performance.now() - smooth.start);
-      const left = (1 + SPRING_W * t) * Math.exp(-SPRING_W * t);
-      const done = Math.abs(smooth.toX - smooth.fromX) * left < 0.5 && Math.abs(smooth.toY - smooth.fromY) * left < 0.5;
-      const nx = done ? smooth.toX : Math.round(smooth.toX - (smooth.toX - smooth.fromX) * left);
-      const ny = done ? smooth.toY : Math.round(smooth.toY - (smooth.toY - smooth.fromY) * left);
+      const t = mathMax(0, performance.now() - smooth.start);
+      const left = (1 + SPRING_W * t) * mathExp(-SPRING_W * t);
+      const done = mathAbs(smooth.toX - smooth.fromX) * left < 0.5 && mathAbs(smooth.toY - smooth.fromY) * left < 0.5;
+      const nx = done ? smooth.toX : mathRound(smooth.toX - (smooth.toX - smooth.fromX) * left);
+      const ny = done ? smooth.toY : mathRound(smooth.toY - (smooth.toY - smooth.fromY) * left);
       const types = [];
       if (nx !== state.x || ny !== state.y) {
         moveElementScroll(el, nx, ny);
@@ -711,7 +737,7 @@
       }
       for (const [type, cancelable] of types) {
         const e = new UIEvent(type, { bubbles: false, cancelable, view: null });
-        Object.assign(e, { isTrusted: true });
+        objectAssign(e, { isTrusted: true });
         el.dispatchEvent(e);
       }
     };
@@ -771,7 +797,7 @@
       if (v < 0) throw new Error("InvalidCharacterError");
       n = (n << 6) | v;
       bits += 6;
-      if (bits >= 8) { bits -= 8; out += String.fromCharCode((n >> bits) & 255); }
+      if (bits >= 8) { bits -= 8; out += stringFromCharCode((n >> bits) & 255); }
     }
     return out;
   });
@@ -783,8 +809,8 @@
     constructor(init) {
       this._map = new Map();
       if (init instanceof Headers) init.forEach((v, k) => this.append(k, v));
-      else if (Array.isArray(init)) for (const [k, v] of init) this.append(k, v);
-      else if (init && typeof init === "object") for (const k of Object.keys(init)) this.append(k, init[k]);
+      else if (arrayIsArray(init)) for (const [k, v] of init) this.append(k, v);
+      else if (init && typeof init === "object") for (const k of objectKeys(init)) this.append(k, init[k]);
     }
     append(k, v) { k = String(k).toLowerCase(); this._map.set(k, this._map.has(k) ? this._map.get(k) + ", " + v : String(v)); }
     set(k, v) { this._map.set(String(k).toLowerCase(), String(v)); }
@@ -812,7 +838,7 @@
   // a body's bytes (a Request's or a Response's), and a Blob of them typed by the content type
   const bodyBlob = (bytes, headers) => createBlob(new MemoryBlobImpl(bytes, makeValidBlobType(headers.get("content-type") || "")));
   const fromBase64 = s => { const bin = atob(s), b = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) b[i] = bin.charCodeAt(i); return b; };
-  const toBase64 = b => { let bin = ""; for (let i = 0; i < b.length; i += 0x8000) bin += String.fromCharCode.apply(null, b.subarray(i, i + 0x8000)); return btoa(bin); };
+  const toBase64 = b => { let bin = ""; for (let i = 0; i < b.length; i += 0x8000) bin += stringFromCharCode.apply(null, b.subarray(i, i + 0x8000)); return btoa(bin); };
   const bodyAsText = b => (typeof b === "string" ? b : new TextDecoder().decode(b));
   const bodyAsBytes = b => (typeof b === "string" ? new TextEncoder().encode(b) : b);
   // ---- the encodings XMLHttpRequest decodes its text with (Encoding::ForLabel, the Encoding
@@ -827,7 +853,7 @@
     "x-user-defined": ["x-user-defined"],
   };
   const encodingOfLabel = new Map();
-  for (const [name, labels] of Object.entries(ENCODING_LABELS)) for (const l of labels) encodingOfLabel.set(l, name);
+  for (const [name, labels] of objectEntries(ENCODING_LABELS)) for (const l of labels) encodingOfLabel.set(l, name);
   // windows-1252's 0x80 to 0x9F (the rest of its bytes are their code points)
   const WINDOWS_1252_HIGH = [0x20ac, 0x81, 0x201a, 0x192, 0x201e, 0x2026, 0x2020, 0x2021, 0x2c6, 0x2030, 0x160, 0x2039,
     0x152, 0x8d, 0x17d, 0x8f, 0x90, 0x2018, 0x2019, 0x201c, 0x201d, 0x2022, 0x2013, 0x2014, 0x2dc, 0x2122, 0x161, 0x203a,
@@ -835,7 +861,7 @@
   // String.fromCharCode over an array of UTF-16 code units, in slices that fit the argument limit
   const fromCodeUnits = units => {
     let s = "";
-    for (let i = 0; i < units.length; i += 0x8000) s += String.fromCharCode.apply(null, units.subarray(i, i + 0x8000));
+    for (let i = 0; i < units.length; i += 0x8000) s += stringFromCharCode.apply(null, units.subarray(i, i + 0x8000));
     return s;
   };
   // Decode a whole body as Encoding::NewDecoder does: a BOM picks UTF-8 or UTF-16 over `encoding`
@@ -929,13 +955,13 @@
     }
     _consume(method) {
       if (this._stream && (this._stream._disturbed || (this._fromStream && this._stream._reader))) {
-        return Promise.reject(new TypeError(`Response.${method}: Body has already been consumed.`));
+        return promiseReject(new TypeError(`Response.${method}: Body has already been consumed.`));
       }
       this.bodyUsed = true;
-      return this._fromStream ? readBodyStream(this._stream) : Promise.resolve(this._body);
+      return this._fromStream ? readBodyStream(this._stream) : promiseResolve(this._body);
     }
     text() { return this._consume("text").then(bodyAsText); }
-    json() { return this._consume("json").then(b => JSON.parse(bodyAsText(b))); }
+    json() { return this._consume("json").then(b => jsonParse(bodyAsText(b))); }
     arrayBuffer() { return this._consume("arrayBuffer").then(b => freshBuffer(bodyAsBytes(b))); }
     bytes() { return this._consume("bytes").then(b => new Uint8Array(freshBuffer(bodyAsBytes(b)))); }
     blob() { return this._consume("blob").then(b => bodyBlob(bodyAsBytes(b), this.headers)); }
@@ -989,11 +1015,11 @@
     clone() { return new Request(this); }
     // the body mixin, over the body the request was made with
     _bodyBytes() { const b = this.#request.body; return b == null ? new Uint8Array(0) : bytesOf(b) || bodyAsBytes(bodyText(b)); }
-    text() { return Promise.resolve(bodyAsText(this._bodyBytes())); }
-    json() { return this.text().then(JSON.parse); }
-    arrayBuffer() { return Promise.resolve(freshBuffer(this._bodyBytes())); }
-    bytes() { return Promise.resolve(new Uint8Array(freshBuffer(this._bodyBytes()))); }
-    blob() { return Promise.resolve(bodyBlob(this._bodyBytes(), this.#request.headers)); }
+    text() { return promiseResolve(bodyAsText(this._bodyBytes())); }
+    json() { return this.text().then(jsonParse); }
+    arrayBuffer() { return promiseResolve(freshBuffer(this._bodyBytes())); }
+    bytes() { return promiseResolve(new Uint8Array(freshBuffer(this._bodyBytes()))); }
+    blob() { return promiseResolve(bodyBlob(this._bodyBytes(), this.#request.headers)); }
   }
   // credentials as the page asked: fetch's default is same-origin, XHR's include only with
   // withCredentials (a credentialed request fails CORS where the server answers "*")
@@ -1024,7 +1050,7 @@
     // BodyExtractor's type for URLSearchParams, when the page set none
     const typed = body instanceof URLSearchParams && !headers.has("content-type")
       ? [["content-type", "application/x-www-form-urlencoded;charset=UTF-8"]] : [];
-    const request = Object.assign({ url, method, headers: [...headers, ...typed], credentials }, sent, options);
+    const request = objectAssign({ url, method, headers: [...headers, ...typed], credentials }, sent, options);
     if (options.async && env.fetchAsync) request.call = "start";
     return bridge("fetch", request);
   }
@@ -1034,7 +1060,7 @@
   // A poll is a cheap round trip, so the next one comes a quarter of the job's age later (8 to 100
   // ms): a short request is seen soon after it ends (B222: Google's preview fetch and the full-size
   // image each waited up to 100 ms on a fixed interval), a long one costs few polls.
-  const nextPoll = started => clockNow() + Math.min(100, Math.max(8, (clockNow() - started) / 4));
+  const nextPoll = started => clockNow() + mathMin(100, mathMax(8, (clockNow() - started) / 4));
   function receiveResponse(initial, aborted = () => false, op = "fetch") {
     return new Promise((resolve, reject) => {
       const id = initial?.job;
@@ -1069,7 +1095,7 @@
       if (r.pending) return new Promise(() => {});
       return new Promise(resolve => afterNetwork(r, () => resolve(new Response(r.body, r))));
     } catch (e) {
-      return Promise.reject(e);
+      return promiseReject(e);
     }
   }
   define(global, "Headers", Headers);
@@ -1172,7 +1198,7 @@
           this._rawHeaders = r.rawHeaders || null;
           const bytes = r.bodyBase64 != null ? fromBase64(r.bodyBase64) : r.bytes || null;
           this.responseText = bytes ? this._decodeText(bytes) : r.body == null ? "" : r.body;
-          if (this.responseType === "json") { try { this.response = JSON.parse(this.responseText); } catch (e) { this.response = null; } }
+          if (this.responseType === "json") { try { this.response = jsonParse(this.responseText); } catch (e) { this.response = null; } }
           else if (this.responseType === "arraybuffer") this.response = freshBuffer(bytes || bodyAsBytes(this.responseText));
           else if (this.responseType === "blob") this.response = bodyBlob(bytes || bodyAsBytes(this.responseText), this._responseHeaders);
           else this.response = this.responseText;
@@ -1201,7 +1227,7 @@
     }
   }
   global.__mrt.defineEventHandlers(XMLHttpRequest.prototype, ["onreadystatechange"]);
-  Object.assign(XMLHttpRequest, { UNSENT: 0, OPENED: 1, HEADERS_RECEIVED: 2, LOADING: 3, DONE: 4 });
+  objectAssign(XMLHttpRequest, { UNSENT: 0, OPENED: 1, HEADERS_RECEIVED: 2, LOADING: 3, DONE: 4 });
   for (const C of [XMLHttpRequestEventTarget, XMLHttpRequestUpload, XMLHttpRequest]) {
     defineOwn(C.prototype, Symbol.toStringTag, { value: C.name, configurable: true });
     define(global, C.name, C);
@@ -1233,7 +1259,7 @@
     }, writable: true, enumerable: true, configurable: true });
     defineOwn(proto, Symbol.toStringTag, { value: "Exception", configurable: true });
     return (name, result, defaultMessage) => {
-      const e = Object.create(proto);
+      const e = objectCreate(proto);
       const stack = String(new Error().stack).split("\n").filter(f => f && !/@(bridge|prelude)\.js:/.test(f));
       const at = stack.map(f => /^(.*)@(.*):(\d+):(\d+)$/.exec(f)).find(Boolean);
       members.set(e, { name, result, message: "", defaultMessage, data: null, stack: stack.map(f => f + "\n").join(""),
@@ -1262,8 +1288,8 @@
     const st = wsStates.get(ws);
     for (const e of events) {
       if (e.type === "error" || e.type === "close") st.closedInFirefox = true;
-      const at = Math.max(clockNow(), st.madeAt + e.ms);
-      st.lastAt = Math.max(st.lastAt || 0, at);
+      const at = mathMax(clockNow(), st.madeAt + e.ms);
+      st.lastAt = mathMax(st.lastAt || 0, at);
       global.__mrt.queueAt(() => { if (!st.failed) dispatchWsEvent(ws, e); }, at);
     }
     if (st.closedInFirefox) liveSockets.delete(ws);
@@ -1307,7 +1333,7 @@
       st.closedInFirefox = true;
       calls["ws-lost"] = (calls["ws-lost"] || 0) + 1;
       global.__mrt.queueAt(() => { if (!st.failed) dispatchWsEvent(ws, { type: "close", code: 1006, reason: "", wasClean: false }); },
-                           Math.max(clockNow(), st.lastAt || 0));
+                           mathMax(clockNow(), st.lastAt || 0));
     }
   });
   function pollWebSockets() {
@@ -1338,7 +1364,7 @@
       url = String(url);
       // a relative URL against the document's (WebSocketImpl::ParseURL); the rest is Firefox's to check
       if (!/^[a-z][a-z0-9+.-]*:/i.test(url)) { try { url = resolve(url, pageURL.href); } catch (e) {} }
-      const list = protocols === undefined ? undefined : typeof protocols === "string" ? [protocols] : Array.from(protocols, String);
+      const list = protocols === undefined ? undefined : typeof protocols === "string" ? [protocols] : arrayFrom(protocols, String);
       const r = wsBridge("open", list === undefined ? { url } : { url, protocols: list });
       const st = { id: r.id, url: r.url, readyState: CONNECTING, protocol: "", extensions: "", binaryType: "blob",
                    bufferedAmount: 0, madeAt: clockNow(), closedInFirefox: false, closeDispatched: false, failed: false, origin: "" };
@@ -1409,18 +1435,18 @@
   // throws Gecko's TypeError; its prototype is the class's
   const WebSocket = function WebSocket(url) {
     if (!new.target) throw new TypeError("WebSocket constructor: 'new' is required");
-    return Reflect.construct(WebSocketImpl, arguments, new.target);
+    return reflectConstruct(WebSocketImpl, arguments, new.target);
   };
-  Object.setPrototypeOf(WebSocket, EventTarget);
+  objectSetPrototypeOf(WebSocket, EventTarget);
   defineOwn(WebSocket, "prototype", { value: WebSocketImpl.prototype, writable: false });
   define(WebSocketImpl.prototype, "constructor", WebSocket);
   global.__mrt.defineEventHandlers(WebSocket.prototype, ["onopen", "onerror", "onclose", "onmessage"]);
-  for (const [k, v] of Object.entries({ CONNECTING, OPEN, CLOSING, CLOSED })) {
+  for (const [k, v] of objectEntries({ CONNECTING, OPEN, CLOSING, CLOSED })) {
     defineOwn(WebSocket, k, { value: v, enumerable: true });
     defineOwn(WebSocket.prototype, k, { value: v, enumerable: true });
   }
   for (const name of ["url", "readyState", "bufferedAmount", "extensions", "protocol", "binaryType", "send", "close"]) {
-    defineOwn(WebSocket.prototype, name, Object.assign(Object.getOwnPropertyDescriptor(WebSocket.prototype, name), { enumerable: true }));
+    defineOwn(WebSocket.prototype, name, objectAssign(objectGetOwnPropertyDescriptor(WebSocket.prototype, name), { enumerable: true }));
   }
   defineOwn(WebSocket.prototype, Symbol.toStringTag, { value: "WebSocket", configurable: true });
   define(global, "WebSocket", WebSocket);
@@ -1454,7 +1480,7 @@
     let items = null;
     try { items = lsBridge("items", [16384]); } catch (e) {}
     lsSnapshot = { values: new Map(items || []), complete: !!items, names: items ? items.map(i => i[0]) : null };
-    Promise.resolve().then(() => { lsSnapshot = null; });
+    promiseResolve().then(() => { lsSnapshot = null; });
     return lsSnapshot;
   };
   const ls = (call, args) => {
@@ -1480,7 +1506,7 @@
       if (snap.names) snap.names = snap.names.filter(n => n !== args[0]);
       if (snap.complete) snap.values.delete(args[0]); else snap.values.set(args[0], null);
     } else if (call === "clear") {
-      lsSnapshot = Object.assign(snap, { values: new Map(), complete: true, names: [] });
+      lsSnapshot = objectAssign(snap, { values: new Map(), complete: true, names: [] });
     }
     return r;
   };
@@ -1557,34 +1583,34 @@
   }
   defineOwn(Storage.prototype, Symbol.toStringTag, { value: "Storage", configurable: true });
   const makeStorage = area => {
-    const target = Object.create(Storage.prototype);
+    const target = objectCreate(Storage.prototype);
     const b = backends[area];
     // the named property visibility algorithm: a supported name, not an own property of the
     // target, not on the prototype chain
     const visible = (t, k) => typeof k === "string" && !Object.prototype.hasOwnProperty.call(t, k) && !(k in Storage.prototype) && b.getItem(k) !== null;
     const proxy = new Proxy(target, {
-      get(t, k, receiver) { return visible(t, k) ? b.getItem(k) : Reflect.get(t, k, receiver); },
+      get(t, k, receiver) { return visible(t, k) ? b.getItem(k) : reflectGet(t, k, receiver); },
       set(t, k, v, receiver) {
         if (typeof k === "string" && receiver === proxy) { b.setItem(k, String(v)); return true; }
-        return Reflect.set(t, k, v, receiver);
+        return reflectSet(t, k, v, receiver);
       },
-      has(t, k) { return visible(t, k) || Reflect.has(t, k); },
+      has(t, k) { return visible(t, k) || reflectHas(t, k); },
       deleteProperty(t, k) {
         if (visible(t, k)) { b.removeItem(k); return true; }
-        return Reflect.deleteProperty(t, k);
+        return reflectDeleteProperty(t, k);
       },
       defineProperty(t, k, desc) {
         if (typeof k === "string") {
           // a named setter takes only data properties (DOMProxyHandler::defineProperty's error)
-          if ("get" in desc || "set" in desc) throw new TypeError("can't define a getter/setter for element '" + JSON.stringify(k) + "' of Storage object");
+          if ("get" in desc || "set" in desc) throw new TypeError("can't define a getter/setter for element '" + jsonStringify(k) + "' of Storage object");
           b.setItem(k, String(desc.value));
           return true;
         }
-        return Reflect.defineProperty(t, k, desc);
+        return reflectDefineProperty(t, k, desc);
       },
       getOwnPropertyDescriptor(t, k) {
         if (visible(t, k)) return { value: b.getItem(k), writable: true, enumerable: true, configurable: true };
-        return Reflect.getOwnPropertyDescriptor(t, k);
+        return reflectGetOwnPropertyDescriptor(t, k);
       },
       // the supported property names, then the target's own keys
       ownKeys(t) { return [...b.names().filter(k => visible(t, k)), ...Reflect.ownKeys(t)]; },
@@ -1770,7 +1796,7 @@
   // the window yet, B31). A page that set one as an own property before is unchanged: dispatch reads
   // either (prelude.js).
   if (!isWorker) {
-    const handlers = Object.keys(HTML_ATTRIBUTE_OWNERS).filter(n => n.startsWith("on") && HTML_ATTRIBUTE_OWNERS[n].includes("HTMLElement") && (touchEnabled || !n.startsWith("ontouch")));
+    const handlers = objectKeys(HTML_ATTRIBUTE_OWNERS).filter(n => n.startsWith("on") && HTML_ATTRIBUTE_OWNERS[n].includes("HTMLElement") && (touchEnabled || !n.startsWith("ontouch")));
     // Document includes GlobalEventHandlers too (Document.webidl). React tests
     // "oninput" in document before choosing its modern input-event path.
     for (const proto of [HTMLElement.prototype, Document.prototype]) global.__mrt.defineEventHandlers(proto, handlers);
@@ -1790,7 +1816,7 @@
     nonce: "nonce", name: "name", content: "content", media: "media", alt: "alt", title: "title", lang: "lang",
     target: "target", value: "value", placeholder: "placeholder", width: "width", height: "height", as: "as", referrerPolicy: "referrerpolicy",
     loading: "loading", dir: "dir", slot: "slot", srcdoc: "srcdoc" };
-  if (!isWorker) for (const [prop, attr] of Object.entries(STRING_ATTRS)) {
+  if (!isWorker) for (const [prop, attr] of objectEntries(STRING_ATTRS)) {
     reflect(prop, function () { const v = this.getAttribute(attr); return v === null ? (prop === "crossOrigin" ? null : "") : v; },
       function (v) { if (v === null && prop === "crossOrigin") this.removeAttribute(attr); else this.setAttribute(attr, String(v)); });
   }
@@ -1800,7 +1826,7 @@
   // leading digits of "10px", "50%", "+100"; 0 when there are none). Each on the interfaces that
   // declare it, except sizes, which is a DOMTokenList on <link>. x and y need the layout (GAPS B139).
   if (!isWorker) {
-    for (const [prop, attr] of Object.entries({ align: "align", border: "border", useMap: "usemap", srcset: "srcset" })) {
+    for (const [prop, attr] of objectEntries({ align: "align", border: "border", useMap: "usemap", srcset: "srcset" })) {
       reflect(prop, function () { return this.getAttribute(attr) ?? ""; }, function (v) { this.setAttribute(attr, String(v)); });
     }
     for (const C of [HTMLImageElement, HTMLSourceElement]) {
@@ -1808,7 +1834,7 @@
         getter(C.prototype, "sizes", function () { return this.getAttribute("sizes") ?? ""; }, function (v) { this.setAttribute("sizes", String(v)); });
       }
     }
-    for (const [prop, attr] of Object.entries({ longDesc: "longdesc", lowsrc: "lowsrc" })) {
+    for (const [prop, attr] of objectEntries({ longDesc: "longdesc", lowsrc: "lowsrc" })) {
       reflect(prop, function () {
         const v = this.getAttribute(attr);
         if (v === null) return "";
@@ -1833,7 +1859,7 @@
       });
     }
   }
-  if (!isWorker) for (const [prop, attr] of Object.entries({ async: "async", defer: "defer", noModule: "nomodule", hidden: "hidden", disabled: "disabled",
+  if (!isWorker) for (const [prop, attr] of objectEntries({ async: "async", defer: "defer", noModule: "nomodule", hidden: "hidden", disabled: "disabled",
     checked: "checked", selected: "selected", required: "required", readOnly: "readonly", multiple: "multiple", autofocus: "autofocus",
     open: "open", inert: "inert", reversed: "reversed", noValidate: "novalidate", formNoValidate: "formnovalidate",
     allowFullscreen: "allowfullscreen", isMap: "ismap", default: "default",
@@ -1910,7 +1936,7 @@
       const k = map[v.toLowerCase()];
       return k === undefined ? (nullable ? "manual" : missing) : k;
     }, function (v) { if (v === null && nullable) this.removeAttribute(attr); else this.setAttribute(attr, String(v)); });
-    const same = list => Object.fromEntries(list.map(k => [k, k]));
+    const same = list => objectFromEntries(list.map(k => [k, k]));
     enumAttr("inputMode", "inputmode", same(["none", "text", "decimal", "numeric", "tel", "search", "email", "url"]), "");
     enumAttr("enterKeyHint", "enterkeyhint", same(["enter", "done", "go", "next", "previous", "search", "send"]), "");
     // (an invalid autocapitalize keyword is "sentences": Gecko's default for a present attribute)
@@ -1940,7 +1966,7 @@
     const later = (target, type) => global.__mrt.queueTask(() => target.dispatchEvent(new Event(type, { bubbles: true, composed: true })));
     method(EP, "requestFullscreen", function () {
       later(this, "fullscreenerror");
-      return Promise.reject(new TypeError("Fullscreen request denied"));
+      return promiseReject(new TypeError("Fullscreen request denied"));
     }, 0);
     method(EP, "mozRequestFullScreen", function () { later(this, "mozfullscreenerror"); }, 0);
     method(EP, "requestPointerLock", function () { later(this.ownerDocument || document, "pointerlockerror"); }, 0);
@@ -1998,17 +2024,17 @@
         list = new Proxy(new DOMTokenList(this, "part"), {
           get(target, key) {
             if (typeof key === "string" && /^(0|[1-9][0-9]*)$/.test(key)) return target.item(Number(key)) ?? undefined;
-            const v = Reflect.get(target, key, target);
+            const v = reflectGet(target, key, target);
             return typeof v === "function" ? v.bind(target) : v;
           },
-          set(target, key, v) { return Reflect.set(target, key, v, target); },
+          set(target, key, v) { return reflectSet(target, key, v, target); },
         });
         partLists.set(this, list);
       }
       return list;
     }, function (v) { this.part.value = v; });
-    getter(EP, "scrollTopMax", function () { return Math.max(0, this.scrollHeight - this.clientHeight); });
-    getter(EP, "scrollLeftMax", function () { return Math.max(0, this.scrollWidth - this.clientWidth); });
+    getter(EP, "scrollTopMax", function () { return mathMax(0, this.scrollHeight - this.clientHeight); });
+    getter(EP, "scrollLeftMax", function () { return mathMax(0, this.scrollWidth - this.clientWidth); });
     getter(EP, "currentCSSZoom", function () { return 1; });
     getter(EP, "customElementRegistry", function () {
       const win = this.ownerDocument && this.ownerDocument.defaultView;
@@ -2031,7 +2057,7 @@
       getter(EP, "aria" + n, function () { const r = refs.get(this); return r && r[n] !== undefined ? r[n] : null; }, function (v) {
         let r = refs.get(this);
         if (!r) refs.set(this, (r = {}));
-        r[n] = v === null || v === undefined ? null : list ? Object.freeze(Array.from(v)) : v;
+        r[n] = v === null || v === undefined ? null : list ? objectFreeze(arrayFrom(v)) : v;
       });
     }
     for (const name of ["x", "y"]) {
@@ -2042,8 +2068,8 @@
   // the attribute, it then runs in insertion order with the others like it (insertedScript). The
   // getter still reads the attribute only, not force-async.
   if (!isWorker) {
-    const d = Object.getOwnPropertyDescriptor(HTMLScriptElement.prototype, "async");
-    defineOwn(HTMLScriptElement.prototype, "async", Object.assign({}, d, {
+    const d = objectGetOwnPropertyDescriptor(HTMLScriptElement.prototype, "async");
+    defineOwn(HTMLScriptElement.prototype, "async", objectAssign({}, d, {
       set(v) { global.__mrt.scriptAsyncSet(this); d.set.call(this, v); },
     }));
   }
@@ -2068,25 +2094,25 @@
     const handler = {
       get(target, prop, receiver) {
         const value = named(elements.get(target), prop);
-        return value !== undefined ? value : Reflect.get(target, prop, receiver);
+        return value !== undefined ? value : reflectGet(target, prop, receiver);
       },
-      has(target, prop) { return named(elements.get(target), prop) !== undefined || Reflect.has(target, prop); },
+      has(target, prop) { return named(elements.get(target), prop) !== undefined || reflectHas(target, prop); },
       // NamedSetter
       set(target, prop, value) {
-        if (typeof prop !== "string") return Reflect.set(target, prop, value);
+        if (typeof prop !== "string") return reflectSet(target, prop, value);
         const attr = dataPropToAttr(prop);
         if (attr === null) throw new DOMException(`DOMStringMap: '${prop}' is not a valid property name`, "SyntaxError");
         elements.get(target).setAttribute(attr, String(value));
         return true;
       },
       defineProperty(target, prop, desc) {
-        if (typeof prop !== "string") return Reflect.defineProperty(target, prop, desc);
+        if (typeof prop !== "string") return reflectDefineProperty(target, prop, desc);
         if (!("value" in desc)) return false;
         return handler.set(target, prop, desc.value);
       },
       // NamedDeleter
       deleteProperty(target, prop) {
-        if (typeof prop !== "string") return Reflect.deleteProperty(target, prop);
+        if (typeof prop !== "string") return reflectDeleteProperty(target, prop);
         const attr = dataPropToAttr(prop), el = elements.get(target);
         if (attr !== null && el.hasAttribute(attr)) el.removeAttribute(attr);
         return true;
@@ -2094,18 +2120,18 @@
       // GetSupportedNames: in attribute order
       ownKeys(target) {
         const names = elements.get(target).getAttributeNames().map(attrToDataProp).filter(p => p !== null);
-        return names.concat(Reflect.ownKeys(target).filter(k => !names.includes(k)));
+        return names.concat(reflectOwnKeys(target).filter(k => !names.includes(k)));
       },
       getOwnPropertyDescriptor(target, prop) {
         const value = named(elements.get(target), prop);
-        return value !== undefined ? { value, writable: true, enumerable: true, configurable: true } : Reflect.getOwnPropertyDescriptor(target, prop);
+        return value !== undefined ? { value, writable: true, enumerable: true, configurable: true } : reflectGetOwnPropertyDescriptor(target, prop);
       },
     };
     const datasets = share("datasets", () => new WeakMap());
     getter(HTMLElement.prototype, "dataset", function () {
       let map = datasets.get(this);
       if (!map) {
-        const target = Object.create(DOMStringMap.prototype);
+        const target = objectCreate(DOMStringMap.prototype);
         elements.set(target, this);
         datasets.set(this, (map = new Proxy(target, handler)));
       }
@@ -2264,7 +2290,7 @@
     selectNodeContents(n) { this.setStart(n, 0); this.setEnd(n, 0); }
     collapse() {}
     detach() {}
-    cloneRange() { return Object.assign(new Range(), this); }
+    cloneRange() { return objectAssign(new Range(), this); }
     toString() { return ""; }
     getClientRects() { stub("Range.getClientRects"); return []; }
     getBoundingClientRect() { stub("Range.getClientRects"); return { x: 0, y: 0, width: 0, height: 0, top: 0, left: 0, right: 0, bottom: 0 }; }
@@ -2290,8 +2316,8 @@
   // Attr::SetValue: YouTube renames its icons' ids with attr.value += "_yt1"); detached
   // (removeAttributeNode, or replaced by setAttributeNode), it keeps its last value.
   const Attr = { Attr: function () { throw new TypeError("Illegal constructor."); } }.Attr;
-  if (!isWorker) Object.setPrototypeOf(Attr, Node);
-  if (!isWorker) Object.setPrototypeOf(Attr.prototype, Node.prototype);
+  if (!isWorker) objectSetPrototypeOf(Attr, Node);
+  if (!isWorker) objectSetPrototypeOf(Attr.prototype, Node.prototype);
   const attrStates = new WeakMap();  // Attr -> { element (null when detached), name, value }
   const attrNodes = share("attrNodes", () => new WeakMap());  // element -> Map(name -> Attr)
   const attrState = (attr, what) => {
@@ -2306,7 +2332,7 @@
     if (!map) attrNodes.set(el, (map = new Map()));
     let attr = map.get(name);
     if (!attr) {
-      attr = Object.create(Attr.prototype);
+      attr = objectCreate(Attr.prototype);
       attrStates.set(attr, { element: el, name, value: "" });
       map.set(name, attr);
     }
@@ -2319,7 +2345,7 @@
     const map = attrNodes.get(el);
     if (map && map.get(st.name) === attr) map.delete(st.name);
   };
-  for (const [key, desc] of Object.entries(Object.getOwnPropertyDescriptors({
+  for (const [key, desc] of objectEntries(objectGetOwnPropertyDescriptors({
     get localName() { const n = attrState(this, "localName").name; return n.slice(n.indexOf(":") + 1); },
     get name() { return attrState(this, "name").name; },
     get value() { return attrValue(attrState(this, "value")); },
@@ -2334,7 +2360,7 @@
     get ownerElement() { return attrState(this, "ownerElement").element; },
     get specified() { attrState(this, "specified"); return true; },
   }))) defineOwn(Attr.prototype, key, { ...desc, enumerable: true });
-  for (const [key, desc] of Object.entries(Object.getOwnPropertyDescriptors({
+  for (const [key, desc] of objectEntries(objectGetOwnPropertyDescriptors({
     get nodeType() { attrState(this, "nodeType"); return 2; },
     get nodeName() { return attrState(this, "nodeName").name; },
     get nodeValue() { return attrValue(attrState(this, "nodeValue")); },
@@ -2357,7 +2383,7 @@
     name = String(name);
     if (!name || /[\0\t\n\f\r >\/=]/.test(name)) throw new DOMException("Invalid attribute name", "InvalidCharacterError");
     if ((this.contentType || "text/html") === "text/html") name = name.replace(/[A-Z]/g, c => c.toLowerCase());
-    const attr = Object.create(Attr.prototype);
+    const attr = objectCreate(Attr.prototype);
     attrStates.set(attr, { element: null, name, value: "" });
     return attr;
   });
@@ -2397,7 +2423,7 @@
   const byTagNameNS = function getElementsByTagNameNS(ns, localName) {
     ns = ns === null || ns === undefined ? "" : String(ns);
     localName = String(localName);
-    return Array.from(this.getElementsByTagName("*")).filter(el =>
+    return arrayFrom(this.getElementsByTagName("*")).filter(el =>
       (ns === "*" || (el.namespaceURI || "") === ns) && (localName === "*" || el.localName === localName));
   };
   if (!isWorker) for (const proto of [Element.prototype, Document.prototype])
@@ -2431,7 +2457,7 @@
     return attr;
   };
   if (!isWorker) {
-    for (const [key, desc] of Object.entries(Object.getOwnPropertyDescriptors({
+    for (const [key, desc] of objectEntries(objectGetOwnPropertyDescriptors({
       getNamedItem(name) {
         const el = mapElement(this, "getNamedItem");
         if (arguments.length < 1) throw new TypeError("NamedNodeMap.getNamedItem: At least 1 argument required, but only 0 passed");
@@ -2464,7 +2490,7 @@
     define(global, "NamedNodeMap", NamedNodeMap);
     const index = k => typeof k === "string" && /^(0|[1-9][0-9]*)$/.test(k) && Number(k) < 2 ** 32 - 1 ? Number(k) : -1;
     const makeAttrMap = el => {
-      const target = Object.create(NamedNodeMap.prototype);
+      const target = objectCreate(NamedNodeMap.prototype);
       // a named property: not an own property of the target, not on the prototype chain, and found
       // by the named getter (getNamedItem, which lowercases on an HTML element: Gecko's proxy asks
       // the getter, so attributes.ID finds id although only lowercase names are listed)
@@ -2474,22 +2500,22 @@
         get(t, k, receiver) {
           const i = index(k);
           if (i >= 0) return attrAt(el, i) ?? undefined;
-          return named(t, k) ? attrFor(el, attrName(el, k)) : Reflect.get(t, k, receiver);
+          return named(t, k) ? attrFor(el, attrName(el, k)) : reflectGet(t, k, receiver);
         },
-        has(t, k) { const i = index(k); return i >= 0 ? i < el.getAttributeNames().length : named(t, k) || Reflect.has(t, k); },
+        has(t, k) { const i = index(k); return i >= 0 ? i < el.getAttributeNames().length : named(t, k) || reflectHas(t, k); },
         // no setters: indexed and named properties are read-only and cannot be defined over
-        set(t, k, v, receiver) { return index(k) >= 0 || named(t, k) ? false : Reflect.set(t, k, v, receiver); },
-        defineProperty(t, k, desc) { return index(k) >= 0 || named(t, k) ? false : Reflect.defineProperty(t, k, desc); },
+        set(t, k, v, receiver) { return index(k) >= 0 || named(t, k) ? false : reflectSet(t, k, v, receiver); },
+        defineProperty(t, k, desc) { return index(k) >= 0 || named(t, k) ? false : reflectDefineProperty(t, k, desc); },
         deleteProperty(t, k) {
           const i = index(k);
           if (i >= 0) return i >= el.getAttributeNames().length;
-          return named(t, k) ? false : Reflect.deleteProperty(t, k);
+          return named(t, k) ? false : reflectDeleteProperty(t, k);
         },
         getOwnPropertyDescriptor(t, k) {
           const i = index(k);
           if (i >= 0) { const a = attrAt(el, i); return a ? { value: a, writable: false, enumerable: true, configurable: true } : undefined; }
           if (named(t, k)) return { value: attrFor(el, attrName(el, k)), writable: false, enumerable: false, configurable: true };
-          return Reflect.getOwnPropertyDescriptor(t, k);
+          return reflectGetOwnPropertyDescriptor(t, k);
         },
         // the indices, the supported names, then the target's own keys
         ownKeys(t) {
@@ -2647,19 +2673,19 @@
       return new Proxy(this, {
         get(t, k, r) {
           if (typeof k === "string" && /^(0|[1-9]\d*)$/.test(k)) return t._rules()[Number(k)];
-          return Reflect.get(t, k, r);
+          return reflectGet(t, k, r);
         },
         has(t, k) {
           if (typeof k === "string" && /^(0|[1-9]\d*)$/.test(k)) return Number(k) < t._rules().length;
-          return Reflect.has(t, k);
+          return reflectHas(t, k);
         },
-        ownKeys(t) { return [...t._rules().keys()].map(String).concat(Reflect.ownKeys(t)); },
+        ownKeys(t) { return [...t._rules().keys()].map(String).concat(reflectOwnKeys(t)); },
         getOwnPropertyDescriptor(t, k) {
           if (typeof k === "string" && /^(0|[1-9]\d*)$/.test(k)) {
             const rule = t._rules()[Number(k)];
             return rule ? { value: rule, writable: false, enumerable: true, configurable: true } : undefined;
           }
-          return Reflect.getOwnPropertyDescriptor(t, k);
+          return reflectGetOwnPropertyDescriptor(t, k);
         },
       });
     }
@@ -2691,7 +2717,7 @@
   }
   const RULE_TYPES = { STYLE_RULE: 1, CHARSET_RULE: 2, IMPORT_RULE: 3, MEDIA_RULE: 4, FONT_FACE_RULE: 5, PAGE_RULE: 6,
     NAMESPACE_RULE: 10, KEYFRAMES_RULE: 7, KEYFRAME_RULE: 8, COUNTER_STYLE_RULE: 11, SUPPORTS_RULE: 12, FONT_FEATURE_VALUES_RULE: 14 };
-  for (const [k, v] of Object.entries(RULE_TYPES)) {
+  for (const [k, v] of objectEntries(RULE_TYPES)) {
     for (const o of [CSSRule, CSSRule.prototype]) defineOwn(o, k, { value: v, enumerable: true });
   }
   // the child rules of a grouping rule or of @keyframes, made once
@@ -2718,7 +2744,7 @@
       }
       const result = cssomCall(CSSOM.declaration, target, "path=" + path.join(",") + "&name=" + encodeURIComponent(name.toWellFormed()) + "&value=" + encodeURIComponent(value.toWellFormed()), kind + (important ? 16 : 0));
       if ([2, 3, 7].includes(kind)) {
-        const data = JSON.parse(__mrtCssom(CSSOM.rules, target));
+        const data = jsonParse(__mrtCssom(CSSOM.rules, target));
         sheet._ruleObjects().forEach((r, i) => updateRuleData(r, data[i]));
         noteSheetEdit(sheet._owner, sheet);
       }
@@ -2837,7 +2863,7 @@
       return this._target;
     }
     _ruleObjects() {
-      if (!this._rules) this._rules = JSON.parse(__mrtCssom(CSSOM.rules, this._target)).map(d => makeRule(d, this, null));
+      if (!this._rules) this._rules = jsonParse(__mrtCssom(CSSOM.rules, this._target)).map(d => makeRule(d, this, null));
       return this._rules;
     }
     get cssRules() { this._live(); return this._list || (this._list = new CSSRuleList(internal, () => this._ruleObjects())); }
@@ -2848,7 +2874,7 @@
       const target = this._live();
       const rules = this._ruleObjects();
       index = unsignedLong(index);
-      const data = JSON.parse(cssomCall(CSSOM.insert, target, String(rule), index));
+      const data = jsonParse(cssomCall(CSSOM.insert, target, String(rule), index));
       rules.splice(index, 0, makeRule(data, this, null));
       noteSheetEdit(this._owner, this);
       return index;
@@ -2882,8 +2908,8 @@
       noteSheetEdit(null, this);
     }
     replace(text) {
-      if (!this._constructed) return Promise.reject(new DOMException("CSSStyleSheet.replace: Can only be called on constructed style sheets", "NotAllowedError"));
-      return Promise.resolve().then(() => { this.replaceSync(text); return this; });
+      if (!this._constructed) return promiseReject(new DOMException("CSSStyleSheet.replace: Can only be called on constructed style sheets", "NotAllowedError"));
+      return promiseResolve().then(() => { this.replaceSync(text); return this; });
     }
   }
   // adoptedStyleSheets (DocumentOrShadowRoot): an observable array, so that assigning it and
@@ -3118,7 +3144,7 @@
   // Node.webidl's constants, each on the interface object and on Node.prototype, read-only and
   // non-configurable as WebIDL constants are (the prototype had none: BotGuard, B237, reads members
   // of elements by name)
-  if (!isWorker) for (const [name, value] of Object.entries({ ELEMENT_NODE: 1, ATTRIBUTE_NODE: 2, TEXT_NODE: 3, CDATA_SECTION_NODE: 4,
+  if (!isWorker) for (const [name, value] of objectEntries({ ELEMENT_NODE: 1, ATTRIBUTE_NODE: 2, TEXT_NODE: 3, CDATA_SECTION_NODE: 4,
     ENTITY_REFERENCE_NODE: 5, ENTITY_NODE: 6, PROCESSING_INSTRUCTION_NODE: 7, COMMENT_NODE: 8, DOCUMENT_NODE: 9,
     DOCUMENT_TYPE_NODE: 10, DOCUMENT_FRAGMENT_NODE: 11, NOTATION_NODE: 12, DOCUMENT_POSITION_DISCONNECTED: 1, DOCUMENT_POSITION_PRECEDING: 2,
     DOCUMENT_POSITION_FOLLOWING: 4, DOCUMENT_POSITION_CONTAINS: 8, DOCUMENT_POSITION_CONTAINED_BY: 16,
@@ -3231,7 +3257,7 @@
     const root = document.documentElement, v = viewportSize();
     if (!root) return [v.width, v.height];
     const size = __mrtClientScroll(root);
-    return [Math.max(v.width, root.offsetWidth, size[2]), Math.max(v.height, root.offsetHeight, size[3])];
+    return [mathMax(v.width, root.offsetWidth, size[2]), mathMax(v.height, root.offsetHeight, size[3])];
   };
   if (!isWorker) getter(Element.prototype, "scrollWidth", function () {
     return isScrollingElement(this) ? rootScrollSize()[0] : __mrtClientScroll(this)[2];
@@ -3244,7 +3270,7 @@
   // reach the root scroll frame); an element scroll container scrolls by its own offset (elementScroll,
   // task 0bec4); other elements read 0 and do not move.
   if (!isWorker) {
-    const toNumber = v => { const n = Number(v); return Number.isFinite(n) ? n : 0; };
+    const toNumber = v => { const n = Number(v); return numberIsFinite(n) ? n : 0; };
     getter(Element.prototype, "scrollTop", function () { return isScrollingElement(this) ? rootScroll.y : elementOffset(this).y; },
       function (v) {
         if (isScrollingElement(this)) pageScrollTo(rootScroll.x, toNumber(v));
@@ -3317,7 +3343,7 @@
       if (this.ownerDocument !== document || !this.isConnected || __mrtBorderBox(this) === null) return;
       // a container that scrolls smoothly is put at its destination for the outer ones to measure,
       // then back where it was before its animation starts (`smooth`: [container, x, y, to x, to y])
-      const round = n => Math.ceil(n - 0.5), smooth = [];
+      const round = n => mathCeil(n - 0.5), smooth = [];
       for (let c = scrollParent(this); c; c = scrollParent(c)) {
         const r = this.getBoundingClientRect(), port = c.getBoundingClientRect(), style = c.ownerDocument.defaultView.getComputedStyle(c);
         const [cw, ch] = __mrtClientScroll(c), o = elementOffset(c);
@@ -3375,13 +3401,17 @@
   // indexed properties, length and item on the prototype, NodeList's forEach, entries, keys and
   // values, and @@iterator over the indices. Each read still makes a new list of the nodes then (not
   // live, not [SameObject]: GAPS B11). The elements live in the object's own index properties; its
-  // length is kept aside.
+  // length is kept aside. Making and reading a list calls no built-in the page can replace (B259):
+  // the table's methods and Reflect.apply are the ones the window had at load, and the lists are
+  // copied by index, not with Array.prototype's methods or an iterator.
   const listLengths = new WeakMap();
+  const weakMapCall = (name) => Function.prototype.call.bind(WeakMap.prototype[name]);
+  const listLengthOf = weakMapCall("get"), listLengthSet = weakMapCall("set"), listLengthHas = weakMapCall("has");
   const listLength = (list, member, name) => {
-    const n = listLengths.get(list);
+    const n = listLengthOf(listLengths, list);
     if (n === undefined) {
       // (an array with a list's prototype, as MutationRecord's addedNodes from the C++ layer)
-      if (Array.isArray(list)) return list.length;
+      if (arrayIsArray(list)) return list.length;
       throw new TypeError(`'${member}' called on an object that does not implement interface ${name}.`);
     }
     return n;
@@ -3390,7 +3420,7 @@
     const C = function () { throw new TypeError("Illegal constructor."); };
     defineOwn(C, "name", { value: name });
     const proto = C.prototype;
-    for (const [key, desc] of Object.entries(Object.getOwnPropertyDescriptors({
+    for (const [key, desc] of objectEntries(objectGetOwnPropertyDescriptors({
       item(index) {
         const n = listLength(this, "item", name);
         if (arguments.length < 1) throw new TypeError(`${name}.item: At least 1 argument required, but only 0 passed`);
@@ -3408,7 +3438,7 @@
   const NodeList = listClass("NodeList", {
     forEach(callback, thisArg) {
       if (typeof callback !== "function") throw new TypeError("NodeList.forEach: Argument 1 is not callable.");
-      for (let i = 0; i < listLength(this, "forEach", "NodeList"); i++) callback.call(thisArg, this[i], i, this);
+      for (let i = 0; i < listLength(this, "forEach", "NodeList"); i++) reflectApply(callback, thisArg, [this[i], i, this]);
     },
   });
   for (const m of ["entries", "keys", "values"]) defineOwn(NodeList.prototype, m, { value: Array.prototype[m], writable: true, enumerable: true, configurable: true });
@@ -3425,16 +3455,22 @@
   });
   const DOMRectList = listClass("DOMRectList");
   const makeList = (C, items) => {
-    const list = Object.create(C.prototype);
+    const list = objectCreate(C.prototype);
     for (let i = 0; i < items.length; i++) defineOwn(list, i, { value: items[i], writable: false, enumerable: true, configurable: true });
-    listLengths.set(list, items.length);
+    listLengthSet(listLengths, list, items.length);
     return list;
+  };
+  // (another list's nodes, read by index)
+  const listItems = (list) => {
+    const n = listLengthOf(listLengths, list), items = [];
+    for (let i = 0; i < n; i++) items[i] = list[i];
+    return items;
   };
   // an array, or a list of another interface (getElementsByTagName is built on querySelectorAll), as
   // a list of C
-  const asList = (C, a) => (Array.isArray(a) ? makeList(C, a) : listLengths.has(a) && Object.getPrototypeOf(a) !== C.prototype ? makeList(C, Array.from(a)) : a);
+  const asList = (C, a) => (arrayIsArray(a) ? makeList(C, a) : listLengthHas(listLengths, a) && objectGetPrototypeOf(a) !== C.prototype ? makeList(C, listItems(a)) : a);
   const StyleSheetList = listClass("StyleSheetList");
-  const ownerOf = (proto, name) => { for (let o = proto; o; o = Object.getPrototypeOf(o)) if (Object.getOwnPropertyDescriptor(o, name)) return o; return null; };
+  const ownerOf = (proto, name) => { for (let o = proto; o; o = objectGetPrototypeOf(o)) if (objectGetOwnPropertyDescriptor(o, name)) return o; return null; };
   if (!isWorker) for (const [proto, name, C] of [[Node.prototype, "childNodes", NodeList], [Element.prototype, "children", HTMLCollection],
                                   [Document.prototype, "children", HTMLCollection], [DocumentFragment.prototype, "children", HTMLCollection],
                                   [Document.prototype, "forms", HTMLCollection], [Document.prototype, "images", HTMLCollection],
@@ -3442,15 +3478,15 @@
                                   [Document.prototype, "embeds", HTMLCollection], [Document.prototype, "plugins", HTMLCollection],
                                   [Document.prototype, "styleSheets", StyleSheetList]]) {
     const o = ownerOf(proto, name);
-    const d = o && Object.getOwnPropertyDescriptor(o, name);
-    if (d && d.get) defineOwn(proto, name, { configurable: true, enumerable: true, get() { return asList(C, d.get.call(this)); } });
+    const d = o && objectGetOwnPropertyDescriptor(o, name);
+    if (d && d.get) defineOwn(proto, name, { configurable: true, enumerable: true, get() { return asList(C, reflectApply(d.get, this, [])); } });
   }
   if (!isWorker) for (const proto of [Element.prototype, Document.prototype, DocumentFragment.prototype]) {
     for (const [name, C] of [["querySelectorAll", NodeList], ["getElementsByTagName", HTMLCollection], ["getElementsByTagNameNS", HTMLCollection],
                              ["getElementsByClassName", HTMLCollection], ["getElementsByName", NodeList]]) {
       const o = ownerOf(proto, name);
       const f = o && o[name];
-      if (typeof f === "function") define(proto, name, function (...args) { return asList(C, f.apply(this, args)); });
+      if (typeof f === "function") define(proto, name, function (...args) { return asList(C, reflectApply(f, this, args)); });
     }
   }
 
@@ -3459,10 +3495,10 @@
   // inputs) and the labelable elements' labels (nsGenericHTMLElement::Labels: the labels whose
   // control is the element; null on a hidden input), snapshots as the other lists (B11)
   if (!isWorker) {
-    getter(Document.prototype, "anchors", function () { return makeList(HTMLCollection, Array.from(Document.prototype.querySelectorAll.call(this, "a[name]"))); });
+    getter(Document.prototype, "anchors", function () { return makeList(HTMLCollection, arrayFrom(Document.prototype.querySelectorAll.call(this, "a[name]"))); });
     const HTMLFormControlsCollection = function () { throw new TypeError("Illegal constructor."); };
     defineOwn(HTMLFormControlsCollection, "name", { value: "HTMLFormControlsCollection" });
-    HTMLFormControlsCollection.prototype = Object.create(HTMLCollection.prototype, {
+    HTMLFormControlsCollection.prototype = objectCreate(HTMLCollection.prototype, {
       constructor: { value: HTMLFormControlsCollection, writable: true, configurable: true },
       [Symbol.toStringTag]: { value: "HTMLFormControlsCollection", configurable: true },
     });
@@ -3471,7 +3507,7 @@
     // NamedGetter gives one when several controls have the name)
     const RadioNodeList = function () { throw new TypeError("Illegal constructor."); };
     defineOwn(RadioNodeList, "name", { value: "RadioNodeList" });
-    RadioNodeList.prototype = Object.create(NodeList.prototype, {
+    RadioNodeList.prototype = objectCreate(NodeList.prototype, {
       constructor: { value: RadioNodeList, writable: true, configurable: true },
       [Symbol.toStringTag]: { value: "RadioNodeList", configurable: true },
     });
@@ -3497,7 +3533,7 @@
     const LISTED = "button, fieldset, input, object, output, select, textarea";
     getter(HTMLFormElement.prototype, "elements", function () {
       const root = this.isConnected ? this.ownerDocument : (() => { let r = this; while (r.parentNode) r = r.parentNode; return r; })();
-      const controls = Array.from(root.querySelectorAll(LISTED)).filter(c =>
+      const controls = arrayFrom(root.querySelectorAll(LISTED)).filter(c =>
         !(c.localName === "input" && (c.getAttribute("type") || "").toLowerCase() === "image") && formOwner(c) === this);
       return makeList(HTMLFormControlsCollection, controls);
     });
@@ -3519,7 +3555,7 @@
       getter(C.prototype, "labels", function () {
         if (this.localName === "input" && (this.getAttribute("type") || "").toLowerCase() === "hidden") return null;
         const root = this.getRootNode();
-        const labels = root.querySelectorAll ? Array.from(root.querySelectorAll("label")).filter(l => labeledControl(l) === this) : [];
+        const labels = root.querySelectorAll ? arrayFrom(root.querySelectorAll("label")).filter(l => labeledControl(l) === this) : [];
         return makeList(NodeList, labels);
       });
     }
@@ -3547,7 +3583,7 @@
     // NamedGetter: undefined when nothing matches
     const allNamed = (doc, name) => {
       if (name === "") return undefined;
-      const found = Array.from(allElements(doc)).filter(el =>
+      const found = arrayFrom(allElements(doc)).filter(el =>
         el.getAttribute("id") === name || (isAllNamed(el) && el.getAttribute("name") === name));
       return found.length > 1 ? asList(HTMLCollection, found) : found[0];
     };
@@ -3577,7 +3613,7 @@
       const target = () => {};
       delete target.length;
       delete target.name;
-      Object.setPrototypeOf(target, HTMLAllCollection.prototype);
+      objectSetPrototypeOf(target, HTMLAllCollection.prototype);
       const proto = HTMLAllCollection.prototype;
       // a visible named property: supported, not an expando, not found on the prototype chain
       const named = key => (typeof key === "string" && !isArrayIndex(key) && !Object.prototype.hasOwnProperty.call(target, key) && !(key in proto)
@@ -3590,7 +3626,7 @@
         }
         const el = named(key);
         if (el) return { value: el, writable: false, enumerable: false, configurable: true };
-        return Reflect.getOwnPropertyDescriptor(target, key);
+        return reflectGetOwnPropertyDescriptor(target, key);
       };
       const all = __mrtEmulateUndefined(new Proxy(target, {
         getOwnPropertyDescriptor: (t, key) => own(key),
@@ -3598,17 +3634,17 @@
         get(t, key, receiver) {
           const d = own(key);
           if (d) return d.get ? d.get.call(receiver) : d.value;
-          return Reflect.get(proto, key, receiver);
+          return reflectGet(proto, key, receiver);
         },
         defineProperty(t, key, desc) {
           if (typeof key === "string" && isArrayIndex(key)) return false;
           if (named(key)) return false;
-          return Reflect.defineProperty(t, key, desc);
+          return reflectDefineProperty(t, key, desc);
         },
         deleteProperty(t, key) {
           if (typeof key === "string" && isArrayIndex(key)) return !indexed(key);
           if (named(key)) return false;
-          return Reflect.deleteProperty(t, key);
+          return reflectDeleteProperty(t, key);
         },
         ownKeys(t) {
           const keys = [], names = [];
@@ -3620,7 +3656,7 @@
             for (const n of [id, name]) if (n && !names.includes(n)) names.push(n);
           }
           for (const n of names) if (!isArrayIndex(n) && !(n in proto) && !Object.prototype.hasOwnProperty.call(t, n)) keys.push(n);
-          return keys.concat(Reflect.ownKeys(t));
+          return keys.concat(reflectOwnKeys(t));
         },
         apply: (t, self, args) => allItem(doc, args[0]),
       }));
@@ -3628,7 +3664,7 @@
       return all;
     };
     const docAlls = new WeakMap();
-    getter(Document.prototype, "all", Object.getOwnPropertyDescriptor({
+    getter(Document.prototype, "all", objectGetOwnPropertyDescriptor({
       get all() {
         if (!(this instanceof Document)) throw new TypeError("'get all' called on an object that does not implement interface Document.");
         // not `if (!all)`: the object converts to false
@@ -3658,18 +3694,18 @@
     defineOwn(externalProto, Symbol.toStringTag, { value: "External", configurable: true });
     let external;
     externalOf.set(global, () => {
-      if (!external) externals.add(external = Object.create(externalProto));
+      if (!external) externals.add(external = objectCreate(externalProto));
       return external;
     });
     // [Replaceable]: an assignment makes an own data property
     defineOwn(global, "external", {
-      get: Object.getOwnPropertyDescriptor({ get external() {
+      get: objectGetOwnPropertyDescriptor({ get external() {
         // undefined or null is the global, as a [Global] interface's attribute takes it
         const of = externalOf.get(this ?? global);
         if (!of) throw new TypeError("'get external' called on an object that does not implement interface Window.");
         return of();
       } }, "external").get,
-      set: Object.getOwnPropertyDescriptor({ set external(value) {
+      set: objectGetOwnPropertyDescriptor({ set external(value) {
         defineOwn(global, "external", { value, writable: true, enumerable: true, configurable: true });
       } }, "external").set,
       enumerable: true,
@@ -3692,11 +3728,11 @@
     for (const [name, key] of [["screenX", "screenX"], ["screenY", "screenY"], ["screenLeft", "screenX"], ["screenTop", "screenY"]]) {
       // [Replaceable]: an assignment makes an own data property on the window it is made on
       defineOwn(global, name, {
-        get: Object.getOwnPropertyDescriptor({ get [name]() {
+        get: objectGetOwnPropertyDescriptor({ get [name]() {
           windowOf(this, `get ${name}`);
           return env[key] ?? 0;
         } }, name).get,
-        set: Object.getOwnPropertyDescriptor({ set [name](value) {
+        set: objectGetOwnPropertyDescriptor({ set [name](value) {
           defineOwn(windowOf(this, `set ${name}`), name, { value, writable: true, enumerable: true, configurable: true });
         } }, name).set,
         enumerable: true,
@@ -3768,7 +3804,7 @@
   // ---- tables: HTMLTableElement, HTMLTableSectionElement, HTMLTableRowElement and HTMLTableCellElement
   // (dom/html/HTMLTable*Element.cpp), over the DOM; the collections are arrays (GAPS B11) ----
   const isHTMLEl = (n, ...tags) => n && n.nodeType === 1 && n.namespaceURI === "http://www.w3.org/1999/xhtml" && tags.includes(n.localName);
-  const childrenTagged = (el, ...tags) => Array.from(el.childNodes).filter(c => isHTMLEl(c, ...tags));
+  const childrenTagged = (el, ...tags) => arrayFrom(el.childNodes).filter(c => isHTMLEl(c, ...tags));
   const firstChildTagged = (el, tag) => childrenTagged(el, tag)[0] || null;
   const indexSizeError = () => new DOMException("Index or size is negative or greater than the allowed amount", "IndexSizeError");
   if (!isWorker) {
@@ -3795,7 +3831,7 @@
       if (old) old.remove();
       if (value) table.insertBefore(value, before(table));
     };
-    const firstNotCaptionOrColgroup = t => Array.from(t.childNodes).find(c => c.nodeType === 1 && !isHTMLEl(c, "caption", "colgroup")) || null;
+    const firstNotCaptionOrColgroup = t => arrayFrom(t.childNodes).find(c => c.nodeType === 1 && !isHTMLEl(c, "caption", "colgroup")) || null;
     getter(T, "caption", function () { return firstChildTagged(this, "caption"); }, function (v) { setSection(this, "caption", v, t => t.firstChild); });
     getter(T, "tHead", function () { return firstChildTagged(this, "thead"); }, function (v) { setSection(this, "thead", v, firstNotCaptionOrColgroup); });
     getter(T, "tFoot", function () { return firstChildTagged(this, "tfoot"); }, function (v) { setSection(this, "tfoot", v, () => null); });
@@ -3981,9 +4017,9 @@
   // and focusin at the one gaining it, each naming the other (relatedTarget), at once and trusted
   const fireFocus = (el, type, related) => {
     const bubbles = type === "focusin" || type === "focusout";
-    el.dispatchEvent(Object.assign(new FocusEvent(type, { bubbles, composed: true, view: global, relatedTarget: related }), { isTrusted: true }));
+    el.dispatchEvent(objectAssign(new FocusEvent(type, { bubbles, composed: true, view: global, relatedTarget: related }), { isTrusted: true }));
   };
-  const ownScrollIntoView = isWorker ? null : Object.getOwnPropertyDescriptor(Element.prototype, "scrollIntoView").value;
+  const ownScrollIntoView = isWorker ? null : objectGetOwnPropertyDescriptor(Element.prototype, "scrollIntoView").value;
   const moveFocus = to => {
     const from = global.document.activeElement;
     const old = from && from !== global.document.body ? from : null;
@@ -4019,8 +4055,8 @@
   if (!isWorker) getter(Document.prototype, "scrollingElement", function () {
     return this.compatMode === "BackCompat" ? this.body : this.documentElement;
   });
-  if (!isWorker) getter(Document.prototype, "fonts", () => ({ ready: Promise.resolve(), check: () => true, load: () => Promise.resolve([]), add() {}, addEventListener() {}, status: "loaded" }));
-  if (!isWorker) define(Document.prototype, "hasStorageAccess", () => Promise.resolve(true));
+  if (!isWorker) getter(Document.prototype, "fonts", () => ({ ready: promiseResolve(), check: () => true, load: () => promiseResolve([]), add() {}, addEventListener() {}, status: "loaded" }));
+  if (!isWorker) define(Document.prototype, "hasStorageAccess", () => promiseResolve(true));
   if (!isWorker) define(Document.prototype, "execCommand", () => false);
   // The document's Selection (Gecko's Selection.webidl): the bridge tab's, as the owner's input
   // left it (realsite --interactive: each event brings the tab's type, text, anchor and focus); with
@@ -4044,7 +4080,7 @@
     getRangeAt(index) {
       if (Number(index) !== 0 || this._s.type === "None") throw new DOMException("The index is not in the allowed range.", "IndexSizeError");
       if (!this._range) {
-        this._range = Object.assign(new Range(), { startContainer: this._s.anchor, startOffset: this._s.anchorOffset,
+        this._range = objectAssign(new Range(), { startContainer: this._s.anchor, startOffset: this._s.anchorOffset,
           endContainer: this._s.focus, endOffset: this._s.focusOffset, collapsed: this._s.type !== "Range" });
       }
       return this._range;
@@ -4131,7 +4167,7 @@
       if (arguments.length < 1) throw new TypeError("MouseEvent.initMouseEvent: At least 1 argument required, but only 0 passed");
       if (this._path.length) return;
       global.UIEvent.prototype.initUIEvent.call(this, type, bubbles, cancelable, view, detail);
-      Object.assign(this, { screenX: int32(screenX), screenY: int32(screenY), clientX: int32(clientX), clientY: int32(clientY),
+      objectAssign(this, { screenX: int32(screenX), screenY: int32(screenY), clientX: int32(clientX), clientY: int32(clientY),
         ctrlKey: !!ctrlKey, altKey: !!altKey, shiftKey: !!shiftKey, metaKey: !!metaKey, button: (Number(button) << 16) >> 16, relatedTarget });
     });
   }
@@ -4151,10 +4187,10 @@
   {
     const ui = global.UIEvent, mouse = global.MouseEvent;
     const accessors = (C, members) => {
-      for (const [key, desc] of Object.entries(Object.getOwnPropertyDescriptors(members))) defineOwn(C.prototype, key, { ...desc, enumerable: true });
+      for (const [key, desc] of objectEntries(objectGetOwnPropertyDescriptors(members))) defineOwn(C.prototype, key, { ...desc, enumerable: true });
     };
     const constants = (C, table) => {
-      for (const [name, value] of Object.entries(table)) for (const o of [C, C.prototype]) defineOwn(o, name, { value, writable: false, enumerable: true, configurable: false });
+      for (const [name, value] of objectEntries(table)) for (const o of [C, C.prototype]) defineOwn(o, name, { value, writable: false, enumerable: true, configurable: false });
     };
     const viewOf = e => (e.view && e.view.scrollX !== undefined ? e.view : global);
     const page = (e, axis) => (axis === "x" ? e.clientX + viewOf(e).scrollX : e.clientY + viewOf(e).scrollY);
@@ -4255,7 +4291,7 @@
   // a worker's way to the hub, set by the worker section (its `{port, m}` items)
   let portOut = null;
   // the page's way to a worker's thread (worker.rs's Post)
-  const postToWorker = (workerId, item) => __mrtWorker(1, workerId, JSON.stringify(item), clockNow());
+  const postToWorker = (workerId, item) => __mrtWorker(1, workerId, jsonStringify(item), clockNow());
   let portPrefix = isWorker ? null : "p";
   const newPortId = () => {
     if (isWorker) return portPrefix + "." + (shared.nextPortId = (shared.nextPortId || 0) + 1);
@@ -4272,11 +4308,11 @@
   };
 
   const MessagePort = function MessagePort() { throw new TypeError("Illegal constructor."); };
-  Object.setPrototypeOf(MessagePort.prototype, EventTarget.prototype);
+  objectSetPrototypeOf(MessagePort.prototype, EventTarget.prototype);
   // a port object of this realm for state `st` (its id and its other end's), registered
   const makePort = st => {
-    const port = Object.create(MessagePort.prototype);
-    Object.assign(st, { port, messages: st.messages || [], enabled: false, running: false, shipped: false, closed: false,
+    const port = objectCreate(MessagePort.prototype);
+    objectAssign(st, { port, messages: st.messages || [], enabled: false, running: false, shipped: false, closed: false,
                         queueTask: fn => global.__mrt.queueTask(fn), queueAt: (fn, at) => global.__mrt.queueAt(fn, at),
                         deliver: msg => deliverPortMessage(port, msg) });
     portStates.set(port, st);
@@ -4375,7 +4411,7 @@
   // detached once the message is encoded (their bytes go in it), its ports sent with it; a duplicate
   // fails first, then anything else that cannot be transferred.
   // Intrinsic brand checks work across window realms and cannot be forged with toStringTag.
-  const bufferByteLength = Object.getOwnPropertyDescriptor(ArrayBuffer.prototype, "byteLength").get;
+  const bufferByteLength = objectGetOwnPropertyDescriptor(ArrayBuffer.prototype, "byteLength").get;
   const transferBuffer = ArrayBuffer.prototype.transfer;
   const isTransferBuffer = value => {
     try { bufferByteLength.call(value); return true; } catch (_) { return false; }
@@ -4386,7 +4422,7 @@
     const list = typeof arg[Symbol.iterator] === "function" ? arg : arg.transfer;
     if (list === undefined) return [];
     if (typeof list !== "object" || typeof list[Symbol.iterator] !== "function") throw new TypeError(`${what}: Argument 2 can't be converted to a sequence.`);
-    const items = Array.from(list);
+    const items = arrayFrom(list);
     for (let i = 0; i < items.length; i++) {
       if (items.indexOf(items[i]) !== i) throw new DOMException("duplicate transferable for structured clone", "DataCloneError");
       if (!isTransferBuffer(items[i]) && !isPort(items[i])) throw new DOMException("The object could not be cloned.", "DataCloneError");
@@ -4406,13 +4442,13 @@
     }
     let failed;
     let data;
-    const options = Object.assign({}, cloneOptions, { onFail: v => { failed = v; }, transferIndex: v => ports.indexOf(v) });
+    const options = objectAssign({}, cloneOptions, { onFail: v => { failed = v; }, transferIndex: v => ports.indexOf(v) });
     try { data = CODEC.encode(message, options); } catch (e) {
       if (e !== CLONE_FAIL) throw e;
       // a symbol is not an object (JSMSG_SC_UNSUPPORTED_TYPE)
       if (typeof failed === "symbol") throw new DOMException("unsupported type for structured data", "DataCloneError");
       // its interface's name (a node's prototype has no toStringTag of its own here)
-      const ctor = failed !== null && typeof failed === "object" && Object.getPrototypeOf(failed) && Object.getPrototypeOf(failed).constructor;
+      const ctor = failed !== null && typeof failed === "object" && objectGetPrototypeOf(failed) && objectGetPrototypeOf(failed).constructor;
       const name = typeof failed === "function" ? "Function" : typeof ctor === "function" && ctor.name ? ctor.name : Object.prototype.toString.call(failed).slice(8, -1);
       throw new DOMException(`${name} object could not be cloned.`, "DataCloneError");
     }
@@ -4429,7 +4465,7 @@
   // an envelope's value and ports, made in this realm; throws when it cannot be decoded
   const decodeEnvelope = env => {
     const ports = receivePorts(env);
-    return { value: CODEC.decode(env.d, global, ports), ports: Object.freeze(ports) };
+    return { value: CODEC.decode(env.d, global, ports), ports: objectFreeze(ports) };
   };
   // a message from the other side, dispatched at `target` (MessageEventRunnable::DispatchDOMEvent,
   // PostMessageRunnable::DispatchMessage): a messageerror when it cannot be decoded
@@ -4443,7 +4479,7 @@
   };
   const deliverPortMessage = (port, msg) => dispatchMessage(port, msg);
 
-  for (const [key, desc] of Object.entries(Object.getOwnPropertyDescriptors({
+  for (const [key, desc] of objectEntries(objectGetOwnPropertyDescriptors({
     // MessagePort::PostMessage: the port itself may not be in the list; cloned now, then dropped if
     // this port is no longer entangled
     postMessage(message) {
@@ -4471,7 +4507,7 @@
   global.__mrt.defineEventHandlers(MessagePort.prototype, ["onmessage", "onmessageerror"]);
   {
     // MessagePort::SetOnmessage: setting onmessage starts the port
-    const desc = Object.getOwnPropertyDescriptor(MessagePort.prototype, "onmessage");
+    const desc = objectGetOwnPropertyDescriptor(MessagePort.prototype, "onmessage");
     defineOwn(MessagePort.prototype, "onmessage", { ...desc, set(v) { desc.set.call(this, v); MessagePort.prototype.start.call(this); } });
   }
   // a pair of ports of this realm, entangled
@@ -4619,10 +4655,10 @@
   const keepsTextSelection = el => el.localName === "textarea" || SINGLE_LINE_TYPES.has(inputType(el));
   const textSelection = el => {
     const length = el.value.length, s = textSelections.get(el) || { start: 0, end: 0, backward: false };
-    return { start: Math.min(s.start, length), end: Math.min(s.end, length), backward: s.backward };
+    return { start: mathMin(s.start, length), end: mathMin(s.end, length), backward: s.backward };
   };
   const fireTextSelectionEvent = (el, type) =>
-    el.dispatchEvent(Object.assign(new Event(type, { bubbles: true }), { isTrusted: true }));
+    el.dispatchEvent(objectAssign(new Event(type, { bubbles: true }), { isTrusted: true }));
   const queueSelectionChange = el => {
     if (selectionChangePending.has(el)) return;
     selectionChangePending.add(el);
@@ -4630,8 +4666,8 @@
   };
   const setTextSelection = (el, start, end, direction) => {
     const length = el.value.length;
-    end = Math.min(end, length);
-    start = Math.min(start, end);
+    end = mathMin(end, length);
+    start = mathMin(start, end);
     const old = textSelection(el), backward = direction === "backward";
     if (old.start === start && old.end === end && old.backward === backward) return;
     textSelections.set(el, { start, end, backward });
@@ -4654,7 +4690,7 @@
     getter(proto, "selectionStart", function () { return hasTextSelection(this) ? textSelection(this).start : null; }, function (v) {
       if (!hasTextSelection(this)) throw invalidState();
       const s = textSelection(this), start = v === null ? 0 : toUint32(v);
-      setTextSelection(this, start, Math.max(start, s.end), s.backward ? "backward" : "forward");
+      setTextSelection(this, start, mathMax(start, s.end), s.backward ? "backward" : "forward");
     });
     getter(proto, "selectionEnd", function () { return hasTextSelection(this) ? textSelection(this).end : null; }, function (v) {
       if (!hasTextSelection(this)) throw invalidState();
@@ -4752,7 +4788,7 @@
     }
     return null;
   };
-  const selectOptions = select => Array.from(Element.prototype.querySelectorAll.call(select, "option"))
+  const selectOptions = select => arrayFrom(Element.prototype.querySelectorAll.call(select, "option"))
     .filter(o => isHTMLTag(o, "option") && nearestSelect(o) === select);
   // IsOptionDisabled: its own disabled attribute, or that of the optgroup it is in
   const optionDisabled = option => {
@@ -4832,7 +4868,7 @@
     });
     getter(O, "index", function () {
       const select = nearestSelect(this);
-      return select ? Math.max(0, selectOptions(select).indexOf(this)) : 0;
+      return select ? mathMax(0, selectOptions(select).indexOf(this)) : 0;
     });
     getter(O, "form", function () { const select = nearestSelect(this); return select ? formOwner(select) : null; });
 
@@ -4840,7 +4876,7 @@
     const optionsOwners = new WeakMap();
     const HTMLOptionsCollection = function () { throw new TypeError("Illegal constructor."); };
     defineOwn(HTMLOptionsCollection, "name", { value: "HTMLOptionsCollection" });
-    HTMLOptionsCollection.prototype = Object.create(HTMLCollection.prototype, {
+    HTMLOptionsCollection.prototype = objectCreate(HTMLCollection.prototype, {
       constructor: { value: HTMLOptionsCollection, writable: true, configurable: true },
       [Symbol.toStringTag]: { value: "HTMLOptionsCollection", configurable: true },
     });
@@ -4908,7 +4944,7 @@
       if (option) option.remove();
     }));
     getter(HTMLDataListElement.prototype, "options", function () {
-      return asList(HTMLCollection, Array.from(Element.prototype.querySelectorAll.call(this, "option")));
+      return asList(HTMLCollection, arrayFrom(Element.prototype.querySelectorAll.call(this, "option")));
     });
     // the legacy factory function Option (HTMLOptionElement::Option); its selectedness is the
     // `selected` argument, kept here as if script had set it
@@ -4952,13 +4988,13 @@
     constructor(token, startTime, endTime) {
       super();
       if (token !== cueToken) throw new TypeError("Illegal constructor.");
-      Object.assign(this, { id: "", track: null, startTime: Number(startTime), endTime: Number(endTime), pauseOnExit: false, onenter: null, onexit: null });
+      objectAssign(this, { id: "", track: null, startTime: Number(startTime), endTime: Number(endTime), pauseOnExit: false, onenter: null, onexit: null });
     }
   }
   class VTTCue extends TextTrackCue {
     constructor(startTime, endTime, text) {
       super(cueToken, startTime, endTime);
-      Object.assign(this, { region: null, vertical: "", snapToLines: true, line: "auto", lineAlign: "start", position: "auto",
+      objectAssign(this, { region: null, vertical: "", snapToLines: true, line: "auto", lineAlign: "start", position: "auto",
         positionAlign: "auto", size: 100, align: "center", text: String(text) });
     }
     getCueAsHTML() { const f = document.createDocumentFragment(); f.appendChild(document.createTextNode(this.text)); return f; }
@@ -5064,8 +5100,8 @@
       if (a.length < 2) throw new TypeError(`${iface}.${method}: At least 2 arguments required, but only ${a.length} passed`);
       return [0, 1].map(i => {
         const n = +a[i];
-        if (!Number.isFinite(n)) throw new TypeError(`${iface}.${method}: Argument ${i + 1} is not a finite floating-point value.`);
-        return Math.fround(n);
+        if (!numberIsFinite(n)) throw new TypeError(`${iface}.${method}: Argument ${i + 1} is not a finite floating-point value.`);
+        return mathFround(n);
       });
     };
     define(proto, "elementFromPoint", function elementFromPoint(x, y) {
@@ -5086,7 +5122,7 @@
     SHOW_ATTRIBUTE: 0x2, SHOW_TEXT: 0x4, SHOW_CDATA_SECTION: 0x8, SHOW_ENTITY_REFERENCE: 0x10, SHOW_ENTITY: 0x20,
     SHOW_PROCESSING_INSTRUCTION: 0x40, SHOW_COMMENT: 0x80, SHOW_DOCUMENT: 0x100, SHOW_DOCUMENT_TYPE: 0x200,
     SHOW_DOCUMENT_FRAGMENT: 0x400, SHOW_NOTATION: 0x800 };
-  define(global, "NodeFilter", Object.freeze(NodeFilter));
+  define(global, "NodeFilter", objectFreeze(NodeFilter));
   // "filter": whatToShow first, then the filter (a function or an object with acceptNode)
   function filterNode(it, node) {
     if (it._active) throw new DOMException("The filter is already running", "InvalidStateError");
@@ -5246,7 +5282,7 @@
   }
   defineOwn(TextMetrics.prototype, Symbol.toStringTag, { value: "TextMetrics", configurable: true });
   define(global, "TextMetrics", TextMetrics);
-  const makeTextMetrics = values => { const o = Object.create(TextMetrics.prototype); textMetrics.set(o, values); return o; };
+  const makeTextMetrics = values => { const o = objectCreate(TextMetrics.prototype); textMetrics.set(o, values); return o; };
   // <canvas>: a 2D context drawn by the HTTP viewer (canvas2d.js, B242), and WebGL forwarded to the
   // bridge tab (webgl.js, task 23bb)
   const contexts = share("contexts", () => new WeakMap());
@@ -5277,7 +5313,7 @@
     getter(HTMLCanvasElement.prototype, name, function () {
       const m = /^[\t\n\f\r ]*\+?(\d+)/.exec(this.getAttribute(name) || "");
       const v = m ? Number(m[1]) : NaN;
-      return Number.isFinite(v) && v <= 0x7fffffff ? v : fallback;
+      return numberIsFinite(v) && v <= 0x7fffffff ? v : fallback;
     }, function (v) {
       const n = Number(v) >>> 0;
       this.setAttribute(name, String(n > 0x7fffffff ? fallback : n));
@@ -5311,9 +5347,9 @@
     if (!st || (iface === "DOMRect" && !st.mutable)) throw new TypeError(`'${member}' called on an object that does not implement interface ${iface}.`);
     return st;
   };
-  const nanSafe = (pick, a, b) => (Number.isNaN(a) || Number.isNaN(b) ? NaN : pick(a, b));
+  const nanSafe = (pick, a, b) => (numberIsNaN(a) || numberIsNaN(b) ? NaN : pick(a, b));
   const makeRect = (proto, mutable, x, y, width, height) => {
-    const r = Object.create(proto);
+    const r = objectCreate(proto);
     rectStates.set(r, { mutable, x: +x, y: +y, width: +width, height: +height });
     return r;
   };
@@ -5335,9 +5371,9 @@
     const proto = new.target.prototype;
     return makeRect(proto !== null && typeof proto === "object" ? proto : DOMRect.prototype, true, ...rectArgs(arguments));
   };
-  Object.setPrototypeOf(DOMRect, DOMRectReadOnly);
+  objectSetPrototypeOf(DOMRect, DOMRectReadOnly);
   DOMRectReadOnly.prototype = {};
-  DOMRect.prototype = Object.create(DOMRectReadOnly.prototype);
+  DOMRect.prototype = objectCreate(DOMRectReadOnly.prototype);
   {
     const ro = DOMRectReadOnly.prototype, rw = DOMRect.prototype;
     defineOwn(DOMRectReadOnly, "fromRect", { value: { fromRect(other) { return makeRect(DOMRectReadOnly.prototype, false, ...rectInit(other, "DOMRectReadOnly")); } }.fromRect, writable: true, enumerable: true, configurable: true });
@@ -5351,15 +5387,15 @@
     } }.toJSON, writable: true, enumerable: true, configurable: true });
     const edges = {
       x: st => st.x, y: st => st.y, width: st => st.width, height: st => st.height,
-      top: st => nanSafe(Math.min, st.y, st.y + st.height), right: st => nanSafe(Math.max, st.x, st.x + st.width),
-      bottom: st => nanSafe(Math.max, st.y, st.y + st.height), left: st => nanSafe(Math.min, st.x, st.x + st.width),
+      top: st => nanSafe(mathMin, st.y, st.y + st.height), right: st => nanSafe(mathMax, st.x, st.x + st.width),
+      bottom: st => nanSafe(mathMax, st.y, st.y + st.height), left: st => nanSafe(mathMin, st.x, st.x + st.width),
     };
-    for (const [k, read] of Object.entries(edges)) {
-      const get = Object.getOwnPropertyDescriptor({ get [k]() { return read(rectOf(this, "DOMRectReadOnly", `get ${k}`)); } }, k).get;
+    for (const [k, read] of objectEntries(edges)) {
+      const get = objectGetOwnPropertyDescriptor({ get [k]() { return read(rectOf(this, "DOMRectReadOnly", `get ${k}`)); } }, k).get;
       defineOwn(ro, k, { get, enumerable: true, configurable: true });
     }
     for (const k of ["x", "y", "width", "height"]) {
-      const d = Object.getOwnPropertyDescriptor({
+      const d = objectGetOwnPropertyDescriptor({
         get [k]() { return rectOf(this, "DOMRect", `get ${k}`)[k]; },
         set [k](v) { rectOf(this, "DOMRect", `set ${k}`)[k] = Number(v); },
       }, k);
@@ -5441,7 +5477,7 @@
       // the attributes, then the constructor, as Gecko's bindings define them
       delete C.prototype.constructor;
       for (const k of members) {
-        const get = Object.getOwnPropertyDescriptor({ get [k]() {
+        const get = objectGetOwnPropertyDescriptor({ get [k]() {
           const st = this !== null && typeof this === "object" ? states.get(this) : undefined;
           if (!st) throw new TypeError(`'get ${k}' called on an object that does not implement interface ${name}.`);
           return st[k];
@@ -5458,13 +5494,13 @@
     const ResizeObserverSize = makeInterface("ResizeObserverSize", ["inlineSize", "blockSize"], sizeStates);
     // [Frozen, Cached] sequences: one frozen array per entry and box
     const sizeList = ([inlineSize, blockSize]) => {
-      const s = Object.create(ResizeObserverSize.prototype);
+      const s = objectCreate(ResizeObserverSize.prototype);
       sizeStates.set(s, { inlineSize, blockSize });
-      return Object.freeze([s]);
+      return objectFreeze([s]);
     };
     // ResizeObserverEntry's constructor: the three sizes and the contentRect at the padding's origin
     const makeEntry = (target, boxes, i) => {
-      const e = Object.create(ResizeObserverEntry.prototype);
+      const e = objectCreate(ResizeObserverEntry.prototype);
       const at = i * BOX_LENGTH;
       entryStates.set(e, {
         target, contentRect: makeRect(DOMRectReadOnly.prototype, false, boxes[at + 7], boxes[at + 8], boxes[at + 9], boxes[at + 10]),
@@ -5480,7 +5516,7 @@
       if (callback === null || (typeof callback !== "object" && typeof callback !== "function")) throw new TypeError("ResizeObserver constructor: Argument 1 is not an object.");
       if (typeof callback !== "function") throw new TypeError("ResizeObserver constructor: Argument 1 is not callable.");
       const proto = new.target.prototype;
-      const self = Object.create(proto !== null && typeof proto === "object" ? proto : ResizeObserver.prototype);
+      const self = objectCreate(proto !== null && typeof proto === "object" ? proto : ResizeObserver.prototype);
       // observations: { target, box, last: [inline, block] }; active: those gathered; skipped: whether
       // the depth left one out
       observerStates.set(self, { callback, observations: [], active: [], skipped: false });
@@ -5574,7 +5610,7 @@
         const boxes = __mrtResizeBoxes(active.map(o => o.target), false);
         const entries = active.map((o, i) => {
           o.last = sizeOf(boxes, i, o.box);
-          shallowest = Math.min(shallowest, nodeDepth(o.target));
+          shallowest = mathMin(shallowest, nodeDepth(o.target));
           return makeEntry(o.target, boxes, i);
         });
         st.active = [];
@@ -5622,7 +5658,7 @@
     const scheduleUpdate = () => { intersectionObservers.scheduled = true; };
     // Element and Document of any window of the runtime (a frame's elements too): the native
     // nodeType getter's brand check
-    const nodeTypeGetter = Object.getOwnPropertyDescriptor(Node.prototype, "nodeType").get;
+    const nodeTypeGetter = objectGetOwnPropertyDescriptor(Node.prototype, "nodeType").get;
     const nodeTypeOf = v => {
       if (v === null || typeof v !== "object") return 0;
       try { return nodeTypeGetter.call(v); } catch (e) { return 0; }
@@ -5642,19 +5678,19 @@
         const m = MARGIN_TOKEN.exec(p);
         if (!m) return null;
         const percent = m[2] === "%";
-        values.push([percent ? Math.fround(Math.fround(Number(m[1]) / 100) * 100) : Math.fround(Number(m[1])), percent]);
+        values.push([percent ? mathFround(mathFround(Number(m[1]) / 100) * 100) : mathFround(Number(m[1])), percent]);
       }
       const [t, r = t, b = t, l = r] = values;
       return [t, r, b, l];
     };
     // Servo_IntersectionObserverMargin_ToString: all four sides, numbers as cssparser writes an f32
     // (an integer as one, otherwise six significant digits)
-    const serializeNumber = v => (Number.isInteger(v) ? String(v) : String(Number(v.toPrecision(6))));
+    const serializeNumber = v => (numberIsInteger(v) ? String(v) : String(Number(v.toPrecision(6))));
     const serializeMargin = m => m.map(([v, percent]) => serializeNumber(v) + (percent ? "%" : "px")).join(" ");
     // the restricted doubles of the threshold member, and their range
     const finite = (v, what) => {
       const n = Number(v);
-      if (!Number.isFinite(n)) throw new TypeError(`IntersectionObserver constructor: ${what} is not a finite floating-point value.`);
+      if (!numberIsFinite(n)) throw new TypeError(`IntersectionObserver constructor: ${what} is not a finite floating-point value.`);
       return n;
     };
 
@@ -5672,7 +5708,7 @@
       const proto = IntersectionObserverEntry.prototype;
       delete proto.constructor;
       for (const k of ENTRY_MEMBERS) {
-        const get = Object.getOwnPropertyDescriptor({ get [k]() {
+        const get = objectGetOwnPropertyDescriptor({ get [k]() {
           const st = this !== null && typeof this === "object" ? entryStates.get(this) : undefined;
           if (!st) throw new TypeError(`'get ${k}' called on an object that does not implement interface IntersectionObserverEntry.`);
           return st[k];
@@ -5686,7 +5722,7 @@
     define(global, "IntersectionObserverEntry", IntersectionObserverEntry);
     // DOMRect::SetLayoutRect: app units to CSS px in 1/65536 px steps (the far edges rounded too)
     const layoutRect = (a, at) => {
-      const px = v => Math.round(v * (65536 / 60)) / 65536;
+      const px = v => mathRound(v * (65536 / 60)) / 65536;
       const x = px(a[at]), y = px(a[at + 1]);
       return makeRect(DOMRect.prototype, true, x, y, px(a[at] + a[at + 2]) - x, px(a[at + 1] + a[at + 3]) - y);
     };
@@ -5726,7 +5762,7 @@
       thresholds.sort((a, b) => a - b);
       if (thresholds.length === 0) thresholds.push(0);
       const proto = new.target.prototype;
-      const self = Object.create(proto !== null && typeof proto === "object" ? proto : IntersectionObserver.prototype);
+      const self = objectCreate(proto !== null && typeof proto === "object" ? proto : IntersectionObserver.prototype);
       // targets: { target, index } in observe() order; queued: the entries not yet delivered
       observerStates.set(self, { callback, root, rootMargin, scrollMargin, thresholds, thresholdsArray: null, targets: [], queued: [], connected: false });
       return self;
@@ -5788,8 +5824,8 @@
         // [Cached]: the same array each time
         thresholds: st => st.thresholdsArray || (st.thresholdsArray = st.thresholds.slice()),
       };
-      for (const [k, read] of Object.entries(attributes)) {
-        const get = Object.getOwnPropertyDescriptor({ get [k]() { return read(observerOf(this, `get ${k}`)); } }, k).get;
+      for (const [k, read] of objectEntries(attributes)) {
+        const get = objectGetOwnPropertyDescriptor({ get [k]() { return read(observerOf(this, `get ${k}`)); } }, k).get;
         defineOwn(proto, k, { get, enumerable: true, configurable: true });
       }
       defineOwn(proto, "constructor", { value: IntersectionObserver, writable: true, enumerable: false, configurable: true });
@@ -5809,7 +5845,7 @@
         const intersects = g[at + 9] === 1;
         const targetArea = g[at + 7] * g[at + 8];
         const intersectionArea = intersects ? g[at + 12] * g[at + 13] : 0;
-        const ratio = targetArea > 0 ? Math.min(intersectionArea / targetArea, 1) : intersects ? 1 : 0;
+        const ratio = targetArea > 0 ? mathMin(intersectionArea / targetArea, 1) : intersects ? 1 : 0;
         let index = -1;
         if (intersects) {
           index = st.thresholds.findIndex(v => v > ratio);
@@ -5819,7 +5855,7 @@
         }
         if (index === t.index) return;
         t.index = index;
-        const entry = Object.create(IntersectionObserverEntry.prototype);
+        const entry = objectCreate(IntersectionObserverEntry.prototype);
         entryStates.set(entry, {
           time, rootBounds: layoutRect(g, at + 1), boundingClientRect: layoutRect(g, at + 5),
           intersectionRect: intersects ? layoutRect(g, at + 10) : makeRect(DOMRect.prototype, true, 0, 0, 0, 0),
@@ -5895,13 +5931,13 @@
       stub("HTMLMediaElement.play");
       const e = new Error("The play method is not allowed by the user agent.");
       e.name = "NotAllowedError";
-      return Promise.reject(e);
+      return promiseReject(e);
     },
     pause() { if (isMedia(this) && mediaLink.on()) mediaLink.pause(this); },
     load() { if (isMedia(this) && mediaLink.on()) { abortExistingLoad(this); mediaLink.send(this, { o: "load" }); } },
     canPlayType(type) { return mediaTypeAnswer(type)[1]; },
   };
-  if (!isWorker) for (const [name, fn] of Object.entries(mediaMethods)) {
+  if (!isWorker) for (const [name, fn] of objectEntries(mediaMethods)) {
     define(HTMLMediaElement.prototype, name, fn);
   }
   // MediaError (dom/html/MediaError.cpp): what a media element's `error` is; nothing loads here, so
@@ -5911,7 +5947,7 @@
     get code() { return this._code; }
     get message() { return this._message || ""; }
   }
-  Object.entries({ MEDIA_ERR_ABORTED: 1, MEDIA_ERR_NETWORK: 2, MEDIA_ERR_DECODE: 3, MEDIA_ERR_SRC_NOT_SUPPORTED: 4 }).forEach(([k, v]) => {
+  objectEntries({ MEDIA_ERR_ABORTED: 1, MEDIA_ERR_NETWORK: 2, MEDIA_ERR_DECODE: 3, MEDIA_ERR_SRC_NOT_SUPPORTED: 4 }).forEach(([k, v]) => {
     defineOwn(MediaError, k, { value: v, enumerable: true });
     defineOwn(MediaError.prototype, k, { value: v, enumerable: true });
   });
@@ -5981,7 +6017,7 @@
     get appendWindowEnd() { return this._appendWindowEnd; }
     set appendWindowEnd(v) {
       if (!this._ms || this._updating) throw domError("InvalidStateError");
-      if (Number.isNaN(+v) || v <= this._appendWindowStart) throw new TypeError("Invalid appendWindowEnd value");
+      if (numberIsNaN(+v) || v <= this._appendWindowStart) throw new TypeError("Invalid appendWindowEnd value");
       this._appendWindowEnd = +v;
       mediaLink.msOp(this._ms, { o: "sbset", sb: mediaLink.id(this), name: "appendWindowEnd", value: mediaNum(this._appendWindowEnd) });
     }
@@ -6007,10 +6043,10 @@
         // in pieces of at most MEDIA_PIECE bytes, appended in turn (a byte stream may be cut
         // anywhere); the append ends with its last piece's (B220, task f378d: Instagram's reel
         // segments of 4.1 to 7.6 MiB were refused on every retry, and the reel never started)
-        const last = Math.max(0, Math.ceil(bytes.length / MEDIA_PIECE) - 1);
+        const last = mathMax(0, mathCeil(bytes.length / MEDIA_PIECE) - 1);
         for (let part = 0; part <= last; part++) {
           const op = { o: "append", sb: mediaLink.id(this), n: this._n, b64: toBase64(bytes.subarray(part * MEDIA_PIECE, (part + 1) * MEDIA_PIECE)) };
-          if (last) Object.assign(op, { part, more: part < last });
+          if (last) objectAssign(op, { part, more: part < last });
           mediaLink.msOp(this._ms, op);
         }
         return;
@@ -6042,9 +6078,9 @@
     }
     remove(start, end) {
       if (!this._ms || this._updating) throw domError("InvalidStateError");
-      if (Number.isNaN(this._ms.duration)) throw new TypeError("Duration is NaN");
+      if (numberIsNaN(this._ms.duration)) throw new TypeError("Duration is NaN");
       if (start < 0 || start > this._ms.duration) throw new TypeError("Invalid start value");
-      if (end <= start || Number.isNaN(+end)) throw new TypeError("Invalid end value");
+      if (end <= start || numberIsNaN(+end)) throw new TypeError("Invalid end value");
       if (this._ms._readyState === "ended") this._ms._setReadyState("open");
       this._updating = true;
       queueEvent(this, "updatestart");
@@ -6090,7 +6126,7 @@
     get duration() { return this._readyState === "closed" ? NaN : this._duration; }
     set duration(v) {
       v = +v;
-      if (v < 0 || Number.isNaN(v)) throw new TypeError(`Invalid duration value ${v}`);
+      if (v < 0 || numberIsNaN(v)) throw new TypeError(`Invalid duration value ${v}`);
       if (this._readyState !== "open" || this._sourceBuffers._list.some(b => b._updating)) throw domError("InvalidStateError");
       // (in the tab, its element gets the durationchange, which comes back with it)
       if (mediaLink.on() && this._element) { this._duration = v; mediaLink.msOp(this, { o: "duration", value: mediaNum(v) }); return; }
@@ -6192,7 +6228,7 @@
   });
   if (!isWorker) {
     let proto = HTMLMediaElement.prototype, desc;
-    while (proto && !(desc = Object.getOwnPropertyDescriptor(proto, "src"))) proto = Object.getPrototypeOf(proto);
+    while (proto && !(desc = objectGetOwnPropertyDescriptor(proto, "src"))) proto = objectGetPrototypeOf(proto);
     if (desc) {
       defineOwn(HTMLMediaElement.prototype, "src", {
         configurable: true, enumerable: true,
@@ -6225,7 +6261,7 @@
                        currentTime: 0, volume: 1, muted: false, playbackRate: 1, defaultPlaybackRate: 1, buffered: null,
                        seekable: null, played: null };
   const MEDIA_FORWARDED = new Set(["currentTime", "volume", "muted", "playbackRate", "defaultPlaybackRate"]);
-  if (!isWorker) for (const [name, value] of Object.entries(mediaState)) {
+  if (!isWorker) for (const [name, value] of objectEntries(mediaState)) {
     defineOwn(HTMLMediaElement.prototype, name, {
       configurable: true,
       get() {
@@ -6257,7 +6293,7 @@
   class PerformanceObserver { constructor() {} observe() {} disconnect() {} takeRecords() { return []; } }
   PerformanceObserver.supportedEntryTypes = [];
   define(global, "PerformanceObserver", PerformanceObserver);
-  Object.assign(performance, {
+  objectAssign(performance, {
     timeOrigin: Date.now(),
     timing: { navigationStart: Date.now(), responseStart: Date.now(), domLoading: Date.now(), domContentLoadedEventEnd: 0, loadEventEnd: 0 },
     // (a navigated document's type: 1 reload, 2 back or forward)
@@ -6273,7 +6309,7 @@
   const idleWallNow = Date.now;
   define(global, "requestIdleCallback", cb => setTimeout(() => {
     const deadline = idleWallNow() + 50;
-    cb({ didTimeout: false, timeRemaining: () => Math.min(50, Math.max(0, deadline - idleWallNow())) });
+    cb({ didTimeout: false, timeRemaining: () => mathMin(50, mathMax(0, deadline - idleWallNow())) });
   }, 1));
   define(global, "cancelIdleCallback", id => clearTimeout(id));
 
@@ -6314,7 +6350,7 @@
     setScrollRestoration(v) { v = String(v); if (v === "auto" || v === "manual") historyState.scrollRestoration = v; },
     state() { return historyEntries()[historyState.index].state; },
     go(delta = 0) {
-      delta = Math.trunc(Number(delta)) || 0;
+      delta = mathTrunc(Number(delta)) || 0;
       const to = historyState.index + delta;
       if (delta === 0 || to < 0 || to >= historyEntries().length) return;
       if (historyEntries()[to].other) { navigateTo(historyEntries()[to].url, { traverse: to }); return; }
@@ -6326,7 +6362,7 @@
         historyState.index = to;
         pageURL = new URL(entries[to].url);
         // (the runtime's events have no isTrusted, GAPS B72; these are the browser's)
-        global.dispatchEvent(Object.assign(new PopStateEvent("popstate", { state: entries[to].state }), { isTrusted: true }));
+        global.dispatchEvent(objectAssign(new PopStateEvent("popstate", { state: entries[to].state }), { isTrusted: true }));
         if (historyState.scrollRestoration === "auto") {
           if (entries[to].scroll) pageScrollTo(...entries[to].scroll);
           else scrollToFragment(pageURL);
@@ -6334,7 +6370,7 @@
         const a = new URL(from.url), b = new URL(entries[to].url);
         a.hash = b.hash = "";
         if (a.href === b.href && from.url !== entries[to].url) {
-          global.dispatchEvent(Object.assign(new HashChangeEvent("hashchange", { oldURL: from.url, newURL: entries[to].url }), { isTrusted: true }));
+          global.dispatchEvent(objectAssign(new HashChangeEvent("hashchange", { oldURL: from.url, newURL: entries[to].url }), { isTrusted: true }));
         }
       });
     },
@@ -6358,7 +6394,7 @@
     return impl;
   };
   const History = { History: function () { throw new TypeError("Illegal constructor."); } }.History;
-  for (const [key, desc] of Object.entries(Object.getOwnPropertyDescriptors({
+  for (const [key, desc] of objectEntries(objectGetOwnPropertyDescriptors({
     get length() { return historyOf(this, "length").length(); },
     get scrollRestoration() { return historyOf(this, "scrollRestoration").scrollRestoration(); },
     set scrollRestoration(v) { historyOf(this, "scrollRestoration").setScrollRestoration(v); },
@@ -6371,7 +6407,7 @@
   }))) defineOwn(History.prototype, key, { ...desc, enumerable: true });
   defineOwn(History.prototype, Symbol.toStringTag, { value: "History", configurable: true });
   define(global, "History", History);
-  const pageHistory = Object.create(History.prototype);
+  const pageHistory = objectCreate(History.prototype);
   histories.set(pageHistory, historyImpl);
   const traverseHistory = History.prototype.go;
   define(global, "history", pageHistory);
@@ -6460,7 +6496,7 @@
           let x = rootScroll.x;
           if (r.left < 0) x += r.left;
           else if (r.right > v.width) x += r.right - v.width;
-          pageScrollTo(x, rootScroll.y + r.top, n => Math.ceil(n - 0.5));
+          pageScrollTo(x, rootScroll.y + r.top, n => mathCeil(n - 0.5));
         }
         return true;
       }
@@ -6486,7 +6522,7 @@
     scrollToFragment(url);
     if (old !== url.href) {
       global.__mrt.queueTask(() => {
-        global.dispatchEvent(Object.assign(new HashChangeEvent("hashchange", { oldURL: old, newURL: url.href }), { isTrusted: true }));
+        global.dispatchEvent(objectAssign(new HashChangeEvent("hashchange", { oldURL: old, newURL: url.href }), { isTrusted: true }));
       });
     }
   }
@@ -6499,7 +6535,7 @@
     if (!nav) return;
     // (no "Leave page?" prompt: a canceled beforeunload stops the navigation, and the viewer says so)
     // (BeforeUnloadEvent's own DOMString returnValue shadows Event's boolean one)
-    const before = defineOwn(Object.assign(new Event("beforeunload", { cancelable: true }), { isTrusted: true }), "returnValue",
+    const before = defineOwn(objectAssign(new Event("beforeunload", { cancelable: true }), { isTrusted: true }), "returnValue",
       { value: "", writable: true, enumerable: true, configurable: true });
     global.dispatchEvent(before);
     if (before.defaultPrevented || (typeof before.returnValue === "string" && before.returnValue !== "")) {
@@ -6522,8 +6558,8 @@
     if (!reply || !reply.committed) return;
     // the old document's unloading (nsDocumentViewer::PageHide, then Unload); a listener's
     // exception is reported by dispatchEvent
-    global.dispatchEvent(Object.assign(new PageTransitionEvent("pagehide", { persisted: false }), { isTrusted: true }));
-    global.dispatchEvent(Object.assign(new Event("unload"), { isTrusted: true }));
+    global.dispatchEvent(objectAssign(new PageTransitionEvent("pagehide", { persisted: false }), { isTrusted: true }));
+    global.dispatchEvent(objectAssign(new Event("unload"), { isTrusted: true }));
     bridge("navigateDone", {});
   }
   // window.stop() cancels a navigation that has not started
@@ -6579,11 +6615,11 @@
     if (!navigable || e.defaultPrevented || e.key !== "Enter" || !isHTMLElement(el) || el.localName !== "input" || !IMPLICIT_TYPES.has(typeOf(el))) return;
     const form = formOwner(el);
     if (!form) return;
-    const controls = Array.from(global.document.querySelectorAll("input, button")).filter(c => formOwner(c) === form);
+    const controls = arrayFrom(global.document.querySelectorAll("input, button")).filter(c => formOwner(c) === form);
     const button = controls.find(isSubmitButton);
     if (button) {
       if (button.hasAttribute("disabled")) return;
-      const click = Object.assign(new MouseEvent("click", { bubbles: true, cancelable: true, composed: true, view: global }), { isTrusted: true });
+      const click = objectAssign(new MouseEvent("click", { bubbles: true, cancelable: true, composed: true, view: global }), { isTrusted: true });
       button.dispatchEvent(click);
       activate(button, click, user, true);
     } else if (controls.filter(c => c.localName === "input" && IMPLICIT_TYPES.has(typeOf(c))).length <= 1) {
@@ -6648,7 +6684,7 @@
     }
     if (checked) return null;
     const name = box.getAttribute("name"), form = box.closest("form");
-    const was = name ? Array.from(box.getRootNode().querySelectorAll("input")).find(o => o !== box && typeOf(o) === "radio" &&
+    const was = name ? arrayFrom(box.getRootNode().querySelectorAll("input")).find(o => o !== box && typeOf(o) === "radio" &&
       o.getAttribute("name") === name && o.closest("form") === form && domCall(DOM_OWN.inputChecked, o)) : null;
     domCall(DOM_OWN.setInputChecked, box, true);
     return () => { if (was) domCall(DOM_OWN.setInputChecked, was, true); else domCall(DOM_OWN.setInputChecked, box, false); };
@@ -6681,8 +6717,8 @@
     if (box) {
       if (event.defaultPrevented) { if (undo) undo(); return result; }
       if (undo && box.isConnected) {
-        ownDispatch.call(box, Object.assign(new Event("input", { bubbles: true, composed: true }), { isTrusted: true }));
-        ownDispatch.call(box, Object.assign(new Event("change", { bubbles: true }), { isTrusted: true }));
+        ownDispatch.call(box, objectAssign(new Event("input", { bubbles: true, composed: true }), { isTrusted: true }));
+        ownDispatch.call(box, objectAssign(new Event("change", { bubbles: true }), { isTrusted: true }));
       }
     }
     if (event.defaultPrevented) return result;
@@ -6691,7 +6727,7 @@
       labelForwarded.add(event);
       if (!(event.detail > 1)) ownFocus.call(control);
       const click = newClick();
-      if (event.isTrusted === true) Object.assign(click, { isTrusted: true });
+      if (event.isTrusted === true) objectAssign(click, { isTrusted: true });
       labelForwarded.add(click);
       clickDispatch.call(control, click);
       activate(control, click, false, true);
@@ -6733,10 +6769,10 @@
       if (formOwner(c) !== form || !c.hasAttribute("required") || !willValidate(c)) continue;
       const t = typeOf(c);
       const missing = c.localName === "input" && (t === "checkbox" || t === "radio") ? !c.checked
-        : c.localName === "select" ? !Array.from(c.querySelectorAll("option")).some(o => o.selected && o.value !== "") : c.value === "";
+        : c.localName === "select" ? !arrayFrom(c.querySelectorAll("option")).some(o => o.selected && o.value !== "") : c.value === "";
       if (missing) bad.push(c);
     }
-    for (const c of bad) c.dispatchEvent(Object.assign(new Event("invalid", { cancelable: true }), { isTrusted: true }));
+    for (const c of bad) c.dispatchEvent(objectAssign(new Event("invalid", { cancelable: true }), { isTrusted: true }));
     return bad;
   }
   // Form submission (HTMLFormElement::SubmitSubmission): `request` is requestSubmit's path (validity,
@@ -6746,7 +6782,7 @@
     if (request) {
       const novalidate = form.hasAttribute("novalidate") || (submitter && submitter.hasAttribute("formnovalidate"));
       if (!novalidate && invalidControls(form).length) return;
-      const submit = Object.assign(new SubmitEvent("submit", { bubbles: true, cancelable: true, submitter }), { isTrusted: !!trusted });
+      const submit = objectAssign(new SubmitEvent("submit", { bubbles: true, cancelable: true, submitter }), { isTrusted: !!trusted });
       if (!form.dispatchEvent(submit)) return;
     }
     if (!navigable) return;
@@ -6772,14 +6808,14 @@
     }
     let body, contentType = enctype;
     if (enctype === "multipart/form-data") {
-      const boundary = "----geckoformboundary" + Array.from({ length: 16 }, () => Math.floor(Math.random() * 16).toString(16)).join("");
+      const boundary = "----geckoformboundary" + arrayFrom({ length: 16 }, () => mathFloor(mathRandom() * 16).toString(16)).join("");
       const quote = v => v.replace(/"/g, "%22").replace(/\r/g, "%0D").replace(/\n/g, "%0A");
       body = entries.map(([k, v]) => `--${boundary}\r\nContent-Disposition: form-data; name="${quote(k)}"` +
         (typeof v === "string" ? `\r\n\r\n${v}\r\n` : `; filename="${quote(v.file)}"\r\nContent-Type: application/octet-stream\r\n\r\n\r\n`)).join("") + `--${boundary}--\r\n`;
       contentType += "; boundary=" + boundary;
     } else if (enctype === "text/plain") body = entries.map(([k, v]) => `${k}=${typeof v === "string" ? v : ""}\r\n`).join("");
     else body = entries.map(([k, v]) => formEncode(k) + "=" + formEncode(typeof v === "string" ? v : "")).join("&");
-    navigateTo(url.href, Object.assign(common, { method: "POST", body, contentType }));
+    navigateTo(url.href, objectAssign(common, { method: "POST", body, contentType }));
   }
   if (!isWorker) {
     define(HTMLFormElement.prototype, "submit", function submit() { submitForm(this, null, { request: false, user: false }); });
@@ -6820,7 +6856,7 @@
     if (!st) throw new TypeError(`'${member}' called on an object that does not implement interface CryptoKey.`);
     return st;
   };
-  for (const [key, desc] of Object.entries(Object.getOwnPropertyDescriptors({
+  for (const [key, desc] of objectEntries(objectGetOwnPropertyDescriptors({
     get type() { return keyState(this, "get type").type; },
     get extractable() { return keyState(this, "get extractable").extractable; },
     // [Cached]: the same object every time; usages also [Frozen]
@@ -6846,7 +6882,7 @@
     if (v === null || (typeof v !== "object" && typeof v !== "function")) return v;
     if (keyStates.has(v)) { const st = keyStates.get(v); ids.push(st); return { $k: st.id }; }
     if (isBufferSource(v)) return encodeBytes(v);
-    if (Array.isArray(v)) return Array.from(v, x => encodeCryptoValue(x, ids));
+    if (arrayIsArray(v)) return arrayFrom(v, x => encodeCryptoValue(x, ids));
     const members = [];
     for (const name of DICT_MEMBERS) {
       const x = v[name];
@@ -6856,7 +6892,7 @@
   }
   function decodeCryptoValue(v, extractable) {
     if (v === null || typeof v !== "object") return v;
-    if (Array.isArray(v)) return v.map(x => decodeCryptoValue(x, extractable));
+    if (arrayIsArray(v)) return v.map(x => decodeCryptoValue(x, extractable));
     if ("$u" in v) return undefined;
     if ("$b" in v) {
       const u8 = fromBase64(v.$b);
@@ -6872,10 +6908,10 @@
   // a CryptoKey for a key Firefox holds; `extractable(type)` is what the page asked for (undefined:
   // Firefox's own answer, for an imported key)
   function makeCryptoKey(d, extractable) {
-    const k = Object.create(CryptoKey.prototype);
+    const k = objectCreate(CryptoKey.prototype);
     const own = extractable && extractable(d.type);
     keyStates.set(k, { id: d.id, type: d.type, extractable: own === undefined ? d.extractable : own,
-                       algorithm: decodeCryptoValue(d.algorithm), usages: Object.freeze(d.usages.slice()), material: d.material });
+                       algorithm: decodeCryptoValue(d.algorithm), usages: objectFreeze(d.usages.slice()), material: d.material });
     return k;
   }
 
@@ -6909,10 +6945,10 @@
   const toUsages = (method, i, v) => {
     if (v === null || (typeof v !== "object" && typeof v !== "function") || typeof v[Symbol.iterator] !== "function")
       throw argError(method, `Argument ${i} can't be converted to a sequence.`);
-    return Array.from(v, String);
+    return arrayFrom(v, String);
   };
   const toAlgorithm = v => (v !== null && (typeof v === "object" || typeof v === "function") ? v : String(v));
-  const toUnsignedLong = v => { const n = Number(v); return Number.isFinite(n) ? ((Math.trunc(n) % 2 ** 32) + 2 ** 32) % 2 ** 32 : 0; };
+  const toUnsignedLong = v => { const n = Number(v); return numberIsFinite(n) ? ((mathTrunc(n) % 2 ** 32) + 2 ** 32) % 2 ** 32 : 0; };
   // Gecko's FailureTask: rejected at once, with the error's default message
   const MESSAGES = {
     SyntaxError: "An invalid or illegal string was specified",
@@ -6946,7 +6982,7 @@
             const c = convert(args, keys);
             if (c.fail) return settle(c.fail);
             const encoded = c.encoded || c.args.map(a => encodeCryptoValue(a, keys));
-            const newIds = Array.from({ length: c.newKeys || 0 }, newKeyId);
+            const newIds = arrayFrom({ length: c.newKeys || 0 }, newKeyId);
             const r = cryptoBridge(name, encoded, keys, newIds);
             if (r.reject) return settle(r);
             const value = decodeCryptoValue(r.result, c.extractable);
@@ -7011,16 +7047,16 @@
                       extractable, toUsages("unwrapKey", 7, a[6])], newKeys: 1, extractable: () => extractable };
     }),
   };
-  for (const [key, value] of Object.entries(subtleProto))
+  for (const [key, value] of objectEntries(subtleProto))
     defineOwn(SubtleCrypto.prototype, key, { value, writable: true, enumerable: true, configurable: true });
   defineOwn(SubtleCrypto.prototype, Symbol.toStringTag, { value: "SubtleCrypto", configurable: true });
-  const subtle = Object.create(SubtleCrypto.prototype);
+  const subtle = objectCreate(SubtleCrypto.prototype);
   SUBTLE_BRAND.add(subtle);
 
-  for (const [key, desc] of Object.entries(Object.getOwnPropertyDescriptors({
-    getRandomValues(a) { for (let i = 0; i < a.length; i++) a[i] = Math.floor(Math.random() * 2 ** (a.BYTES_PER_ELEMENT * 8)); return a; },
+  for (const [key, desc] of objectEntries(objectGetOwnPropertyDescriptors({
+    getRandomValues(a) { for (let i = 0; i < a.length; i++) a[i] = mathFloor(mathRandom() * 2 ** (a.BYTES_PER_ELEMENT * 8)); return a; },
     // a version 4 UUID with the RFC 4122 variant (nsID::GenerateUUID): "4" at 14, one of 8, 9, a, b at 19
-    randomUUID() { const h = "0123456789abcdef"; let s = ""; for (let i = 0; i < 36; i++) s += [8, 13, 18, 23].includes(i) ? "-" : i === 14 ? "4" : i === 19 ? h[8 + (Math.random() * 4 | 0)] : h[Math.random() * 16 | 0]; return s; },
+    randomUUID() { const h = "0123456789abcdef"; let s = ""; for (let i = 0; i < 36; i++) s += [8, 13, 18, 23].includes(i) ? "-" : i === 14 ? "4" : i === 19 ? h[8 + (mathRandom() * 4 | 0)] : h[mathRandom() * 16 | 0]; return s; },
     // [SecureContext, SameObject]
     get subtle() { return subtle; },
   }))) {
@@ -7034,7 +7070,7 @@
     define(global, "SubtleCrypto", SubtleCrypto);
     define(global, "CryptoKey", CryptoKey);
   }
-  define(global, "crypto", Object.create(Crypto.prototype));
+  define(global, "crypto", objectCreate(Crypto.prototype));
   // for the crypto bridge case: the bridge tab forgets every key, as when the bridge is dropped
   global.__mrt.forgetBridgeKeys = () => bridge("crypto", { call: "forget" });
   // the structured clone, through the codec postMessage and IndexedDB use
@@ -7061,7 +7097,7 @@
   };
   // AbortSignal::Create: a signal with `proto` (AbortSignal's or TaskSignal's)
   const createSignal = (proto, aborted = false, reason = undefined) => {
-    const s = Object.create(proto);
+    const s = objectCreate(proto);
     abortSignals.set(s, { aborted, reason, followers: [], dependent: false, sources: [], dependents: [], DOMException, Event });
     return s;
   };
@@ -7152,8 +7188,8 @@
   };
 
   const AbortSignal = function AbortSignal() { throw new TypeError("Illegal constructor."); };
-  Object.setPrototypeOf(AbortSignal, global.EventTarget);
-  AbortSignal.prototype = Object.create(EventTarget.prototype);
+  objectSetPrototypeOf(AbortSignal, global.EventTarget);
+  AbortSignal.prototype = objectCreate(EventTarget.prototype);
   {
     const statics = {
       // (optional any: length 0)
@@ -7162,13 +7198,13 @@
       timeout(milliseconds) {
         if (arguments.length < 1) throw new TypeError("AbortSignal.timeout: At least 1 argument required, but only 0 passed");
         const n = Number(milliseconds);
-        if (!Number.isFinite(n)) throw new TypeError("AbortSignal.timeout: Argument 1 is not a finite value, so is out of range for unsigned long long.");
-        const ms = Math.trunc(n);
+        if (!numberIsFinite(n)) throw new TypeError("AbortSignal.timeout: Argument 1 is not a finite value, so is out of range for unsigned long long.");
+        const ms = mathTrunc(n);
         if (ms < 0 || ms > Number.MAX_SAFE_INTEGER) throw new TypeError("AbortSignal.timeout: Argument 1 is out of range for unsigned long long.");
         const signal = createSignal(AbortSignal.prototype);
         const st = abortSignals.get(signal);
         // AbortSignalTimeoutHandler::Call
-        global.__mrt.queueTimeout(() => signalAbort(signal, new st.DOMException("The operation timed out.", "TimeoutError")), Math.min(ms, 2147483647));
+        global.__mrt.queueTimeout(() => signalAbort(signal, new st.DOMException("The operation timed out.", "TimeoutError")), mathMin(ms, 2147483647));
         return signal;
       },
       any(signals) {
@@ -7187,11 +7223,11 @@
       get aborted() { return abortSignalOf(this, "get aborted").aborted; },
       get reason() { return reasonOf(abortSignalOf(this, "get reason")); },
     };
-    for (const name of ["aborted", "reason"]) defineOwn(proto, name, { get: Object.getOwnPropertyDescriptor(accessors, name).get, enumerable: true, configurable: true });
+    for (const name of ["aborted", "reason"]) defineOwn(proto, name, { get: objectGetOwnPropertyDescriptor(accessors, name).get, enumerable: true, configurable: true });
     const handlers = {};
     global.__mrt.defineEventHandlers(handlers, ["onabort"]);
-    const inner = Object.getOwnPropertyDescriptor(handlers, "onabort");
-    const onabort = Object.getOwnPropertyDescriptor({
+    const inner = objectGetOwnPropertyDescriptor(handlers, "onabort");
+    const onabort = objectGetOwnPropertyDescriptor({
       get onabort() { abortSignalOf(this, "get onabort"); return inner.get.call(this); },
       set onabort(value) { abortSignalOf(this, "set onabort"); inner.set.call(this, value); },
     }, "onabort");
@@ -7205,7 +7241,7 @@
   const AbortController = function AbortController() {
     if (new.target === undefined) throw new TypeError("AbortController constructor: 'new' is required");
     const proto = new.target.prototype;
-    const self = Object.create(proto !== null && typeof proto === "object" ? proto : AbortController.prototype);
+    const self = objectCreate(proto !== null && typeof proto === "object" ? proto : AbortController.prototype);
     controllerSignals.set(self, createSignal(AbortSignal.prototype));
     return self;
   };
@@ -7218,7 +7254,7 @@
     };
     const proto = AbortController.prototype;
     defineOwn(proto, "abort", { value: { abort() { signalAbort(controllerOf(this, "abort"), arguments[0]); } }.abort, writable: true, enumerable: true, configurable: true });
-    defineOwn(proto, "signal", { get: Object.getOwnPropertyDescriptor({ get signal() { return controllerOf(this, "get signal"); } }, "signal").get, enumerable: true, configurable: true });
+    defineOwn(proto, "signal", { get: objectGetOwnPropertyDescriptor({ get signal() { return controllerOf(this, "get signal"); } }, "signal").get, enumerable: true, configurable: true });
     defineOwn(proto, "constructor", { value: AbortController, writable: true, enumerable: false, configurable: true });
     defineOwn(proto, Symbol.toStringTag, { value: "AbortController", configurable: true });
     defineOwn(AbortController, "prototype", { writable: false, enumerable: false, configurable: false });
@@ -7250,7 +7286,7 @@
     const loop = share("webTaskLoop", () => ({ tasks: new Set(), order: 0 }));
     // HasScheduledNormalOrHighPriorityWebTasks, for prelude.js's timeouts
     const webTasks = global.__mrt.webTasks;
-    if (!Object.getOwnPropertyDescriptor(webTasks, "scheduled").get) {
+    if (!objectGetOwnPropertyDescriptor(webTasks, "scheduled").get) {
       defineOwn(webTasks, "scheduled", { get() {
         for (const t of loop.tasks) if (t.scheduled && priorityOf(t) !== "background") return 1;
         return 0;
@@ -7282,8 +7318,8 @@
 
     // ---- TaskSignal : AbortSignal ----
     const TaskSignal = function TaskSignal() { throw new TypeError("Illegal constructor."); };
-    Object.setPrototypeOf(TaskSignal, AbortSignal);
-    Object.setPrototypeOf(TaskSignal.prototype, AbortSignal.prototype);
+    objectSetPrototypeOf(TaskSignal, AbortSignal);
+    objectSetPrototypeOf(TaskSignal.prototype, AbortSignal.prototype);
     defineOwn(TaskSignal, "prototype", { writable: false, enumerable: false, configurable: false });
     const makeTaskSignal = (priority, dependent = false) => {
       const s = createSignal(TaskSignal.prototype);
@@ -7322,18 +7358,18 @@
       return result;
     } }.any, writable: true, enumerable: true, configurable: true });
     defineOwn(TaskSignal.prototype, "priority", {
-      get: Object.getOwnPropertyDescriptor({ get priority() { return taskSignalOf(this, "get priority").priority; } }, "priority").get,
+      get: objectGetOwnPropertyDescriptor({ get priority() { return taskSignalOf(this, "get priority").priority; } }, "priority").get,
       enumerable: true, configurable: true,
     });
     {
       const handlers = {};
       global.__mrt.defineEventHandlers(handlers, ["onprioritychange"]);
-      const inner = Object.getOwnPropertyDescriptor(handlers, "onprioritychange");
+      const inner = objectGetOwnPropertyDescriptor(handlers, "onprioritychange");
       const accessors = {
         get onprioritychange() { taskSignalOf(this, "get onprioritychange"); return inner.get.call(this); },
         set onprioritychange(value) { taskSignalOf(this, "set onprioritychange"); inner.set.call(this, value); },
       };
-      const d = Object.getOwnPropertyDescriptor(accessors, "onprioritychange");
+      const d = objectGetOwnPropertyDescriptor(accessors, "onprioritychange");
       defineOwn(TaskSignal.prototype, "onprioritychange", { get: d.get, set: d.set, enumerable: true, configurable: true });
     }
     defineOwn(TaskSignal.prototype, Symbol.toStringTag, { value: "TaskSignal", configurable: true });
@@ -7346,17 +7382,17 @@
       if (init === null || (typeof init !== "object" && typeof init !== "function")) {
         if (init !== undefined && init !== null) throw new TypeError("TaskPriorityChangeEvent constructor: Argument 2 can't be converted to a dictionary.");
       }
-      const e = Reflect.construct(Event, [type, init ?? undefined], new.target);
+      const e = reflectConstruct(Event, [type, init ?? undefined], new.target);
       const p = init === undefined || init === null ? undefined : init.previousPriority;
       if (p === undefined) throw new TypeError("TaskPriorityChangeEvent constructor: Missing required 'previousPriority' member of TaskPriorityChangeEventInit.");
       changeEvents.set(e, taskPriority(p, "'previousPriority' member of TaskPriorityChangeEventInit", "TaskPriorityChangeEvent constructor"));
       return e;
     };
-    Object.setPrototypeOf(TaskPriorityChangeEvent, Event);
-    Object.setPrototypeOf(TaskPriorityChangeEvent.prototype, Event.prototype);
+    objectSetPrototypeOf(TaskPriorityChangeEvent, Event);
+    objectSetPrototypeOf(TaskPriorityChangeEvent.prototype, Event.prototype);
     defineOwn(TaskPriorityChangeEvent, "prototype", { writable: false, enumerable: false, configurable: false });
     defineOwn(TaskPriorityChangeEvent.prototype, "previousPriority", {
-      get: Object.getOwnPropertyDescriptor({ get previousPriority() {
+      get: objectGetOwnPropertyDescriptor({ get previousPriority() {
         if (this === null || typeof this !== "object" || !changeEvents.has(this)) throw new TypeError("'get previousPriority' called on an object that does not implement interface TaskPriorityChangeEvent.");
         return changeEvents.get(this);
       } }, "previousPriority").get,
@@ -7392,13 +7428,13 @@
       const p = init === undefined || init === null ? undefined : init.priority;
       const priority = p === undefined ? "user-visible" : taskPriority(p, "'priority' member of TaskControllerInit", "TaskController constructor");
       const proto = new.target.prototype;
-      const self = Object.create(proto !== null && typeof proto === "object" ? proto : TaskController.prototype);
+      const self = objectCreate(proto !== null && typeof proto === "object" ? proto : TaskController.prototype);
       controllerSignals.set(self, makeTaskSignal(priority));
       controllers.add(self);
       return self;
     };
-    Object.setPrototypeOf(TaskController, AbortController);
-    Object.setPrototypeOf(TaskController.prototype, AbortController.prototype);
+    objectSetPrototypeOf(TaskController, AbortController);
+    objectSetPrototypeOf(TaskController.prototype, AbortController.prototype);
     defineOwn(TaskController, "prototype", { writable: false, enumerable: false, configurable: false });
     defineOwn(TaskController.prototype, "setPriority", { value: { setPriority(priority) {
       if (this === null || typeof this !== "object" || !controllers.has(this)) throw new TypeError("'setPriority' called on an object that does not implement interface TaskController.");
@@ -7459,8 +7495,8 @@
     };
     const ulonglong = (v, what) => {
       const n = Number(v);
-      if (!Number.isFinite(n)) throw new TypeError(`Scheduler.postTask: ${what} is not a finite value, so is out of range for unsigned long long.`);
-      const i = Math.trunc(n);
+      if (!numberIsFinite(n)) throw new TypeError(`Scheduler.postTask: ${what} is not a finite value, so is out of range for unsigned long long.`);
+      const i = mathTrunc(n);
       if (i < 0 || i > Number.MAX_SAFE_INTEGER) throw new TypeError(`Scheduler.postTask: ${what} is out of range for unsigned long long.`);
       return i;
     };
@@ -7487,7 +7523,7 @@
           }
         }
       } catch (e) {
-        return Promise.reject(e);
+        return promiseReject(e);
       }
       return new Promise((resolve, reject) => {
         // an aborted signal: rejected with its reason
@@ -7502,7 +7538,7 @@
     } }.postTask, writable: true, enumerable: true, configurable: true });
     defineOwn(Scheduler.prototype, "yield", { value: { yield() {
       let sched;
-      try { sched = schedulerOf(this, "yield"); } catch (e) { return Promise.reject(e); }
+      try { sched = schedulerOf(this, "yield"); } catch (e) { return promiseReject(e); }
       return new Promise((resolve, reject) => {
         // the running task's scheduling state: its abort source and priority source
         const inherited = sched.state;
@@ -7521,7 +7557,7 @@
 
     // the global's scheduler: [Replaceable, SameObject], an own accessor of a window, on
     // WorkerGlobalScope.prototype in a worker
-    const scheduler = Object.create(Scheduler.prototype);
+    const scheduler = objectCreate(Scheduler.prototype);
     schedulerData.set(scheduler, { state: null });
     const schedulerGlobals = share("schedulerGlobals", () => new WeakMap());
     schedulerGlobals.set(global, scheduler);
@@ -7533,8 +7569,8 @@
       return g;
     };
     defineOwn(isWorker ? global.WorkerGlobalScope.prototype : global, "scheduler", {
-      get: Object.getOwnPropertyDescriptor({ get scheduler() { return schedulerGlobals.get(globalOf(this, "get scheduler")); } }, "scheduler").get,
-      set: Object.getOwnPropertyDescriptor({ set scheduler(value) {
+      get: objectGetOwnPropertyDescriptor({ get scheduler() { return schedulerGlobals.get(globalOf(this, "get scheduler")); } }, "scheduler").get,
+      set: objectGetOwnPropertyDescriptor({ set scheduler(value) {
         defineOwn(globalOf(this, "set scheduler"), "scheduler", { value, writable: true, enumerable: true, configurable: true });
       } }, "scheduler").set,
       enumerable: true,
@@ -7634,7 +7670,7 @@
   let lockNextId = 1;
   let locksToHub = msg => {
     const client = { id: lockClient(), deliver: (m, at) => global.__mrt.queueAt(() => locksFromHub(m), at) };
-    Promise.resolve().then(() => lockHub.handle(msg, client, clockNow()));
+    promiseResolve().then(() => lockHub.handle(msg, client, clockNow()));
   };
   // LockRequestChild::RecvResolve, Recv__delete__, and a query's answer
   const locksFromHub = msg => {
@@ -7659,7 +7695,7 @@
     if (msg.available) {
       // the lock's waiting promise: when it settles the lock is released and the request's promise
       // takes its value (Lock::ResolvedCallback, RejectedCallback)
-      const lock = Object.create(Lock.prototype);
+      const lock = objectCreate(Lock.prototype);
       lockData.set(lock, { name: req.name, mode: msg.mode });
       let resolveW, rejectW;
       const waiting = new Promise((res, rej) => { resolveW = res; rejectW = rej; });
@@ -7702,7 +7738,7 @@
   const lockError = (method, message, name) => new DOMException(`LockManager.${method}: ${message}`, name);
   // LockManager::Request, with the WebIDL overloads' argument conversion
   const lockRequest = function (args) {
-    const fail = e => Promise.reject(e);
+    const fail = e => promiseReject(e);
     const n = args.length;
     if (n < 2) return fail(new TypeError(`LockManager.request: ${n} is not a valid argument count for any overload.`));
     let name, options = {}, callback;
@@ -7765,10 +7801,10 @@
       locksToHub({ op: "request", id, name, mode, ifAvailable: !!options.ifAvailable, steal: !!options.steal, origin: global.origin });
     });
   };
-  for (const [key, desc] of Object.entries(Object.getOwnPropertyDescriptors({
+  for (const [key, desc] of objectEntries(objectGetOwnPropertyDescriptors({
     request(name, callback) { return lockRequest(arguments); },
     query() {
-      if (!lockManagerWorks()) return Promise.reject(lockError("query", "Web Locks API is not enabled for this kind of document", "NotSupportedError"));
+      if (!lockManagerWorks()) return promiseReject(lockError("query", "Web Locks API is not enabled for this kind of document", "NotSupportedError"));
       const id = lockNextId++;
       return new Promise(resolve => {
         lockQueries.set(id, resolve);
@@ -7778,7 +7814,7 @@
   }))) defineOwn(LockManager.prototype, key, { ...desc, enumerable: true });
   defineOwn(LockManager.prototype, Symbol.toStringTag, { value: "LockManager", configurable: true });
   // [SecureContext]: neither interface nor navigator.locks elsewhere
-  const lockManager = Object.create(LockManager.prototype);
+  const lockManager = objectCreate(LockManager.prototype);
   if (global.isSecureContext) {
     define(global, "Lock", Lock);
     define(global, "LockManager", LockManager);
@@ -7803,14 +7839,14 @@
   const permissionsBridge = (args, settle) => {
     let answer;
     try { answer = bridge("permissions", args); } catch (e) { answer = { error: { name: "UnknownError", message: String(e.message) } }; }
-    global.__mrt.queueAt(() => settle(answer), clockNow() + Math.max(answer.ms || 0, 1));
+    global.__mrt.queueAt(() => settle(answer), clockNow() + mathMax(answer.ms || 0, 1));
   };
   const permissionError = e => (e.name === "TypeError" ? new TypeError(e.message) : new DOMException(e.message, e.name));
 
   const permissionStatusData = new WeakMap();
   const PermissionStatus = illegalPermClass("PermissionStatus");
-  Object.setPrototypeOf(PermissionStatus, EventTarget);
-  Object.setPrototypeOf(PermissionStatus.prototype, EventTarget.prototype);
+  objectSetPrototypeOf(PermissionStatus, EventTarget);
+  objectSetPrototypeOf(PermissionStatus.prototype, EventTarget.prototype);
   for (const member of ["name", "state"]) {
     defineOwn(PermissionStatus.prototype, member, {
       get() {
@@ -7828,10 +7864,10 @@
   const isPermissions = new WeakSet();
   // Permissions::Query: the conversion's errors reject at once; the status resolves after Firefox's answer
   const permissionsQuery = function (self, args) {
-    if (self === null || typeof self !== "object" || !isPermissions.has(self)) return Promise.reject(brandError("query", "Permissions"));
-    if (args.length < 1) return Promise.reject(new TypeError("Permissions.query: At least 1 argument required, but only 0 passed"));
+    if (self === null || typeof self !== "object" || !isPermissions.has(self)) return promiseReject(brandError("query", "Permissions"));
+    if (args.length < 1) return promiseReject(new TypeError("Permissions.query: At least 1 argument required, but only 0 passed"));
     const desc = args[0];
-    if (desc === null || (typeof desc !== "object" && typeof desc !== "function")) return Promise.reject(new TypeError("Permissions.query: Argument 1 is not an object."));
+    if (desc === null || (typeof desc !== "object" && typeof desc !== "function")) return promiseReject(new TypeError("Permissions.query: Argument 1 is not an object."));
     let name, sysex;
     try {
       // PermissionDescriptor::Init: its one member, required
@@ -7847,12 +7883,12 @@
         sysex = !!desc.sysex;
       }
     } catch (e) {
-      return Promise.reject(e);
+      return promiseReject(e);
     }
     return new Promise((resolve, reject) => {
       permissionsBridge({ call: "query", desc: name === "midi" ? { name, sysex } : { name } }, answer => {
         if (answer.error) { reject(permissionError(answer.error)); return; }
-        const status = Object.create(PermissionStatus.prototype);
+        const status = objectCreate(PermissionStatus.prototype);
         permissionStatusData.set(status, { name: answer.value.name, state: answer.value.state });
         resolve(status);
       });
@@ -7862,7 +7898,7 @@
     value: { query(permission) { return permissionsQuery(this, arguments); } }.query, writable: true, configurable: true, enumerable: true,
   });
   defineOwn(Permissions.prototype, Symbol.toStringTag, { value: "Permissions", configurable: true });
-  const permissions = Object.create(Permissions.prototype);
+  const permissions = objectCreate(Permissions.prototype);
   isPermissions.add(permissions);
   define(global, "Permissions", Permissions);
   define(global, "PermissionStatus", PermissionStatus);
@@ -7884,7 +7920,7 @@
     const GeolocationCoordinates = illegalPermClass("GeolocationCoordinates");
     const GEO_CODES = { PERMISSION_DENIED: 1, POSITION_UNAVAILABLE: 2, TIMEOUT: 3 };
     const GEO_MESSAGES = { 1: "User denied geolocation prompt", 2: "Unknown error acquiring position", 3: "Position acquisition timed out" };
-    for (const [k, v] of Object.entries(GEO_CODES)) {
+    for (const [k, v] of objectEntries(GEO_CODES)) {
       defineOwn(GeolocationPositionError, k, { value: v, enumerable: true });
       defineOwn(GeolocationPositionError.prototype, k, { value: v, enumerable: true });
     }
@@ -7910,8 +7946,8 @@
       define(global, C.name, C);
     }
     const make = (C, data) => {
-      const o = Object.create(C.prototype);
-      geoData.set(o, Object.assign({ iface: C }, data));
+      const o = objectCreate(C.prototype);
+      geoData.set(o, objectAssign({ iface: C }, data));
       return o;
     };
     const geolocation = make(Geolocation, {});
@@ -7956,7 +7992,7 @@
         if (id >= 1) clearedWatches.add(id);
       },
     };
-    for (const [name, fn] of Object.entries(geoMembers)) {
+    for (const [name, fn] of objectEntries(geoMembers)) {
       defineOwn(Geolocation.prototype, name, { value: fn, writable: true, configurable: true, enumerable: true });
     }
     getter(navigator, "geolocation", () => geolocation);
@@ -7980,7 +8016,7 @@
     // origin, denied it answers false, otherwise it asks the user (a doorhanger) and the promise
     // waits for the answer (`pending`), which in a page nobody looks at never comes
     persist() {
-      if (this === null || typeof this !== "object" || !isStorageManager.has(this)) return Promise.reject(brandError("persist", "StorageManager"));
+      if (this === null || typeof this !== "object" || !isStorageManager.has(this)) return promiseReject(brandError("persist", "StorageManager"));
       return new Promise((resolve, reject) => {
         permissionsBridge({ call: "persist" }, answer => {
           if (answer.error) reject(permissionError(answer.error));
@@ -7994,7 +8030,7 @@
     defineOwn(StorageManager.prototype, key, { value: storageMembers[key], writable: true, configurable: true, enumerable: true });
   }
   defineOwn(StorageManager.prototype, Symbol.toStringTag, { value: "StorageManager", configurable: true });
-  const storageManager = Object.create(StorageManager.prototype);
+  const storageManager = objectCreate(StorageManager.prototype);
   isStorageManager.add(storageManager);
   if (global.isSecureContext) {
     define(global, "StorageManager", StorageManager);
@@ -8100,7 +8136,7 @@
         }
       }
       const actions = o.actions.slice(0, actionsMax);
-      const self = Reflect.construct(EventTarget, [], new.target);
+      const self = reflectConstruct(EventTarget, [], new.target);
       notificationData.set(self, {
         title: t, dir: o.dir, lang: o.lang, body: o.body, tag: o.tag, icon: resolveNotificationURL(o.icon),
         requireInteraction: o.requireInteraction, silent: o.silent, data, actions, actionsArray: null,
@@ -8110,11 +8146,11 @@
       try { answer = bridge("permissions", { call: "notification" }); } catch (e) { answer = { value: "denied", ms: 0 }; }
       if (!answer.error) permission = answer.value;
       // (the runtime's events have no isTrusted, GAPS B72; this one is the browser's)
-      if (permission !== "granted") global.__mrt.queueAt(() => self.dispatchEvent(Object.assign(new Event("error"), { isTrusted: true })), clockNow() + Math.max(answer.ms || 0, 1));
+      if (permission !== "granted") global.__mrt.queueAt(() => self.dispatchEvent(objectAssign(new Event("error"), { isTrusted: true })), clockNow() + mathMax(answer.ms || 0, 1));
       return self;
     };
-    Object.setPrototypeOf(Notification, EventTarget);
-    Object.setPrototypeOf(Notification.prototype, EventTarget.prototype);
+    objectSetPrototypeOf(Notification, EventTarget);
+    objectSetPrototypeOf(Notification.prototype, EventTarget.prototype);
     defineOwn(Notification, "prototype", { writable: false, enumerable: false, configurable: false });
     const notificationOf = (self, member) => {
       const d = self !== null && typeof self === "object" ? notificationData.get(self) : undefined;
@@ -8129,7 +8165,7 @@
           const callback = arguments[0];
           if (callback !== undefined && typeof callback !== "function") {
             const what = callback !== null && typeof callback === "object" ? "is not callable" : "is not an object";
-            return Promise.reject(new TypeError(`Notification.requestPermission: Argument 1 ${what}.`));
+            return promiseReject(new TypeError(`Notification.requestPermission: Argument 1 ${what}.`));
           }
           return new Promise(resolve => {
             permissionsBridge({ call: "requestNotification" }, answer => {
@@ -8147,11 +8183,11 @@
       });
     }
     defineOwn(Notification, "permission", {
-      get: Object.getOwnPropertyDescriptor({ get permission() { return notificationPermission(); } }, "permission").get,
+      get: objectGetOwnPropertyDescriptor({ get permission() { return notificationPermission(); } }, "permission").get,
       enumerable: true, configurable: true,
     });
     defineOwn(Notification, "maxActions", {
-      get: Object.getOwnPropertyDescriptor({ get maxActions() { return actionsMax; } }, "maxActions").get,
+      get: objectGetOwnPropertyDescriptor({ get maxActions() { return actionsMax; } }, "maxActions").get,
       enumerable: true, configurable: true,
     });
     // the prototype: close(), then the attributes in WebIDL order
@@ -8162,12 +8198,12 @@
     const handlers = {};
     global.__mrt.defineEventHandlers(handlers, ["onclick", "onshow", "onerror", "onclose"]);
     for (const name of ["onclick", "onshow", "onerror", "onclose"]) {
-      const inner = Object.getOwnPropertyDescriptor(handlers, name);
+      const inner = objectGetOwnPropertyDescriptor(handlers, name);
       const accessors = {
         get [name]() { notificationOf(this, `get ${name}`); return inner.get.call(this); },
         set [name](value) { notificationOf(this, `set ${name}`); inner.set.call(this, value); },
       };
-      const d = Object.getOwnPropertyDescriptor(accessors, name);
+      const d = objectGetOwnPropertyDescriptor(accessors, name);
       defineOwn(Notification.prototype, name, { get: d.get, set: d.set, enumerable: true, configurable: true });
     }
     for (const member of ["title", "dir", "lang", "body", "tag", "icon", "requireInteraction", "silent", "data", "actions"]) {
@@ -8176,11 +8212,11 @@
           const d = notificationOf(this, `get ${member}`);
           if (member !== "actions") return d[member];
           // [Frozen, Cached]: one frozen array, of plain dictionaries
-          if (d.actionsArray === null) d.actionsArray = Object.freeze(d.actions.map(a => ({ ...a })));
+          if (d.actionsArray === null) d.actionsArray = objectFreeze(d.actions.map(a => ({ ...a })));
           return d.actionsArray;
         },
       };
-      defineOwn(Notification.prototype, member, { get: Object.getOwnPropertyDescriptor(get, member).get, enumerable: true, configurable: true });
+      defineOwn(Notification.prototype, member, { get: objectGetOwnPropertyDescriptor(get, member).get, enumerable: true, configurable: true });
     }
     defineOwn(Notification.prototype, Symbol.toStringTag, { value: "Notification", configurable: true });
     define(global, "Notification", Notification);
@@ -8223,7 +8259,7 @@
       this.size = totalLength;
       if (this.isFile) this.lastModificationDate = lastModifiedSet ? lastModified : Date.now() * 1000;
     }
-    getLastModified() { return Math.trunc(this.lastModificationDate / 1000); }
+    getLastModified() { return mathTrunc(this.lastModificationDate / 1000); }
     setLastModified(ms) { this.lastModificationDate = ms * 1000; }
     getSubBlobImpls() { return this.blobImpls; }
     createSlice(aStart, aLength, contentType) {
@@ -8233,7 +8269,7 @@
       for (i = 0; length && skipStart && i < this.blobImpls.length; i++) {
         const blobImpl = this.blobImpls[i], l = blobImpl.size;
         if (skipStart < l) {
-          const upperBound = Math.min(l - skipStart, length);
+          const upperBound = mathMin(l - skipStart, length);
           const firstBlobImpl = blobImpl.createSlice(skipStart, upperBound, contentType);
           // avoid wrapping a single blob inside a MultipartBlobImpl
           if (length === upperBound) return firstBlobImpl;
@@ -8248,7 +8284,7 @@
       for (; length && i < this.blobImpls.length; i++) {
         const blobImpl = this.blobImpls[i], l = blobImpl.size;
         blobImpls.push(length < l ? blobImpl.createSlice(0, length, contentType) : blobImpl);
-        length -= Math.min(l, length);
+        length -= mathMin(l, length);
       }
       return new MultipartBlobImpl(blobImpls, contentType);
     }
@@ -8272,7 +8308,7 @@
   const toSequence = (v, what) => {
     if ((typeof v !== "object" && typeof v !== "function") || v === null || typeof v[Symbol.iterator] !== "function")
       throw new TypeError(`${what} can't be converted to a sequence.`);
-    return Array.from(v);
+    return arrayFrom(v);
   };
   const toDictionary = (v, what) => {
     if (v === undefined || v === null) return {};
@@ -8281,11 +8317,11 @@
   };
   const toUSVString = v => new TextDecoder().decode(new TextEncoder().encode(`${v}`));
   // long long, and [Clamp] long long (rounded half to even)
-  const toLongLong = v => { const n = Number(v); return Number.isFinite(n) ? Number(BigInt.asIntN(64, BigInt(Math.trunc(n)))) : 0; };
+  const toLongLong = v => { const n = Number(v); return numberIsFinite(n) ? Number(BigInt.asIntN(64, BigInt(mathTrunc(n)))) : 0; };
   const toClampedLongLong = v => {
     const n = Number(v);
-    if (Number.isNaN(n)) return 0;
-    const c = Math.min(Math.max(n, -(2 ** 63)), 2 ** 63 - 1), f = Math.floor(c), d = c - f;
+    if (numberIsNaN(n)) return 0;
+    const c = mathMin(mathMax(n, -(2 ** 63)), 2 ** 63 - 1), f = mathFloor(c), d = c - f;
     return d > 0.5 || (d === 0.5 && f % 2 !== 0) ? f + 1 : f;
   };
   // BlobPropertyBag's members, in Gecko's order (endings, type)
@@ -8321,7 +8357,7 @@
   // a promise-returning operation: a wrong `this` rejects, as WebIDL's
   const blobRead = (self, member, read) => {
     let impl;
-    try { impl = blobImplOf(self, member); } catch (e) { return Promise.reject(e); }
+    try { impl = blobImplOf(self, member); } catch (e) { return promiseReject(e); }
     // BodyConsumer: the input stream is read on another task, the promise settled on the next
     return new Promise(resolve => global.__mrt.queueTask(() => global.__mrt.queueTask(() => resolve(read(readBlobImpl(impl))))));
   };
@@ -8337,7 +8373,7 @@
       // Blob::Create: a File when the impl is a file's
       createBlob = impl => {
         const proto = impl.isFile ? File.prototype : Blob.prototype;
-        return Reflect.construct(BlobInterface, [blobToken, impl], proto.constructor);
+        return reflectConstruct(BlobInterface, [blobToken, impl], proto.constructor);
       };
     }
     constructor(parts, options) {
@@ -8406,15 +8442,15 @@
     const F = { [name]: function () {
       if (!new.target) throw new TypeError(`${name} constructor: 'new' is required`);
       if (name === "File" && arguments.length < 2) throw new TypeError(`File constructor: At least 2 arguments required, but only ${arguments.length} passed`);
-      return Reflect.construct(Impl, arguments, new.target);
+      return reflectConstruct(Impl, arguments, new.target);
     } }[name];
     defineOwn(F, "length", { value: length });
-    if (parent) Object.setPrototypeOf(F, parent);
+    if (parent) objectSetPrototypeOf(F, parent);
     defineOwn(F, "prototype", { value: Impl.prototype, writable: false });
     defineOwn(Impl.prototype, "constructor", { value: F, writable: true, configurable: true });
     defineOwn(Impl.prototype, Symbol.toStringTag, { value: name, configurable: true });
     // WebIDL members are enumerable
-    for (const k of Object.getOwnPropertyNames(Impl.prototype)) {
+    for (const k of objectGetOwnPropertyNames(Impl.prototype)) {
       if (k !== "constructor") defineOwn(Impl.prototype, k, { enumerable: true });
     }
     return F;
@@ -8473,7 +8509,7 @@
   };
   // FileReader::GetAsDataURL: the Blob's type, or application/octet-stream
   const blobDataURL = (bytes, contentType) => `data:${contentType || "application/octet-stream"};base64,${toBase64(bytes)}`;
-  const binaryString = bytes => { let s = ""; for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000)); return s; };
+  const binaryString = bytes => { let s = ""; for (let i = 0; i < bytes.length; i += 0x8000) s += stringFromCharCode.apply(null, bytes.subarray(i, i + 0x8000)); return s; };
   const blobResult = (format, bytes, impl, label) =>
     format === "arraybuffer" ? freshBuffer(bytes) : format === "dataurl" ? blobDataURL(bytes, impl.contentType)
       : format === "binary" ? binaryString(bytes) : decodeBlobText(bytes, label, impl.contentType);
@@ -8512,7 +8548,7 @@
     const impl = fileReaderArgs(`FileReader.${member}`, arguments);
     if (st.readyState === LOADING) throw new DOMException("An attempt was made to use an object that is not, or is no longer, usable", "InvalidStateError");
     const read = ++st.read;
-    Object.assign(st, { error: null, result: null, transferred: 0, total: impl.size, readyState: LOADING });
+    objectAssign(st, { error: null, result: null, transferred: 0, total: impl.size, readyState: LOADING });
     const bytes = readBlobImpl(impl);
     const textLabel = format === "text" && label !== undefined ? String(label) : null;
     const step = fn => global.__mrt.queueTask(() => { if (st.read === read && st.readyState === LOADING) fn(); });
@@ -8646,7 +8682,7 @@
     const cached = url ? imageCache.get(url) : undefined;
     if (cached) {
       // from Firefox's cache: current and complete now, its load event still a task
-      Object.assign(request, { status: "loaded", width: cached.width, height: cached.height });
+      objectAssign(request, { status: "loaded", width: cached.width, height: cached.height });
       st.pending = null;
       makeCurrent(st, request);
       global.__mrt.queueTask(() => { if (st.current === request) el.dispatchEvent(new Event("load")); });
@@ -8671,7 +8707,7 @@
       if (isBlobURL(url)) {
         // a blob: URL of this runtime: Firefox gets its bytes
         const entry = __mrtBlobURL(2, url, global.origin, true, clockNow());
-        if (entry) Object.assign(ask, { bodyBase64: toBase64(entry[0]), type: entry[1] });
+        if (entry) objectAssign(ask, { bodyBase64: toBase64(entry[0]), type: entry[1] });
       }
       // A network image loads while the page runs (B218): a live job of the API process, polled
       // in timer tasks, as Gecko's image loads do not hold the task that started them.
@@ -8719,7 +8755,7 @@
     st.force = st.force || force;
     if (st.task) return;
     st.task = true;
-    Promise.resolve().then(() => { if (st.task) runImageTask(el, st.force); });
+    promiseResolve().then(() => { if (st.task) runImageTask(el, st.force); });
   };
   if (!isWorker) {
     global.__mrt.imageSrcChanged = el => queueImageTask(el, true);
@@ -8744,7 +8780,7 @@
     for (const [name, natural] of [["width", "naturalWidth"], ["height", "naturalHeight"]]) {
       getter(HTMLImageElement.prototype, name, function () {
         const v = /^\s*\+?(\d+)/.exec(this.getAttribute(name) || "");
-        return v ? Math.min(+v[1], 0x7fffffff) : this[natural];
+        return v ? mathMin(+v[1], 0x7fffffff) : this[natural];
       }, function (v) { this.setAttribute(name, String(Number(v) >>> 0)); });
     }
     // nsImageLoadingContent::QueueDecodeAsync and DecodeAsync: in a microtask, the current request's
@@ -8753,7 +8789,7 @@
       const el = this;
       return new Promise((resolve, reject) => {
         const generation = imageState(el).decodeGeneration;
-        Promise.resolve().then(() => {
+        promiseResolve().then(() => {
           const st = imageState(el);
           if (generation !== st.decodeGeneration || !st.current) reject(new DOMException("Invalid image request.", "EncodingError"));
           else if (st.current.status === "broken") reject(new DOMException("Invalid encoded image data.", "EncodingError"));
@@ -8810,7 +8846,7 @@
   const INTERNAL = {};
   const CLONE_FAIL = {};
   const queueTask = fn => global.__mrt.queueTask(fn);
-  const idbClient = String(Date.now()) + ":" + String(Math.random());
+  const idbClient = String(Date.now()) + ":" + String(mathRandom());
   let idbNative = false, idbPollQueued = false;
   const idbDatabases = new Map(); // Firefox's id -> IDBDatabase, while open
   const isPlatform = v => (!isWorker && v instanceof Node) || v instanceof EventTarget || isPort(v) || keyStates.has(v);
@@ -8848,7 +8884,7 @@
   // asking Firefox again for an answer it does not have yet: after the time Firefox waited for it in
   // the last call (at least a millisecond), so that the clock moves on as Firefox's did, and reaches
   // the deliveries Firefox's answer may wait for (an earlier transaction's, due later)
-  const idbRetry = fn => global.__mrt.queueAt(fn, clockNow() + Math.max(1, idbLastWait));
+  const idbRetry = fn => global.__mrt.queueAt(fn, clockNow() + mathMax(1, idbLastWait));
   // The bridge tab dropped (bridge()'s bridgeLost): the transactions it held are gone, so they are
   // aborted here without asking it (`idbLostTx`), and the open databases are opened again at their
   // version in the new tab at the next IndexedDB call (`idbReopen`), under new ids. A database whose
@@ -8930,7 +8966,7 @@
     idbLastMs = idbPending(reply.value) ? 0 : reply.ms || 0;
     idbLastWait = idbPending(reply.value) ? reply.ms || 0 : 0;
     // `__mrt.idbTrace = true` (from MRT_EVAL_BEFORE) logs every call and Firefox's reply
-    if (global.__mrt.idbTrace) console.log("idb", JSON.stringify(Object.assign({ call }, args)).slice(0, 300), "->", JSON.stringify(reply).slice(0, 300));
+    if (global.__mrt.idbTrace) console.log("idb", jsonStringify(objectAssign({ call }, args)).slice(0, 300), "->", jsonStringify(reply).slice(0, 300));
     if (reply.events && reply.events.length) firefoxEvents(reply.events);
     const t = reply.throw || (reply.value && reply.value.throw);
     if (t) throw idbException(t);
@@ -9074,7 +9110,7 @@
       if (!this._pending) this._started = true;
       this._pending++;
       this._responses.push({ request, reply, apply });
-      this._lastDeliveryAt = Math.max(this._lastDeliveryAt || 0, clockNow() + idbLastMs);
+      this._lastDeliveryAt = mathMax(this._lastDeliveryAt || 0, clockNow() + idbLastMs);
       afterIdb(() => this._deliverNext());
     }
     // The oldest response not delivered yet: Firefox answers a transaction's requests in order. One it
@@ -9183,7 +9219,7 @@
   // A request on a store, an index or a cursor: made in Firefox at once (it checks the arguments),
   // its result delivered later
   function makeRequest(tx, source, target, method, args, apply) {
-    const reply = idb("request", Object.assign({ tx: tx._id, method, args: Array.from(args, encodeArg), inactive: tx._state !== "active" }, target));
+    const reply = idb("request", objectAssign({ tx: tx._id, method, args: arrayFrom(args, encodeArg), inactive: tx._state !== "active" }, target));
     const request = new IDBRequest(INTERNAL, source, tx);
     tx._request(request, reply, apply || (r => request._setResult(decodeValue(r.result))));
     return request;
@@ -9197,7 +9233,7 @@
     });
     return request;
   }
-  const keyPathOf = k => (Array.isArray(k) ? k.slice() : k);
+  const keyPathOf = k => (arrayIsArray(k) ? k.slice() : k);
 
   class IDBObjectStore {
     constructor(token, tx, info) {
@@ -9249,7 +9285,7 @@
       if (arguments.length < 2) throw new TypeError(`IDBObjectStore.createIndex: At least 2 arguments required, but only ${arguments.length} passed`);
       const opts = options && typeof options === "object" ? { unique: !!options.unique, multiEntry: !!options.multiEntry } : {};
       const info = idb("schema", { tx: this._tx._id, method: "createIndex", store: this._name, name: String(name),
-                                   keyPath: typeof keyPath === "string" ? keyPath : Array.from(keyPath, String), options: opts, inactive: this._tx._state !== "active" });
+                                   keyPath: typeof keyPath === "string" ? keyPath : arrayFrom(keyPath, String), options: opts, inactive: this._tx._state !== "active" });
       this._indexNames.push(info.name);
       const index = new IDBIndex(INTERNAL, this, info);
       this._indexes.set(info.name, index);
@@ -9346,7 +9382,7 @@
     _move(method, args) {
       this._checkState(method, args);
       const tx = this._tx;
-      const reply = idb("cursor", { tx: tx._id, cursor: this._id, method, args: Array.from(args, encodeArg), inactive: tx._state !== "active" });
+      const reply = idb("cursor", { tx: tx._id, cursor: this._id, method, args: arrayFrom(args, encodeArg), inactive: tx._state !== "active" });
       // IDBRequest::Reset
       this._request._readyState = "pending";
       this._request._result = undefined;
@@ -9381,7 +9417,7 @@
     get objectStoreNames() { return stringList(this._stores); }
     transaction(storeNames, mode, options) {
       if (arguments.length < 1) throw new TypeError("IDBDatabase.transaction: At least 1 argument required, but only 0 passed");
-      const stores = typeof storeNames === "string" ? [storeNames] : Array.from(storeNames, String);
+      const stores = typeof storeNames === "string" ? [storeNames] : arrayFrom(storeNames, String);
       const args = { db: this._id, stores, mode: mode === undefined ? "readonly" : String(mode) };
       if (options && typeof options === "object" && options.durability !== undefined) args.durability = String(options.durability);
       const r = idb("transaction", args);
@@ -9404,13 +9440,13 @@
     _schema(method, args) {
       const tx = this._versionChange;
       if (!tx || tx._state === "finished") throw new DOMException(IDB_MSG.NotAllowed, "InvalidStateError");
-      return idb("schema", Object.assign({ tx: tx._id, method, inactive: tx._state !== "active" }, args));
+      return idb("schema", objectAssign({ tx: tx._id, method, inactive: tx._state !== "active" }, args));
     }
     createObjectStore(name, options) {
       if (arguments.length < 1) throw new TypeError("IDBDatabase.createObjectStore: At least 1 argument required, but only 0 passed");
       const opts = {};
       if (options && typeof options === "object") {
-        if (options.keyPath !== undefined) opts.keyPath = options.keyPath === null || typeof options.keyPath === "string" ? options.keyPath : Array.from(options.keyPath, String);
+        if (options.keyPath !== undefined) opts.keyPath = options.keyPath === null || typeof options.keyPath === "string" ? options.keyPath : arrayFrom(options.keyPath, String);
         if (options.autoIncrement !== undefined) opts.autoIncrement = !!options.autoIncrement;
       }
       const info = this._schema("createObjectStore", { name: String(name), options: opts });
@@ -9448,7 +9484,7 @@
     }
     // Firefox checks the keys and their order (DataError); the bounds are the keys as Firefox converts them
     static _make(method, args, lower, upper, lowerOpen, upperOpen) {
-      idb("keyRange", { method, args: Array.from(args, encodeArg) });
+      idb("keyRange", { method, args: arrayFrom(args, encodeArg) });
       const copy = k => (k === undefined ? undefined : decodeValue(encodeKey(k)));
       return new IDBKeyRange(INTERNAL, copy(lower), copy(upper), lowerOpen, upperOpen);
     }
@@ -9560,7 +9596,7 @@
   }
   define(global, "indexedDB", new IDBFactory(INTERNAL));
   // the registry hibernation must look at: open databases and their live transactions
-  global.__mrt.indexedDB = () => Array.from(idbDatabases.values(), db => ({ name: db.name, version: db.version, transactions: db._transactions.size }));
+  global.__mrt.indexedDB = () => arrayFrom(idbDatabases.values(), db => ({ name: db.name, version: db.version, transactions: db._transactions.size }));
   // what a drop of the bridge tab would lose: the transactions not finished, of open or closed
   // databases, and the answers Firefox has not given yet (realsite's MRT_BRIDGE_DROP waits for none)
   global.__mrt.indexedDBLive = () => idbLiveTx.size + idbAwaited.size;
@@ -9586,7 +9622,7 @@
       const within = f => { inSink++; try { return f(); } finally { inSink--; } };
       // a setter whose value is checked (the error's context names the interface that declares it)
       const setterSink = (proto, name, type, sink, iface = sink.split(" ")[0]) => {
-        const d = Object.getOwnPropertyDescriptor(proto, name);
+        const d = objectGetOwnPropertyDescriptor(proto, name);
         if (!d || !d.set) return;
         const set = d.set;
         defineOwn(proto, name, { ...d, set: { [name](v) { const s = checked(v, type, sink, `${iface}.${name} setter`); within(() => set.call(this, s)); } }[name] });
@@ -9622,7 +9658,7 @@
       setterSink(HTMLScriptElement.prototype, "text", "TrustedScript", "HTMLScriptElement text");
       // HTMLScriptElement's own textContent and innerText (HTMLScriptElement.webidl)
       for (const [name, from] of [["textContent", Node.prototype], ["innerText", HTMLElement.prototype]]) {
-        const d = Object.getOwnPropertyDescriptor(from, name);
+        const d = objectGetOwnPropertyDescriptor(from, name);
         if (d) defineOwn(HTMLScriptElement.prototype, name, { ...d, set: { [name](v) {
           const s = checked(v, "TrustedScript", "HTMLScriptElement " + name, `HTMLScriptElement.${name} setter`);
           within(() => d.set.call(this, s));
@@ -9678,10 +9714,10 @@
       const key = hit[0] + "." + name;
       missing.set(key, (missing.get(key) || 0) + 1);
     };
-    const target = Object.getPrototypeOf(end);
-    Object.setPrototypeOf(end, new Proxy(target, {
-      has(t, name) { count(name); return Reflect.has(t, name); },
-      get(t, name, receiver) { count(name, receiver); return Reflect.get(t, name, receiver); },
+    const target = objectGetPrototypeOf(end);
+    objectSetPrototypeOf(end, new Proxy(target, {
+      has(t, name) { count(name); return reflectHas(t, name); },
+      get(t, name, receiver) { count(name, receiver); return reflectGet(t, name, receiver); },
     }));
   }
 
@@ -9732,7 +9768,7 @@
   const XHTML = "http://www.w3.org/1999/xhtml";
   // the DOM's own methods, as they were before the page's scripts, which may wrap them
   const domOwn = (proto, name) => {
-    const d = Object.getOwnPropertyDescriptor(proto, name);
+    const d = objectGetOwnPropertyDescriptor(proto, name);
     return d ? (d.get || d.value) : null;
   };
   // (none in a worker, which has no DOM)
@@ -9742,11 +9778,11 @@
     parentNode: domOwn(Node.prototype, "parentNode"),
     inputValue: domOwn(HTMLInputElement.prototype, "value"), inputChecked: domOwn(HTMLInputElement.prototype, "checked"),
     textareaValue: domOwn(HTMLTextAreaElement.prototype, "value"),
-    setInputValue: Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set,
-    setInputChecked: Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "checked").set,
-    setTextareaValue: Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value").set,
+    setInputValue: objectGetOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set,
+    setInputChecked: objectGetOwnPropertyDescriptor(HTMLInputElement.prototype, "checked").set,
+    setTextareaValue: objectGetOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value").set,
   };
-  const domCall = (fn, self, ...args) => (fn ? Reflect.apply(fn, self, args) : undefined);
+  const domCall = (fn, self, ...args) => (fn ? reflectApply(fn, self, args) : undefined);
   const childNodes = node => domCall(DOM_OWN.childNodes, node) || node.childNodes;
   const shadowOf = el => (DOM_OWN.shadowRoot ? domCall(DOM_OWN.shadowRoot, el) : el.shadowRoot);
   const isTemplate = node => node.nodeType === 1 && node.localName === "template" && node.namespaceURI === XHTML;
@@ -9796,7 +9832,7 @@
         const entry = taken || __mrtBlobURL(2, url, global.origin, true, clockNow());
         if (!entry) return value;
         el._mediaBlob = null;
-        Object.assign(req, { b64: toBase64(entry[0]), type: entry[1] });
+        objectAssign(req, { b64: toBase64(entry[0]), type: entry[1] });
       }
       let r = null;
       try { r = bridge("mediaResource", req); } catch (e) {}
@@ -9849,7 +9885,7 @@
       // the descriptors, to the next comma outside parentheses
       for (let depth = 0; i < text.length; i++) {
         if (text[i] === "(") depth++;
-        else if (text[i] === ")") depth = Math.max(0, depth - 1);
+        else if (text[i] === ")") depth = mathMax(0, depth - 1);
         else if (text[i] === "," && !depth) break;
       }
     }
@@ -9883,19 +9919,19 @@
     if (!(isMedia(el) || isMediaSource(el))) return a;
     return a.map(([k, v]) => (k === "src" ? [k, mediaResources.url(el, v)] : [k, v]));
   };
-  const sheetRules = el => { try { return Array.from(el.sheet ? el.sheet.cssRules : [], r => r.cssText); } catch (e) { return []; } };
+  const sheetRules = el => { try { return arrayFrom(el.sheet ? el.sheet.cssRules : [], r => r.cssText); } catch (e) { return []; } };
   // a form control's value and checkedness as JSON (null for other elements), read with the DOM's
   // own getters (React puts a value property of its own on each input); and what the tab gives a new
   // one from its attributes and text
   const isControl = el => el.namespaceURI === XHTML && (el.localName === "input" || el.localName === "textarea");
   const controlState = el => (!isControl(el) ? null : el.localName === "input"
-    ? JSON.stringify([domCall(DOM_OWN.inputValue, el), domCall(DOM_OWN.inputChecked, el)])
-    : JSON.stringify([domCall(DOM_OWN.textareaValue, el), false]));
+    ? jsonStringify([domCall(DOM_OWN.inputValue, el), domCall(DOM_OWN.inputChecked, el)])
+    : jsonStringify([domCall(DOM_OWN.textareaValue, el), false]));
   const controlDefault = el => {
-    if (el.localName === "textarea") return JSON.stringify([el.textContent.replace(/\r\n?/g, "\n"), false]);
+    if (el.localName === "textarea") return jsonStringify([el.textContent.replace(/\r\n?/g, "\n"), false]);
     const t = (el.getAttribute("type") || "").toLowerCase();
     const v = el.getAttribute("value") ?? (t === "checkbox" || t === "radio" ? "on" : "");
-    return JSON.stringify([v, el.hasAttribute("checked")]);
+    return jsonStringify([v, el.hasAttribute("checked")]);
   };
   function mirrorControl(el, rec, ops) {
     const state = controlState(el);
@@ -9917,13 +9953,13 @@
     }
     if (env.httpViewer && isMedia(node)) mediaLink.els.set(i, new WeakRef(node));
     const a = mirrorAttrs(node);
-    const rec = { i, a: JSON.stringify(a), e: cssomEdits.get(node) || 0, k: "" };
+    const rec = { i, a: jsonStringify(a), e: cssomEdits.get(node) || 0, k: "" };
     mirror.windows.set(node, global);
     mirror.sent.set(node, rec);
     mirror.byId.set(i, node);
     const spec = { i, n: node.localName, a };
     if (node.namespaceURI !== XHTML) spec.s = node.namespaceURI;
-    const kids = Array.from(mirrorKids(node), k => mirrorSpec(k, ops));
+    const kids = arrayFrom(mirrorKids(node), k => mirrorSpec(k, ops));
     rec.k = kids.map(k => (typeof k === "number" ? k : k.i)).join(",");
     spec.c = kids;
     if (env.httpViewer && isFrameElement(node)) {
@@ -9945,16 +9981,16 @@
   // ordinary mirror ticks compare only identities, edit versions, media and disabled state.
   const mirrorAdoptedText = new WeakMap();
   function mirrorAdopted(root, rec) {
-    const sheets = Array.from(root.adoptedStyleSheets);
+    const sheets = arrayFrom(root.adoptedStyleSheets);
     const state = sheets.map(s => [s._id, constructedEdits.get(s) || 0, s.media.mediaText, s.disabled]);
-    const signature = JSON.stringify(state);
+    const signature = jsonStringify(state);
     if (signature === rec.adopted) return null;
     rec.adopted = signature;
     return sheets.map((sheet, i) => {
       const version = state[i][1];
       let cached = mirrorAdoptedText.get(sheet);
       if (!cached || cached.version !== version) {
-        cached = {version, text: Array.from(sheet.cssRules, r => r.cssText).join("\n")};
+        cached = {version, text: arrayFrom(sheet.cssRules, r => r.cssText).join("\n")};
         mirrorAdoptedText.set(sheet, cached);
       }
       return {text: cached.text, media: state[i][2], disabled: state[i][3]};
@@ -9967,7 +10003,7 @@
     mirror.sent.set(root, rec);
     mirror.byId.set(i, root);
     mirror.roots.add(root);
-    const kids = Array.from(childNodes(root), k => mirrorSpec(k, ops));
+    const kids = arrayFrom(childNodes(root), k => mirrorSpec(k, ops));
     rec.k = kids.map(k => (typeof k === "number" ? k : k.i)).join(",");
     return { i, o: root.mode, c: kids, adopted: mirrorAdopted(root, rec) };
   }
@@ -9980,7 +10016,7 @@
       return;
     }
     if (node.nodeType === 1) {
-      const a = mirrorAttrs(node), text = JSON.stringify(a);
+      const a = mirrorAttrs(node), text = jsonStringify(a);
       if (text !== rec.a) { rec.a = text; ops.push(["a", rec.i, a]); }
       const e = cssomEdits.get(node) || 0;
       if (e !== rec.e) { rec.e = e; ops.push(["s", rec.i, sheetRules(node)]); }
@@ -10014,7 +10050,7 @@
   // `deep`: the children the copy had walked too (the whole walk); else only the ones new here,
   // which may have changed while out of the copy's tree (an incremental flush, mirrorTouch)
   function mirrorChildren(parent, rec, ops, deep = true) {
-    const kids = Array.from(parent.nodeType === 9 ? Array.from(childNodes(parent)).filter(k => k.nodeType === 1 || k.nodeType === 8) : mirrorKids(parent));
+    const kids = arrayFrom(parent.nodeType === 9 ? arrayFrom(childNodes(parent)).filter(k => k.nodeType === 1 || k.nodeType === 8) : mirrorKids(parent));
     const ids = kids.map(k => { const r = mirror.sent.get(k); return r ? r.i : 0; }).join(",");
     if (ids === rec.k) {
       if (deep) for (const k of kids) if (mirror.sent.has(k)) mirrorWalk(k, ops);
@@ -10044,7 +10080,7 @@
       return;
     }
     if (node.nodeType === 1) {
-      const a = mirrorAttrs(node), text = JSON.stringify(a);
+      const a = mirrorAttrs(node), text = jsonStringify(a);
       if (text !== rec.a) { rec.a = text; ops.push(["a", rec.i, a]); }
       // (a <source>'s src for the copy depends on its media element's crossorigin)
       if (env.httpViewer && isMedia(node)) {
@@ -10066,7 +10102,7 @@
     mirror.byId.set(rec.i, node);
     if (node.nodeType === 3) { rec.d = node.data; ops.push(["d", rec.i, node.data]); return; }
     if (node.nodeType !== 1 || rec.leaf) return;
-    const kids = Array.from(mirrorKids(node));
+    const kids = arrayFrom(mirrorKids(node));
     if (!kids.every(k => mirror.sent.has(k))) { mirrorChildren(node, rec, ops, true); return; }
     ops.push(["c", rec.i, kids.map(k => mirror.sent.get(k).i)]);
     for (const k of kids) mirrorResync(k, ops);
@@ -10158,7 +10194,7 @@
   // the document's mode for the copy (task 32304): 2 quirks, else 0; limited quirks is not told
   // apart (compatMode reads CSS1Compat for it, as in Gecko)
   const mirrorMode = () => (document.compatMode === "BackCompat" ? 2 : 0);
-  const adoptedText = () => (document.adoptedStyleSheets || []).map(sh => Array.from(sh.cssRules, r => r.cssText).join("\n")).join("\n");
+  const adoptedText = () => (document.adoptedStyleSheets || []).map(sh => arrayFrom(sh.cssRules, r => r.cssText).join("\n")).join("\n");
   // what changed since the last flush, sent to the bridge tab; at most every 100 ms unless `force`
   function mirrorFlush(force) {
     if (!mirror.on) return 0;
@@ -10203,7 +10239,7 @@
       const rec = mirror.sent.get(el);
       const win = mirror.windows.get(el);
       if (!rec || !win || !mirror.sent.has(mirrorRootOf(el))) continue;
-      const a = win === global ? mirrorAttrs(el) : win.__mrt.mirrorAttrsOf(el), text = JSON.stringify(a);
+      const a = win === global ? mirrorAttrs(el) : win.__mrt.mirrorAttrsOf(el), text = jsonStringify(a);
       if (text !== rec.a) { rec.a = text; ops.push(["a", rec.i, a]); }
     }
     if (pageURL.href !== mirror.href) { mirror.href = pageURL.href; ops.push(["u", pageURL.href]); }
@@ -10212,7 +10248,7 @@
       const mode = mirrorMode();
       if (mirror.snapshot || mode !== mirror.mode) { mirror.mode = mode; ops.push(["mode", mode]); }
       const count = historyEntries().length;
-      const state = JSON.stringify([historyState.index, count, mirror.historyAck]);
+      const state = jsonStringify([historyState.index, count, mirror.historyAck]);
       if (mirror.snapshot || state !== mirror.history) {
         mirror.history = state;
         ops.push(["history", historyState.index, count, mirror.historyAck]);
@@ -10282,7 +10318,7 @@
       const rec = mirror.sent.get(el);
       const win = mirror.windows.get(el);
       if (!rec || !win || !mirror.sent.has(mirrorRootOf(el))) continue;
-      const a = win === global ? mirrorAttrs(el) : win.__mrt.mirrorAttrsOf(el), text = JSON.stringify(a);
+      const a = win === global ? mirrorAttrs(el) : win.__mrt.mirrorAttrsOf(el), text = jsonStringify(a);
       if (text !== rec.a) { rec.a = text; ops.push(["a", rec.i, a]); }
     }
     if (elementScroll.changed) {
@@ -10320,7 +10356,7 @@
   // of each append and remove, with the buffer's ranges; each play()'s answer. The appended bytes go
   // to the tab's SourceBuffer, where Firefox keeps them as it would its own page's; the runtime keeps
   // none (SPEC decision 11). A number that JSON cannot carry (NaN, Infinity) is sent as its string.
-  const mediaNum = v => (typeof v === "number" && !Number.isFinite(v) ? String(v) : v);
+  const mediaNum = v => (typeof v === "number" && !numberIsFinite(v) ? String(v) : v);
   const mediaValue = v => (typeof v === "string" ? Number(v) : v);
   // the largest piece of an append one op carries (the viewer's 4 MiB per op, as it counts base64:
   // a multiple of 3, so no padding takes it over), and the segment bytes sent to the viewer that it
@@ -10382,7 +10418,7 @@
       for (const sb of obj._sourceBuffers._list) sb._abortBufferAppend();
       obj._detach(); el._mediaSource = null;
       el._buffered = []; el._seekable = []; el._readyState = 0; el._duration = NaN; el._mediaSuspended = false;
-      const error = Object.create(MediaError.prototype);
+      const error = objectCreate(MediaError.prototype);
       error._code = 1; error._message = message; el._error = error;
       queueEvent(el, "error"); queueEvent(el, "emptied");
     },
@@ -10414,15 +10450,15 @@
             if (op.o === "abort") {
               // (every piece of the aborted append)
               for (let at; (at = rec.ops.findIndex(o => o.sb === op.sb && o.n === op.n && (o.o === "append" || o.o === "remove"))) >= 0;) {
-                const bytes = JSON.stringify(rec.ops[at]).length * 2;
+                const bytes = jsonStringify(rec.ops[at]).length * 2;
                 rec.ops.splice(at, 1); rec.bytes -= bytes; this.historyBytes -= bytes; this.historyOps--;
               }
             }
-            const bytes = JSON.stringify(op).length * 2;
+            const bytes = jsonStringify(op).length * 2;
             if (env.mediaReplayUnlimited !== true &&
                 (this.historyBytes + bytes > 32 * 1024 * 1024 || this.historyOps >= 10000)) this.drop(rec);
             else {
-              rec.ops.push(Object.assign({}, op)); rec.bytes += bytes;
+              rec.ops.push(objectAssign({}, op)); rec.bytes += bytes;
               this.historyBytes += bytes; this.historyOps++;
             }
           }
@@ -10492,7 +10528,7 @@
       const t = el._currentTime || 0;
       if (el._mediaSuspended || el._paused !== false || el._seeking || !(el._readyState >= 3) || el._mediaAt === undefined) return t;
       const now = t + (clockNow() - el._mediaAt) / 1000 * (el._playbackRate ?? 1);
-      return Number.isFinite(el._duration) ? Math.min(now, el._duration) : now;
+      return numberIsFinite(el._duration) ? mathMin(now, el._duration) : now;
     },
     // the queued ops of the elements now in the copy
     flush(ops) {
@@ -10515,7 +10551,7 @@
           const keep = q.filter(op => op.o !== "attach" && !op.ms);
           this.queues.set(entry.el, keep);
           entry.epoch = this.epoch;
-          for (const op of entry.ops) ops.push(["m", Object.assign({}, op, {
+          for (const op of entry.ops) ops.push(["m", objectAssign({}, op, {
             el:rec.i, seq:entry.el._mediaSeq || 0, replay:true, takeover:this.takeover
           })]);
           const el = entry.el;
@@ -10613,12 +10649,12 @@
           // the tab refused the resume of an element the page already knows is paused: nothing changed
           const quiet = m.resumed && m.ev === "pause" && el._paused === true;
           const stale = m.seq < (el._mediaSeq || 0);
-          for (const [k, v] of Object.entries(m.s)) {
+          for (const [k, v] of objectEntries(m.s)) {
             if (stale && MEDIA_SET_HERE.has(k)) continue;
             if (MEDIA_RANGES.has(k)) el["_" + k] = v.map(r => r.map(mediaValue));
             else if (k === "error") {
               if (!v) { el._error = null; continue; }
-              const err = Object.create(MediaError.prototype);
+              const err = objectCreate(MediaError.prototype);
               [err._code, err._message] = v;
               el._error = err;
             }
@@ -10627,7 +10663,7 @@
           el._mediaAt = clockNow();
           if (quiet) return;
           const e = new Event(m.ev);
-          Object.assign(e, { isTrusted: true });
+          objectAssign(e, { isTrusted: true });
           el.dispatchEvent(e);
         });
       } else if (m.k === "loss") {
@@ -10686,10 +10722,10 @@
   // throw, whose message is sent. The constructor and helpers are captured before the page's scripts
   // run, so a page that replaces Function or String does not change what runs here; the compile is
   // exempt from Trusted Types, as WebDriver's scripts are.
-  const controlFunction = global.Function, controlApply = Reflect.apply, controlString = String, controlSlice = String.prototype.slice;
+  const controlFunction = global.Function, controlApply = reflectApply, controlString = String, controlSlice = String.prototype.slice;
   function runControl(ev) {
     if (typeof ev.id !== "string" || typeof ev.source !== "string") return;
-    const limit = Number.isSafeInteger(ev.limit) && ev.limit > 0 ? ev.limit : 1 << 20;
+    const limit = numberIsSafeInteger(ev.limit) && ev.limit > 0 ? ev.limit : 1 << 20;
     let reply;
     try {
       global.__mrt.trustedTypes.exemptNextEval();
@@ -10754,10 +10790,10 @@
       return;
     }
     if (env.httpViewer && ev.type === "viewer-history") {
-      if ((ev.delta !== -1 && ev.delta !== 1) || !Number.isSafeInteger(ev.task) || ev.task < 1) return;
+      if ((ev.delta !== -1 && ev.delta !== 1) || !numberIsSafeInteger(ev.task) || ev.task < 1) return;
       input.events++;
       navigation.input++;
-      try { Reflect.apply(traverseHistory, pageHistory, [ev.delta]); }
+      try { reflectApply(traverseHistory, pageHistory, [ev.delta]); }
       finally { navigation.input--; }
       // go() queues an in-document traversal; acknowledge after that task. For
       // document changes the driver freezes this runtime until commit or failure.
@@ -10774,7 +10810,7 @@
       if (x !== rootScroll.x || y !== rootScroll.y) setRootScroll(x, y);
     }
     // (an element's scroll, with its offset in the tab: `elementScroll`, below)
-    const elementScrolled = (ev.type === "scroll" || ev.type === "scrollend") && Array.isArray(ev.elementScroll);
+    const elementScrolled = (ev.type === "scroll" || ev.type === "scrollend") && arrayIsArray(ev.elementScroll);
     if (!elementScrolled && (ev.type === "scroll" || ev.type === "scrollend") && (ev.echo || ev.scrollSeq !== rootScroll.seq)) return;
     const target = node(ev.target);
     if (!target) { input.missed++; return; }
@@ -10784,7 +10820,7 @@
     const owner = mirror.windows.get(target);
     if (owner && owner !== global) {
       if ("outerActive" in ev && tabHasFocus(ev)) focus.element = node(ev.outerActive);
-      owner.__mrt.fireViewerInput(Object.assign({}, ev, { scroll: null }));
+      owner.__mrt.fireViewerInput(objectAssign({}, ev, { scroll: null }));
       return;
     }
     if (tabHasFocus(ev)) focus.element = node(ev.active);
@@ -10795,9 +10831,9 @@
       const [x, y, seq] = ev.elementScroll;
       if ((elementScroll.byElement.get(target)?.seq ?? 0) !== seq || !isScrollContainer(target)) return;
       const o = elementOffset(target);
-      if (Number.isFinite(x) && Number.isFinite(y) && (x !== o.x || y !== o.y)) setElementScroll(target, Math.max(0, x), Math.max(0, y));
+      if (numberIsFinite(x) && numberIsFinite(y) && (x !== o.x || y !== o.y)) setElementScroll(target, mathMax(0, x), mathMax(0, y));
     }
-    if (env.httpViewer && ev.type === "input" && Array.isArray(ev.editable) && ev.editSelection) {
+    if (env.httpViewer && ev.type === "input" && arrayIsArray(ev.editable) && ev.editSelection) {
       const host = node(ev.editSelection.host);
       if (host && host.isContentEditable && host.contains(target)) {
         // Native editing changed this inert browser subtree before its input event.
@@ -10808,11 +10844,11 @@
         const valid = (spec, depth) => {
           if (++count > 2048 || depth > 64 || !spec || typeof spec !== "object") return false;
           if (typeof spec.t === "string") { size += spec.t.length; return size <= 65536; }
-          return tags.has(spec.n) && Array.isArray(spec.c) && Array.isArray(spec.a) && spec.a.every(a => Array.isArray(a) && a.length === 2 && a.every(v => typeof v === "string") && !/^on/i.test(a[0])) && spec.c.every(c => valid(c, depth + 1));
+          return tags.has(spec.n) && arrayIsArray(spec.c) && arrayIsArray(spec.a) && spec.a.every(a => arrayIsArray(a) && a.length === 2 && a.every(v => typeof v === "string") && !/^on/i.test(a[0])) && spec.c.every(c => valid(c, depth + 1));
         };
         if (ev.editable.every(s => valid(s, 0))) {
           const sync = (parent, specs) => {
-            const old = Array.from(childNodes(parent));
+            const old = arrayFrom(childNodes(parent));
             const wanted = specs.map((spec, index) => {
               let n = old[index];
               if (typeof spec.t === "string") {
@@ -10833,7 +10869,7 @@
               else parent.insertBefore(n, cursor);
             }
             const keep = new Set(wanted);
-            for (const n of Array.from(childNodes(parent))) if (!keep.has(n)) n.remove();
+            for (const n of arrayFrom(childNodes(parent))) if (!keep.has(n)) n.remove();
           };
           sync(host, ev.editable);
         }
@@ -10848,20 +10884,20 @@
     if (ev.editSelection) {
       const {host: hostId, anchor, focus: end, a: anchorPoint, f: focusPoint} = ev.editSelection;
       const host = node(hostId);
-      if (host && host.isContentEditable && host.contains(target) && Number.isSafeInteger(anchor) && Number.isSafeInteger(end) && anchor >= 0 && end >= 0) {
+      if (host && host.isContentEditable && host.contains(target) && numberIsSafeInteger(anchor) && numberIsSafeInteger(end) && anchor >= 0 && end >= 0) {
         const texts = [];
         const visit = n => { if (n.nodeType === 3) texts.push(n); else for (const c of childNodes(n)) visit(c); };
         visit(host);
         const point = (offset, endpoint) => {
-          if (endpoint && Array.isArray(endpoint.path) && endpoint.path.length <= 64 && Number.isSafeInteger(endpoint.offset) && endpoint.offset >= 0) {
+          if (endpoint && arrayIsArray(endpoint.path) && endpoint.path.length <= 64 && numberIsSafeInteger(endpoint.offset) && endpoint.offset >= 0) {
             let candidate = host;
-            for (const i of endpoint.path) candidate = candidate && Number.isSafeInteger(i) && i >= 0 ? childNodes(candidate)[i] : null;
+            for (const i of endpoint.path) candidate = candidate && numberIsSafeInteger(i) && i >= 0 ? childNodes(candidate)[i] : null;
             if (candidate && endpoint.offset <= (candidate.nodeType === 3 ? candidate.data.length : childNodes(candidate).length)) {
               let prefix = 0, found = false;
               const before = n => {
                 if (found) return;
                 if (n === candidate) {
-                  prefix += n.nodeType === 3 ? endpoint.offset : Array.from(childNodes(n)).slice(0, endpoint.offset).reduce((sum, c) => sum + c.textContent.length, 0);
+                  prefix += n.nodeType === 3 ? endpoint.offset : arrayFrom(childNodes(n)).slice(0, endpoint.offset).reduce((sum, c) => sum + c.textContent.length, 0);
                   found = true;
                 } else if (n.nodeType === 3) prefix += n.data.length;
                 else for (const c of childNodes(n)) before(c);
@@ -10875,7 +10911,7 @@
           return last ? [last, last.data.length] : [host, 0];
         };
         const a = point(anchor, anchorPoint), f = point(end, focusPoint);
-        selection._set(anchor === end ? "Caret" : "Range", a[0], a[1], f[0], f[1], host.textContent.slice(Math.min(anchor, end), Math.max(anchor, end)));
+        selection._set(anchor === end ? "Caret" : "Range", a[0], a[1], f[0], f[1], host.textContent.slice(mathMin(anchor, end), mathMax(anchor, end)));
       }
     }
     if (ev.value && isControl(target)) {
@@ -10889,7 +10925,7 @@
       } else domCall(DOM_OWN.setTextareaValue, target, value);
       // the tab has it: no "v" op back, unless the tab's value is not the runtime's
       const rec = mirror.sent.get(target);
-      if (rec) rec.v = value === ev.value[0] ? controlState(target) : JSON.stringify(ev.value);
+      if (rec) rec.v = value === ev.value[0] ? controlState(target) : jsonStringify(ev.value);
     }
     const C = INPUT_INTERFACES.has(ev.iface) && global[ev.iface] ? global[ev.iface] : Event;
     const init = { bubbles: ev.bubbles, cancelable: ev.cancelable, composed: ev.composed };
@@ -10900,7 +10936,7 @@
     if ("submitter" in ev) extra.submitter = node(ev.submitter);
     // the tab's values (Firefox's own: pageX, which, charCode, ...) as the event's own, over the
     // prototype's computed ones, which have no setters
-    for (const [k, v] of Object.entries({ ...ev.fields, ...extra })) defineOwn(e, k, { value: v, writable: true, enumerable: true, configurable: true });
+    for (const [k, v] of objectEntries({ ...ev.fields, ...extra })) defineOwn(e, k, { value: v, writable: true, enumerable: true, configurable: true });
     // (the tab made the click's toggle and label forwarding: clickDispatch leaves it alone)
     replayedInput.add(e);
     navigation.input++;
@@ -10916,7 +10952,7 @@
   function rebaseEdit(base, edited, current) {
     if (base === current) return edited;
     const splice = (a, b) => {
-      const n = Math.min(a.length, b.length);
+      const n = mathMin(a.length, b.length);
       let s = 0, e = 0;
       while (s < n && a[s] === b[s]) s++;
       while (e < n - s && a[a.length - 1 - e] === b[b.length - 1 - e]) e++;
@@ -10955,8 +10991,8 @@
     if (ev.type !== "input") return true;
     canceledEdit = false;
     const rec = mirror.sent.get(target);
-    if (ev.value && isControl(target) && rec && rec.v !== undefined) rec.v = JSON.stringify(ev.value);
-    else if (Array.isArray(ev.editable) && ev.editSelection) {
+    if (ev.value && isControl(target) && rec && rec.v !== undefined) rec.v = jsonStringify(ev.value);
+    else if (arrayIsArray(ev.editable) && ev.editSelection) {
       const host = mirror.byId.get(ev.editSelection.host);
       if (host && mirror.sent.has(host)) mirror.resync.add(host);
     }
@@ -10978,15 +11014,15 @@
     const out = [];
     const visit = (node, depth) => {
       const pad = " ".repeat(depth);
-      if (node.nodeType === 3) out.push(pad + "#text " + JSON.stringify(node.data));
-      else if (node.nodeType === 8) out.push(pad + "#comment " + JSON.stringify(node.data));
-      else if (isNoscript(node)) out.push(pad + "#comment " + JSON.stringify("mrt-noscript"));
+      if (node.nodeType === 3) out.push(pad + "#text " + jsonStringify(node.data));
+      else if (node.nodeType === 8) out.push(pad + "#comment " + jsonStringify(node.data));
+      else if (isNoscript(node)) out.push(pad + "#comment " + jsonStringify("mrt-noscript"));
       else if (node.nodeType === 1) {
         // (nonce values left out: Firefox's tab hides them, GAPS B150; and a media element's blob:
         // src, which is the runtime's MediaSource here and the tab's own there)
         const attrs = attrList(node).filter(([a, v]) => !(a === "src" && isMedia(node) && v.startsWith("blob:")))
           .map(([a, v]) => [a, a === "nonce" ? "" : v]).sort();
-        out.push(pad + (node.namespaceURI === XHTML ? "" : node.namespaceURI + " ") + node.localName + " " + JSON.stringify(attrs));
+        out.push(pad + (node.namespaceURI === XHTML ? "" : node.namespaceURI + " ") + node.localName + " " + jsonStringify(attrs));
         const root = shadowOf(node);
         if (root) { out.push(pad + " #shadow-root " + root.mode); for (const k of childNodes(root)) visit(k, depth + 2); }
         for (const k of mirrorKids(node)) visit(k, depth + 1);
@@ -10996,7 +11032,7 @@
     return out.join("\n");
   }
 
-  Object.assign(global.__mrt, {
+  objectAssign(global.__mrt, {
     principalURL: () => cookiePrincipal(),
     setURL(u) {
       pageURL = new URL(u);
@@ -11025,7 +11061,7 @@
       global.__mrt.documentLoaded(loaded);
     },
     blockOnload,
-    onloadBlockers: () => Array.from(onloadBlockers, b => b.what),
+    onloadBlockers: () => arrayFrom(onloadBlockers, b => b.what),
     // The document is parsed and DOMContentLoaded fired: readyState complete and the window's load
     // event now if nothing blocks it, else in a task after the last unblocking; then `loaded`. A
     // cross-origin frame's runtime tells the driver, which passes the load on to its embedder.
@@ -11128,7 +11164,7 @@
       mirror.sent.set(doc, rec);
       mirror.windows.set(doc, global);
       mirror.byId.set(i, doc);
-      const kids = Array.from(childNodes(doc)).filter(k => k.nodeType === 1 || k.nodeType === 8).map(k => mirrorSpec(k, ops));
+      const kids = arrayFrom(childNodes(doc)).filter(k => k.nodeType === 1 || k.nodeType === 8).map(k => mirrorSpec(k, ops));
       rec.k = kids.map(k => (typeof k === "number" ? k : k.i)).join(",");
       return { i, u: rec.u, c: kids, adopted: rec.adopted, q: mirrorMode() };
     },
@@ -11205,7 +11241,7 @@
         const rec = mirror.sent.get(el);
         if (rec) sheets.push([rec.i, el.localName, sheetRules(el).length]);
       }
-      bridge("mirrorCheck", { digest: mirrorDigest(), sheets, input: Object.assign({}, input, { media: mediaLink.stats }) });
+      bridge("mirrorCheck", { digest: mirrorDigest(), sheets, input: objectAssign({}, input, { media: mediaLink.stats }) });
     },
     mirrorStop() { mirror.on = false; mirror.sent = new WeakMap(); mirror.byId = new Map(); },
     render() {
@@ -11228,7 +11264,7 @@
       const stubs = [...stubbed].sort((a, b) => b[1] - a[1]);
       const [fetched, fetch_failed, in_map] = __mrtModuleStats();
       const modules = { fetched, fetch_failed, in_map };
-      bridge("report", { data: Object.assign({}, measured, { scripts, modules, bridge_calls: calls, missing_apis: log, stubbed_apis: stubs, readyState, webgl: shared.webglStats || null, canvas2d: shared.canvas2d ? canvas2dLink.stats() : null }) });
+      bridge("report", { data: objectAssign({}, measured, { scripts, modules, bridge_calls: calls, missing_apis: log, stubbed_apis: stubs, readyState, webgl: shared.webglStats || null, canvas2d: shared.canvas2d ? canvas2dLink.stats() : null }) });
     },
   });
 
@@ -11305,7 +11341,7 @@
   // frames do not navigate yet (GAPS B52), so both do nothing.
   function crossOriginLocation(navigate) {
     const deny = name => new DOMException(`Permission denied to access property "${String(name)}" on cross-origin object`, "SecurityError");
-    return new Proxy(Object.create(null), {
+    return new Proxy(objectCreate(null), {
       get(_, name) {
         if (name === "replace") return url => navigate(String(url));
         if (name === "then" || typeof name === "symbol") return undefined;
@@ -11346,7 +11382,7 @@
       close() {}, focus() {}, blur() {},
     };
     const location = crossOriginLocation(url => bridge("frameNavigate", { to: target, url }));
-    const proxy = new Proxy(Object.create(null), {
+    const proxy = new Proxy(objectCreate(null), {
       get(_, name) {
         if (name in methods) return methods[name];
         if (name === "closed") return false;
@@ -11440,7 +11476,7 @@
       close() {}, focus() {}, blur() {},
     };
     const location = crossOriginLocation(() => {});
-    view = new Proxy(Object.create(null), {
+    view = new Proxy(objectCreate(null), {
       get(_, name) {
         if (name in methods) return methods[name];
         if (name === "closed") return __mrtWindows(5, target);
@@ -11493,17 +11529,17 @@
     const generation = __mrtRefresh(1);
     if (generation === namedFrames.generation && contextNames.version === namedFrames.version) return namedFrames.map;
     const map = new Map();
-    for (const el of Reflect.apply(qsaOwn, document, ["iframe, frame"])) {
+    for (const el of reflectApply(qsaOwn, document, ["iframe, frame"])) {
       const win = frameWindowOf(el);
       if (!win) continue;
       const remote = crossOriginWindowsHeld.has(win);
-      const attr = Reflect.apply(attrOwn, el, ["name"]) ?? "";
+      const attr = reflectApply(attrOwn, el, ["name"]) ?? "";
       const name = remote ? attr : contextNames.byWindow.get(win) ?? "";
       if (name === "" || map.has(name)) continue;
       if (!remote && __mrtWindows(12, win) !== win && name !== attr) continue;
       map.set(name, win);
     }
-    Object.assign(namedFrames, { generation, version: contextNames.version, map });
+    objectAssign(namedFrames, { generation, version: contextNames.version, map });
     return map;
   }
   // Gecko's WindowProperties object between Window.prototype and EventTarget.prototype
@@ -11512,24 +11548,24 @@
   // was inserted: a global name the page does not define looks here.
   let hasFrames = false;
   if (!isWorker) {
-    const windowProto = Object.getPrototypeOf(global);
-    const above = Object.getPrototypeOf(windowProto);
+    const windowProto = objectGetPrototypeOf(global);
+    const above = objectGetPrototypeOf(windowProto);
     const named = name => (hasFrames && typeof name === "string" ? framesByName().get(name) : undefined);
-    const properties = Object.create(above);
+    const properties = objectCreate(above);
     defineOwn(properties, Symbol.toStringTag, { value: "WindowProperties", configurable: true });
-    Object.setPrototypeOf(windowProto, new Proxy(properties, {
+    objectSetPrototypeOf(windowProto, new Proxy(properties, {
       get(target, name, receiver) {
         const win = named(name);
-        return win !== undefined ? asSeenHere(win) : Reflect.get(target, name, receiver);
+        return win !== undefined ? asSeenHere(win) : reflectGet(target, name, receiver);
       },
-      has(target, name) { return named(name) !== undefined || Reflect.has(target, name); },
+      has(target, name) { return named(name) !== undefined || reflectHas(target, name); },
       getOwnPropertyDescriptor(target, name) {
         const win = named(name);
-        return win !== undefined ? { value: asSeenHere(win), writable: true, enumerable: false, configurable: true } : Reflect.getOwnPropertyDescriptor(target, name);
+        return win !== undefined ? { value: asSeenHere(win), writable: true, enumerable: false, configurable: true } : reflectGetOwnPropertyDescriptor(target, name);
       },
     }));
     const frameInserted = global.__mrt.frameInserted;
-    Object.assign(global.__mrt, {
+    objectAssign(global.__mrt, {
       frameInserted(el) { hasFrames = true; return frameInserted(el); },
       // a frame of this runtime by name, for another window's cross-origin view of this one
       namedFrame(name) {
@@ -11539,7 +11575,7 @@
       // the C++ layer's: a frame element's name attribute was set or removed
       frameNameChanged(el) {
         const win = frameWindowOf(el);
-        if (win && !crossOriginWindowsHeld.has(win)) setContextName(win, Reflect.apply(attrOwn, el, ["name"]) ?? "");
+        if (win && !crossOriginWindowsHeld.has(win)) setContextName(win, reflectApply(attrOwn, el, ["name"]) ?? "");
       },
     });
   }
@@ -11607,7 +11643,7 @@
     crossFrameUnblocks.delete(id);
     if (unblock) unblock();
   }
-  Object.assign(global.__mrt, {
+  objectAssign(global.__mrt, {
     // (the C++ layer's RemoveChildNode, B249) a frame element left its document: its browsing
     // context is discarded (nsFrameLoader::Destroy from UnbindFromTree), so the runtime of its
     // cross-origin document ends as a replaced one does, and an open still queued is dropped
@@ -11638,8 +11674,8 @@
   }
   if (!isWorker) {
   const frameProto = global.HTMLIFrameElement.prototype;
-  const ownContentWindow = Object.getOwnPropertyDescriptor(frameProto, "contentWindow");
-  const ownContentDocument = Object.getOwnPropertyDescriptor(frameProto, "contentDocument");
+  const ownContentWindow = objectGetOwnPropertyDescriptor(frameProto, "contentWindow");
+  const ownContentDocument = objectGetOwnPropertyDescriptor(frameProto, "contentDocument");
   defineOwn(frameProto, "contentWindow", { configurable: true, enumerable: true, get() {
     const id = crossFrameOf.get(this);
     return id !== undefined && this.isConnected ? crossOriginWindow(id) : ownContentWindow.get.call(this);
@@ -11664,7 +11700,7 @@
     const data = CODEC.decode(m.data, global);
     global.dispatchEvent(new global.MessageEvent("message", { data, origin: m.origin, source, ports: [] }));
   }
-  Object.assign(global.__mrt, {
+  objectAssign(global.__mrt, {
     // the driver's answer to a step (realsite's take_turn): its messages queued as tasks at their
     // senders' times; 1 to run the next task, 0 to finish
     takeStep(reply) {
@@ -11695,7 +11731,7 @@
     // beside this one, so each is a task from now, in the order they came
     takeMessages(list) {
       const now = clockNow();
-      global.__mrt.takeStep({ ok: { messages: list.map(m => Object.assign({}, m, { time: now })) } });
+      global.__mrt.takeStep({ ok: { messages: list.map(m => objectAssign({}, m, { time: now })) } });
     },
     crossOriginView,
     // a message from another window of this runtime, as a task of this window: its source this
@@ -11799,7 +11835,7 @@
       if ("spawn" in item) { startNested(fromId, item.spawn, item.at); return true; }
       if ("toChild" in item) {
         const c = nested.get(item.toChild);
-        if (c && !c.ended) { portsToWorker(c.id, item.m); __mrtWorker(1, c.id, JSON.stringify(item.m), item.at); }
+        if (c && !c.ended) { portsToWorker(c.id, item.m); __mrtWorker(1, c.id, jsonStringify(item.m), item.at); }
         return true;
       }
       if ("terminateChild" in item) { const c = nested.get(item.terminateChild); if (c) endNested(c); return true; }
@@ -11813,7 +11849,7 @@
     const workerLockClient = (workerId, clientId) => {
       if (!workerLockClients.has(workerId)) workerLockClients.set(workerId, new Set());
       workerLockClients.get(workerId).add(clientId);
-      return { id: clientId, deliver: (m, at) => __mrtWorker(1, workerId, JSON.stringify({ locks: m }), at) };
+      return { id: clientId, deliver: (m, at) => __mrtWorker(1, workerId, jsonStringify({ locks: m }), at) };
     };
     const dropWorkerLocks = workerId => {
       const ids = workerLockClients.get(workerId);
@@ -11824,7 +11860,7 @@
     // by tag: {id, parent, tag, ended}
     const nested = share("nestedWorkers", () => new Map());
     const startNested = (parentId, spawn, at) => {
-      const id = __mrtWorker(0, JSON.stringify(spawn.config), spawn.origin, global.isSecureContext, global.crossOriginIsolated, at);
+      const id = __mrtWorker(0, jsonStringify(spawn.config), spawn.origin, global.isSecureContext, global.crossOriginIsolated, at);
       workerOfTag.set(spawn.config.portTag, id);
       const c = { id, parent: parentId, tag: spawn.config.portTag, ended: false };
       nested.set(c.tag, c);
@@ -11832,7 +11868,7 @@
         for (const item of items) {
           if (fromWorker(item, id) || c.ended) continue;
           if ("m" in item) portsToWorker(parentId, item.m);
-          __mrtWorker(1, parentId, JSON.stringify({ child: c.tag, item }), item.at);
+          __mrtWorker(1, parentId, jsonStringify({ child: c.tag, item }), item.at);
         }
       });
     };
@@ -11856,7 +11892,7 @@
       if (!new.target) throw new TypeError("Worker constructor: 'new' is required");
       const { resolved, name, type, credentials } = workerArgs(arguments, document.baseURI);
       const portTag = workerPortTag();
-      const config = JSON.stringify(Object.assign({ name, type, credentials, ctx: bridgeContext, owner: global.origin, portTag }, workerScript(resolved)));
+      const config = jsonStringify(objectAssign({ name, type, credentials, ctx: bridgeContext, owner: global.origin, portTag }, workerScript(resolved)));
       const id = __mrtWorker(0, config, workerOrigin(resolved), global.isSecureContext, global.crossOriginIsolated, clockNow());
       workerOfTag.set(portTag, id);
       const st = { id, terminated: false, portTag };
@@ -11882,9 +11918,9 @@
         }
       });
     };
-    Object.setPrototypeOf(Worker, EventTarget);
-    Object.setPrototypeOf(Worker.prototype, EventTarget.prototype);
-    for (const [key, desc] of Object.entries(Object.getOwnPropertyDescriptors({
+    objectSetPrototypeOf(Worker, EventTarget);
+    objectSetPrototypeOf(Worker.prototype, EventTarget.prototype);
+    for (const [key, desc] of objectEntries(objectGetOwnPropertyDescriptors({
       // Worker::PostMessage: nothing once terminated; otherwise cloned now, a task in the worker
       postMessage(message) {
         const st = workerState(this, "postMessage");
@@ -11920,7 +11956,7 @@
     // per SharedWorker: its port
     const sharedWorkerStates = new WeakMap();
     const startSharedWorker = (key, config) => {
-      const id = __mrtWorker(0, JSON.stringify(config), workerOrigin(config.url), global.isSecureContext, global.crossOriginIsolated, clockNow(), true);
+      const id = __mrtWorker(0, jsonStringify(config), workerOrigin(config.url), global.isSecureContext, global.crossOriginIsolated, clockNow(), true);
       workerOfTag.set(config.portTag, id);
       const sw = { id, type: config.type, credentials: config.credentials, clients: new Map(), ended: false };
       sharedWorkers.set(key, sw);
@@ -11996,15 +12032,15 @@
         });
         return;
       }
-      const sw = found || startSharedWorker(key, Object.assign({ name, type, credentials, ctx: bridgeContext, owner: global.origin, kind: "shared", portTag: workerPortTag() }, workerScript(resolved)));
+      const sw = found || startSharedWorker(key, objectAssign({ name, type, credentials, ctx: bridgeContext, owner: global.origin, kind: "shared", portTag: workerPortTag() }, workerScript(resolved)));
       sw.clients.set(portId, this);
       // the worker's connect event for its end of the port (WorkerPrivate::ConnectMessagePort)
       const env = { d: "", t: [{ id: workerPortId, other: portId, held: [] }] };
       portsToWorker(sw.id, env);
       postToWorker(sw.id, { connect: env });
     };
-    Object.setPrototypeOf(SharedWorker, EventTarget);
-    Object.setPrototypeOf(SharedWorker.prototype, EventTarget.prototype);
+    objectSetPrototypeOf(SharedWorker, EventTarget);
+    objectSetPrototypeOf(SharedWorker.prototype, EventTarget.prototype);
     defineOwn(SharedWorker.prototype, "port", {
       get() {
         const st = this !== null && typeof this === "object" ? sharedWorkerStates.get(this) : undefined;
@@ -12026,9 +12062,9 @@
     // queue then (Gecko queues them until the worker runs)
     const early = [];
     const runEarly = () => { for (const task of early.splice(0)) global.__mrt.queueTask(task); };
-    const out = item => __mrtWorkerOut(JSON.stringify(Object.assign(item, { at: clockNow() })));
+    const out = item => __mrtWorkerOut(jsonStringify(objectAssign(item, { at: clockNow() })));
     // Web Locks: this worker's requests go to the hub with the task's items
-    locksToHub = msg => out({ locks: Object.assign(msg, { client: lockClient() }) });
+    locksToHub = msg => out({ locks: objectAssign(msg, { client: lockClient() }) });
     const scope = global.__mrtWorkerScope;
     // the worker ends after this task (close(), or a script that did not load); a shared worker's page
     // forgets it, so that a SharedWorker made after this starts another
@@ -12072,7 +12108,7 @@
     }
     defineOwn(WorkerLocation.prototype, "toString", { value: function toString() { return scriptURL.href; }, writable: true, configurable: true, enumerable: true });
     defineOwn(WorkerLocation.prototype, Symbol.toStringTag, { value: "WorkerLocation", configurable: true });
-    const workerLocation = Object.create(WorkerLocation.prototype);
+    const workerLocation = objectCreate(WorkerLocation.prototype);
     const WorkerNavigator = illegal("WorkerNavigator");
     for (const member of isShared ? SHARED_WORKER_NAVIGATOR_MEMBERS : WORKER_NAVIGATOR_MEMBERS) {
       if (member in env.navigator) defineOwn(WorkerNavigator.prototype, member, { get() { return env.navigator[member]; }, configurable: true, enumerable: true });
@@ -12081,7 +12117,7 @@
     defineOwn(WorkerNavigator.prototype, "permissions", { get() { return permissions; }, configurable: true, enumerable: true });
     if (global.isSecureContext) defineOwn(WorkerNavigator.prototype, "storage", { get() { return storageManager; }, configurable: true, enumerable: true });
     defineOwn(WorkerNavigator.prototype, Symbol.toStringTag, { value: "WorkerNavigator", configurable: true });
-    const workerNavigator = Object.create(WorkerNavigator.prototype);
+    const workerNavigator = objectCreate(WorkerNavigator.prototype);
     define(global, "WorkerLocation", WorkerLocation);
     define(global, "WorkerNavigator", WorkerNavigator);
     getter(global, "location", () => workerLocation);
@@ -12155,7 +12191,7 @@
       get name() { return config ? config.name : ""; },
     };
     if (isShared) delete ownMembers.postMessage;
-    for (const [key, desc] of Object.entries(Object.getOwnPropertyDescriptors(ownMembers))) {
+    for (const [key, desc] of objectEntries(objectGetOwnPropertyDescriptors(ownMembers))) {
       defineOwn(global, key, { ...desc, enumerable: true, configurable: true });
     }
     global.__mrt.defineEventHandlers(global, isShared ? ["onconnect"] : ["onmessage", "onmessageerror", "onrtctransform"]);
@@ -12165,11 +12201,11 @@
     // prototype; a name Firefox's worker lacks (a window's that bridge.js defined anyway) removed.
     // Only names: the standard classes that are not made yet stay unmade.
     {
-      const wgs = Object.getPrototypeOf(Object.getPrototypeOf(global));
-      for (const name of Object.getOwnPropertyNames(global)) {
+      const wgs = objectGetPrototypeOf(objectGetPrototypeOf(global));
+      for (const name of objectGetOwnPropertyNames(global)) {
         if (name.startsWith("__")) continue;
         if (WORKER_GLOBAL_SCOPE_MEMBERS.includes(name)) {
-          const desc = Object.getOwnPropertyDescriptor(global, name);
+          const desc = objectGetOwnPropertyDescriptor(global, name);
           delete global[name];
           defineOwn(wgs, name, { ...desc, enumerable: true, configurable: true });
         } else if (!(isShared ? SHARED_WORKER_GLOBAL_NAMES : WORKER_GLOBAL_NAMES).has(name)) {
@@ -12199,7 +12235,7 @@
     // connect event at the global
     const connect = env => {
       const ports = receivePorts(env);
-      global.dispatchEvent(new MessageEvent("connect", { data: "", source: ports[0], ports: Object.freeze(ports) }));
+      global.dispatchEvent(new MessageEvent("connect", { data: "", source: ports[0], ports: objectFreeze(ports) }));
     };
 
     // ---- a worker's side: nested workers (Worker in a worker; GAPS B82) ----
@@ -12220,7 +12256,7 @@
       const tag = config.portTag + "c" + ++nestedCount;
       nestedStates.set(this, { tag, terminated: false });
       nestedWorkers.set(tag, this);
-      out({ spawn: { config: Object.assign({ name, type, credentials, ctx: bridgeContext, owner: global.origin, portTag: tag }, workerScript(resolved)),
+      out({ spawn: { config: objectAssign({ name, type, credentials, ctx: bridgeContext, owner: global.origin, portTag: tag }, workerScript(resolved)),
                      origin: workerOrigin(resolved) } });
     };
     // what the nested worker handed over, at this worker's task: a message, an error (not cancelled
@@ -12236,9 +12272,9 @@
         if (w.dispatchEvent(ev)) out({ error: e });
       } else if ("load" in item) w.dispatchEvent(new Event("error"));
     };
-    Object.setPrototypeOf(NestedWorker, EventTarget);
-    Object.setPrototypeOf(NestedWorker.prototype, EventTarget.prototype);
-    for (const [key, desc] of Object.entries(Object.getOwnPropertyDescriptors({
+    objectSetPrototypeOf(NestedWorker, EventTarget);
+    objectSetPrototypeOf(NestedWorker.prototype, EventTarget.prototype);
+    for (const [key, desc] of objectEntries(objectGetOwnPropertyDescriptors({
       postMessage(message) {
         const st = nestedState(this, "postMessage");
         if (arguments.length < 1) throw new TypeError("Worker.postMessage: At least 1 argument required, but only 0 passed");
@@ -12257,7 +12293,7 @@
     defineOwn(NestedWorker.prototype, Symbol.toStringTag, { value: "Worker", configurable: true });
     define(global, "Worker", NestedWorker);
 
-    Object.assign(global.__mrt, {
+    objectAssign(global.__mrt, {
       // worker.rs, once the global is set up: the worker's config (the Worker constructor's JSON), its
       // script loaded in a task at `at` and run when its response comes (SPEC decision 20)
       workerStart(json, at) {
@@ -12266,7 +12302,7 @@
         // that walks the chain to Object.prototype (the worker-names case does), where the global's
         // stands in Object.prototype's place with its names.
         logMissingAt(EventTarget.prototype, [["WorkerGlobalScope", global, [...(isShared ? SHARED_WORKER_GLOBAL_NAMES : WORKER_GLOBAL_NAMES), ...WORKER_GLOBAL_SCOPE_MEMBERS], r => r === global]]);
-        config = JSON.parse(json);
+        config = jsonParse(json);
         portPrefix = config.portTag;
         blobURLOwner = config.portTag;
         scriptURL = new URL(config.url);
@@ -12297,7 +12333,7 @@
       // goes to the port, or waits for it (routePort).
       workerReceive(json, at) {
         if (closing) return;
-        const data = JSON.parse(json);
+        const data = jsonParse(json);
         if ("port" in data) { routePort(data.port, data.m, true, at); return; }
         if ("locks" in data) { global.__mrt.queueAt(() => locksFromHub(data.locks), at); return; }
         if ("child" in data) { const w = nestedWorkers.get(data.child); if (w) global.__mrt.queueAt(() => nestedEvent(w, data.item), at); return; }
@@ -12307,7 +12343,7 @@
       },
       workerClosed: () => closing,
       // worker.rs's Memory command: the missing-API log, most read first
-      workerMissingAPIs: () => JSON.stringify([...missing].sort((a, b) => b[1] - a[1])),
+      workerMissingAPIs: () => jsonStringify([...missing].sort((a, b) => b[1] - a[1])),
       // an uncaught exception of a module (the C++ layer's ReportModuleException in a worker)
       workerError: e => reportError(e),
     });

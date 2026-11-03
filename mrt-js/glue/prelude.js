@@ -5,8 +5,42 @@
 // is part of the page's JS heap. See DESIGN "Stage 3: JS".
 "use strict";
 (function (global) {
+  // The built-ins' static functions as the window had them when this file loaded (GAPS B259). Code
+  // that runs after the page's scripts calls these, not a replacement the page put in Array.isArray
+  // or Object.assign: Firefox's DOM, in C++, never sees such replacements. New code here uses these
+  // names too. Still the page's: prototype methods (a.map, s.split), iteration and the global
+  // constructors themselves (GAPS B261).
+  const objectAssign = Object.assign, objectCreate = Object.create, objectDefineProperty = Object.defineProperty,
+    objectEntries = Object.entries,
+    objectGetOwnPropertyDescriptor = Object.getOwnPropertyDescriptor,
+    objectGetOwnPropertyDescriptors = Object.getOwnPropertyDescriptors, objectIs = Object.is,
+    objectSetPrototypeOf = Object.setPrototypeOf;
+  const arrayFrom = Array.from.bind(Array), arrayIsArray = Array.isArray;
+  const numberIsNaN = Number.isNaN;
+  const stringFromCharCode = String.fromCharCode, stringFromCodePoint = String.fromCodePoint;
+  const promiseReject = Promise.reject.bind(Promise), promiseResolve = Promise.resolve.bind(Promise);
+  const reflectApply = Reflect.apply, reflectDefineProperty = Reflect.defineProperty,
+    reflectDeleteProperty = Reflect.deleteProperty, reflectGet = Reflect.get,
+    reflectGetOwnPropertyDescriptor = Reflect.getOwnPropertyDescriptor, reflectHas = Reflect.has,
+    reflectOwnKeys = Reflect.ownKeys, reflectSet = Reflect.set;
+  const jsonParse = JSON.parse;
+  const mathAbs = Math.abs, mathCos = Math.cos, mathFloor = Math.floor, mathFround = Math.fround,
+    mathMax = Math.max, mathMin = Math.min, mathRound = Math.round, mathSin = Math.sin;
+  // Object.defineProperty with a copy of the descriptor's own fields in a null-prototype object, so
+  // a descriptor made after the page's scripts does not inherit a get, set or value the page put on
+  // Object.prototype (GAPS B256, B259; bridge.js has the same function).
+  const descOwn = Function.prototype.call.bind(Object.prototype.hasOwnProperty);
+  const DESCRIPTOR_FIELDS = ["value", "writable", "get", "set", "enumerable", "configurable"];
+  function defineOwn(obj, key, desc) {
+    const copy = { __proto__: null };
+    for (let i = 0; i < DESCRIPTOR_FIELDS.length; i++) {
+      const field = DESCRIPTOR_FIELDS[i];
+      if (desc !== null && typeof desc === "object" && descOwn(desc, field)) copy[field] = desc[field];
+    }
+    return objectDefineProperty(obj, key, desc !== null && typeof desc === "object" ? copy : desc);
+  }
   const define = (obj, name, value) =>
-    Object.defineProperty(obj, name, { value, writable: true, configurable: true, enumerable: false });
+    defineOwn(obj, name, { value, writable: true, configurable: true, enumerable: false });
 
   // What every window of the runtime shares (DESIGN, "Same-origin frames: the build plan", S3): the
   // state Gecko keeps on a node rather than in a window (listeners, an element's style declaration
@@ -46,12 +80,12 @@
   };
   function defineEventHandlers(obj, names) {
     for (const name of names) {
-      Object.defineProperty(obj, name, {
+      defineOwn(obj, name, {
         get() { return eventHandlerOf(this, name) ?? null; },
         set(value) {
           if (value !== null && value !== undefined) watchResize(this, name.slice(2));
           let m = eventHandlers.get(this);
-          if (!m) eventHandlers.set(this, (m = Object.create(null)));
+          if (!m) eventHandlers.set(this, (m = objectCreate(null)));
           m[name] = (typeof value === "object" || typeof value === "function") && value !== null ? value : null;
         },
         enumerable: true,
@@ -118,7 +152,7 @@
   // SetReturnValue), cancelBubble (the stop flag; setting true stops, Event::SetCancelBubble),
   // originalTarget and explicitOriginalTarget (the target before retargeting: the path's first node
   // while it has one), the phase constants and the legacy modifier masks, on Event and its prototype
-  for (const [key, desc] of Object.entries(Object.getOwnPropertyDescriptors({
+  for (const [key, desc] of objectEntries(objectGetOwnPropertyDescriptors({
     get srcElement() { return this.target; },
     get returnValue() { return !this.defaultPrevented; },
     set returnValue(v) { if (!v) this.preventDefault(); },
@@ -126,12 +160,12 @@
     set cancelBubble(v) { if (v) this.stopPropagation(); },
     get originalTarget() { return this._path.length ? this._path[0] : this.target; },
     get explicitOriginalTarget() { return this._path.length ? this._path[0] : this.target; },
-  }))) Object.defineProperty(Event.prototype, key, { ...desc, enumerable: true });
-  for (const [name, value] of Object.entries({ NONE: 0, CAPTURING_PHASE: 1, AT_TARGET: 2, BUBBLING_PHASE: 3, ALT_MASK: 1, CONTROL_MASK: 2, SHIFT_MASK: 4, META_MASK: 8 })) {
-    for (const o of [Event, Event.prototype]) Object.defineProperty(o, name, { value, writable: false, enumerable: true, configurable: false });
+  }))) defineOwn(Event.prototype, key, { ...desc, enumerable: true });
+  for (const [name, value] of objectEntries({ NONE: 0, CAPTURING_PHASE: 1, AT_TARGET: 2, BUBBLING_PHASE: 3, ALT_MASK: 1, CONTROL_MASK: 2, SHIFT_MASK: 4, META_MASK: 8 })) {
+    for (const o of [Event, Event.prototype]) defineOwn(o, name, { value, writable: false, enumerable: true, configurable: false });
   }
   // a WebIDL interface's prototype names it for Object.prototype.toString ("[object CustomEvent]")
-  for (const C of [Event, CustomEvent]) Object.defineProperty(C.prototype, Symbol.toStringTag, { value: C.name, configurable: true });
+  for (const C of [Event, CustomEvent]) defineOwn(C.prototype, Symbol.toStringTag, { value: C.name, configurable: true });
   define(global, "Event", Event);
   define(global, "CustomEvent", CustomEvent);
 
@@ -151,9 +185,9 @@
   if (!isWorker) {
     define(global, SWAP_EVENT, event => { const old = currentEvent; currentEvent = event; return old; });
     // [Replaceable]: an assignment makes an own data property
-    Object.defineProperty(global, "event", {
+    defineOwn(global, "event", {
       get() { return currentEvent; },
-      set(value) { define(global, "event", value); Object.defineProperty(global, "event", { enumerable: true }); },
+      set(value) { define(global, "event", value); defineOwn(global, "event", { enumerable: true }); },
       enumerable: true,
       configurable: true,
     });
@@ -206,7 +240,7 @@
   // observer (__mrt.observeReports, one for all its windows: the driver's helper) is given each,
   // with its kind ("uncaught" or "console"), level, arguments and window (the one whose script it
   // was, when the runtime knows: a timer's, a listener's); it keeps nothing here.
-  const nativeConsole = { error: global.console.error, warn: global.console.warn }, applyNative = Reflect.apply;
+  const nativeConsole = { error: global.console.error, warn: global.console.warn }, applyNative = reflectApply;
   function report(kind, level, args, win = global) {
     applyNative(nativeConsole[level], undefined, args);
     notifyReport(kind, level, args, win);
@@ -228,7 +262,7 @@
   function callPage(f, thisArg, args) {
     enterCallback();
     try {
-      return Reflect.apply(f, thisArg, args);
+      return reflectApply(f, thisArg, args);
     } finally {
       leaveCallback();
     }
@@ -272,7 +306,7 @@
     // in the listener list at the place it was first set; here it runs after the listeners. Only an own
     // property is read, so that the missing-API log does not count the lookup.
     if (capturePhase === true || event._stopNow) return;
-    const d = Object.getOwnPropertyDescriptor(target, "on" + event.type);
+    const d = objectGetOwnPropertyDescriptor(target, "on" + event.type);
     const handler = d ? ("value" in d ? d.value : d.get && d.get.call(target)) : eventHandlerOf(target, "on" + event.type);
     if (typeof handler !== "function") return;
     event.currentTarget = target;
@@ -407,7 +441,7 @@
   // script does)
   const wallNow = share("wallNow", () => Date.now);
   const clockNow = () => {
-    if (clock.realFrom !== null) clock.now = Math.max(clock.now, wallNow() - clock.realFrom);
+    if (clock.realFrom !== null) clock.now = mathMax(clock.now, wallNow() - clock.realFrom);
     return clock.now;
   };
   const timers = share("timers", () => new Map());
@@ -417,7 +451,7 @@
   // timeouts thus moves the clock 4 ms a link from the fifth on. Not for the runtime's own tasks
   // (queueTask) or animation frames.
   const CLAMP_NESTING_LEVEL = 5, MIN_TIMEOUT_MS = 4;
-  const clampedDelay = (delay, nesting) => (nesting >= CLAMP_NESTING_LEVEL ? Math.max(delay, MIN_TIMEOUT_MS) : delay);
+  const clampedDelay = (delay, nesting) => (nesting >= CLAMP_NESTING_LEVEL ? mathMax(delay, MIN_TIMEOUT_MS) : delay);
   // Each task has a priority, Gecko's EventQueuePriority as the scheduler's tasks use it
   // (WebTaskScheduler::GetEventQueuePriority): 2 MediumHigh, 1 Normal (every other task), 0 Low.
   // Among the tasks due at one time the higher priority runs first, then the earlier `order` (the
@@ -427,9 +461,9 @@
   function addTimer(callback, ms, args, repeat, timeout = false, priority = PRIORITY_NORMAL, nested = timeout) {
     const id = clock.next++;
     const nesting = nested ? (clock.nesting < CLAMP_NESTING_LEVEL ? clock.nesting + 1 : clock.nesting) : 0;
-    const delay = timeout ? clampedDelay(Math.max(0, Number(ms) || 0), nesting) : Math.max(0, Number(ms) || 0);
+    const delay = timeout ? clampedDelay(mathMax(0, Number(ms) || 0), nesting) : mathMax(0, Number(ms) || 0);
     const now = clockNow();
-    timers.set(id, { callback, args, at: now + delay, delay, every: repeat ? Math.max(delay, 1) : 0, win: global, nesting, timeout, priority, order: id });
+    timers.set(id, { callback, args, at: now + delay, delay, every: repeat ? mathMax(delay, 1) : 0, win: global, nesting, timeout, priority, order: id });
     if (timeout && visibility.background) backgroundTimeoutAdded(id, global, now + delay);
     return id;
   }
@@ -455,15 +489,15 @@
   const BACKGROUND_TIMEOUT_MS = 1000;
   // this window's document's visibility state, "hidden" once the task of __mrt.windowHidden ran
   let documentHidden = false;
-  if (!isWorker) Object.defineProperty(Document.prototype, "hidden", { get() { return documentHidden; }, configurable: true, enumerable: true });
-  if (!isWorker) Object.defineProperty(Document.prototype, "visibilityState", { get() { return documentHidden ? "hidden" : "visible"; }, configurable: true, enumerable: true });
+  if (!isWorker) defineOwn(Document.prototype, "hidden", { get() { return documentHidden; }, configurable: true, enumerable: true });
+  if (!isWorker) defineOwn(Document.prototype, "visibilityState", { get() { return documentHidden ? "hidden" : "visible"; }, configurable: true, enumerable: true });
   const backgroundTimeout = t => visibility.background && t.timeout;
   // when timer `id` runs: its own time, or for a background timeout its batch's
   function dueAt(id, t) {
     if (!backgroundTimeout(t)) return t.at;
     const batch = visibility.batches.get(t.win);
     if (batch && t.at <= batch.at && id < batch.next) return batch.at;
-    return Math.max(t.at, visibility.gates.get(t.win) ?? 0);
+    return mathMax(t.at, visibility.gates.get(t.win) ?? 0);
   }
   // a timeout of window `win` due at `at` was added: the executor is scheduled again, 1 s on, when
   // the timeout is due before every other one of the window (TimeoutExecutor::MaybeReschedule)
@@ -557,7 +591,7 @@
   // never in `timers`. A worker's own global has no workers of its own (no nested workers yet).
   const workers = share("workers", () => new Map());
   function runWorkerTask(id) {
-    const out = JSON.parse(__mrtWorker(3, id));
+    const out = jsonParse(__mrtWorker(3, id));
     const deliver = workers.get(id);
     if (deliver) deliver(out);
   }
@@ -576,7 +610,7 @@
     if (refreshWanted()) {
       let at = clock.now + 16;
       if (clock.ranFrame) at = clock.now;
-      else if (!visibility.background) for (const t of timers.values()) if (t.frame && t.at < at) at = Math.max(t.at, clock.now);
+      else if (!visibility.background) for (const t of timers.values()) if (t.frame && t.at < at) at = mathMax(t.at, clock.now);
       refresh.at = at;
       runtimeTask(addTimer(refreshTick, at - clock.now, [], false));
     }
@@ -637,7 +671,7 @@
     return id;
   });
   define(global, "cancelAnimationFrame", id => { timers.delete(id); });
-  define(global, "queueMicrotask", callback => { Promise.resolve().then(callback); });
+  define(global, "queueMicrotask", callback => { promiseResolve().then(callback); });
   define(global, "performance", { now: clockNow });
 
   // An interval's next run, counted from now, the time its callback runs (its nesting level up by
@@ -656,7 +690,7 @@
   // timeout outside its window's last batch starts a new one, which schedules the window's
   // executor again 1 s on (RunTimeout's MaybeSchedule at its start).
   function startTimer(id, t, at) {
-    clock.now = clock.realFrom === null ? at : Math.max(at, clockNow());
+    clock.now = clock.realFrom === null ? at : mathMax(at, clockNow());
     if (!backgroundTimeout(t)) return;
     const batch = visibility.batches.get(t.win);
     if (batch && t.at <= batch.at && id < batch.next) return;
@@ -805,13 +839,13 @@
   const defineInterface = (name, parent, members) => {
     const C = { [name]: function () { illegalConstructor(); } }[name];
     if (parent) {
-      Object.setPrototypeOf(C, parent);
-      Object.setPrototypeOf(C.prototype, parent.prototype);
+      objectSetPrototypeOf(C, parent);
+      objectSetPrototypeOf(C.prototype, parent.prototype);
     }
     // WebIDL: operations and attributes are enumerable, the constructor is not
-    for (const [key, desc] of Object.entries(Object.getOwnPropertyDescriptors(members)))
-      Object.defineProperty(C.prototype, key, { ...desc, enumerable: true });
-    Object.defineProperty(C.prototype, Symbol.toStringTag, { value: name, configurable: true });
+    for (const [key, desc] of objectEntries(objectGetOwnPropertyDescriptors(members)))
+      defineOwn(C.prototype, key, { ...desc, enumerable: true });
+    defineOwn(C.prototype, Symbol.toStringTag, { value: name, configurable: true });
     define(global, name, C);
     return C;
   };
@@ -843,7 +877,7 @@
     const proto = CSSStyleProperties.prototype;
     for (const attr of CSS_PROPERTY_ATTRIBUTES) {
       const property = cssName(attr);
-      Object.defineProperty(proto, attr, {
+      defineOwn(proto, attr, {
         get() { return backendOf(this, attr).get(property); },
         set(value) { backendOf(this, attr).set(property, value === null ? "" : String(value), ""); },
         enumerable: true,
@@ -851,7 +885,7 @@
       });
     }
   };
-  Object.defineProperty(global, "CSSStyleProperties", {
+  defineOwn(global, "CSSStyleProperties", {
     get() { makePropertyAccessors(); define(global, "CSSStyleProperties", CSSStyleProperties); return CSSStyleProperties; },
     set(v) { define(global, "CSSStyleProperties", v); },
     configurable: true,
@@ -866,25 +900,25 @@
     return i < backend.length() ? backend.item(i) : undefined;
   };
   const declarationHandler = {
-    get(target, name, receiver) { return arrayIndex(name) ? indexed(target, name) : Reflect.get(target, name, receiver); },
-    has(target, name) { return arrayIndex(name) ? indexed(target, name) !== undefined : Reflect.has(target, name); },
+    get(target, name, receiver) { return arrayIndex(name) ? indexed(target, name) : reflectGet(target, name, receiver); },
+    has(target, name) { return arrayIndex(name) ? indexed(target, name) !== undefined : reflectHas(target, name); },
     getOwnPropertyDescriptor(target, name) {
-      if (!arrayIndex(name)) return Reflect.getOwnPropertyDescriptor(target, name);
+      if (!arrayIndex(name)) return reflectGetOwnPropertyDescriptor(target, name);
       const value = indexed(target, name);
       return value === undefined ? undefined : { value, writable: false, enumerable: true, configurable: true };
     },
     ownKeys(target) {
       const n = declarationTargets.get(target).length(), keys = [];
       for (let i = 0; i < n; i++) keys.push(String(i));
-      return keys.concat(Reflect.ownKeys(target));
+      return keys.concat(reflectOwnKeys(target));
     },
-    set(target, name, value, receiver) { return arrayIndex(name) ? false : Reflect.set(target, name, value, receiver); },
-    defineProperty(target, name, desc) { return arrayIndex(name) ? false : Reflect.defineProperty(target, name, desc); },
-    deleteProperty(target, name) { return arrayIndex(name) ? indexed(target, name) === undefined : Reflect.deleteProperty(target, name); },
+    set(target, name, value, receiver) { return arrayIndex(name) ? false : reflectSet(target, name, value, receiver); },
+    defineProperty(target, name, desc) { return arrayIndex(name) ? false : reflectDefineProperty(target, name, desc); },
+    deleteProperty(target, name) { return arrayIndex(name) ? indexed(target, name) === undefined : reflectDeleteProperty(target, name); },
   };
   const makeDeclaration = backend => {
     makePropertyAccessors();
-    const target = Object.create(CSSStyleProperties.prototype);
+    const target = objectCreate(CSSStyleProperties.prototype);
     const obj = new Proxy(target, declarationHandler);
     declarations.set(obj, backend);
     declarationTargets.set(target, backend);
@@ -896,7 +930,7 @@
   const styles = share("styles", () => new WeakMap());
   if (!isWorker) for (const iface of [HTMLElement, global.SVGElement, global.MathMLElement]) {
     if (!iface) continue;
-    Object.defineProperty(iface.prototype, "style", {
+    defineOwn(iface.prototype, "style", {
       configurable: true,
       enumerable: true,
       get() {
@@ -1016,9 +1050,9 @@
     entries() { return (this._tokens() || []).entries(); }
     [Symbol.iterator]() { return this.values(); }
   }
-  Object.defineProperty(DOMTokenList.prototype, Symbol.toStringTag, { value: "DOMTokenList", configurable: true });
+  defineOwn(DOMTokenList.prototype, Symbol.toStringTag, { value: "DOMTokenList", configurable: true });
   define(global, "DOMTokenList", DOMTokenList);
-  if (!isWorker) Object.defineProperty(Element.prototype, "classList", {
+  if (!isWorker) defineOwn(Element.prototype, "classList", {
     configurable: true,
     enumerable: true,
     get() {
@@ -1028,10 +1062,10 @@
         list = new Proxy(new DOMTokenList(this, "class"), {
           get(target, key, receiver) {
             if (typeof key === "string" && /^(0|[1-9][0-9]*)$/.test(key)) return target.item(Number(key)) ?? undefined;
-            const v = Reflect.get(target, key, target);
+            const v = reflectGet(target, key, target);
             return typeof v === "function" ? v.bind(target) : v;
           },
-          set(target, key, v) { return Reflect.set(target, key, v, target); },
+          set(target, key, v) { return reflectSet(target, key, v, target); },
         });
         tokenLists.set(this, list);
       }
@@ -1045,7 +1079,7 @@
     hasFeature() { return true; }
   }
   const implementation = new DOMImplementation();
-  if (!isWorker) Object.defineProperty(Document.prototype, "implementation", { get() { return implementation; }, configurable: true, enumerable: true });
+  if (!isWorker) defineOwn(Document.prototype, "implementation", { get() { return implementation; }, configurable: true, enumerable: true });
   define(global, "DOMImplementation", DOMImplementation);
   // DOMParser (dom/base/DOMParser.cpp): text/html into a new document, scripts not run and no
   // declarative shadow roots; the XML types through parseXML below.
@@ -1105,7 +1139,7 @@
       if (ref[0] === "#") {
         const cp = ref[1] === "x" ? parseInt(ref.slice(2), 16) : parseInt(ref.slice(1), 10);
         if (!(cp > 0 && cp <= 0x10ffff) || !/^#(x[0-9A-Fa-f]+|[0-9]+)$/.test(ref)) fail("reference to invalid character number", at + off);
-        return String.fromCodePoint(cp);
+        return stringFromCodePoint(cp);
       }
       if (!Object.prototype.hasOwnProperty.call(XML_PREDEFINED, ref)) fail("undefined entity", at + off);
       return XML_PREDEFINED[ref];
@@ -1200,7 +1234,7 @@
           const outer = scope;
           for (const [aname, value] of attrs) {
             if (aname === "xmlns" || aname.startsWith("xmlns:")) {
-              if (scope === outer) scope = Object.create(outer);
+              if (scope === outer) scope = objectCreate(outer);
               scope[aname === "xmlns" ? "" : aname.slice(6)] = value || null;
             }
           }
@@ -1263,7 +1297,7 @@
     let made = false;
     const ensure = () => { if (!made) { made = true; make(); } };
     for (const name of names) {
-      Object.defineProperty(global, name, {
+      defineOwn(global, name, {
         configurable: true,
         enumerable: false,
         get() { ensure(); return global[name]; },
@@ -1289,7 +1323,7 @@
     const sizeOf = strategy => (strategy && typeof strategy.size === "function" ? strategy.size : () => 1);
     const highWaterMark = (strategy, d) => {
       const h = strategy && strategy.highWaterMark !== undefined ? Number(strategy.highWaterMark) : d;
-      if (Number.isNaN(h) || h < 0) throw new RangeError("Invalid highWaterMark");
+      if (numberIsNaN(h) || h < 0) throw new RangeError("Invalid highWaterMark");
       return h;
     };
 
@@ -1313,8 +1347,8 @@
     // ReadableStreamCancel
     function readableStreamCancel(stream, reason) {
       stream._disturbed = true;
-      if (stream._state === "closed") return Promise.resolve(undefined);
-      if (stream._state === "errored") return Promise.reject(stream._storedError);
+      if (stream._state === "closed") return promiseResolve(undefined);
+      if (stream._state === "errored") return promiseReject(stream._storedError);
       readableStreamClose(stream);
       return stream._controller._cancelSteps(reason).then(() => undefined);
     }
@@ -1374,7 +1408,7 @@
         const source = this._source;
         let result;
         try { result = typeof source.pull === "function" ? source.pull.call(source, this) : undefined; } catch (e) { this._error(e); return; }
-        Promise.resolve(result).then(() => {
+        promiseResolve(result).then(() => {
           this._pulling = false;
           if (this._pullAgain) { this._pullAgain = false; this._callPullIfNeeded(); }
         }, e => this._error(e));
@@ -1383,21 +1417,21 @@
         const source = this._source;
         let result;
         try { result = typeof source.start === "function" ? source.start.call(source, this) : undefined; } catch (e) { this._error(e); throw e; }
-        Promise.resolve(result).then(() => { this._started = true; this._callPullIfNeeded(); }, e => this._error(e));
+        promiseResolve(result).then(() => { this._started = true; this._callPullIfNeeded(); }, e => this._error(e));
       }
       _cancelSteps(reason) {
         this._queue = [];
         this._queueTotalSize = 0;
         const source = this._source;
         let result;
-        try { result = typeof source.cancel === "function" ? source.cancel.call(source, reason) : undefined; } catch (e) { return Promise.reject(e); }
+        try { result = typeof source.cancel === "function" ? source.cancel.call(source, reason) : undefined; } catch (e) { return promiseReject(e); }
         this._clearAlgorithms();
-        return Promise.resolve(result);
+        return promiseResolve(result);
       }
       _pullSteps(readRequest) {
         if (this._queue.length > 0) {
           const { value, size } = this._queue.shift();
-          this._queueTotalSize = Math.max(0, this._queueTotalSize - size);
+          this._queueTotalSize = mathMax(0, this._queueTotalSize - size);
           if (this._closeRequested && this._queue.length === 0) { this._clearAlgorithms(); readableStreamClose(this._stream); }
           else this._callPullIfNeeded();
           readRequest.chunk(value);
@@ -1422,10 +1456,10 @@
       get closed() { return this._closed.promise; }
       read() {
         const stream = this._stream;
-        if (!stream) return Promise.reject(streamError("ReadableStreamDefaultReader.read: Reader is released"));
+        if (!stream) return promiseReject(streamError("ReadableStreamDefaultReader.read: Reader is released"));
         stream._disturbed = true;
-        if (stream._state === "closed") return Promise.resolve({ done: true, value: undefined });
-        if (stream._state === "errored") return Promise.reject(stream._storedError);
+        if (stream._state === "closed") return promiseResolve({ done: true, value: undefined });
+        if (stream._state === "errored") return promiseReject(stream._storedError);
         return new Promise((resolve, reject) => stream._controller._pullSteps({
           chunk: value => resolve({ done: false, value }),
           close: () => resolve({ done: true, value: undefined }),
@@ -1433,7 +1467,7 @@
         }));
       }
       cancel(reason) {
-        if (!this._stream) return Promise.reject(streamError("ReadableStreamDefaultReader.cancel: Reader is released"));
+        if (!this._stream) return promiseReject(streamError("ReadableStreamDefaultReader.cancel: Reader is released"));
         return readableStreamCancel(this._stream, reason);
       }
       releaseLock() {
@@ -1441,7 +1475,7 @@
         if (!stream) return;
         const e = streamError("Releasing lock");
         if (stream._state === "readable") this._closed.reject(e);
-        else this._closed = { promise: Promise.reject(e) };
+        else this._closed = { promise: promiseReject(e) };
         settled(this._closed.promise);
         for (const r of this._readRequests.splice(0)) r.error(e);
         stream._reader = null;
@@ -1470,7 +1504,7 @@
         return new ReadableStreamDefaultReader(this);
       }
       cancel(reason) {
-        if (this._reader) return Promise.reject(streamError("ReadableStream.cancel: Cannot cancel a stream locked by a reader."));
+        if (this._reader) return promiseReject(streamError("ReadableStream.cancel: Cannot cancel a stream locked by a reader."));
         return readableStreamCancel(this, reason);
       }
       pipeThrough(transform, options = {}) {
@@ -1480,9 +1514,9 @@
         return transform.readable;
       }
       pipeTo(dest, options = {}) {
-        if (this._reader) return Promise.reject(streamError("ReadableStream.pipeTo: Cannot pipe from a locked stream."));
-        if (!(dest instanceof WritableStream)) return Promise.reject(streamError("ReadableStream.pipeTo: Argument 1 does not implement interface WritableStream."));
-        if (dest._writer) return Promise.reject(streamError("ReadableStream.pipeTo: Cannot pipe to a locked stream."));
+        if (this._reader) return promiseReject(streamError("ReadableStream.pipeTo: Cannot pipe from a locked stream."));
+        if (!(dest instanceof WritableStream)) return promiseReject(streamError("ReadableStream.pipeTo: Argument 1 does not implement interface WritableStream."));
+        if (dest._writer) return promiseReject(streamError("ReadableStream.pipeTo: Cannot pipe to a locked stream."));
         return readableStreamPipeTo(this, dest, options);
       }
       // ReadableStreamDefaultTee: both branches get every chunk; a branch's pull reads from the source
@@ -1491,7 +1525,7 @@
         let reading = false, canceled1 = false, canceled2 = false, reason1, reason2, branch1, branch2;
         const cancelDone = newPromise();
         const pull = () => {
-          if (reading) return Promise.resolve();
+          if (reading) return promiseResolve();
           reading = true;
           reader.read().then(({ value, done }) => {
             reading = false;
@@ -1504,7 +1538,7 @@
             if (!canceled1) branch1._controller.enqueue(value);
             if (!canceled2) branch2._controller.enqueue(value);
           }, () => { reading = false; });
-          return Promise.resolve();
+          return promiseResolve();
         };
         const cancel = which => reason => {
           if (which === 1) { canceled1 = true; reason1 = reason; } else { canceled2 = true; reason2 = reason; }
@@ -1521,18 +1555,18 @@
         const preventCancel = !!(options && options.preventCancel);
         const iterator = {
           next() {
-            if (!reader._stream) return Promise.resolve({ value: undefined, done: true });
+            if (!reader._stream) return promiseResolve({ value: undefined, done: true });
             return reader.read().then(r => { if (r.done) reader.releaseLock(); return r; }, e => { reader.releaseLock(); throw e; });
           },
           return(value) {
-            if (!reader._stream) return Promise.resolve({ value, done: true });
+            if (!reader._stream) return promiseResolve({ value, done: true });
             if (!preventCancel) {
               const p = reader.cancel(value);
               reader.releaseLock();
               return p.then(() => ({ value, done: true }));
             }
             reader.releaseLock();
-            return Promise.resolve({ value, done: true });
+            return promiseResolve({ value, done: true });
           },
           [Symbol.asyncIterator]() { return this; },
         };
@@ -1542,8 +1576,8 @@
       static from(iterable) {
         const it = iterable[Symbol.asyncIterator] ? iterable[Symbol.asyncIterator]() : iterable[Symbol.iterator]();
         return new ReadableStream({
-          pull: c => Promise.resolve(it.next()).then(r => (r.done ? c.close() : c.enqueue(r.value))),
-          cancel: reason => (typeof it.return === "function" ? Promise.resolve(it.return(reason)).then(() => undefined) : undefined),
+          pull: c => promiseResolve(it.next()).then(r => (r.done ? c.close() : c.enqueue(r.value))),
+          cancel: reason => (typeof it.return === "function" ? promiseResolve(it.return(reason)).then(() => undefined) : undefined),
         }, { highWaterMark: 0 });
       }
     }
@@ -1587,10 +1621,10 @@
         try {
           result = item.close ? (typeof sink.close === "function" ? sink.close.call(sink) : undefined)
             : (typeof sink.write === "function" ? sink.write.call(sink, item.chunk, this) : undefined);
-        } catch (e) { result = Promise.reject(e); }
-        Promise.resolve(result).then(() => {
+        } catch (e) { result = promiseReject(e); }
+        promiseResolve(result).then(() => {
           stream._inFlight = null;
-          if (!item.close) this._queueTotalSize = Math.max(0, this._queueTotalSize - item.size);
+          if (!item.close) this._queueTotalSize = mathMax(0, this._queueTotalSize - item.size);
           item.promise.resolve(undefined);
           if (item.close) {
             stream._state = "closed";
@@ -1624,7 +1658,7 @@
         else if (stream._state === "errored") { this._closed.reject(stream._storedError); settled(this._closed.promise); }
       }
       get closed() { return this._closed.promise; }
-      get ready() { return this._stream && this._stream._state === "errored" ? Promise.reject(this._stream._storedError) : Promise.resolve(undefined); }
+      get ready() { return this._stream && this._stream._state === "errored" ? promiseReject(this._stream._storedError) : promiseResolve(undefined); }
       get desiredSize() {
         if (!this._stream) throw streamError("WritableStreamDefaultWriter.desiredSize: Writer is released");
         const s = this._stream;
@@ -1632,12 +1666,12 @@
       }
       write(chunk) {
         const stream = this._stream;
-        if (!stream) return Promise.reject(streamError("WritableStreamDefaultWriter.write: Writer is released"));
-        if (stream._state === "errored") return Promise.reject(stream._storedError);
-        if (stream._state !== "writable" || stream._closeRequested) return Promise.reject(streamError("WritableStreamDefaultWriter.write: Cannot write to a closing or closed stream"));
+        if (!stream) return promiseReject(streamError("WritableStreamDefaultWriter.write: Writer is released"));
+        if (stream._state === "errored") return promiseReject(stream._storedError);
+        if (stream._state !== "writable" || stream._closeRequested) return promiseReject(streamError("WritableStreamDefaultWriter.write: Cannot write to a closing or closed stream"));
         const c = stream._controller;
         let size;
-        try { size = c._strategySize(chunk); } catch (e) { writableStreamError(stream, e); return Promise.reject(e); }
+        try { size = c._strategySize(chunk); } catch (e) { writableStreamError(stream, e); return promiseReject(e); }
         const promise = newPromise();
         c._queue.push({ chunk, size, promise });
         c._queueTotalSize += size;
@@ -1646,25 +1680,25 @@
       }
       close() {
         const stream = this._stream;
-        if (!stream) return Promise.reject(streamError("WritableStreamDefaultWriter.close: Writer is released"));
+        if (!stream) return promiseReject(streamError("WritableStreamDefaultWriter.close: Writer is released"));
         return writableStreamClose(stream);
       }
       abort(reason) {
-        if (!this._stream) return Promise.reject(streamError("WritableStreamDefaultWriter.abort: Writer is released"));
+        if (!this._stream) return promiseReject(streamError("WritableStreamDefaultWriter.abort: Writer is released"));
         return writableStreamAbort(this._stream, reason);
       }
       releaseLock() {
         const stream = this._stream;
         if (!stream) return;
         const e = streamError("Releasing lock");
-        this._closed = { promise: Promise.reject(e) };
+        this._closed = { promise: promiseReject(e) };
         settled(this._closed.promise);
         stream._writer = null;
         this._stream = null;
       }
     }
     function writableStreamClose(stream) {
-      if (stream._state !== "writable" || stream._closeRequested) return Promise.reject(streamError("Cannot close a stream that is closing, closed or errored"));
+      if (stream._state !== "writable" || stream._closeRequested) return promiseReject(streamError("Cannot close a stream that is closing, closed or errored"));
       stream._closeRequested = true;
       const promise = newPromise();
       stream._controller._queue.push({ close: true, size: 0, promise });
@@ -1672,14 +1706,14 @@
       return promise.promise;
     }
     function writableStreamAbort(stream, reason) {
-      if (stream._state === "closed" || stream._state === "errored") return Promise.resolve(undefined);
+      if (stream._state === "closed" || stream._state === "errored") return promiseResolve(undefined);
       const c = stream._controller;
       if (c._abortController) c._abortController.abort(reason);
       const sink = c._sink;
       writableStreamError(stream, reason);
       let result;
-      try { result = typeof sink.abort === "function" ? sink.abort.call(sink, reason) : undefined; } catch (e) { return Promise.reject(e); }
-      return Promise.resolve(result).then(() => undefined);
+      try { result = typeof sink.abort === "function" ? sink.abort.call(sink, reason) : undefined; } catch (e) { return promiseReject(e); }
+      return promiseResolve(result).then(() => undefined);
     }
 
     class WritableStream {
@@ -1694,16 +1728,16 @@
         const c = this._controller = new WritableStreamDefaultController(this, sink, strategy);
         let result;
         try { result = typeof sink.start === "function" ? sink.start.call(sink, c) : undefined; } catch (e) { writableStreamError(this, e); throw e; }
-        Promise.resolve(result).then(() => { c._started = true; c._advance(); }, e => writableStreamError(this, e));
+        promiseResolve(result).then(() => { c._started = true; c._advance(); }, e => writableStreamError(this, e));
       }
       get locked() { return !!this._writer; }
       getWriter() { return new WritableStreamDefaultWriter(this); }
       close() {
-        if (this._writer) return Promise.reject(streamError("WritableStream.close: Cannot close a stream locked by a writer."));
+        if (this._writer) return promiseReject(streamError("WritableStream.close: Cannot close a stream locked by a writer."));
         return writableStreamClose(this);
       }
       abort(reason) {
-        if (this._writer) return Promise.reject(streamError("WritableStream.abort: Cannot abort a stream locked by a writer."));
+        if (this._writer) return promiseReject(streamError("WritableStream.abort: Cannot abort a stream locked by a writer."));
         return writableStreamAbort(this, reason);
       }
     }
@@ -1729,22 +1763,22 @@
         }, readableStrategy);
         const controller = new TransformStreamDefaultController(rc, this);
         let started;
-        try { started = typeof transformer.start === "function" ? transformer.start.call(transformer, controller) : undefined; } catch (e) { started = Promise.reject(e); }
+        try { started = typeof transformer.start === "function" ? transformer.start.call(transformer, controller) : undefined; } catch (e) { started = promiseReject(e); }
         this.writable = new WritableStream({
           start: () => started,
           // a transform that throws or rejects errors both sides (PerformTransform's TransformStreamError)
           write: chunk => {
             let result;
             try {
-              result = Promise.resolve(typeof transformer.transform === "function" ? transformer.transform.call(transformer, chunk, controller) : controller.enqueue(chunk));
+              result = promiseResolve(typeof transformer.transform === "function" ? transformer.transform.call(transformer, chunk, controller) : controller.enqueue(chunk));
             } catch (e) {
-              result = Promise.reject(e);
+              result = promiseReject(e);
             }
             return result.catch(e => { rc._error(e); throw e; });
           },
           close: () => {
             let result;
-            try { result = Promise.resolve(typeof transformer.flush === "function" ? transformer.flush.call(transformer, controller) : undefined); } catch (e) { result = Promise.reject(e); }
+            try { result = promiseResolve(typeof transformer.flush === "function" ? transformer.flush.call(transformer, controller) : undefined); } catch (e) { result = promiseReject(e); }
             return result.then(() => { if (rc._canCloseOrEnqueue()) rc.close(); }, e => { rc._error(e); throw e; });
           },
           abort: reason => { rc._error(reason); },
@@ -1794,7 +1828,7 @@
       encode(s = "") { return utf8Encode(String(s)); }
       encodeInto(s, dest) {
         const bytes = utf8Encode(String(s));
-        const n = Math.min(bytes.length, dest.length);
+        const n = mathMin(bytes.length, dest.length);
         dest.set(bytes.subarray(0, n));
         return { read: String(s).length, written: n };
       }
@@ -1823,7 +1857,7 @@
         const fail = () => { if (this.fatal) { this._pending = []; this._bomSeen = false; throw new TypeError("TextDecoder.decode: Decoding failed."); } out += "\ufffd"; };
         while (i < bytes.length) {
           const b = bytes[i];
-          if (b < 0x80) { out += String.fromCharCode(b); i++; continue; }
+          if (b < 0x80) { out += stringFromCharCode(b); i++; continue; }
           let need, lower = 0x80, upper = 0xbf, cp;
           if (b >= 0xc2 && b <= 0xdf) { need = 1; cp = b & 0x1f; }
           else if (b >= 0xe0 && b <= 0xef) { need = 2; cp = b & 0xf; if (b === 0xe0) lower = 0xa0; if (b === 0xed) upper = 0x9f; }
@@ -1837,7 +1871,7 @@
             lower = 0x80; upper = 0xbf;
             cp = (cp << 6) | (c & 0x3f);
           }
-          if (j > need) { out += String.fromCodePoint(cp); i += need + 1; continue; }
+          if (j > need) { out += stringFromCodePoint(cp); i += need + 1; continue; }
           if (i + j >= bytes.length && stream) { this._pending = [...bytes.subarray(i)]; break; }
           fail();
           i += j;
@@ -1859,7 +1893,7 @@
           transform(chunk, c) { const s = decoder.decode(chunk, { stream: true }); if (s) c.enqueue(s); },
           flush(c) { const s = decoder.decode(); if (s) c.enqueue(s); },
         });
-        Object.assign(this, { encoding: decoder.encoding, fatal: decoder.fatal, ignoreBOM: decoder.ignoreBOM, readable: t.readable, writable: t.writable });
+        objectAssign(this, { encoding: decoder.encoding, fatal: decoder.fatal, ignoreBOM: decoder.ignoreBOM, readable: t.readable, writable: t.writable });
       }
     }
     class TextEncoderStream {
@@ -1875,7 +1909,7 @@
           },
           flush(c) { if (high) c.enqueue(utf8Encode("\ufffd")); },
         });
-        Object.assign(this, { encoding: "utf-8", readable: t.readable, writable: t.writable });
+        objectAssign(this, { encoding: "utf-8", readable: t.readable, writable: t.writable });
       }
     }
     define(global, "TextDecoderStream", TextDecoderStream);
@@ -1925,16 +1959,16 @@
       } }[name];
       // GenericTransformStream's attributes
       for (const member of ["readable", "writable"]) {
-        const { get } = Object.getOwnPropertyDescriptor({
+        const { get } = objectGetOwnPropertyDescriptor({
           get [member]() {
             const stream = this !== null && typeof this === "object" ? streams.get(this) : undefined;
             if (!stream) throw new TypeError(`'get ${member}' called on an object that does not implement interface ${name}.`);
             return stream[member];
           },
         }, member);
-        Object.defineProperty(C.prototype, member, { get, configurable: true, enumerable: true });
+        defineOwn(C.prototype, member, { get, configurable: true, enumerable: true });
       }
-      Object.defineProperty(C.prototype, Symbol.toStringTag, { value: name, configurable: true });
+      defineOwn(C.prototype, Symbol.toStringTag, { value: name, configurable: true });
       define(global, name, C);
     };
     compressionInterface("CompressionStream", false);
@@ -1967,14 +2001,14 @@
         this.composite = (options && options.composite) || "replace";
         this.pseudoElement = (options && options.pseudoElement) || null;
       }
-      getTiming() { return Object.assign({}, this._timing); }
+      getTiming() { return objectAssign({}, this._timing); }
       getComputedTiming() {
         const t = this._timing;
         const activeDuration = t.duration * t.iterations;
-        return Object.assign({}, t, { activeDuration, endTime: Math.max(0, t.delay + activeDuration + t.endDelay) });
+        return objectAssign({}, t, { activeDuration, endTime: mathMax(0, t.delay + activeDuration + t.endDelay) });
       }
-      updateTiming(timing) { Object.assign(this._timing, timingOf(Object.assign({}, this._timing, timing))); }
-      getKeyframes() { return Array.isArray(this._keyframes) ? this._keyframes.map(k => Object.assign({}, k)) : []; }
+      updateTiming(timing) { objectAssign(this._timing, timingOf(objectAssign({}, this._timing, timing))); }
+      getKeyframes() { return arrayIsArray(this._keyframes) ? this._keyframes.map(k => objectAssign({}, k)) : []; }
       setKeyframes(k) { this._keyframes = k; }
     }
     class Animation extends EventTarget {
@@ -1992,7 +2026,7 @@
         this._held = null;
         this._timer = null;
         this._newFinished();
-        this.ready = Promise.resolve(this);
+        this.ready = promiseResolve(this);
       }
       _newFinished() {
         this.finished = new Promise((resolve, reject) => { this._resolve = resolve; this._reject = reject; });
@@ -2014,7 +2048,7 @@
         this._timer = null;
         const end = this._end();
         if (!isFinite(end) || this.playbackRate <= 0) return;
-        const left = Math.max(0, (end - this.currentTime) / this.playbackRate);
+        const left = mathMax(0, (end - this.currentTime) / this.playbackRate);
         this._timer = addTimer(() => { this._timer = null; this.finish(); }, left, [], false);
       }
       play() {
@@ -2097,16 +2131,16 @@
       let t = x;
       for (let i = 0; i < 8; i++) {
         const e = X(t) - x;
-        if (Math.abs(e) < 1e-7) return Y(t);
+        if (mathAbs(e) < 1e-7) return Y(t);
         const d = dX(t);
-        if (Math.abs(d) < 1e-6) break;
+        if (mathAbs(d) < 1e-6) break;
         t -= e / d;
       }
       let lo = 0, hi = 1;
       t = x;
       while (lo < hi) {
         const v = X(t);
-        if (Math.abs(v - x) < 1e-7) break;
+        if (mathAbs(v - x) < 1e-7) break;
         if (x > v) lo = t; else hi = t;
         const mid = (hi - lo) / 2 + lo;
         if (mid === t) break;
@@ -2126,10 +2160,10 @@
     if (m) {
       const n = Number(m[1]), pos = m[2] || "end";
       return x => {
-        let step = Math.floor(x * n);
+        let step = mathFloor(x * n);
         if (pos === "start" || pos === "jump-start" || pos === "jump-both") step++;
         const jumps = pos === "jump-both" ? n + 1 : pos === "jump-none" ? n - 1 : n;
-        return Math.max(0, Math.min(1, step / jumps));
+        return mathMax(0, mathMin(1, step / jumps));
       };
     }
     return EASINGS.linear;
@@ -2137,18 +2171,18 @@
   // the keyframes as a list of {offset, easing, values by CSS name}, offsets filled in evenly
   const keyframeList = keyframes => {
     let list = [];
-    if (Array.isArray(keyframes)) {
+    if (arrayIsArray(keyframes)) {
       list = keyframes.map(k => ({ offset: k.offset == null ? null : Number(k.offset), easing: k.easing, values: k }));
     } else if (keyframes && typeof keyframes === "object") {
       let n = 0;
-      for (const [k, v] of Object.entries(keyframes)) if (k !== "offset" && k !== "easing" && k !== "composite") n = Math.max(n, Array.isArray(v) ? v.length : 1);
+      for (const [k, v] of objectEntries(keyframes)) if (k !== "offset" && k !== "easing" && k !== "composite") n = mathMax(n, arrayIsArray(v) ? v.length : 1);
       for (let i = 0; i < n; i++) list.push({ offset: null, easing: null, values: {} });
-      for (const [k, v] of Object.entries(keyframes)) {
-        const values = Array.isArray(v) ? v : [v];
+      for (const [k, v] of objectEntries(keyframes)) {
+        const values = arrayIsArray(v) ? v : [v];
         values.forEach((value, i) => {
           if (k === "offset") list[i] && (list[i].offset = value == null ? null : Number(value));
           else if (k === "easing") list[i] && (list[i].easing = value);
-          else if (k !== "composite" && values.length > 1) list[Math.round(i * (n - 1) / (values.length - 1))].values[k] = value;
+          else if (k !== "composite" && values.length > 1) list[mathRound(i * (n - 1) / (values.length - 1))].values[k] = value;
           else if (k !== "composite") list[n - 1].values[k] = value;
         });
       }
@@ -2170,24 +2204,24 @@
   // the effect's active interval without a fill
   const progressOf = (effect, localTime) => {
     const t = effect._timing;
-    const duration = Math.max(0, t.duration), iterations = Math.max(0, t.iterations);
+    const duration = mathMax(0, t.duration), iterations = mathMax(0, t.iterations);
     const active = duration * iterations;
-    const end = Math.max(0, t.delay + active + t.endDelay);
-    const beforeEnd = Math.max(Math.min(t.delay, end), 0), activeEnd = Math.max(Math.min(t.delay + active, end), 0);
+    const end = mathMax(0, t.delay + active + t.endDelay);
+    const beforeEnd = mathMax(mathMin(t.delay, end), 0), activeEnd = mathMax(mathMin(t.delay + active, end), 0);
     const phase = localTime < beforeEnd ? "before" : localTime >= activeEnd ? "after" : "active";
     let activeTime;
     if (phase === "before") {
       if (t.fill !== "backwards" && t.fill !== "both") return null;
-      activeTime = Math.max(localTime - t.delay, 0);
+      activeTime = mathMax(localTime - t.delay, 0);
     } else if (phase === "after") {
       if (t.fill !== "forwards" && t.fill !== "both") return null;
-      activeTime = Math.max(Math.min(localTime - t.delay, active), 0);
+      activeTime = mathMax(mathMin(localTime - t.delay, active), 0);
     } else activeTime = localTime - t.delay;
     const overall = (duration === 0 ? (phase === "before" ? 0 : iterations) : activeTime / duration) + t.iterationStart;
     let simple = isFinite(overall) ? overall % 1 : t.iterationStart % 1;
     if (simple === 0 && phase !== "before" && activeTime === active && iterations !== 0) simple = 1;
-    const current = simple === 1 ? Math.floor(overall) - 1 : Math.floor(overall);
-    const odd = Math.abs(current % 2) === 1;
+    const current = simple === 1 ? mathFloor(overall) - 1 : mathFloor(overall);
+    const odd = mathAbs(current % 2) === 1;
     const forwards = t.direction === "normal" || (t.direction === "alternate" && !odd) || (t.direction === "alternate-reverse" && odd);
     return easingOf(t.easing)(forwards ? simple : 1 - simple);
   };
@@ -2210,12 +2244,12 @@
     }
     return null;
   };
-  const clamp01 = x => Math.max(0, Math.min(1, x));
-  const showNumber = x => { const v = Number(x.toPrecision(6)); return Object.is(v, -0) ? "0" : String(v); };
+  const clamp01 = x => mathMax(0, mathMin(1, x));
+  const showNumber = x => { const v = Number(x.toPrecision(6)); return objectIs(v, -0) ? "0" : String(v); };
   const showColor = ([r, g, b, a]) => {
-    const [R, G, B] = [r, g, b].map(c => Math.round(clamp01(c) * 255));
+    const [R, G, B] = [r, g, b].map(c => mathRound(clamp01(c) * 255));
     a = clamp01(a);
-    return a === 1 ? `rgb(${R}, ${G}, ${B})` : `rgba(${R}, ${G}, ${B}, ${showNumber(Math.round(a * 1000) / 1000)})`;
+    return a === 1 ? `rgb(${R}, ${G}, ${B})` : `rgba(${R}, ${G}, ${B}, ${showNumber(mathRound(a * 1000) / 1000)})`;
   };
   // premultiplied, as CSS Color 4 interpolates
   const mixColor = (a, b, p) => {
@@ -2253,7 +2287,7 @@
       if (name === "rotate" || name === "rotatez") {
         // Gecko: the angle a float in degrees, its radians a double, the sine and cosine floats
         // (StyleAngle, Matrix4x4::RotateZ)
-        const r = Math.fround(args[0]) * Math.PI / 180, cos = Math.fround(Math.cos(r)), sin = Math.fround(Math.sin(r));
+        const r = mathFround(args[0]) * Math.PI / 180, cos = mathFround(mathCos(r)), sin = mathFround(mathSin(r));
         m = [cos, sin, -sin, cos, 0, 0];
       } else if (name === "translate") m = [1, 0, 0, 1, args[0], args[1] || 0];
       else if (name === "translatex") m = [1, 0, 0, 1, args[0], 0];
@@ -2332,16 +2366,49 @@
   // localName 'yt:player'. A plain identifier goes through the selector engine's type selector, which
   // compares names the same way; any other name ('yt:player', which is not a valid selector, YouTube's
   // iframe API scans for it) filters every element by name. A static list, not a live one (GAPS B11).
-  const PLAIN_TAG_NAME = /^[A-Za-z_][A-Za-z0-9_-]*$/;
+  //
+  // These lists and getElementsByClassName's call no method the page can replace (GAPS B259): the
+  // names are read character by character, the elements by index, and querySelectorAll is the one
+  // the prototype had at load (`qsa`).
   const HTML_NS = "http://www.w3.org/1999/xhtml";
-  function byTagName(root, name) {
-    name = String(name);
-    if (name === "*" || PLAIN_TAG_NAME.test(name)) return root.querySelectorAll(name);
-    const lower = name.replace(/[A-Z]/g, c => c.toLowerCase());
-    return Array.prototype.filter.call(root.querySelectorAll("*"), el =>
-      el.localName === (el.namespaceURI === HTML_NS ? lower : name));
+  const ASCII_LOWER = { __proto__: null };
+  for (let i = 0; i < 26; i++) ASCII_LOWER[stringFromCharCode(65 + i)] = stringFromCharCode(97 + i);
+  const isAsciiLetter = c => (c >= "A" && c <= "Z") || (c >= "a" && c <= "z");
+  // /^[A-Za-z_][A-Za-z0-9_-]*$/
+  const isPlainTagName = (name) => {
+    if (name.length === 0 || !(isAsciiLetter(name[0]) || name[0] === "_")) return false;
+    for (let i = 1; i < name.length; i++) {
+      const c = name[i];
+      if (!(isAsciiLetter(c) || (c >= "0" && c <= "9") || c === "_" || c === "-")) return false;
+    }
+    return true;
+  };
+  function byTagName(root, qsa, name) {
+    name = `${name}`;
+    if (name === "*" || isPlainTagName(name)) return reflectApply(qsa, root, [name]);
+    let lower = "";
+    for (let i = 0; i < name.length; i++) lower += ASCII_LOWER[name[i]] || name[i];
+    const all = reflectApply(qsa, root, ["*"]), out = [];
+    for (let i = 0; i < all.length; i++) {
+      const el = all[i];
+      if (el.localName === (el.namespaceURI === HTML_NS ? lower : name)) out[out.length] = el;
+    }
+    return out;
   }
+  // the class selector for getElementsByClassName's names, split on ASCII whitespace ("" for none);
+  // a character below U+0020 is escaped with a backslash
+  const classSelector = (names) => {
+    let selector = "", token = "";
+    for (let i = 0; i <= names.length; i++) {
+      const c = i < names.length ? names[i] : " ";
+      if (c === " " || c === "\t" || c === "\n" || c === "\f" || c === "\r") {
+        if (token !== "") { selector += "." + token; token = ""; }
+      } else token += c < " " ? "\\" + c : c;
+    }
+    return selector;
+  };
   if (!isWorker) for (const proto of [Element.prototype, Document.prototype, DocumentFragment.prototype]) {
+    const qsa = proto.querySelectorAll;
     // one [CEReactions] method each: custom element reactions run once, at the end
     define(proto, "append", function (...nodes) { return __mrtCEReactions(function () { for (const n of nodes) this.appendChild(toNode(n)); }, this); });
     define(proto, "prepend", function (...nodes) {
@@ -2350,9 +2417,10 @@
         for (const n of nodes) this.insertBefore(toNode(n), first);
       }, this);
     });
-    define(proto, "getElementsByTagName", function getElementsByTagName(qualifiedName) { return byTagName(this, qualifiedName); });
+    define(proto, "getElementsByTagName", function getElementsByTagName(qualifiedName) { return byTagName(this, qsa, qualifiedName); });
     define(proto, "getElementsByClassName", function (names) {
-      return this.querySelectorAll(names.trim().split(/\s+/).map(c => "." + CSS.escape(c)).join(""));
+      const selector = classSelector(`${names}`);
+      return selector === "" ? [] : reflectApply(qsa, this, [selector]);
     });
   }
   if (!isWorker) for (const proto of [Element.prototype, CharacterData.prototype]) {
@@ -2412,7 +2480,7 @@
   function readDataURL(url) {
     const m = /^data:([^,]*),([\s\S]*)$/i.exec(url);
     if (!m) return null;
-    let type = m[1].trim(), bytes = m[2].replace(/%([0-9a-fA-F]{2})/g, (_, h) => String.fromCharCode(parseInt(h, 16)));
+    let type = m[1].trim(), bytes = m[2].replace(/%([0-9a-fA-F]{2})/g, (_, h) => stringFromCharCode(parseInt(h, 16)));
     if (/;\s*base64$/i.test(type)) {
       if (!global.atob) return null;
       type = type.replace(/;\s*base64$/i, "");
@@ -2468,7 +2536,7 @@
   if (!isWorker) for (const m of ["appendChild", "insertBefore"]) {
     const orig = Node.prototype[m];
     define(Node.prototype, m, function (node, ...rest) {
-      const inserted = node && node.nodeType === 11 ? Array.from(node.childNodes) : [node];
+      const inserted = node && node.nodeType === 11 ? arrayFrom(node.childNodes) : [node];
       const moved = inserted.map(n => !!n && n.isConnected);
       const r = orig.call(this, node, ...rest);
       for (let i = 0; i < inserted.length; i++) {
@@ -2493,7 +2561,7 @@
   // each frame element's window (Gecko: the BrowsingContext tree, WindowProxy's indexed getter is
   // the C++ resolve hook's). A frame's window has no WindowProxy here: contentWindow is its global.
   const WINDOWS = { contentWindow: 0, contentDocument: 1, parent: 2, frameElement: 3, frames: 4, closed: 5, navigate: 6, top: 7 };
-  const winGetter = (name, get) => Object.defineProperty(global, name, { get, set(v) { define(global, name, v); }, configurable: true, enumerable: true });
+  const winGetter = (name, get) => defineOwn(global, name, { get, set(v) { define(global, name, v); }, configurable: true, enumerable: true });
   winGetter("parent", () => __mrtWindows(WINDOWS.parent));
   winGetter("top", () => __mrtWindows(WINDOWS.top));
   winGetter("frameElement", () => __mrtWindows(WINDOWS.frameElement));
@@ -2503,8 +2571,8 @@
   define(global, "opener", null);
   const frameProto = !isWorker && global.HTMLIFrameElement && global.HTMLIFrameElement.prototype;
   if (frameProto) {
-    Object.defineProperty(frameProto, "contentWindow", { get() { return __mrtWindows(WINDOWS.contentWindow, this); }, configurable: true, enumerable: true });
-    Object.defineProperty(frameProto, "contentDocument", { get() { return __mrtWindows(WINDOWS.contentDocument, this); }, configurable: true, enumerable: true });
+    defineOwn(frameProto, "contentWindow", { get() { return __mrtWindows(WINDOWS.contentWindow, this); }, configurable: true, enumerable: true });
+    defineOwn(frameProto, "contentDocument", { get() { return __mrtWindows(WINDOWS.contentDocument, this); }, configurable: true, enumerable: true });
   }
 
   // document.open, write and close (Document::Open, Write, Close), reduced: what is written is
@@ -2531,7 +2599,7 @@
     const parsed = __mrtParseDocument(parts.join(""), true);
     // the compatibility mode of what was written (its doctype or none)
     __mrtWindows(8, this, parsed);
-    for (const c of Array.from(parsed.childNodes)) this.appendChild(c);
+    for (const c of arrayFrom(parsed.childNodes)) this.appendChild(c);
     const doc = this;
     global.__mrt.queueTask(() => {
       if (doc !== global.document) return;
@@ -2632,7 +2700,7 @@
   let ttEvalExempt = false;
   const ttRequireState = () => {
     let state = 0; // 0 none, 1 report only, 2 enforce (RequireTrustedTypesForDirectiveState)
-    for (const p of ttPolicies) if (p.require) state = Math.max(state, p.reportOnly ? 1 : 2);
+    for (const p of ttPolicies) if (p.require) state = mathMax(state, p.reportOnly ? 1 : 2);
     return state;
   };
   // the securitypolicyviolation event at the document, in a task (Gecko's CSP queues it)
@@ -2646,7 +2714,7 @@
     addTimer(() => {
       const e = new Event("securitypolicyviolation", init);
       // (the runtime's events have no isTrusted, GAPS B72; this one is the browser's)
-      Object.assign(e, fields, { isTrusted: true });
+      objectAssign(e, fields, { isTrusted: true });
       doc.dispatchEvent(e);
     }, 0, [], false);
     report("console", "error", [`Content-Security-Policy: The page's settings blocked the ${directive === "trusted-types" ? "creation of a Trusted Types policy" : "use of a string at a Trusted Types sink"} (${sample}).`]);
@@ -2680,7 +2748,7 @@
     return r === null || r === undefined ? null : String(r);
   };
   const ttMake = (type, data) => {
-    const o = Object.create(global[type].prototype);
+    const o = objectCreate(global[type].prototype);
     trustedData.set(o, [type, data]);
     return o;
   };
@@ -2718,8 +2786,8 @@
         toString() { return brand(this, name, "toString"); },
         toJSON() { return brand(this, name, "toJSON"); },
       };
-      for (const m of ["toString", "toJSON"]) Object.defineProperty(C.prototype, m, { value: methods[m], writable: true, enumerable: true, configurable: true });
-      Object.defineProperty(C.prototype, Symbol.toStringTag, { value: name, configurable: true });
+      for (const m of ["toString", "toJSON"]) defineOwn(C.prototype, m, { value: methods[m], writable: true, enumerable: true, configurable: true });
+      defineOwn(C.prototype, Symbol.toStringTag, { value: name, configurable: true });
       define(global, name, C);
     }
 
@@ -2729,8 +2797,8 @@
       if (o === null || typeof o !== "object" || !policyNames.has(o)) throw new TypeError(`'${member}' called on an object that does not implement interface TrustedTypePolicy.`);
       return o;
     };
-    Object.defineProperty(TrustedTypePolicy.prototype, "name", {
-      get: Object.getOwnPropertyDescriptor({ get name() { return policyNames.get(policyOf(this, "get name")); } }, "name").get,
+    defineOwn(TrustedTypePolicy.prototype, "name", {
+      get: objectGetOwnPropertyDescriptor({ get name() { return policyNames.get(policyOf(this, "get name")); } }, "name").get,
       enumerable: true, configurable: true,
     });
     for (const type of TRUSTED_TYPE_NAMES) {
@@ -2742,9 +2810,9 @@
         const value = ttDetermineValue(ttPolicyOptions.get(this)[member], String(input), args, true, `TrustedTypePolicy.${member}`);
         return ttMake(type, value === null ? "" : value);
       } }[member];
-      Object.defineProperty(TrustedTypePolicy.prototype, member, { value: f, writable: true, enumerable: true, configurable: true });
+      defineOwn(TrustedTypePolicy.prototype, member, { value: f, writable: true, enumerable: true, configurable: true });
     }
-    Object.defineProperty(TrustedTypePolicy.prototype, Symbol.toStringTag, { value: "TrustedTypePolicy", configurable: true });
+    defineOwn(TrustedTypePolicy.prototype, Symbol.toStringTag, { value: "TrustedTypePolicy", configurable: true });
     define(global, "TrustedTypePolicy", TrustedTypePolicy);
 
     // TrustedTypePolicyFactory, one per global (nsGlobalWindowInner::TrustedTypes)
@@ -2780,7 +2848,7 @@
         }
         if (blocked) throw new TypeError(`TrustedTypePolicyFactory.createPolicy: Content-Security-Policy blocked creating policy named '${name}'`);
         if (name === "default" && defaultPolicy) throw new TypeError("TrustedTypePolicyFactory.createPolicy: Tried to create a second default policy");
-        const policy = Object.create(TrustedTypePolicy.prototype);
+        const policy = objectCreate(TrustedTypePolicy.prototype);
         policyNames.set(policy, name);
         ttPolicyOptions.set(policy, options);
         if (name === "default") defaultPolicy = policy;
@@ -2813,22 +2881,22 @@
         return prop === "innerHTML" || prop === "outerHTML" ? "TrustedHTML" : null;
       },
     };
-    for (const [m, f] of Object.entries(methods)) Object.defineProperty(P, m, { value: f, writable: true, enumerable: true, configurable: true });
-    const accessor = (name, get) => Object.defineProperty(P, name, {
-      get: Object.getOwnPropertyDescriptor({ get [name]() { factoryOf(this, "get " + name); return get(); } }, name).get,
+    for (const [m, f] of objectEntries(methods)) defineOwn(P, m, { value: f, writable: true, enumerable: true, configurable: true });
+    const accessor = (name, get) => defineOwn(P, name, {
+      get: objectGetOwnPropertyDescriptor({ get [name]() { factoryOf(this, "get " + name); return get(); } }, name).get,
       enumerable: true, configurable: true,
     });
     // [StoreInSlot]: the same object at each read
     accessor("emptyHTML", () => (emptyHTML ??= ttMake("TrustedHTML", "")));
     accessor("emptyScript", () => (emptyScript ??= ttMake("TrustedScript", "")));
     accessor("defaultPolicy", () => defaultPolicy);
-    Object.defineProperty(P, Symbol.toStringTag, { value: "TrustedTypePolicyFactory", configurable: true });
+    defineOwn(P, Symbol.toStringTag, { value: "TrustedTypePolicyFactory", configurable: true });
     define(global, "TrustedTypePolicyFactory", TrustedTypePolicyFactory);
-    ttFactory = Object.create(P);
+    ttFactory = objectCreate(P);
   });
   // window.trustedTypes and self.trustedTypes (WindowOrWorkerGlobalScope): made on first read
-  Object.defineProperty(global, "trustedTypes", {
-    get: Object.getOwnPropertyDescriptor({ get trustedTypes() { ensureTrustedTypes(); return ttFactory; } }, "trustedTypes").get,
+  defineOwn(global, "trustedTypes", {
+    get: objectGetOwnPropertyDescriptor({ get trustedTypes() { ensureTrustedTypes(); return ttFactory; } }, "trustedTypes").get,
     enumerable: true, configurable: true,
   });
   // the event handler content attribute names (Gecko's EventNameList.inc without the XUL-only ones,
@@ -2932,10 +3000,10 @@
     // their own"): the virtual time of the next task, -1 when none is left; the clock set (a frame
     // runtime starts at its parent's time); a task queued at a virtual time
     nextTimerTime() { const next = nextDueTimer(); return next ? next[2] : -1; },
-    setClock(ms) { clock.now = Math.max(clock.now, Number(ms) || 0); },
-    queueAt(fn, at) { addTimer(fn, Math.max(0, (Number(at) || 0) - clock.now), [], false); },
+    setClock(ms) { clock.now = mathMax(clock.now, Number(ms) || 0); },
+    queueAt(fn, at) { addTimer(fn, mathMax(0, (Number(at) || 0) - clock.now), [], false); },
     // the same, a task of the runtime's own (runtimeTask)
-    queueRuntimeAt(fn, at) { runtimeTask(addTimer(fn, Math.max(0, (Number(at) || 0) - clock.now), [], false)); },
+    queueRuntimeAt(fn, at) { runtimeTask(addTimer(fn, mathMax(0, (Number(at) || 0) - clock.now), [], false)); },
     runNextTimer,
     // once profileTimers was called, what the timer runNextTimer ran last was, for the interactive
     // loop's profile (realsite's MRT_TIMER_PROFILE, GAPS A22): its kind, delay and the start of its
@@ -2986,7 +3054,7 @@
     // rejection tracking (Gecko's NotifyUnhandledRejections and PromiseRejectionTrackerCallback)
     rejectionEvent(type, promise, reason) {
       const init = { cancelable: type === "unhandledrejection", promise, reason };
-      const event = global.PromiseRejectionEvent ? new global.PromiseRejectionEvent(type, init) : Object.assign(new Event(type, init), { promise, reason });
+      const event = global.PromiseRejectionEvent ? new global.PromiseRejectionEvent(type, init) : objectAssign(new Event(type, init), { promise, reason });
       global.dispatchEvent(event);
     },
     shared,

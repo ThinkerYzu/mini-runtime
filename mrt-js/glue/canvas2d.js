@@ -61,11 +61,11 @@
   });
   const illegal2d = name => ({ [name]: function () { throw new TypeError("Illegal constructor."); } })[name];
   const brand2d = (iface, member) => new TypeError(`'${member}' called on an object that does not implement interface ${iface}.`);
-  const num2d = v => (Number.isFinite(v) && !Object.is(v, -0) ? v : { $n: Object.is(v, -0) ? "-0" : String(v) });
+  const num2d = v => (numberIsFinite(v) && !objectIs(v, -0) ? v : { $n: objectIs(v, -0) ? "-0" : String(v) });
   const canvasDim = (canvas, name) => {
     const m = /^[\t\n\f\r ]*\+?(\d+)/.exec(canvas.getAttribute(name) || "");
     const v = m ? Number(m[1]) : NaN;
-    return Number.isFinite(v) && v <= 0x7fffffff ? v : (name === "width" ? 300 : 150);
+    return numberIsFinite(v) && v <= 0x7fffffff ? v : (name === "width" ? 300 : 150);
   };
 
   // Gecko's NS_ERROR_DOM_INDEX_SIZE_ERR message
@@ -77,8 +77,8 @@
   // the alpha as nsStyleUtil::ColorComponentToFloat gives it: the 8-bit value with two decimals when
   // they give it back, else three
   const alphaText = a => {
-    const a8 = Math.round(a * 255), two = Math.round(a8 / 255 * 100) / 100;
-    return String(Math.round(two * 255) === a8 ? two : Math.round(a8 / 255 * 1000) / 1000);
+    const a8 = mathRound(a * 255), two = mathRound(a8 / 255 * 100) / 100;
+    return String(mathRound(two * 255) === a8 ? two : mathRound(a8 / 255 * 1000) / 1000);
   };
   const colorCache = new Map();
   function canvasColor(v) {
@@ -93,10 +93,10 @@
         const h = m[1].length < 5 ? m[1].replace(/./g, c => c + c) : m[1];
         rgba = [0, 2, 4].map(i => parseInt(h.slice(i, i + 2), 16)).concat(h.length === 8 ? parseInt(h.slice(6), 16) / 255 : 1);
       } else if ((m = /^rgba?\(\s*([\d.]+)\s*,?\s*([\d.]+)\s*,?\s*([\d.]+)\s*(?:[,/]\s*([\d.]+%?)\s*)?\)$/.exec(t))) {
-        rgba = [1, 2, 3].map(i => Math.max(0, Math.min(255, Math.round(Number(m[i])))));
-        rgba.push(m[4] === undefined ? 1 : Math.max(0, Math.min(1, m[4].endsWith("%") ? parseFloat(m[4]) / 100 : Number(m[4]))));
+        rgba = [1, 2, 3].map(i => mathMax(0, mathMin(255, mathRound(Number(m[i])))));
+        rgba.push(m[4] === undefined ? 1 : mathMax(0, mathMin(1, m[4].endsWith("%") ? parseFloat(m[4]) / 100 : Number(m[4]))));
       }
-      if (rgba && rgba.every(Number.isFinite)) {
+      if (rgba && rgba.every(numberIsFinite)) {
         const [r, g, b, a] = rgba;
         out = a === 1 ? "#" + [r, g, b].map(c => c.toString(16).padStart(2, "0")).join("")
           : `rgba(${r}, ${g}, ${b}, ${alphaText(a)})`;
@@ -134,9 +134,9 @@
       return d[m];
     });
   }
-  Object.defineProperty(ImageData.prototype, Symbol.toStringTag, { value: "ImageData", configurable: true });
+  defineOwn(ImageData.prototype, Symbol.toStringTag, { value: "ImageData", configurable: true });
   define(global, "ImageData", ImageData);
-  const makeImageData = (w, h) => new ImageData(Math.max(1, Math.abs(w | 0)), Math.max(1, Math.abs(h | 0)));
+  const makeImageData = (w, h) => new ImageData(mathMax(1, mathAbs(w | 0)), mathMax(1, mathAbs(h | 0)));
 
   // CanvasGradient and CanvasPattern: sent by value, the gradient's stops as they are when it is used
   const CanvasGradient = illegal2d("CanvasGradient"), CanvasPattern = illegal2d("CanvasPattern");
@@ -146,7 +146,7 @@
     if (!g) throw brand2d("CanvasGradient", "addColorStop");
     if (arguments.length < 2) throw new TypeError(`CanvasGradient.addColorStop: At least 2 arguments required, but only ${arguments.length} passed`);
     offset = Number(offset);
-    if (!Number.isFinite(offset)) throw new TypeError("CanvasGradient.addColorStop: Argument 1 is not a finite floating-point value.");
+    if (!numberIsFinite(offset)) throw new TypeError("CanvasGradient.addColorStop: Argument 1 is not a finite floating-point value.");
     if (offset < 0 || offset > 1) throw new DOMException("CanvasGradient.addColorStop: Offset out of 0-1.0 range", "IndexSizeError");
     const c = canvasColor(color);
     if (c === null) throw new DOMException("CanvasGradient.addColorStop: Invalid color", "SyntaxError");
@@ -155,7 +155,7 @@
   });
   define(CanvasPattern.prototype, "setTransform", function () { if (!patterns.get(this)) throw brand2d("CanvasPattern", "setTransform"); stub("CanvasPattern.setTransform"); });
   for (const [C, name] of [[CanvasGradient, "CanvasGradient"], [CanvasPattern, "CanvasPattern"]]) {
-    Object.defineProperty(C.prototype, Symbol.toStringTag, { value: name, configurable: true });
+    defineOwn(C.prototype, Symbol.toStringTag, { value: name, configurable: true });
     define(global, name, C);
   }
 
@@ -172,7 +172,7 @@
     }
     paths.set(this, { ops });
   };
-  for (const [m, min] of Object.entries(PATH_OPS)) {
+  for (const [m, min] of objectEntries(PATH_OPS)) {
     define(Path2D.prototype, m, function (...args) {
       const p = paths.get(this);
       if (!p) throw brand2d("Path2D", m);
@@ -190,13 +190,13 @@
       : null;
     p.ops.push(["$add", other.ops.slice(), t]);
   });
-  Object.defineProperty(Path2D.prototype, Symbol.toStringTag, { value: "Path2D", configurable: true });
+  defineOwn(Path2D.prototype, Symbol.toStringTag, { value: "Path2D", configurable: true });
   define(global, "Path2D", Path2D);
   // a path argument: numbers, roundRect's radii (a number, a DOMPointInit or a list of them), booleans
   function pathArg(v) {
     if (typeof v === "number") return num2d(v);
     if (typeof v === "boolean" || typeof v === "string") return v;
-    if (Array.isArray(v)) return v.map(pathArg);
+    if (arrayIsArray(v)) return v.map(pathArg);
     if (v && typeof v === "object") return { x: num2d(Number(v.x || 0)), y: num2d(Number(v.y || 0)) };
     return num2d(Number(v));
   }
@@ -253,12 +253,12 @@
 
   // ---- the context's state and its journal ----
 
-  const freshState = () => Object.assign({ m: [1, 0, 0, 1, 0, 0], dash: [], clip: false }, C2D_DEFAULTS);
-  const copyState = s => Object.assign({}, s, { m: s.m.slice(), dash: s.dash.slice() });
+  const freshState = () => objectAssign({ m: [1, 0, 0, 1, 0, 0], dash: [], clip: false }, C2D_DEFAULTS);
+  const copyState = s => objectAssign({}, s, { m: s.m.slice(), dash: s.dash.slice() });
   // the state as the viewer sets it again at a reset point: attributes that are not the default
   function stateRecord(s) {
     const attrs = [];
-    for (const k of Object.keys(C2D_DEFAULTS)) {
+    for (const k of objectKeys(C2D_DEFAULTS)) {
       if (s[k] === C2D_DEFAULTS[k]) continue;
       attrs.push([k, k === "fillStyle" || k === "strokeStyle" ? styleArg(s[k]) : s[k]]);
     }
@@ -266,7 +266,7 @@
   }
   const cmdSize = cmd => {
     let n = 16;
-    for (const a of cmd) n += typeof a === "string" ? a.length + 4 : typeof a === "object" && a !== null ? JSON.stringify(a).length : 10;
+    for (const a of cmd) n += typeof a === "string" ? a.length + 4 : typeof a === "object" && a !== null ? jsonStringify(a).length : 10;
     return n;
   };
   function record(st, cmd) {
@@ -315,11 +315,11 @@
     const [a, b, c, d, e, f] = st.s.m;
     if (b !== 0 || c !== 0) return false;
     const x0 = a * x + e, x1 = a * (x + w) + e, y0 = d * y + f, y1 = d * (y + h) + f;
-    return Math.min(x0, x1) <= 0 && Math.min(y0, y1) <= 0 && Math.max(x0, x1) >= st.w && Math.max(y0, y1) >= st.h;
+    return mathMin(x0, x1) <= 0 && mathMin(y0, y1) <= 0 && mathMax(x0, x1) >= st.w && mathMax(y0, y1) >= st.h;
   }
   const mul = (m, [a, b, c, d, e, f]) => [m[0] * a + m[2] * b, m[1] * a + m[3] * b, m[0] * c + m[2] * d, m[1] * c + m[3] * d,
     m[0] * e + m[2] * f + m[4], m[1] * e + m[3] * f + m[5]];
-  const finite = (...v) => v.every(Number.isFinite);
+  const finite = (...v) => v.every(numberIsFinite);
 
   // The canvas's commands for the viewer, at a mirror flush: every journal for a new viewer (in the
   // order of their last reset point), else what came since the last flush
@@ -357,12 +357,12 @@
       // the images these commands draw, defined before them
       const want = new Set();
       const scan = v => {
-        if (Array.isArray(v)) { for (const x of v) scan(x); return; }
+        if (arrayIsArray(v)) { for (const x of v) scan(x); return; }
         if (v && typeof v === "object") {
           if (v.$i) want.add(v.$i);
           if (v.$pt) scan(v.$pt);
           if (v.s) scan(v.s);
-          for (const k of ["a", "c"]) if (Array.isArray(v[k])) scan(v[k]);
+          for (const k of ["a", "c"]) if (arrayIsArray(v[k])) scan(v[k]);
         }
       };
       for (const [, cmds] of batches) scan(cmds);
@@ -373,7 +373,7 @@
       }
       ops.push(["c2d", batches]);
     },
-    stats: () => Object.assign({ live: c2d.ctxs.size, journalBytes: c2d.bytes }, c2d.stats),
+    stats: () => objectAssign({ live: c2d.ctxs.size, journalBytes: c2d.bytes }, c2d.stats),
   };
 
   // ---- the context (CanvasRenderingContext2D.webidl) ----
@@ -385,7 +385,7 @@
     return st;
   };
   function makeContext2D(canvas) {
-    const ctx = Object.create(CanvasRenderingContext2D.prototype);
+    const ctx = objectCreate(CanvasRenderingContext2D.prototype);
     const st = { id: global.__mrt.mirrorNodeId(canvas), canvas, s: freshState(), stack: [], journal: [], bytes: 0,
                  pending: [], pendingBytes: 0, reset: false, dropped: false, since: 0, w: 0, h: 0, checked: false };
     c2dState.set(ctx, st);
@@ -410,14 +410,14 @@
     record(st, cmd);
   }
   define(global, "CanvasRenderingContext2D", CanvasRenderingContext2D);
-  Object.defineProperty(CanvasRenderingContext2D.prototype, Symbol.toStringTag, { value: "CanvasRenderingContext2D", configurable: true });
+  defineOwn(CanvasRenderingContext2D.prototype, Symbol.toStringTag, { value: "CanvasRenderingContext2D", configurable: true });
   getter(CanvasRenderingContext2D.prototype, "canvas", function () { return st2d(this, "get canvas").canvas; });
-  for (const name of Object.keys(C2D_DEFAULTS)) {
+  for (const name of objectKeys(C2D_DEFAULTS)) {
     getter(CanvasRenderingContext2D.prototype, name, function () { return st2d(this, `get ${name}`).s[name]; }, function (v) {
       const st = st2d(this, `set ${name}`);
       if (C2D_NUMBERS.has(name)) {
         v = Number(v);
-        if (!Number.isFinite(v)) return;
+        if (!numberIsFinite(v)) return;
         if ((name === "lineWidth" || name === "miterLimit") && v <= 0) return;
         if (name === "shadowBlur" && v < 0) return;
         if (name === "globalAlpha" && (v < 0 || v > 1)) return;
@@ -442,7 +442,7 @@
     if (args.length < n) throw new TypeError(`CanvasRenderingContext2D.${member}: At least ${n} argument${n > 1 ? "s" : ""} required, but only ${args.length} passed`);
   };
   // path building and drawing with numbers only
-  for (const [m, n] of Object.entries(Object.assign({}, PATH_OPS, { fillRect: 4, strokeRect: 4, beginPath: 0 }))) {
+  for (const [m, n] of objectEntries(objectAssign({}, PATH_OPS, { fillRect: 4, strokeRect: 4, beginPath: 0 }))) {
     define(P, m, function (...args) {
       const st = st2d(this, m);
       need(args, n, m);
@@ -504,7 +504,7 @@
   // the transform, kept here too (getTransform, and whether a clearRect covers the canvas)
   const transforms = {
     scale: (m, [x, y]) => mul(m, [x, 0, 0, y, 0, 0]),
-    rotate: (m, [r]) => mul(m, [Math.cos(r), Math.sin(r), -Math.sin(r), Math.cos(r), 0, 0]),
+    rotate: (m, [r]) => mul(m, [mathCos(r), mathSin(r), -mathSin(r), mathCos(r), 0, 0]),
     translate: (m, [x, y]) => mul(m, [1, 0, 0, 1, x, y]),
     transform: (m, t) => mul(m, t),
     setTransform: (m, t) => t.slice(),
@@ -537,8 +537,8 @@
   define(P, "setLineDash", function (segments) {
     const st = st2d(this, "setLineDash");
     need(arguments, 1, "setLineDash");
-    const list = Array.from(segments, Number);
-    if (list.some(v => !Number.isFinite(v) || v < 0)) return;
+    const list = arrayFrom(segments, Number);
+    if (list.some(v => !numberIsFinite(v) || v < 0)) return;
     st.s.dash = list.length % 2 ? list.concat(list) : list;
     draw(st, ["setLineDash", st.s.dash.map(num2d)]);
   });
@@ -555,7 +555,7 @@
   define(P, "createLinearGradient", function (...args) {
     st2d(this, "createLinearGradient");
     need(args, 4, "createLinearGradient");
-    const g = Object.create(CanvasGradient.prototype);
+    const g = objectCreate(CanvasGradient.prototype);
     gradients.set(g, { kind: "linear", args: args.slice(0, 4).map(Number), stops: [], v: 0 });
     return g;
   });
@@ -563,14 +563,14 @@
     st2d(this, "createRadialGradient");
     need(args, 6, "createRadialGradient");
     if (Number(args[2]) < 0 || Number(args[5]) < 0) throw new DOMException("CanvasRenderingContext2D.createRadialGradient: Negative radius", "IndexSizeError");
-    const g = Object.create(CanvasGradient.prototype);
+    const g = objectCreate(CanvasGradient.prototype);
     gradients.set(g, { kind: "radial", args: args.slice(0, 6).map(Number), stops: [], v: 0 });
     return g;
   });
   define(P, "createConicGradient", function (...args) {
     st2d(this, "createConicGradient");
     need(args, 3, "createConicGradient");
-    const g = Object.create(CanvasGradient.prototype);
+    const g = objectCreate(CanvasGradient.prototype);
     gradients.set(g, { kind: "conic", args: args.slice(0, 3).map(Number), stops: [], v: 0 });
     return g;
   });
@@ -581,7 +581,7 @@
     if (!["repeat", "repeat-x", "repeat-y", "no-repeat"].includes(rep)) throw new DOMException("CanvasRenderingContext2D.createPattern: Invalid pattern keyword", "SyntaxError");
     const src = sourceArg(image, "CanvasRenderingContext2D.createPattern");
     if (!src) return null;
-    const p = Object.create(CanvasPattern.prototype);
+    const p = objectCreate(CanvasPattern.prototype);
     patterns.set(p, { src, rep });
     return p;
   });
