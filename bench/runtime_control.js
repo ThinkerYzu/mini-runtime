@@ -376,7 +376,8 @@
   // A driver action has no browser behind it, so this makes that part itself, in Firefox's order,
   // with the built-ins captured here, and dispatches the events at their place in it. The
   // runtime's own default actions after an event (a link followed, a form submitted, Enter's
-  // implicit submission) are its own (__mrt.controlDefault); a navigation they start is not a user
+  // implicit submission) are its own (__mrt.controlDefault), and so are a click's toggle of a
+  // checkbox or radio and a label's click of its control (bridge.js clickDispatch); a navigation they start is not a user
   // navigation. The events are trusted, as the runtime's replayed input is, and no user activation
   // is given (the runtime keeps none). The edit changes the runtime's value, which reaches an
   // attached renderer as the page's own changes do (its "v" op), so the browser never edits twice.
@@ -442,7 +443,7 @@
     inputValue: findMember(InputProto, "value", "get"), setInputValue: findMember(InputProto, "value", "set"),
     areaValue: findMember(TextAreaProto, "value", "get"), setAreaValue: findMember(TextAreaProto, "value", "set"),
     inputType: findMember(InputProto, "type", "get"),
-    checked: findMember(InputProto, "checked", "get"), setChecked: findMember(InputProto, "checked", "set"),
+    checked: findMember(InputProto, "checked", "get"),
     selStart: findMember(InputProto, "selectionStart", "get"), selEnd: findMember(InputProto, "selectionEnd", "get"),
     setRange: findMember(InputProto, "setSelectionRange", "value"),
     areaSelStart: findMember(TextAreaProto, "selectionStart", "get"), areaSelEnd: findMember(TextAreaProto, "selectionEnd", "get"),
@@ -653,63 +654,13 @@
     }
     return null;
   };
-  // the control a label labels (as bridge.js labeledControl)
-  function labeled(label) {
-    const f = attr(label, "for");
-    const kinds = ["button", "input", "meter", "output", "progress", "select", "textarea"];
-    if (f !== null) {
-      const el = call(prim.getElementById, ownDocument, f);
-      return el && inList(kinds, tag(el)) ? el : null;
-    }
-    return call(prim.qsaElement, label, "button,input,meter,output,progress,select,textarea")[0] || null;
-  }
-  // A click's activation (HTML's activation behavior; legacy-pre-activation for a checkbox or a
-  // radio, which toggles before click and back if click is cancelled), then the runtime's own
-  // default (a link, a submit button). `dispatchClick` fires click itself.
+  // A click's activation, then the runtime's own default (a link, a submit button). A checkbox's
+  // or radio's toggle (with its input and change) and a label's click of its control come with
+  // the click's dispatch (bridge.js clickDispatch, GAPS B251). `dispatchClick` fires click itself.
   function activateClick(run, el, dispatchClick) {
-    const box = tag(el) === "input" && (typeOf(el) === "checkbox" || typeOf(el) === "radio") && !disabled(el) ? el : null;
-    let restore = null;
-    if (box) {
-      if (typeOf(el) === "radio") {
-        // (the group's checked radio is unchecked by the checked setter; it is checked again if
-        // the click is cancelled)
-        const name = attr(el, "name"), form = call(prim.closest, el, "form"), all = call(prim.qsa, ownDocument, "input");
-        let was = null;
-        for (let i = 0; i < all.length; i++) {
-          const o = all[i];
-          if (name && typeOf(o) === "radio" && attr(o, "name") === name && call(prim.closest, o, "form") === form && call(prim.checked, o)) was = o;
-        }
-        restore = call(prim.checked, el) ? null : () => { call(prim.setChecked, el, false); if (was) call(prim.setChecked, was, true); };
-        call(prim.setChecked, el, true);
-      } else {
-        const was = call(prim.checked, el);
-        restore = () => call(prim.setChecked, el, was);
-        call(prim.setChecked, el, !was);
-      }
-    }
     const cancelled = dispatchClick();
-    const click = run.lastEvent;
-    if (box) {
-      if (cancelled) { if (restore) restore(); }
-      else if (restore) {
-        fire(run, el, "InputEvent", "input", { bubbles: true, composed: true }, null);
-        fire(run, el, "Event", "change", { bubbles: true }, null);
-      }
-      return;
-    }
-    if (cancelled) return;
-    if (controlDefault) call(controlDefault, mrt, el, click);
-    // a label's activation: its control is focused and clicked (not when the click was on it)
-    const label = call(prim.closest, el, "label");
-    if (label && !run.labelled) {
-      const control = labeled(label);
-      if (control && control !== el && !call(prim.contains, control, el) && !disabled(control)) {
-        run.labelled = true;
-        call(prim.focus, control, { preventScroll: true });
-        activateClick(run, control, () => fire(run, control, "MouseEvent", "click", { bubbles: true, cancelable: true, composed: true, view: W },
-                                                assign(modifierFields(run.modifiers), { button: 0, detail: 0 })));
-      }
-    }
+    if (cancelled || (tag(el) === "input" && (typeOf(el) === "checkbox" || typeOf(el) === "radio"))) return;
+    if (controlDefault) call(controlDefault, mrt, el, run.lastEvent);
   }
   const BUTTONS = { left: 0, middle: 1, right: 2 };
   function clickAction(run, params) {

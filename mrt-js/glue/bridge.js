@@ -3115,10 +3115,20 @@
   if (!isWorker) for (const m of ["setPointerCapture", "releasePointerCapture"]) {
     define(Element.prototype, m, function () {});
   }
-  // (its activation: a link followed, a submit button's form submitted; bridge.js activate, below)
-  if (!isWorker) define(Element.prototype, "click", function () {
-    const e = new MouseEvent("click", { bubbles: true, cancelable: true, composed: true });
-    this.dispatchEvent(e);
+  // nsGenericHTMLElement::Click: an untrusted PointerEvent click, not for a disabled form control
+  // nor while the element's own click() is still dispatching. A checkbox's or radio's toggle and
+  // a label's forwarding come with the dispatch (clickDispatch, below); after it, the runtime's
+  // activation: a link followed, a submit button's form submitted (bridge.js activate, below).
+  const handlingClick = new WeakSet();
+  // (a click with no pointer behind it: Gecko's pointerId -1 and pointerType "")
+  const newClick = () => typeof global.PointerEvent === "function"
+    ? new global.PointerEvent("click", { bubbles: true, cancelable: true, composed: true, view: global, pointerId: -1, pointerType: "" })
+    : new MouseEvent("click", { bubbles: true, cancelable: true, composed: true, view: global });
+  if (!isWorker) define(Element.prototype, "click", function click() {
+    if (handlingClick.has(this) || (isHTMLElement(this) && this.localName !== "fieldset" && isDisabledControl(this))) return;
+    const e = newClick();
+    handlingClick.add(this);
+    try { this.dispatchEvent(e); } finally { handlingClick.delete(this); }
     activate(this, e, false, true);
   });
   if (!isWorker) define(Element.prototype, "getClientRects", function () { return makeList(DOMRectList, [this.getBoundingClientRect()]); });
@@ -6507,6 +6517,115 @@
       submitForm(form, null, { request: true, user, trusted: e.isTrusted === true });
     }
   }
+  // A form control that is disabled (Gecko's IsDisabled): its disabled attribute, or a disabled
+  // fieldset it is in, outside that fieldset's first legend
+  function isDisabledControl(el) {
+    if (!["button", "input", "select", "textarea", "optgroup", "option", "fieldset"].includes(el.localName)) return false;
+    if (el.hasAttribute("disabled")) return true;
+    const set = el.parentElement && el.parentElement.closest("fieldset[disabled]");
+    if (!set) return false;
+    const legend = set.querySelector(":scope > legend");
+    return !(legend && legend.contains(el));
+  }
+  // ---- a click's activation of a checkbox, a radio and a label (GAPS B251) ----
+  // A left-button MouseEvent (or PointerEvent) click dispatched at an <input type=checkbox|radio>,
+  // by element.click(), dispatchEvent or a driver helper, toggles it first, as Gecko's
+  // HTMLInputElement::LegacyPreActivationBehavior does: a checkbox loses indeterminate and flips, a
+  // radio is checked (its group's checked one unchecked). If the click is cancelled the old state
+  // comes back (LegacyCanceledActivationBehavior); if not and it toggled, a connected box fires a
+  // trusted input (an Event, composed) then change (ActivationBehavior). Only the target itself:
+  // an input has no children for the click to start at. A trusted click at a disabled box does
+  // nothing (Gecko does not dispatch it there); an untrusted one toggles it all the same
+  // (IsElementDisabledForEvents lets untrusted events through).
+  // After an uncancelled click, the first <label> on its way up clicks its control
+  // (HTMLLabelElement::PostHandleEvent): not with a modifier key, not when the click started at
+  // interactive content inside the label, nor for a disabled control. The control is focused and
+  // gets a new click, as trusted as the first, which no label forwards again
+  // (mMultipleActionsPrevented); a link or submit button there is then activated.
+  // The owner's own clicks, replayed from the tab (fireInput), are left alone: the tab has made the
+  // toggle, the label's click and the box's input and change, and sends them.
+  const replayedInput = new WeakSet(), labelForwarded = new WeakSet();
+  const isBox = el => isHTMLElement(el) && el.localName === "input" && (typeOf(el) === "checkbox" || typeOf(el) === "radio");
+  const INTERACTIVE = new Set(["button", "details", "embed", "iframe", "label", "select", "textarea"]);
+  // Gecko's IsInteractiveHTMLContent (HTML's interactive content)
+  const isInteractive = el => isHTMLElement(el) && (INTERACTIVE.has(el.localName) ||
+    (el.localName === "a" && el.hasAttribute("href")) || (el.localName === "input" && typeOf(el) !== "hidden") ||
+    ((el.localName === "audio" || el.localName === "video") && el.hasAttribute("controls")) ||
+    ((el.localName === "img" || el.localName === "object") && el.hasAttribute("usemap")));
+  const LABELABLE_CONTROLS = "button,input,meter,output,progress,select,textarea";
+  // HTMLLabelElement::GetLabeledElementInternal: its for's labelable element, else its first
+  // labelable descendant
+  function labelControl(label) {
+    const f = label.getAttribute("for");
+    if (f === null) return label.querySelector(LABELABLE_CONTROLS);
+    const root = label.getRootNode();
+    const el = root.getElementById ? root.getElementById(f) : null;
+    return el && isHTMLElement(el) && el.matches(LABELABLE_CONTROLS) ? el : null;
+  }
+  const clickActivates = (target, e) => !isWorker && e instanceof MouseEvent && e.type === "click" && e.button === 0 &&
+    !replayedInput.has(e) && isHTMLElement(target);
+  // the box's legacy-pre-activation; returns what undoes it, or null when it did not toggle
+  function preActivate(box) {
+    const checked = domCall(DOM_OWN.inputChecked, box);
+    if (typeOf(box) === "checkbox") {
+      const indeterminate = box.indeterminate === true;
+      if (indeterminate) box.indeterminate = false;
+      domCall(DOM_OWN.setInputChecked, box, !checked);
+      return () => { if (indeterminate) box.indeterminate = true; domCall(DOM_OWN.setInputChecked, box, checked); };
+    }
+    if (checked) return null;
+    const name = box.getAttribute("name"), form = box.closest("form");
+    const was = name ? Array.from(box.getRootNode().querySelectorAll("input")).find(o => o !== box && typeOf(o) === "radio" &&
+      o.getAttribute("name") === name && o.closest("form") === form && domCall(DOM_OWN.inputChecked, o)) : null;
+    domCall(DOM_OWN.setInputChecked, box, true);
+    return () => { if (was) domCall(DOM_OWN.setInputChecked, was, true); else domCall(DOM_OWN.setInputChecked, box, false); };
+  }
+  // the label that forwards the click, and its control
+  function forwardingLabel(target, e) {
+    if (labelForwarded.has(e) || e.shiftKey || e.ctrlKey || e.altKey || e.metaKey) return null;
+    const path = [];
+    for (let n = target; n; n = n.parentNode || (e.composed ? n.host : null) || null) {
+      // (a click that does not bubble reaches no label but its target)
+      if ((n.nodeType !== 1 && n.nodeType !== 11) || (!e.bubbles && n !== target)) break;
+      if (isHTMLElement(n) && n.localName === "label") {
+        // (the click started at interactive content between the target and this label)
+        if (path.some(isInteractive)) return null;
+        const control = labelControl(n);
+        return control && !isDisabledControl(control) ? control : null;
+      }
+      path.push(n);
+    }
+    return null;
+  }
+  const ownDispatch = isWorker ? null : EventTarget.prototype.dispatchEvent;
+  const ownFocus = isWorker ? null : Element.prototype.focus;
+  function clickDispatch(event) {
+    const target = this == null ? global : this;
+    if (!(event instanceof Event) || !clickActivates(target, event)) return ownDispatch.call(target, event);
+    const box = isBox(target) && !(event.isTrusted === true && isDisabledControl(target)) ? target : null;
+    const undo = box ? preActivate(box) : null;
+    const result = ownDispatch.call(target, event);
+    if (box) {
+      if (event.defaultPrevented) { if (undo) undo(); return result; }
+      if (undo && box.isConnected) {
+        ownDispatch.call(box, Object.assign(new Event("input", { bubbles: true, composed: true }), { isTrusted: true }));
+        ownDispatch.call(box, Object.assign(new Event("change", { bubbles: true }), { isTrusted: true }));
+      }
+    }
+    if (event.defaultPrevented) return result;
+    const control = forwardingLabel(target, event);
+    if (control) {
+      labelForwarded.add(event);
+      if (!(event.detail > 1)) ownFocus.call(control);
+      const click = newClick();
+      if (event.isTrusted === true) Object.assign(click, { isTrusted: true });
+      labelForwarded.add(click);
+      clickDispatch.call(control, click);
+      activate(control, click, false, true);
+    }
+    return result;
+  }
+  if (!isWorker) define(EventTarget.prototype, "dispatchEvent", { dispatchEvent(event) { return clickDispatch.call(this, event); } }.dispatchEvent);
   // The form's entry list (constructing the entry list; Gecko's HTMLFormElement::ConstructEntryList):
   // in tree order, each enabled control with a name, a checkbox or radio only when checked, the
   // submitter alone of the buttons, an image button as name.x and name.y (0, 0), a file input as an
@@ -10709,6 +10828,8 @@
     // the tab's values (Firefox's own: pageX, which, charCode, ...) as the event's own, over the
     // prototype's computed ones, which have no setters
     for (const [k, v] of Object.entries({ ...ev.fields, ...extra })) Object.defineProperty(e, k, { value: v, writable: true, enumerable: true, configurable: true });
+    // (the tab made the click's toggle and label forwarding: clickDispatch leaves it alone)
+    replayedInput.add(e);
     navigation.input++;
     try { fireInputDefault(target, e, ev); } finally { navigation.input--; }
     editCanceled(ev, e);

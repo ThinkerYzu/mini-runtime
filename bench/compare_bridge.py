@@ -116,6 +116,9 @@ from a local server, and the two logs it writes to `window.__log` are diffed. Th
                 done with WebDriver actions (input-events.actions.json), in Firefox's tab and in the
                 bridge tab, from which the runtime gets them (realsite --interactive): each event's
                 order, interface, phase, target, fields, isTrusted, the focused element, values
+  click-activation  a script's click at a checkbox, a radio or a label (GAPS B251): click() and
+                dispatchEvent, the toggle before listeners, its undoing when cancelled, input and change,
+                indeterminate, disabled boxes, radio groups, a label's click and focus of its control
   compare-position  Node.compareDocumentPosition (task 9caa0): siblings, ancestors, text and comment nodes,
                 a shadow tree, nodes of another tree
   create-event  document.createEvent over Gecko's table, initEvent, initCustomEvent, initUIEvent,

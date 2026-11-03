@@ -1,0 +1,129 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Click activation of checkboxes, radios and labels</title>
+<form id="f">
+<input type="checkbox" id="c1">
+<input type="checkbox" id="c2" checked>
+<input type="checkbox" id="c3" disabled>
+<input type="checkbox" id="c4">
+<input type="radio" name="g" id="r1" checked><input type="radio" name="g" id="r2"><input type="radio" name="g" id="r3">
+<input type="radio" name="h" id="s1">
+<label id="l1" for="c4">four <span id="l1span">span</span></label>
+<label id="l2"><input type="checkbox" id="c5"> five <span id="l2span">span</span> <a id="l2a" href="#x">link</a></label>
+<label id="l3" for="c3">three</label>
+<label id="l4" for="r3">r3</label>
+<label id="outer"><label id="inner" for="c1">inner</label></label>
+</form>
+<input type="checkbox" id="lone">
+<script>
+window.__log = [];
+const $ = id => document.getElementById(id);
+const log = s => __log.push(s);
+const order = [];
+for (const id of ["c1", "c2", "c3", "c4", "c5", "r1", "r2", "r3", "s1", "lone"]) {
+  const el = $(id);
+  for (const type of ["click", "input", "change"]) {
+    el.addEventListener(type, e => order.push(`${type}@${id}:${el.checked}:${e.isTrusted === true}:${e.constructor.name}:${e.bubbles}:${e.cancelable}:${e.composed}`));
+  }
+}
+const state = () => ["c1", "c2", "c3", "c4", "c5", "r1", "r2", "r3", "s1", "lone"].map(id => id + "=" + ($(id).checked ? 1 : 0) + ($(id).indeterminate ? "i" : "")).join(" ");
+function step(name, fn) {
+  order.length = 0;
+  let ret;
+  try { ret = fn(); } catch (e) { ret = "threw " + e.name; }
+  log(`${name}: ret=${ret} ${state()} active=${document.activeElement && document.activeElement.id}`);
+  log(`  ${order.join(" | ")}`);
+}
+const click = (opts = {}) => new MouseEvent("click", { bubbles: true, cancelable: true, ...opts });
+{
+  let seen;
+  $("c1").addEventListener("click", e => { seen = [e.pointerId, e.pointerType, e.detail, e.button, e.buttons, e.view === window, e.composed]; }, { once: true });
+  step("c1.click()", () => $("c1").click());
+  log("  click() event: " + JSON.stringify(seen));
+}
+step("c1.click() again", () => $("c1").click());
+step("c1 dispatch click", () => $("c1").dispatchEvent(click()));
+step("c1 dispatch click not bubbling", () => $("c1").dispatchEvent(click({ bubbles: false })));
+step("c1 dispatch button 1", () => $("c1").dispatchEvent(click({ button: 1 })));
+step("c1 dispatch Event click", () => $("c1").dispatchEvent(new Event("click", { bubbles: true, cancelable: true })));
+step("c1 dispatch PointerEvent click", () => $("c1").dispatchEvent(new PointerEvent("click", { bubbles: true, cancelable: true })));
+step("c1 dispatch mousedown", () => $("c1").dispatchEvent(new MouseEvent("mousedown", { bubbles: true, cancelable: true })));
+{
+  const cancel = e => e.preventDefault();
+  $("c2").addEventListener("click", cancel);
+  step("c2 cancelled click()", () => $("c2").click());
+  step("c2 cancelled dispatch", () => $("c2").dispatchEvent(click()));
+  $("c2").removeEventListener("click", cancel);
+  step("c2 not cancelable dispatch", () => $("c2").dispatchEvent(click({ cancelable: false })));
+}
+{
+  const set = () => { $("c2").checked = true; };
+  $("c2").addEventListener("click", set, { once: true });
+  step("c2 listener sets checked", () => $("c2").click());
+}
+step("c3 disabled click()", () => $("c3").click());
+step("c3 disabled dispatch", () => $("c3").dispatchEvent(click()));
+$("c1").indeterminate = true;
+step("c1 indeterminate click()", () => $("c1").click());
+$("c1").indeterminate = true;
+{
+  const cancel = e => e.preventDefault();
+  $("c1").addEventListener("click", cancel);
+  step("c1 indeterminate cancelled", () => $("c1").click());
+  $("c1").removeEventListener("click", cancel);
+  $("c1").indeterminate = false;
+}
+step("r2.click()", () => $("r2").click());
+step("r2.click() checked", () => $("r2").click());
+{
+  const cancel = e => e.preventDefault();
+  $("r3").addEventListener("click", cancel);
+  step("r3 cancelled", () => $("r3").click());
+  $("r3").removeEventListener("click", cancel);
+}
+{
+  const cancel = e => e.preventDefault();
+  $("s1").addEventListener("click", cancel);
+  step("s1 cancelled, none checked", () => $("s1").click());
+  $("s1").removeEventListener("click", cancel);
+}
+step("l1.click()", () => $("l1").click());
+step("l1span dispatch", () => $("l1span").dispatchEvent(click()));
+step("l1span dispatch shift", () => $("l1span").dispatchEvent(click({ shiftKey: true })));
+step("l1span dispatch not bubbling", () => $("l1span").dispatchEvent(click({ bubbles: false })));
+{
+  const cancel = e => e.preventDefault();
+  $("l1").addEventListener("click", cancel, { once: true });
+  step("l1 cancelled", () => $("l1").click());
+}
+step("l2.click()", () => $("l2").click());
+step("l2span.click()", () => $("l2span").click());
+{
+  $("l2a").addEventListener("click", e => e.preventDefault(), { once: true });
+  step("l2a.click() inside label", () => $("l2a").click());
+}
+step("c5.click() inside label", () => $("c5").click());
+step("l3 for disabled", () => $("l3").click());
+step("l4 for radio", () => $("l4").click());
+step("inner label", () => $("inner").click());
+step("outer label", () => $("outer").click());
+{
+  const nested = e => { order.push("nested " + $("lone").click()); };
+  $("lone").addEventListener("click", nested, { once: true });
+  step("lone click() inside its click", () => $("lone").click());
+}
+{
+  const d = document.createElement("input");
+  d.type = "checkbox";
+  d.addEventListener("input", () => order.push("input@detached"));
+  d.addEventListener("change", () => order.push("change@detached"));
+  step("detached click()", () => { d.click(); return d.checked; });
+}
+{
+  const t = document.createElement("input");
+  t.type = "text";
+  t.addEventListener("change", () => order.push("change@text"));
+  document.body.append(t);
+  step("text input click()", () => { t.click(); return t.value; });
+}
+</script>
