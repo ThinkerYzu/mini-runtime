@@ -157,6 +157,8 @@ from a local server, and the two logs it writes to `window.__log` are diffed. Th
                 and value of each on six elements, the reflections' parsing and setters, ARIA, popover and fullscreen
   node-lists    NodeList, HTMLCollection and the other lists as interface objects, not arrays (B237, task 35b90:
                 BotGuard types childNodes): members, indexed access, iteration, form.elements, labels, anchors
+  frame-root-close  a navigated frame that the runtime runs as a root window of its site's runtime
+                (GAPS B254, DESIGN G3): its timers stop with its document, as Firefox discards it
 
 usage (from a Firefox source tree):
   FIREFOX_BIN=.../firefox xvfb-run -a ./mach python /path/to/bench/compare_bridge.py [CASE ...]

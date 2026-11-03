@@ -1536,6 +1536,7 @@ class Frames:
         self.firefox_quit = False
         self.setup_tab = None
         self.frame_url = {}         # frame id -> URL of its <iframe>, for a new tab
+        self.closed_contexts = set()  # the bridge contexts of root windows closed (close_frame, B254)
         self.context_loaded = set()  # the frame contexts Firefox loaded
         self.recovery = []          # what happened to the bridge tab: drops and rebuilds
         self.tabless = False         # the run began with no bridge tab (TABLESS)
@@ -1747,44 +1748,58 @@ class Frames:
 
     def close_frame(self, rt, req):
         """frameClose: a frame element of `rt` took a new document (bridge.js
-        replaceCrossOriginFrame, B253). The runtime that ran the frame's old document ends, with the
-        frame runtimes it opened, as Firefox discards the browsing context's old document and its
-        descendants; each leaves the viewer and runtime control at once, so that their pending
-        operations fail and their frame and document ids are gone.
+        replaceCrossOriginFrame, B253) or left its document (B249). The frame's old document ends,
+        with its descendants, as Firefox discards the browsing context's old document:
+          - a frame runtime that runs only that frame ends, with the frames it opened (recursively);
+          - a frame run as a root window of its site's runtime (the Firefox bridge, DESIGN G3) is
+            closed there (the driver's "close", bridge.js closeRootWindow, B254); that window's
+            windowClosed hook sends frameClose for the cross-origin frames it opened.
+        Each leaves the viewer and runtime control at once, so that their pending operations fail and
+        their frame and document ids are gone, and its <iframe> leaves the bridge tab.
 
-        A frame run as a root window of another site's runtime, or a runtime that also runs other
-        frames of its site as root windows (the Firefox bridge, SPEC decision 19), only stops getting
-        messages: a runtime has no way to close one window yet."""
+        A frame runtime that also runs other frames of its site as root windows only stops getting
+        messages for its first window: that window is the runtime's main global, which also carries
+        the runtime's own tasks, and cannot be closed alone (GAPS B257)."""
         fid = req.get("to")
         with self.serving:
             if self.frame_parent.get(fid) is not rt:
                 return {"ok": None}
-            host = self.frame_host.get(fid)
-            self.frame_parent.pop(fid, None)
-            self.frame_host.pop(fid, None)
-            self.frame_url.pop(fid, None)
             alone = lambda r: r.id is not None and [f for f, _ in r.frames] == [r.id]
-            if host is None or host.id != fid or host.done or not alone(host):
-                return {"ok": None}
-            ended, todo = [], [host]
+            ended, closed, todo = [], [], [fid]
             while todo:
-                r = todo.pop()
-                ended.append(r)
-                todo += [c for c in self.runtimes[1:] if c.parent is r and not c.done and alone(c)]
+                f = todo.pop()
+                host = self.frame_host.pop(f, None)
+                self.frame_parent.pop(f, None)
+                self.frame_url.pop(f, None)
+                if host is None or host.done:
+                    continue
+                if host.id == f and alone(host):
+                    ended.append(host)
+                    # the frames it opened, wherever they run
+                    todo += [g for g, p in self.frame_parent.items() if p is host]
+                elif host.id != f:
+                    host.frames = [(g, u) for g, u in host.frames if g != f]
+                    # messages still queued for it are dropped; an open not yet taken is taken back
+                    opening = any(m.get("kind") == "open" and m.get("frame") == f for m in host.queue)
+                    host.queue = [m for m in host.queue if m.get("to") != f and m.get("frame") != f]
+                    if not opening:
+                        host.queue.append({"kind": "close", "frame": f, "time": float(req.get("time") or rt.time)})
+                    closed.append(f)
+                    self.closed_contexts.add(f"mrt-frame-{f}")
             for r in ended:
                 r.error = r.error or "closed: its frame element took another document"
                 r.waiting = None
                 r.done = True
                 if r.proc and r.proc.poll() is None:
                     r.proc.kill()
-        for r in ended:
+        for f in [r.id for r in ended] + closed:
             if self.viewer:
-                self.viewer.remove_frame(r.id)
+                self.viewer.remove_frame(f)
             # its <iframe> in the bridge tab, which serves its requests (none without Firefox)
             if not NO_FIREFOX and not self.dropped:
                 try:
                     self.use(self.page)
-                    self.m.execute_script("document.getElementById(arguments[0])?.remove();", script_args=(f"mrt-frame-{r.id}",), sandbox="bridge")
+                    self.m.execute_script("document.getElementById(arguments[0])?.remove();", script_args=(f"mrt-frame-{f}",), sandbox="bridge")
                 except errors.MarionetteException:
                     pass
         if self.viewer:
@@ -2716,6 +2731,10 @@ def run(name, url, app=None):
                 # a global that last talked to an older tab first gives up what lived there (bridge.js)
                 if req.get("gen") is not None and req["gen"] != frames.gen:
                     return {"bridgeNew": frames.gen}
+                # a request of a root window already closed (close_frame), still running until its
+                # close task: its <iframe> left the bridge tab, as Firefox's discarded document has none
+                if req.get("ctx") in frames.closed_contexts:
+                    return {"err": "its frame was closed"}
                 frames.ensure_bridge(req)
                 frames.use(rt, req.get("ctx"))
             elif not frames.dropped:

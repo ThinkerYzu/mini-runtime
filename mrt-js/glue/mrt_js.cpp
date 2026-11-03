@@ -6555,7 +6555,9 @@ static bool SetGlobal(JSContext* cx, JSObject* aGlobal, JS::MutableHandleValue r
 // document of another origin, in a new window of that origin, returned; 11 (window, top): its parent,
 // or its top, as the current window sees it; 12 (window): the window as the current window sees it;
 // 13 (window, index): its frame `index` as the current window sees it, or undefined; 14 (html, origin,
-// secure, isolated): a root window, a frame whose embedder is in another runtime, returned.
+// secure, isolated): a root window, a frame whose embedder is in another runtime, returned; 15
+// (window): that window is closed, with its frames' windows (a root window whose frame took another
+// document, GAPS B254).
 // Ops 0, 2, 4, 7, 11 and 12 and window[i] give a window of another origin as the current window's
 // cross-origin view of it (ViewOfWindow); op 1 gives null for its document.
 static bool Global_mrtWindows(JSContext* cx, unsigned argc, JS::Value* vp) {
@@ -6729,6 +6731,15 @@ static bool Global_mrtWindows(JSContext* cx, unsigned argc, JS::Value* vp) {
       JS::RootedObject global(cx, CreateWindowGlobal(cx, 0, doc, origin, JS::ToBoolean(args.get(3)), JS::ToBoolean(args.get(4)), width, height));
       if (!global) return false;
       return SetGlobal(cx, global, args.rval());
+    }
+    case 15: {
+      // (window): close it as a removed frame's window is closed (CloseWindow): its timers, observers
+      // and frames end, and its windowClosed hook ends the cross-origin frames it opened
+      JSObject* g = args.get(1).isObject() ? js::UncheckedUnwrap(&args.get(1).toObject()) : nullptr;
+      MrtJs::FrameWindow* w = g ? FrameWindowOf(g) : nullptr;
+      if (w) CloseWindow(size_t(w - js->windows.data()));
+      args.rval().setUndefined();
+      return true;
     }
   }
   JS_ReportErrorASCII(cx, "__mrtWindows: unknown op");

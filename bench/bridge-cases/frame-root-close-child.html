@@ -1,0 +1,12 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>frame-root-close child</title></head><body>
+<script>
+  const role = location.search.slice(1);
+  if (role === "ticker") {
+    localStorage.setItem("tick", "0");
+    setInterval(() => localStorage.setItem("tick", String(Number(localStorage.getItem("tick")) + 1)), 50);
+  } else if (role === "reader") {
+    window.addEventListener("message", e => { if (e.data === "read") parent.postMessage(localStorage.getItem("tick"), "*"); });
+  }
+  parent.postMessage(role, "*");
+</script></body></html>

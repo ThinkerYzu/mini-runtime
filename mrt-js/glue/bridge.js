@@ -11484,6 +11484,16 @@
     win.__mrt.frameNavigated(m.url);
     win.__mrt.runDocument(() => {});
   }
+  // The driver's "close": a root window's frame took another document, or its element left its
+  // document (GAPS B254), so the window is discarded as a removed frame's is (__mrtWindows 15), with
+  // the cross-origin frames it opened (its windowClosed hook)
+  function closeRootWindow(m) {
+    const roots = share("rootWindows", () => new Map());
+    const win = roots.get(m.frame);
+    if (!win) return;
+    roots.delete(m.frame);
+    __mrtWindows(15, win);
+  }
   // the frame elements of the cross-origin frames this runtime opened, by the driver's id
   const crossFrames = new Map();
   // (HTTP viewer, B201) each one's size as its runtime last had it: a frame element laid out anew
@@ -11588,6 +11598,10 @@
       for (const m of r.messages || []) {
         if (m.kind === "open") {
           global.__mrt.queueAt(() => openRootWindow(m), m.time);
+          continue;
+        }
+        if (m.kind === "close") {
+          global.__mrt.queueAt(() => closeRootWindow(m), m.time);
           continue;
         }
         const owners = shared.crossFrameOwners;

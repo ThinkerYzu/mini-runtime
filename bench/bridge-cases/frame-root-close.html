@@ -1,0 +1,43 @@
+<!doctype html>
+<!-- A navigated frame that the runtime runs as a root window of its site's runtime, against release
+     Firefox: bench/compare_bridge.py frame-root-close (GAPS B254). The localhost page holds two
+     127.0.0.1 frames: Firefox runs both in 127.0.0.1's process, the runtime runs the second as a root
+     window of the first one's runtime (DESIGN G3). The second bumps a localStorage counter every 50 ms;
+     when its element navigates to another document (an idle one of the same site) its old document is
+     discarded, so the counter, read by the first frame twice 500 ms apart, stops. -->
+<html><head><meta charset="utf-8"><title>frame-root-close</title></head><body><p>frame root close</p>
+<script>
+(async function () {
+  const log = window.__log = [];
+  const L = (...a) => log.push(a.join(" "));
+  const other = `http://127.0.0.1:${location.port}/frame-root-close-child.html`;
+  const replies = [];
+  let wake = null;
+  window.addEventListener("message", e => { replies.push(e.data); if (wake) { const w = wake; wake = null; w(); } });
+  const next = () => replies.length ? Promise.resolve(replies.shift()) : new Promise(r => { wake = r; }).then(() => replies.shift());
+  const sleep = ms => new Promise(r => setTimeout(r, ms));
+  const open = async role => {
+    const f = document.createElement("iframe");
+    f.src = `${other}?${role}`;
+    document.body.appendChild(f);
+    L("ready", await next());
+    return f;
+  };
+  const a = await open("reader");
+  const b = await open("ticker");
+  // the counter, through the first frame
+  const read = async () => { a.contentWindow.postMessage("read", "*"); return Number(await next()); };
+  const t0 = await read();
+  await sleep(500);
+  const t1 = await read();
+  L("ticking before navigation", t1 > t0);
+  b.src = `${other}?idle`;
+  L("navigated", await next());
+  await sleep(200);
+  const t2 = await read();
+  await sleep(500);
+  const t3 = await read();
+  L("ticking after navigation", t3 > t2);
+  L("done");
+})();
+</script></body></html>
