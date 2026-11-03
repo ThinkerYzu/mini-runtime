@@ -1419,6 +1419,10 @@ class Runtime(unittest.TestCase):
             page = "element-scroll.html"
         if self._testMethodName == "test_browser_page_focus":
             page = "page-focus.html"
+        if self._testMethodName == "test_browser_canceled_scroll":
+            page = "canceled-scroll.html"
+        if self._testMethodName == "test_browser_canceled_scroll_own":
+            page = "canceled-scroll.html?own=1"
         if self._testMethodName.startswith(("test_navigation", "test_browser_navigation")):
             page = "nav-start"
         if self._testMethodName == "test_browser_images_journey":
@@ -3666,6 +3670,57 @@ class Runtime(unittest.TestCase):
         self.proc.wait(timeout=20)
         result = json.loads((self.root / "result.json").read_text())["demo"]
         self.assertEqual((result["exit"], result["js_errors"]), (0, 0), result)
+
+    def canceled_scroll(self, own):
+        # Task e8782 (B255): the page cancels ArrowDown, Space and PageDown at its document. The
+        # viewer's Firefox scrolls the copy's document for each as the key's default before the page's
+        # handler runs in the runtime; that scroll must not reach the page's window, nor stay in the
+        # copy. With `own` the page moves 300 px per key itself: the copy follows that, and no more.
+        from marionette_driver.marionette import Marionette
+        from marionette_driver.keys import Keys
+        import firefox_exit
+        log = self.root / "logs" / "demo.log"
+        browser = Marionette(bin=os.environ["FIREFOX_BIN"], prefs={"marionette.allowSystemAccess": True,
+            "browser.aboutwelcome.enabled": False, "browser.shell.checkDefaultBrowser": False})
+        browser.start_session()
+        status = 'return document.getElementById("status").textContent'
+        copy = 'return Math.round(window.scrollY)'
+        try:
+            browser.set_context("content"); browser.navigate(self.viewer_url)
+            self.until(lambda: browser.execute_script(status).startswith("Connected"))
+            browser.switch_to_frame(browser.find_element("id", "page"))
+            self.until(lambda: browser.execute_script('return window.frameElement.style.pointerEvents === "auto"'))
+            # (the copy's frame takes the keys once the owner clicked in it)
+            browser.find_element("id", "slides").click()
+            for n, key in enumerate([Keys.ARROW_DOWN, Keys.SPACE, Keys.PAGE_DOWN], 1):
+                browser.find_element("css selector", "body").send_keys(key)
+                self.until(lambda: f"KEY {n} " in log.read_text())
+                want = 300 * n if own else 0
+                self.until(lambda: browser.execute_script(copy) == want)
+                # Firefox's smooth key scroll lasts a few hundred ms; it may start after the page's
+                # offset arrived (7932b). Both the copy and the page must stay where the page put them.
+                time.sleep(0.8)
+                self.assertEqual(browser.execute_script(copy), want)
+                scrolls = [int(l.split()[-1]) for l in log.read_text().splitlines() if l.startswith("console: SCROLL ")]
+                # (the key's first scroll can reach the page before the runtime's "kc" op reaches the
+                # viewer: then the page sees it and the scroll back; DESIGN "Key scrolling the page cancels")
+                self.assertEqual(scrolls[-1] if scrolls else 0, want, scrolls)
+        except Exception:
+            print("RUNTIME LOG", log.read_text()[-4000:]); raise
+        finally:
+            firefox_exit.close(browser)
+        self.call("stop", {})
+        self.proc.wait(timeout=20)
+        result = json.loads((self.root / "result.json").read_text())["demo"]
+        self.assertEqual((result["exit"], result["js_errors"]), (0, 0), result)
+
+    @unittest.skipUnless(os.environ.get("VIEWER_BROWSER") == "1", "set VIEWER_BROWSER=1 with the pinned Python environment to drive Firefox")
+    def test_browser_canceled_scroll(self):
+        self.canceled_scroll(own=False)
+
+    @unittest.skipUnless(os.environ.get("VIEWER_BROWSER") == "1", "set VIEWER_BROWSER=1 with the pinned Python environment to drive Firefox")
+    def test_browser_canceled_scroll_own(self):
+        self.canceled_scroll(own=True)
 
     # ---- navigation (DESIGN "Top-level navigation in the HTTP viewer") ----
 

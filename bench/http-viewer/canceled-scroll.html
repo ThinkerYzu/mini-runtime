@@ -1,0 +1,21 @@
+<!doctype html><meta charset="utf-8"><title>Keys the page cancels at its document</title>
+<style>
+ body{margin:0;font:16px sans-serif}
+ #slides>div{height:600px;border-bottom:1px solid #99c;box-sizing:border-box}
+</style>
+<div id="slides"><div>0</div><div>1</div><div>2</div><div>3</div><div>4</div><div>5</div></div>
+<script>
+// Task e8782 (B255): a slideshow or game cancels ArrowDown, Space and PageDown at its document.
+// Firefox does not scroll the document for them. With ?own=1 it moves one slide down itself with
+// window.scrollBy(0, 300), instant, as a slideshow does; otherwise the document stays at 0.
+const own=new URLSearchParams(location.search).has('own');
+const log=s=>console.log(s);
+let keys=0;
+document.addEventListener('keydown',e=>{
+ if(!['ArrowDown',' ','PageDown'].includes(e.key))return;
+ e.preventDefault();
+ log('KEY '+(++keys)+' '+JSON.stringify(e.key));
+ if(own)window.scrollBy({top:300,behavior:'instant'});
+});
+window.addEventListener('scroll',()=>log('SCROLL '+Math.round(scrollY)));
+</script>

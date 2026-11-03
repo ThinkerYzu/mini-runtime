@@ -103,12 +103,23 @@ let keyStart = null;
 // offset before the key's first scroll of it, or the page's since, `page`), and once the "kc" op
 // says the page cancelled the key, a scroll of the container goes back to it and is not sent (the
 // runtime already has the page's offset; any other is sent, as in a scroll the page did not see).
-// elementOffsets is each container's last offset in the copy.
+// elementOffsets is each container's last offset in the copy. The document's own scroll is kept the
+// same way in `root` (task e8782, B255): its offset at the keydown, or the page's from a "scroll" op
+// since (restoreScroll). Once the key is cancelled, the document's scroll events are not sent (the
+// page sees none, as in Firefox), but for one at the kept offset when a scroll of the key's reached
+// the runtime (`sent`) and the page did not scroll since: it undoes that scroll there.
 let keyScroll = null, elementOffsets = new WeakMap();
 function keyScrollCanceled(task) {
   if (keyScroll?.task !== task) return;
   keyScroll.canceled = true;
   for (const node of keyScroll.from.keys()) revertKeyScroll(node);
+  revertRootKeyScroll();
+}
+// Put the copy's document back at the offset kept for a cancelled key. While a "scroll" op is being
+// restored, restoreScroll puts it at the page's offset itself.
+function revertRootKeyScroll() {
+  const win = frame.contentWindow, [x, y] = keyScroll.root.offset;
+  if (!restoring && (win.scrollX !== x || win.scrollY !== y)) win.scrollTo({left: x, top: y, behavior: "instant"});
 }
 function revertKeyScroll(node) {
   const {offset: [x, y], page} = keyScroll.from.get(node);
@@ -453,6 +464,7 @@ function restoreScroll() {
   const maxY = Math.max(0, (root?.scrollHeight || 0) - win.innerHeight);
   const x = Math.min(state.x, maxX), y = Math.min(state.y, maxY);
   scrollEcho = [x, y];
+  if (keyScroll) keyScroll.root = {offset: [x, y], page: true, sent: false};
   win.scrollTo({left: x, top: y, behavior: "instant"});
   const current = [win.scrollX, win.scrollY];
   const reached = current[0] === state.x && current[1] === state.y;
@@ -717,10 +729,18 @@ function capture(e) {
     cancelable: e.cancelable, composed: e.composed, fields, scroll: [win.scrollX, win.scrollY], scrollSeq, focusSeq, at: Date.now()};
   if (doc !== top) ev.outerActive = idOf(top.activeElement);
   if (element) ev.elementScroll = [element.scrollLeft, element.scrollTop, elementSeqs.get(element) ?? 0];
-  else if ((e.type === "scroll" || e.type === "scrollend") && scrollEcho) {
+  else if (scrolled && keyScroll?.canceled) {
+    const root = keyScroll.root;
+    revertRootKeyScroll();
+    if (!root.sent || root.page || win.scrollX !== root.offset[0] || win.scrollY !== root.offset[1]) return;
+    root.sent = false;
+    ev.scroll = [win.scrollX, win.scrollY];
+  } else if (scrolled && scrollEcho) {
     if (scrollEcho[0] === win.scrollX && scrollEcho[1] === win.scrollY) return;
     scrollEcho = null;
   }
+  // (any event tells the runtime the document's offset: whether one from the key's scroll went)
+  if (keyScroll && !keyScroll.canceled && (ev.scroll[0] !== keyScroll.root.offset[0] || ev.scroll[1] !== keyScroll.root.offset[1])) keyScroll.root.sent = true;
   if ("relatedTarget" in e) ev.related = idOf(e.relatedTarget);
   if (iface === "SubmitEvent") ev.submitter = idOf(e.submitter);
   const sel = view.getSelection();
@@ -750,7 +770,7 @@ function capture(e) {
   if (e.type === "keydown") {
     const el = path[0];
     keyStart = null;
-    if (!el.isContentEditable && !["input", "textarea", "select"].includes(el.localName)) keyScroll = {task: ev.task, canceled: false, from: new Map()};
+    if (!el.isContentEditable && !["input", "textarea", "select"].includes(el.localName)) keyScroll = {task: ev.task, canceled: false, from: new Map(), root: {offset: [win.scrollX, win.scrollY], page: false, sent: false}};
     if (["input", "textarea"].includes(el.localName)) {
       try { keyStart = {node: el, task: ev.task, value: el.value, start: el.selectionStart, end: el.selectionEnd, direction: el.selectionDirection, after: null}; } catch (err) {}
     }
