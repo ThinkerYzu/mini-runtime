@@ -11336,6 +11336,18 @@
   const crossOriginWindows = new Map();
   // (the proxies above: windows of other runtimes)
   const crossOriginWindowsHeld = new WeakSet();
+  // (B260) the frame element's WindowProxy of each one whose frame has one in this runtime, by the
+  // driver's id: what this window's script gets for that frame (contentWindow, frames, window[name],
+  // a message's source), one object for the frame's lifetime, which forwards to the proxy while the
+  // frame's document runs in that runtime (__mrtWindows 16)
+  const crossOriginFaces = new Map();
+  // each proxy's target (an id, or "parent")
+  const crossOriginTargets = new WeakMap();
+  // a window of another runtime as this window's script sees it
+  const faceOf = win => {
+    const face = crossOriginWindowsHeld.has(win) ? crossOriginFaces.get(crossOriginTargets.get(win)) : undefined;
+    return face === undefined ? win : face;
+  };
   // A cross-origin window's location: Gecko's cross-origin Location, which allows setting href and
   // calling replace() only (CrossOriginProperties in the HTML spec); `navigate` gets the URL. The
   // frames do not navigate yet (GAPS B52), so both do nothing.
@@ -11387,7 +11399,7 @@
         if (name in methods) return methods[name];
         if (name === "closed") return false;
         if (name === "length") return 0;
-        if (name === "window" || name === "self" || name === "frames") return proxy;
+        if (name === "window" || name === "self" || name === "frames") return faceOf(proxy);
         if (name === "top") return target === "parent" ? proxy : global.top;
         if (name === "parent") return target === "parent" ? proxy : global;
         if (name === "opener") return null;
@@ -11403,6 +11415,7 @@
     });
     crossOriginWindows.set(target, proxy);
     crossOriginWindowsHeld.add(proxy);
+    crossOriginTargets.set(proxy, target);
     return proxy;
   }
   // A URL's site (scheme and registrable domain), as Firefox's eTLD service gives it, or null; asked
@@ -11520,7 +11533,7 @@
     return v ? viewTargets.get(v) || v : null;
   }
   // a window of this runtime as this window sees it (a proxy of another runtime's is already a view)
-  const asSeenHere = win => (crossOriginWindowsHeld.has(win) ? win : __mrtWindows(12, win));
+  const asSeenHere = win => (crossOriginWindowsHeld.has(win) ? faceOf(win) : __mrtWindows(12, win));
   // This document's frames by browsing-context name, the first in tree order for each, leaving out a
   // frame of another origin whose name is not its element's name attribute (a name its own script
   // set). Made again when the DOM or a name changed.
@@ -11635,6 +11648,7 @@
     crossFrameOf.delete(el);
     crossFrames.delete(id);
     crossFrameSizes.delete(id);
+    if (crossOriginFaces.delete(id)) __mrtWindows(16, el, null);
     const owners = shared.crossFrameOwners;
     if (owners) owners.delete(id);
     shared.crossFrames--;
@@ -11664,6 +11678,8 @@
     crossFrameSizes.set(r.id, [width, height]);
     crossFrameUnblocks.set(r.id, unblock);
     crossFrameOf.set(el, r.id);
+    // its WindowProxy forwards to the frame's runtime (B260)
+    if (__mrtWindows(16, el, crossOriginWindow(r.id))) crossOriginFaces.set(r.id, __mrtWindows(0, el));
     // its messages are this window's (a frame opened by a same-origin frame's window is that
     // window's child); takeStep, run in the page's window, hands them here
     // (with this window's __mrt, which queues them as its tasks)
@@ -11678,7 +11694,7 @@
   const ownContentDocument = objectGetOwnPropertyDescriptor(frameProto, "contentDocument");
   defineOwn(frameProto, "contentWindow", { configurable: true, enumerable: true, get() {
     const id = crossFrameOf.get(this);
-    return id !== undefined && this.isConnected ? crossOriginWindow(id) : ownContentWindow.get.call(this);
+    return id !== undefined && this.isConnected ? faceOf(crossOriginWindow(id)) : ownContentWindow.get.call(this);
   } });
   defineOwn(frameProto, "contentDocument", { configurable: true, enumerable: true, get() {
     return crossFrameOf.has(this) ? null : ownContentDocument.get.call(this);
@@ -11696,7 +11712,7 @@
       if (unblock) unblock();
       return;
     }
-    const source = m.from === "parent" ? crossOriginWindow("parent") : crossOriginWindow(m.from);
+    const source = m.from === "parent" ? crossOriginWindow("parent") : faceOf(crossOriginWindow(m.from));
     const data = CODEC.decode(m.data, global);
     global.dispatchEvent(new global.MessageEvent("message", { data, origin: m.origin, source, ports: [] }));
   }

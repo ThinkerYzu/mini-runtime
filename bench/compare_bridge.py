@@ -163,6 +163,9 @@ from a local server, and the two logs it writes to `window.__log` are diffed. Th
                 (GAPS B257): its timers stop with its document, the other frames keep running
   frame-blank   a frame navigated to about:blank (GAPS B258): a cross-origin, a same-origin and an initial
                 about:blank one get a new about:blank document of the page's origin and a load event
+  frame-identity  a frame's WindowProxy across navigations (GAPS B260): a contentWindow saved before a frame
+                moves between a same-origin document and a cross-origin one (its own runtime) is still its
+                contentWindow and frames[i], reaches its current document and has that origin's access rules
 
 usage (from a Firefox source tree):
   FIREFOX_BIN=.../firefox xvfb-run -a ./mach python /path/to/bench/compare_bridge.py [CASE ...]

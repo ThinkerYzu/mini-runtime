@@ -1,0 +1,87 @@
+<!doctype html>
+<!-- A frame's WindowProxy across navigations, against release Firefox: bench/compare_bridge.py
+     frame-identity (GAPS B260). Firefox's frame element keeps one WindowProxy for its browsing
+     context: a contentWindow read before a navigation is the same object after it, whether the frame
+     moves from a same-origin document to a cross-origin one (Fission transplants the proxy to a
+     remote one) or back, and it reaches the frame's current document (postMessage) with the access
+     rules of that document's origin. The runtime runs the cross-origin documents in a runtime of their
+     own. -->
+<html><head><meta charset="utf-8"><title>frame-identity</title></head><body><p>frame identity</p>
+<script>
+(async function () {
+  const log = window.__log = [];
+  const L = (...a) => log.push(a.join(" "));
+  const sleep = ms => new Promise(r => setTimeout(r, ms));
+  const other = `http://127.0.0.1:${location.port}/frame-identity-child.html`;
+  const same = "frame-identity-child.html";
+  // the next message whose data starts with `prefix`, and whether its source is `win`
+  const message = (prefix, win, timeout = 2000) => new Promise(resolve => {
+    const on = e => {
+      if (typeof e.data !== "string" || !e.data.startsWith(prefix)) return;
+      window.removeEventListener("message", on);
+      resolve(`${e.data} source===saved ${e.source === win}`);
+    };
+    window.addEventListener("message", on);
+    sleep(timeout).then(() => { window.removeEventListener("message", on); resolve("no message"); });
+  });
+  const loaded = f => new Promise(resolve => f.addEventListener("load", resolve, { once: true }));
+  const access = w => {
+    try { return "document " + (w.document ? w.document.URL : w.document); } catch (e) { return "document throws " + e.name; }
+  };
+  // what a saved WindowProxy is now, against the element's
+  const state = (label, f, saved, index) => {
+    L(label, "saved===contentWindow", saved === f.contentWindow, "saved===frames[i]", saved === window.frames[index],
+      "closed", saved.closed, access(saved));
+  };
+
+  // (a) inserted at about:blank with a cross-origin src: contentWindow read before the load
+  const a = document.createElement("iframe");
+  a.src = other;
+  const readyA = message("ready", null);
+  document.body.appendChild(a);
+  const wa = a.contentWindow;
+  L("a at insertion", access(wa));
+  await loaded(a);
+  L("a ready", await readyA);
+  state("a cross", a, wa, 0);
+  let echo = message("echo 1", wa);
+  wa.postMessage("1", "*");
+  L("a saved post", await echo);
+
+  // (b) the same frame to about:blank (B258's path): the saved proxy is its window again
+  a.src = "about:blank";
+  await loaded(a);
+  state("a blank", a, wa, 0);
+  L("a blank defaultView", a.contentDocument.defaultView === wa);
+
+  // (c) and back to a cross-origin document
+  const readyC = message("ready", wa);
+  a.src = other;
+  await loaded(a);
+  L("a ready again", await readyC);
+  state("a cross again", a, wa, 0);
+  echo = message("echo 2", wa);
+  wa.postMessage("2", "*");
+  L("a saved post again", await echo);
+
+  // (d) a same-origin document, then a cross-origin one (B253's path)
+  const b = document.createElement("iframe");
+  b.src = same;
+  const readySame = message("ready", null);
+  document.body.appendChild(b);
+  await loaded(b);
+  L("b ready", await readySame);
+  const wb = b.contentWindow;
+  state("b same", b, wb, 1);
+  L("b own window", wb === b.contentDocument.defaultView);
+  const readyD = message("ready", wb);
+  b.src = other;
+  await loaded(b);
+  L("b ready cross", await readyD);
+  state("b cross", b, wb, 1);
+  echo = message("echo 3", wb);
+  wb.postMessage("3", "*");
+  L("b saved post", await echo);
+  L("done");
+})();
+</script></body></html>

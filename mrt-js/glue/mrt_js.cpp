@@ -15,6 +15,7 @@
 #include <js/ErrorReport.h>
 #include <js/Exception.h>
 #include <js/friend/ErrorMessages.h>
+#include <js/friend/WindowProxy.h>
 #include <js/GCAPI.h>
 #include <js/Initialization.h>
 #include <js/MemoryMetrics.h>
@@ -465,6 +466,156 @@ static bool Global_mayResolve(const JSAtomState& names, jsid id, JSObject* maybe
 static const JSClassOps kGlobalClassOps = {nullptr, nullptr, nullptr, JS_NewEnumerateStandardClasses, Global_resolve,
                                            Global_mayResolve, nullptr, nullptr, nullptr, JS_GlobalObjectTraceHook};
 static const JSClass kGlobalClass = {"Window", JSCLASS_GLOBAL_FLAGS_WITH_SLOTS(SLOT_COUNT - JSCLASS_GLOBAL_SLOT_COUNT), &kGlobalClassOps};
+
+// ---- a frame's WindowProxy (Gecko's nsOuterWindowProxy, GAPS B260) ----
+//
+// A frame window's global is seen by script only through its WindowProxy: its window, self,
+// globalThis and `this` are it, and the C++ layer hands it out wherever it hands out the global
+// (contentWindow, frames, a message's source), so a frame element's contentWindow is one object for
+// the frame's lifetime, as Gecko's is. The page's own window has none: the runtime's top window is
+// never navigated in place. A forwarding wrapper of the frame's global, except while the frame's
+// document runs in another runtime (bridge.js's cross-origin proxy in reserved slot 0, __mrtWindows
+// 16): then every other window's access goes to that proxy, as Gecko transplants a frame's
+// WindowProxy into a RemoteWindowProxy, while the frame's local window (its initial about:blank,
+// or the document it left) still reaches its own global.
+static const JSClass kWindowProxyClass = PROXY_CLASS_DEF("Proxy", JSCLASS_HAS_RESERVED_SLOTS(1));
+
+class FrameWindowProxy final : public js::Wrapper {
+ public:
+  constexpr FrameWindowProxy() : js::Wrapper(0) {}
+  static const FrameWindowProxy singleton;
+
+  // the frame's window in another runtime, unless the caller is the frame's local window itself
+  static JSObject* Remote(JSContext* cx, JS::HandleObject proxy) {
+    JS::Value v = js::GetProxyReservedSlot(proxy, 0);
+    if (!v.isObject()) return nullptr;
+    if (JS::GetCurrentRealmOrNull(cx) == JS::GetObjectRealmOrNull(js::ToWindowIfWindowProxy(proxy))) return nullptr;
+    return &v.toObject();
+  }
+
+  bool getOwnPropertyDescriptor(JSContext* cx, JS::HandleObject proxy, JS::HandleId id,
+                                JS::MutableHandle<mozilla::Maybe<JS::PropertyDescriptor>> desc) const override {
+    JS::RootedObject remote(cx, Remote(cx, proxy));
+    if (remote) return JS_GetOwnPropertyDescriptorById(cx, remote, id, desc);
+    return js::Wrapper::getOwnPropertyDescriptor(cx, proxy, id, desc);
+  }
+  bool defineProperty(JSContext* cx, JS::HandleObject proxy, JS::HandleId id, JS::Handle<JS::PropertyDescriptor> desc,
+                      JS::ObjectOpResult& result) const override {
+    JS::RootedObject remote(cx, Remote(cx, proxy));
+    if (remote) return JS_DefinePropertyById(cx, remote, id, desc, result);
+    return js::Wrapper::defineProperty(cx, proxy, id, desc, result);
+  }
+  bool ownPropertyKeys(JSContext* cx, JS::HandleObject proxy, JS::MutableHandleIdVector props) const override {
+    JS::RootedObject remote(cx, Remote(cx, proxy));
+    if (remote) return js::GetPropertyKeys(cx, remote, JSITER_OWNONLY | JSITER_HIDDEN | JSITER_SYMBOLS, props);
+    return js::Wrapper::ownPropertyKeys(cx, proxy, props);
+  }
+  bool delete_(JSContext* cx, JS::HandleObject proxy, JS::HandleId id, JS::ObjectOpResult& result) const override {
+    JS::RootedObject remote(cx, Remote(cx, proxy));
+    if (remote) return JS_DeletePropertyById(cx, remote, id, result);
+    return js::Wrapper::delete_(cx, proxy, id, result);
+  }
+  bool enumerate(JSContext* cx, JS::HandleObject proxy, JS::MutableHandleIdVector props) const override {
+    JS::RootedObject remote(cx, Remote(cx, proxy));
+    if (remote) return js::GetPropertyKeys(cx, remote, 0, props);
+    return js::Wrapper::enumerate(cx, proxy, props);
+  }
+  bool getPrototype(JSContext* cx, JS::HandleObject proxy, JS::MutableHandleObject protop) const override {
+    JS::RootedObject remote(cx, Remote(cx, proxy));
+    if (remote) return JS_GetPrototype(cx, remote, protop);
+    return js::Wrapper::getPrototype(cx, proxy, protop);
+  }
+  bool setPrototype(JSContext* cx, JS::HandleObject proxy, JS::HandleObject proto, JS::ObjectOpResult& result) const override {
+    JS::RootedObject remote(cx, Remote(cx, proxy));
+    if (remote) return JS_SetPrototype(cx, remote, proto) && result.succeed();
+    return js::Wrapper::setPrototype(cx, proxy, proto, result);
+  }
+  bool getPrototypeIfOrdinary(JSContext* cx, JS::HandleObject proxy, bool* isOrdinary,
+                              JS::MutableHandleObject protop) const override {
+    if (Remote(cx, proxy)) {
+      *isOrdinary = false;
+      return true;
+    }
+    return js::Wrapper::getPrototypeIfOrdinary(cx, proxy, isOrdinary, protop);
+  }
+  bool setImmutablePrototype(JSContext* cx, JS::HandleObject proxy, bool* succeeded) const override {
+    if (Remote(cx, proxy)) {
+      *succeeded = false;
+      return true;
+    }
+    return js::Wrapper::setImmutablePrototype(cx, proxy, succeeded);
+  }
+  bool preventExtensions(JSContext* cx, JS::HandleObject proxy, JS::ObjectOpResult& result) const override {
+    JS::RootedObject remote(cx, Remote(cx, proxy));
+    if (remote) return JS_PreventExtensions(cx, remote, result);
+    return js::Wrapper::preventExtensions(cx, proxy, result);
+  }
+  bool isExtensible(JSContext* cx, JS::HandleObject proxy, bool* extensible) const override {
+    JS::RootedObject remote(cx, Remote(cx, proxy));
+    if (remote) return JS_IsExtensible(cx, remote, extensible);
+    return js::Wrapper::isExtensible(cx, proxy, extensible);
+  }
+  bool has(JSContext* cx, JS::HandleObject proxy, JS::HandleId id, bool* bp) const override {
+    JS::RootedObject remote(cx, Remote(cx, proxy));
+    if (remote) return JS_HasPropertyById(cx, remote, id, bp);
+    return js::Wrapper::has(cx, proxy, id, bp);
+  }
+  bool hasOwn(JSContext* cx, JS::HandleObject proxy, JS::HandleId id, bool* bp) const override {
+    JS::RootedObject remote(cx, Remote(cx, proxy));
+    if (remote) return JS_HasOwnPropertyById(cx, remote, id, bp);
+    return js::Wrapper::hasOwn(cx, proxy, id, bp);
+  }
+  bool get(JSContext* cx, JS::HandleObject proxy, JS::HandleValue receiver, JS::HandleId id,
+           JS::MutableHandleValue vp) const override {
+    JS::RootedObject remote(cx, Remote(cx, proxy));
+    if (remote) {
+      JS::RootedValue self(cx, JS::ObjectValue(*remote));
+      return JS_ForwardGetPropertyTo(cx, remote, id, self, vp);
+    }
+    return js::Wrapper::get(cx, proxy, receiver, id, vp);
+  }
+  bool set(JSContext* cx, JS::HandleObject proxy, JS::HandleId id, JS::HandleValue v, JS::HandleValue receiver,
+           JS::ObjectOpResult& result) const override {
+    JS::RootedObject remote(cx, Remote(cx, proxy));
+    if (remote) {
+      JS::RootedValue self(cx, JS::ObjectValue(*remote));
+      return JS_ForwardSetPropertyTo(cx, remote, id, v, self, result);
+    }
+    return js::Wrapper::set(cx, proxy, id, v, receiver, result);
+  }
+  bool getOwnEnumerablePropertyKeys(JSContext* cx, JS::HandleObject proxy, JS::MutableHandleIdVector props) const override {
+    JS::RootedObject remote(cx, Remote(cx, proxy));
+    if (remote) return js::GetPropertyKeys(cx, remote, JSITER_OWNONLY, props);
+    return js::Wrapper::getOwnEnumerablePropertyKeys(cx, proxy, props);
+  }
+  bool nativeCall(JSContext* cx, JS::IsAcceptableThis test, JS::NativeImpl impl, const JS::CallArgs& args) const override {
+    // (a Window method called on it: none of the frame's in another runtime is one)
+    JS::RootedObject proxy(cx, &args.thisv().toObject());
+    if (Remote(cx, proxy)) return js::BaseProxyHandler::nativeCall(cx, test, impl, args);
+    return js::Wrapper::nativeCall(cx, test, impl, args);
+  }
+  bool getBuiltinClass(JSContext* cx, JS::HandleObject proxy, js::ESClass* cls) const override {
+    if (Remote(cx, proxy)) {
+      *cls = js::ESClass::Other;
+      return true;
+    }
+    return js::Wrapper::getBuiltinClass(cx, proxy, cls);
+  }
+  const char* className(JSContext* cx, JS::HandleObject proxy) const override {
+    return Remote(cx, proxy) ? "Object" : js::Wrapper::className(cx, proxy);
+  }
+};
+const FrameWindowProxy FrameWindowProxy::singleton;
+
+// A new frame window's WindowProxy (before any of its script runs: the global's `this` becomes it)
+static bool CreateWindowProxy(JSContext* cx, JS::HandleObject aGlobal) {
+  js::WrapperOptions options;
+  options.setClass(&kWindowProxyClass);
+  JS::RootedObject proxy(cx, js::Wrapper::New(cx, aGlobal, &FrameWindowProxy::singleton, options));
+  if (!proxy) return false;
+  js::SetWindowProxy(cx, aGlobal, proxy);
+  return true;
+}
 
 // A property added to a reflector by script (an expando) would be lost if the reflector were
 // collected and made again, so it preserves the wrapper, as Gecko's generated addProperty hooks do
@@ -5089,7 +5240,7 @@ static bool SetGlobal(JSContext* cx, JSObject* aGlobal, JS::MutableHandleValue r
 static bool FrameIndexGetter(JSContext* cx, unsigned argc, JS::Value* vp) {
   JS::CallArgs args = JS::CallArgsFromVp(argc, vp);
   size_t i = size_t(js::GetFunctionNativeReserved(&args.callee(), 0).toInt32());
-  JSObject* win = args.thisv().isObject() ? &args.thisv().toObject() : JS::CurrentGlobalOrNull(cx);
+  JSObject* win = args.thisv().isObject() ? js::ToWindowIfWindowProxy(&args.thisv().toObject()) : JS::CurrentGlobalOrNull(cx);
   MrtJs::FrameWindow* w = FrameWindowOf(win);
   std::vector<MrtJs::FrameWindow*> frames = ChildWindows(w ? w->doc : 1);
   if (i >= frames.size()) {
@@ -5325,7 +5476,8 @@ static bool InitGlobal(JSContext* cx, JS::HandleObject global, uint32_t doc = 1)
   }
   JS::RootedValue docValue(cx);
   if (!Wrap(cx, doc, &docValue)) return false;
-  JS::RootedValue self(cx, JS::ObjectValue(*global));
+  // (a frame's window and self are its WindowProxy)
+  JS::RootedValue self(cx, JS::ObjectValue(*js::ToWindowProxyIfWindow(global)));
   unsigned docAttrs = doc == 1 ? JSPROP_ENUMERATE | JSPROP_READONLY | JSPROP_PERMANENT : JSPROP_ENUMERATE | JSPROP_READONLY;
   return JS_DefineProperty(cx, global, "document", docValue, docAttrs) &&
          JS_DefineProperty(cx, global, "window", self, JSPROP_ENUMERATE | JSPROP_READONLY | JSPROP_PERMANENT) &&
@@ -5371,7 +5523,7 @@ static bool ViewOfWindow(JSContext* cx, JSObject* aTarget, JS::MutableHandleValu
     return true;
   }
   JS::RootedObject current(cx, JS::CurrentGlobalOrNull(cx));
-  rval.setObject(*aTarget);
+  rval.setObject(*js::ToWindowProxyIfWindow(aTarget));
   if (!JS_WrapValue(cx, rval)) return false;
   if (!current || SameOriginGlobals(current, aTarget)) return true;
   JS::RootedValue mrt(cx), fn(cx);
@@ -5582,6 +5734,7 @@ MrtJs* mrt_js_new(void* host, const MrtGlobalOptions* page) {
   JS::SetModuleLoadHook(JS_GetRuntime(cx), HostLoadImportedModule);
   JS::SetModuleMetadataHook(JS_GetRuntime(cx), HostPopulateImportMeta);
   js::SetScriptEnvironmentPreparer(cx, &sEnvironmentPreparer);
+  js::SetWindowProxyClass(cx, &kWindowProxyClass);
   JS::RootedObject global(cx, CreateNativeGlobal(cx, page, nullptr));
   if (!global) return nullptr;
   js->global = std::make_unique<JS::PersistentRootedObject>(cx, global);
@@ -6369,8 +6522,9 @@ static uint32_t WindowDocumentOfTree(uint32_t aNode) {
 // unless a window of that origin exists, SelectZone), the bindings' JS half evaluated in it. A root
 // window (no frame here) is laid out at `aWidth` by `aHeight`; a frame's size comes from its parent's
 // layout.
+// `aWindowProxy`: the window gets a WindowProxy (a frame's initial about:blank, CreateFrameWindow).
 static JSObject* CreateWindowGlobal(JSContext* cx, uint32_t aFrame, uint32_t aDoc, const std::string& aOrigin, bool aSecure,
-                                    bool aIsolated, int32_t aWidth = 300, int32_t aHeight = 150) {
+                                    bool aIsolated, int32_t aWidth = 300, int32_t aHeight = 150, bool aWindowProxy = false) {
   MrtJs* js = tJs;
   MrtGlobalOptions options = {aOrigin.data(), aOrigin.size(), aSecure ? 1 : 0, aIsolated ? 1 : 0};
   JS::RootedObject global(cx, CreateNativeGlobal(cx, &options, *js->global));
@@ -6389,6 +6543,7 @@ static JSObject* CreateWindowGlobal(JSContext* cx, uint32_t aFrame, uint32_t aDo
     if (!JS_GetProperty(cx, mrtObj, "shared", &shared)) return nullptr;
   }
   JSAutoRealm ar(cx, global);
+  if (aWindowProxy && !CreateWindowProxy(cx, global)) return nullptr;
   if (!JS_WrapValue(cx, &shared) || !InitGlobal(cx, global, aDoc) ||
       !DefineWindowSecurityProperties(cx, global, aIsolated) ||
       !JS_DefineProperty(cx, global, "__mrtShared", shared, 0)) {
@@ -6413,7 +6568,8 @@ static bool CreateFrameWindow(JSContext* cx, uint32_t aFrame) {
     if (JS_GetProperty(cx, parent, "crossOriginIsolated", &v)) isolated = JS::ToBoolean(v);
   }
   uint32_t doc = mrt_dom_create_blank_document(js->host);
-  return CreateWindowGlobal(cx, aFrame, doc, origin, JS::GetIsSecureContext(JS::GetObjectRealmOrNull(parent)), isolated) != nullptr;
+  return CreateWindowGlobal(cx, aFrame, doc, origin, JS::GetIsSecureContext(JS::GetObjectRealmOrNull(parent)), isolated, 300, 150,
+                            true) != nullptr;
 }
 
 static bool IsImageElement(uint32_t aNode) {
@@ -6535,12 +6691,16 @@ static std::vector<MrtJs::FrameWindow*> ChildWindows(uint32_t aDoc) {
   return out;
 }
 
+// A window as a script passed it: its global, through the engine's wrapper between compartments and
+// its WindowProxy (UncheckedUnwrap stops at a WindowProxy)
+static JSObject* UnwrapWindow(JSObject* aWindow) { return js::ToWindowIfWindowProxy(js::UncheckedUnwrap(aWindow)); }
+
 static bool SetGlobal(JSContext* cx, JSObject* aGlobal, JS::MutableHandleValue rval) {
   if (!aGlobal) {
     rval.setNull();
     return true;
   }
-  rval.setObject(*aGlobal);
+  rval.setObject(*js::ToWindowProxyIfWindow(aGlobal));
   return JS_WrapValue(cx, rval);
 }
 
@@ -6559,7 +6719,9 @@ static bool SetGlobal(JSContext* cx, JSObject* aGlobal, JS::MutableHandleValue r
 // 13 (window, index): its frame `index` as the current window sees it, or undefined; 14 (html, origin,
 // secure, isolated): a root window, a frame whose embedder is in another runtime, returned; 15
 // (window): that window is closed, with its frames' windows (a root window whose frame took another
-// document, GAPS B254).
+// document, GAPS B254); 16 (element, target): the frame's document runs in another runtime, whose window
+// is `target` (bridge.js's cross-origin proxy), or no longer (null): the other windows' accesses
+// through the frame's WindowProxy go to `target`; returns whether the frame has a WindowProxy.
 // Ops 0, 2, 4, 7, 11 and 12 and window[i] give a window of another origin as the current window's
 // cross-origin view of it (ViewOfWindow); op 1 gives null for its document.
 static bool Global_mrtWindows(JSContext* cx, unsigned argc, JS::Value* vp) {
@@ -6629,7 +6791,7 @@ static bool Global_mrtWindows(JSContext* cx, unsigned argc, JS::Value* vp) {
         return true;
       }
       // a window of another origin comes through the engine's wrapper between compartments
-      JSObject* target = js::UncheckedUnwrap(&args.get(1).toObject());
+      JSObject* target = UnwrapWindow(&args.get(1).toObject());
       MrtJs::FrameWindow* w = FrameWindowOf(target);
       args.rval().setBoolean(w && w->closed);
       return true;
@@ -6692,7 +6854,7 @@ static bool Global_mrtWindows(JSContext* cx, unsigned argc, JS::Value* vp) {
         args.rval().setNull();
         return true;
       }
-      JSObject* g = js::UncheckedUnwrap(&args.get(1).toObject());
+      JSObject* g = UnwrapWindow(&args.get(1).toObject());
       for (MrtJs::FrameWindow* w = FrameWindowOf(g); w && !w->closed && w->frame; w = FrameWindowOf(g)) {
         JSObject* parent = WindowGlobalForDoc(mrt_dom_node_document(js->host, w->frame));
         if (!parent) break;
@@ -6703,11 +6865,11 @@ static bool Global_mrtWindows(JSContext* cx, unsigned argc, JS::Value* vp) {
     }
     case 12:
       // (window): that window as the current window sees it (a message's source)
-      return ViewOfWindow(cx, args.get(1).isObject() ? js::UncheckedUnwrap(&args.get(1).toObject()) : nullptr, args.rval());
+      return ViewOfWindow(cx, args.get(1).isObject() ? UnwrapWindow(&args.get(1).toObject()) : nullptr, args.rval());
     case 13: {
       // (window, index): that window's frame `index` as the current window sees it, or undefined
       // (a cross-origin window's indexed properties, CrossOriginGetOwnPropertyHelper)
-      JSObject* g = args.get(1).isObject() ? js::UncheckedUnwrap(&args.get(1).toObject()) : nullptr;
+      JSObject* g = args.get(1).isObject() ? UnwrapWindow(&args.get(1).toObject()) : nullptr;
       MrtJs::FrameWindow* w = g ? FrameWindowOf(g) : nullptr;
       std::vector<MrtJs::FrameWindow*> frames = ChildWindows(w ? w->doc : 1);
       double index = args.get(2).isNumber() ? args.get(2).toNumber() : -1;
@@ -6737,7 +6899,7 @@ static bool Global_mrtWindows(JSContext* cx, unsigned argc, JS::Value* vp) {
     case 15: {
       // (window): close it as a removed frame's window is closed (CloseWindow): its timers, observers
       // and frames end, and its windowClosed hook ends the cross-origin frames it opened
-      JSObject* g = args.get(1).isObject() ? js::UncheckedUnwrap(&args.get(1).toObject()) : nullptr;
+      JSObject* g = args.get(1).isObject() ? UnwrapWindow(&args.get(1).toObject()) : nullptr;
       MrtJs::FrameWindow* w = g ? FrameWindowOf(g) : nullptr;
       // The runtime's main window, a frame runtime's first frame whose element took another document
       // while the runtime still runs root windows of its site (GAPS B257): it gets an entry as a root
@@ -6751,6 +6913,23 @@ static bool Global_mrtWindows(JSContext* cx, unsigned argc, JS::Value* vp) {
       return true;
     }
   }
+  if (op == 16) {
+    uint32_t el = NodeOf(args.get(1));
+    MrtJs::FrameWindow* w = el ? OpenWindowOfFrame(el) : nullptr;
+    JS::RootedObject proxy(cx, w ? js::ToWindowProxyIfWindow(*w->global) : nullptr);
+    if (!proxy || proxy == *w->global) {
+      args.rval().setBoolean(false);
+      return true;
+    }
+    JS::RootedValue target(cx, args.get(2).isObject() ? args.get(2) : JS::UndefinedValue());
+    {
+      JSAutoRealm ar(cx, proxy);
+      if (!JS_WrapValue(cx, &target)) return false;
+    }
+    js::SetProxyReservedSlot(proxy, 0, target);
+    args.rval().setBoolean(true);
+    return true;
+  }
   JS_ReportErrorASCII(cx, "__mrtWindows: unknown op");
   return false;
 }
@@ -6763,7 +6942,7 @@ static bool Global_mrtPostMessage(JSContext* cx, unsigned argc, JS::Value* vp) {
   JS::CallArgs args = JS::CallArgsFromVp(argc, vp);
   JS::RootedObject target(cx, JS::CurrentGlobalOrNull(cx));
   JSObject* callerGlobal = JS::GetScriptedCallerGlobal(cx);
-  JS::RootedValue caller(cx, JS::ObjectValue(callerGlobal ? *callerGlobal : *target));
+  JS::RootedValue caller(cx, JS::ObjectValue(*js::ToWindowProxyIfWindow(callerGlobal ? callerGlobal : target.get())));
   JS::RootedValue mrt(cx), fn(cx);
   if (!JS_WrapValue(cx, &caller) || !JS_GetProperty(cx, target, "__mrt", &mrt) || !mrt.isObject()) return false;
   JS::RootedObject mrtObj(cx, &mrt.toObject());
@@ -6785,7 +6964,7 @@ static bool WithIncumbent_Call(JSContext* cx, unsigned argc, JS::Value* vp) {
   JS::RootedValue impl(cx, js::GetFunctionNativeReserved(&args.callee(), 0));
   JSObject* callerGlobal = JS::GetScriptedCallerGlobal(cx);
   JS::RootedValueVector callArgs(cx);
-  if (!callArgs.append(callerGlobal ? JS::ObjectValue(*callerGlobal) : JS::UndefinedValue())) return false;
+  if (!callArgs.append(callerGlobal ? JS::ObjectValue(*js::ToWindowProxyIfWindow(callerGlobal)) : JS::UndefinedValue())) return false;
   if (!JS_WrapValue(cx, callArgs[0])) return false;
   for (unsigned i = 0; i < args.length(); i++) {
     if (!callArgs.append(args[i])) return false;

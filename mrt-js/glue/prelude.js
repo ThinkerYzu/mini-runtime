@@ -2559,7 +2559,9 @@
   //
   // The relations between the runtime's windows come from the C++ layer (__mrtWindows), which keeps
   // each frame element's window (Gecko: the BrowsingContext tree, WindowProxy's indexed getter is
-  // the C++ resolve hook's). A frame's window has no WindowProxy here: contentWindow is its global.
+  // the C++ resolve hook's). A frame's window is its WindowProxy (the C++ layer's FrameWindowProxy,
+  // GAPS B260): contentWindow, frames and this window's own window/self/globalThis are that one
+  // object; the page's own window is its global.
   const WINDOWS = { contentWindow: 0, contentDocument: 1, parent: 2, frameElement: 3, frames: 4, closed: 5, navigate: 6, top: 7 };
   const winGetter = (name, get) => defineOwn(global, name, { get, set(v) { define(global, name, v); }, configurable: true, enumerable: true });
   winGetter("parent", () => __mrtWindows(WINDOWS.parent));
