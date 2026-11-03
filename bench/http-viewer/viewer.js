@@ -93,6 +93,29 @@ let focusSeq = 0, focusWanted = null, pageFocusing = false;
 // undone (undoKey) unless the control was edited since. A "v" op giving back the value from before
 // the key (the runtime's own correction) also puts the caret back where it was, not at the end.
 let keyStart = null;
+// A key's scrolling of an element scroll container the page cancels (task 7932b). Firefox scrolls
+// the copy for a key outside a form control (ArrowDown, Space, PageDown) as its default action,
+// before the page's keydown handler runs in the runtime. When that handler cancels the key and
+// scrolls the container itself (Instagram's reels: one reel per ArrowDown), Firefox's smooth key
+// scroll can start only after the page's offset has reached the copy, and adds a second step that
+// would go back to the page as the owner's scroll. So from such a keydown until the owner's next
+// keydown, wheel or press, `keyScroll` keeps each container's offset without the key (`from`: its
+// offset before the key's first scroll of it, or the page's since, `page`), and once the "kc" op
+// says the page cancelled the key, a scroll of the container goes back to it and is not sent (the
+// runtime already has the page's offset; any other is sent, as in a scroll the page did not see).
+// elementOffsets is each container's last offset in the copy.
+let keyScroll = null, elementOffsets = new WeakMap();
+function keyScrollCanceled(task) {
+  if (keyScroll?.task !== task) return;
+  keyScroll.canceled = true;
+  for (const node of keyScroll.from.keys()) revertKeyScroll(node);
+}
+function revertKeyScroll(node) {
+  const {offset: [x, y], page} = keyScroll.from.get(node);
+  if (!node.isConnected || (node.scrollLeft === x && node.scrollTop === y)) return;
+  node.scrollTo({left: x, top: y, behavior: "instant"});
+  if (page) elementEchoes.set(node, [node.scrollLeft, node.scrollTop]);
+}
 function undoKey(task) {
   const k = keyStart;
   if (!k || k.task !== task || k.after === null || !k.node.isConnected || k.node.value !== k.after) return;
@@ -121,6 +144,8 @@ function scrollElement(node, x, y) {
   node.scrollTo({left: x, top: y, behavior: "instant"});
   const reached = node.scrollLeft === x && node.scrollTop === y;
   elementEchoes.set(node, [node.scrollLeft, node.scrollTop]);
+  elementOffsets.set(node, [node.scrollLeft, node.scrollTop]);
+  keyScroll?.from.set(node, {offset: [node.scrollLeft, node.scrollTop], page: true});
   if (reached) elementWanted.delete(node); else elementWanted.set(node, [x, y]);
 }
 // a navigation of the runtime's page: the URL loading (no input meanwhile), the last notice (a failed
@@ -594,7 +619,7 @@ function apply(batch) {
     if (kind === "c2di") { c2d?.image(id, arg); continue; }
     if (kind === "c2d") { c2d?.apply(id); continue; }
     if (kind === "focus") { focusSeq = arg; focusWanted = id ? nodes.get(id) ?? null : null; pageFocus(); continue; }
-    if (kind === "kc") { undoKey(id); continue; }
+    if (kind === "kc") { undoKey(id); keyScrollCanceled(id); continue; }
     if (kind === "mode") continue;
     if (kind === "rf") { remoteFrameDocument(id, arg); continue; }
     const node = nodes.get(id);
@@ -660,6 +685,7 @@ const idOf = n => n && ids.has(n) ? ids.get(n) : null;
 function capture(e) {
   const path = e.composedPath(), target = idOf(path[0]);
   if (!e.isTrusted || target === null) return;
+  if (["keydown", "wheel", "pointerdown", "mousedown"].includes(e.type)) keyScroll = null;
   // Keep the viewer on the service URL. Page scripts make navigation decisions in the runtime.
   if (e.type === "submit" || (e.type === "click" && path.some(n => ["a", "area"].includes(n.localName) || (n.localName === "button" && n.form)))) e.preventDefault();
   if (inputPending && ["keydown", "keypress", "beforeinput"].includes(e.type)) e.preventDefault();
@@ -670,6 +696,11 @@ function capture(e) {
   if (element) {
     const echo = elementEchoes.get(element), offset = [element.scrollLeft, element.scrollTop];
     if (echo && echo[0] === offset[0] && echo[1] === offset[1]) return;
+    const before = elementOffsets.get(element) ?? [0, 0];
+    elementOffsets.set(element, offset);
+    if (keyScroll && !keyScroll.from.has(element)) keyScroll.from.set(element, {offset: before, page: false});
+    const kept = keyScroll?.canceled && keyScroll.from.get(element);
+    if (kept && (kept.offset[0] !== offset[0] || kept.offset[1] !== offset[1])) { revertKeyScroll(element); return; }
     elementEchoes.delete(element); elementWanted.delete(element);
   }
   if (restatesHover(e.type, path[0])) return;
@@ -719,6 +750,7 @@ function capture(e) {
   if (e.type === "keydown") {
     const el = path[0];
     keyStart = null;
+    if (!el.isContentEditable && !["input", "textarea", "select"].includes(el.localName)) keyScroll = {task: ev.task, canceled: false, from: new Map()};
     if (["input", "textarea"].includes(el.localName)) {
       try { keyStart = {node: el, task: ev.task, value: el.value, start: el.selectionStart, end: el.selectionEnd, direction: el.selectionDirection, after: null}; } catch (err) {}
     }
@@ -756,7 +788,7 @@ async function attach() {
   if (session) await api("detach", {session}).catch(() => {});
   ready = false; inputPending = false; events = []; hover = {}; after = 0; syncedViewport = null; restoring = null; scrollEcho = null;
   imageFailures = [];
-  focusSeq = 0; focusWanted = null;
+  focusSeq = 0; focusWanted = null; keyScroll = null;
   navigating = null; notice = ""; noticeSeq = 0;
   historyState = null; historyPending = null; historyControls();
   let current = null;

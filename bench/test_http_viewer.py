@@ -3645,6 +3645,11 @@ class Runtime(unittest.TestCase):
             self.until(lambda: "FEED 1" in log.read_text())
             self.assertIn("KEY ArrowDown feed true", log.read_text())
             self.until(lambda: browser.execute_script('return document.getElementById("feed").scrollTop') == 300)
+            # The page cancelled the key: Firefox's own smooth scroll of the copy for it, when it
+            # starts after the page's offset arrived, must not move the feed a second item (7932b)
+            time.sleep(0.5)
+            self.assertEqual(browser.execute_script('return document.getElementById("feed").scrollTop'), 300)
+            self.assertNotIn("FEED 2", log.read_text())
             browser.find_element("id", "search").click()
             self.until(lambda: "ACTIVE q" in log.read_text())
             self.until(lambda: browser.execute_script(active) == "q")
