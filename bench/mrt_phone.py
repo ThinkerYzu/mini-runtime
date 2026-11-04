@@ -21,6 +21,12 @@ import realsites_phone  # noqa: E402  fresh_fenix, SET_PREFS, DESKTOP_UA, PORT
 import heap_compress  # noqa: E402
 
 ADB = realsites_phone.ADB
+# SCRATCH_PROFILE=1 (the harness's scratch_fenix.py, task 9ccca): the bridge app's data is kept, its
+# Gecko profile is a new scratch one; what the run did with it, for the results
+SCRATCH = realsites_phone.SCRATCH_PROFILE
+if SCRATCH:
+    import scratch_fenix  # noqa: E402
+SCRATCH_STATE = {}
 DIR = "/data/local/tmp/mrt"
 PAGE = 4096
 JS_OFF = "window.browser.browsingContext.allowJavascript = false;"
@@ -67,7 +73,9 @@ def bridge(proxy):
     if DEBUGGABLE:
         launch_geckoview()
     else:
-        realsites_phone.fresh_fenix()
+        # BRIDGE_CFG: another GeckoView config of the harness (cfg-lmkd.yaml keeps Gecko's process
+        # priority manager on, as a background measurement needs: BACKGROUND=1 sets it)
+        realsites_phone.fresh_fenix(os.environ.get("BRIDGE_CFG", "cfg-default.yaml"))
     # YouTube and Docs ask whether to open their app, which holds the bridge tab's navigation: "Stay in
     # Firefox" is tapped for the first minute, while the bridge tab is set up
     stop = threading.Event()
@@ -75,7 +83,13 @@ def bridge(proxy):
     threading.Timer(60, stop.set).start()
     m = Marionette(host="127.0.0.1", port=realsites_phone.PORT)
     m.start_session({"acceptInsecureCerts": True})
+    if SCRATCH:
+        # the tabs the app had before this run (SCRATCH_PROFILE=1: its data is kept)
+        SCRATCH_STATE["session"] = scratch_fenix.note_session(m)
     prefs = {"media.autoplay.default": 5}
+    # MRT_REVERSE_PORTS=8799,...: local servers the phone reaches as its own 127.0.0.1 (background_check.py)
+    for port in filter(None, os.environ.get("MRT_REVERSE_PORTS", "").split(",")):
+        adb("reverse", f"tcp:{port}", f"tcp:{port}")
     if proxy:
         adb("reverse", f"tcp:{proxy.port}", f"tcp:{proxy.port}")
         prefs.update(proxy.prefs)
@@ -92,6 +106,12 @@ def bridge(proxy):
 
 
 def close_bridge(m):
+    if SCRATCH:
+        # the run's tabs closed and the older scratch profiles removed, before the app stops
+        try:
+            SCRATCH_STATE["finish"] = scratch_fenix.finish(m)
+        except Exception as e:
+            SCRATCH_STATE["finish"] = {"error": repr(e)[:300]}
     try:
         m.delete_session()
     except Exception:

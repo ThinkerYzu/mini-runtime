@@ -109,6 +109,13 @@ fn mb(b: usize) -> f64 {
 /// and the process stays S seconds, so that the harness can read zram's use (dumpsys meminfo; zram's
 /// sysfs is closed to adb) while the pages are still in it.
 fn pageout(hold_s: u64) {
+    pageout_now();
+    std::thread::sleep(std::time::Duration::from_secs(hold_s));
+}
+
+/// The MADV_PAGEOUT of `pageout` without the hold: also asked for by an interactive driver's wait
+/// answer (`pageout`, the background driver of task 9ccca), while the page stays hidden.
+fn pageout_now() {
     const MADV_PAGEOUT: i32 = 21;
     unsafe extern "C" {
         fn madvise(addr: *mut std::ffi::c_void, len: usize, advice: i32) -> i32;
@@ -148,7 +155,6 @@ fn pageout(hold_s: u64) {
         "MRT_PAGEOUT {{\"ranges\":{ranges},\"mapped_bytes\":{bytes},\"failed\":{failed},\"before\":{before},\"after\":{}}}",
         rollup()
     );
-    std::thread::sleep(std::time::Duration::from_secs(hold_s));
 }
 
 /// Unique memory (USS: Private_Clean + Private_Dirty) and PSS of this process, from smaps_rollup, as
@@ -257,8 +263,10 @@ fn run_tasks(page: &mut Page, limit: u32, frame: bool) -> usize {
 /// runtime sends `wait` with its next timer's time (null for none) and the time now, and blocks on
 /// the answer: the driver answers once that time comes, or sooner (it wakes the runtime at least
 /// every 250 ms), with `stop` when the page is to be measured and the run ended. A page whose
-/// cross-origin frames run in runtimes of their own is not driven here: their merged loop is on the
-/// virtual clock (run_tasks), and they get no turn. The bridge tab's copy of the document is brought
+/// cross-origin frames run in runtimes of their own gets their messages with the answers when the
+/// driver runs those runtimes on the real clock too (an HTTP viewer's frames, or a bridge driver's
+/// with MRT_FRAME_REAL_CLOCK=1); otherwise their merged loop is on the virtual clock (run_tasks),
+/// and they get no turn. The bridge tab's copy of the document is brought
 /// up to date after a task at most every 100 ms, and before every wait. After 5 s without the owner's input the page gets a
 /// shrinking GC and its free memory is given back (see `Upkeep`).
 ///
@@ -301,7 +309,7 @@ fn run_interactive_loop(page: &mut Page, hib: &mut Hibernation, upkeep: &mut Upk
             continue;
         }
         if !warned_frames && page.eval_number("__mrt.shared.crossFrames ? 1 : 0", "driver") == 1.0 {
-            if std::env::var_os("VIEWER_HTTP").is_none() {
+            if std::env::var_os("VIEWER_HTTP").is_none() && std::env::var_os("MRT_FRAME_REAL_CLOCK").is_none() {
                 eprintln!("interactive: the page has cross-origin frame runtimes, which get no turn on the real clock");
             }
             warned_frames = true;
@@ -611,7 +619,8 @@ impl Hibernation {
 
 /// A wait's answer: the tab hidden or shown (the page hibernates or wakes), and its events given to
 /// the page as tasks; true when the driver said stop. Input while hibernated (none should come from
-/// a hidden tab) wakes the page first, and the owner's input puts off the idle upkeep.
+/// a hidden tab) wakes the page first, and the owner's input puts off the idle upkeep. A driver
+/// may also ask for a cleanup or a pageout now (`cleanup`, `pageout`), which do not wake it.
 fn take_input(page: &mut Page, reply: &str, hib: &mut Hibernation, upkeep: &mut Upkeep, now: f64) -> bool {
     let hidden = page.eval_number(&format!("(({reply}).ok || {{}}).hidden ? 1 : 0"), "driver") == 1.0;
     let events = page.eval_number(&format!("((({reply}).ok || {{}}).events || []).length"), "driver");
@@ -632,6 +641,16 @@ fn take_input(page: &mut Page, reply: &str, hib: &mut Hibernation, upkeep: &mut 
         hib.hibernate(page, now);
     } else if hib.hidden && (!hidden || events > 0.0) {
         hib.wake(page, now, if !hidden { "shown" } else if events == controls { "control" } else { "input" });
+    }
+    // the background driver's cleanup and pageout (task 9ccca): the idle upkeep's shrinking GC and
+    // malloc_trim now, and MADV_PAGEOUT of the private anonymous memory now, each logged on stderr
+    // (MRT_CLEANUP, MRT_PAGEOUT) for the driver to read. Neither is input: a hidden page stays hidden
+    if page.eval_number(&format!("(({reply}).ok || {{}}).cleanup ? 1 : 0"), "driver") == 1.0 {
+        upkeep.run(page, now);
+        eprintln!("MRT_CLEANUP {}", upkeep.log.last().map_or("null", |s| s.as_str()));
+    }
+    if page.eval_number(&format!("(({reply}).ok || {{}}).pageout ? 1 : 0"), "driver") == 1.0 {
+        pageout_now();
     }
     // HTTP attachment: wake first, synchronize geometry, then publish a full
     // snapshot. The driver gates input until the browser acknowledges it.
@@ -668,13 +687,16 @@ fn run(html: String, url: String, global: GlobalOptions, echo: bool, timer_limit
     // interactive: the page loads and runs on the real clock, the wall clock's time since now
     if interactive {
         page.eval("__mrt.useRealClock()", "driver");
-        // the bridge tab shows the document as it is built and changed (bridge.js mirrorFlush)
-        if std::env::var_os("VIEWER_HTTP").is_none() {
+        // the bridge tab shows the document as it is built and changed (bridge.js mirrorFlush); a
+        // frame runtime's document is not copied there, nor any with MRT_NO_MIRROR=1 (a lean bridge
+        // that renders nothing, SPEC decision 14: the background driver's default, task 9ccca)
+        if std::env::var_os("VIEWER_HTTP").is_none() && frame.is_none() && std::env::var_os("MRT_NO_MIRROR").is_none() {
             page.eval("__mrt.mirrorStart()", "driver");
         }
     }
     // a frame runtime's load is a task of the merged loop, at its parent's time when the frame opened;
-    // with --interactive (the HTTP viewer's frames, B201) it runs on the real clock beside the page's,
+    // with --interactive (the HTTP viewer's frames, B201, or a bridge driver's with
+    // MRT_FRAME_REAL_CLOCK=1, task 9ccca) it runs on the real clock beside the page's,
     // as Firefox's frame process does, and its messages come with its waits' answers
     if let (Some(_), true) = (frame, interactive) {
         page.eval("__mrt.becomeFrameRuntime()", "driver");
@@ -1033,8 +1055,11 @@ fn main() {
     // turn in the event loop the driver merges, from its parent's time when the frame opened
     let frame = text_opt("--frame").map(|v| v.parse::<f64>().expect(usage));
     // run on the real clock until the driver says stop, for a page used from the bridge tab (SPEC
-    // decision 25); a frame runtime is interactive only beside an HTTP viewer's page (B201)
-    let interactive = args.iter().any(|a| a == "--interactive") && (frame.is_none() || std::env::var_os("VIEWER_HTTP").is_some());
+    // decision 25); a frame runtime is interactive only beside an HTTP viewer's page (B201), or beside
+    // an interactive bridge page whose driver serves frame runtimes on the real clock
+    // (MRT_FRAME_REAL_CLOCK=1, the background driver of task 9ccca)
+    let interactive = args.iter().any(|a| a == "--interactive")
+        && (frame.is_none() || std::env::var_os("VIEWER_HTTP").is_some() || std::env::var_os("MRT_FRAME_REAL_CLOCK").is_some());
     let html = String::from_utf8_lossy(&std::fs::read(&file).unwrap()).into_owned();
     // a thread with a big stack, as jscount: the page nests deeply, and the JS context belongs to it
     std::thread::Builder::new().stack_size(2 << 30).spawn(move || run(html, url, global, echo, timer_limit, max_flushes, render, frame, interactive)).unwrap().join().unwrap();

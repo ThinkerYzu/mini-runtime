@@ -2,6 +2,15 @@
 .gitignore
 README.md
 bench/api_summary.py
+bench/background-fixtures/child.html
+bench/background-fixtures/frame.html
+bench/background-fixtures/inner.html
+bench/background-fixtures/long.html
+bench/background-fixtures/short.html
+bench/background-fixtures/throws.html
+bench/background-fixtures/video.html
+bench/background_check.py
+bench/background_driver.py
 bench/bridge-cases/abort-worker.js
 bench/bridge-cases/abort.html
 bench/bridge-cases/abspos.html

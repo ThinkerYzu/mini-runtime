@@ -94,6 +94,11 @@ API_PROCESS=crypto,storage,cookie,fetch  the op kinds sent to an API process of 
                     serves, then a lean one (`bridge_tab` in the results: by which request); a bridge drop ends the
                     API processes too. API_ENV_CHECK=1 keeps the tab and compares env with it (`api_process.env_check`).
                     Unset, the bridge tab answers everything. API_BIN=PATH another mrt-api binary
+BACKGROUND=1        with INTERACTIVE=1: the matched background measurement (task 9ccca, bench/background_driver.py):
+                    the site's scripted use run in the runtime, the bridge tab put in the background and
+                    brought back, the memory of every runtime and of the bridge at each point
+                    (`background` in the results). Implies MRT_FRAME_REAL_CLOCK=1: the frame runtimes run
+                    on the real clock beside the page, each served by a thread of its own
 HEAP_SCAN=1         at the report, the runtime's resident anonymous memory split into SpiderMonkey's GC chunks
                     and the rest, and its DOM as saved (Dom::to_bytes), each compressed (bench/heap_compress.py)
 Every request the runtime makes through the bridge is listed in realsites-mini/<site>-requests.jsonl
@@ -140,6 +145,21 @@ RENDER = os.environ.get("RENDER") == "1"
 # Firefox and the replay proxy too) or INTERACTIVE_S seconds after it loaded, then is measured (SPEC decision 25); no WALL_LIMIT
 INTERACTIVE = os.environ.get("INTERACTIVE") == "1"
 INTERACTIVE_S = float(os.environ["INTERACTIVE_S"]) if os.environ.get("INTERACTIVE_S") else None
+# BACKGROUND=1: the background driver (bench/background_driver.py, task 9ccca) runs from the page's
+# waits; its frame runtimes run on the real clock (MRT_FRAME_REAL_CLOCK=1, realsite --interactive
+# --frame), as Firefox's frame processes run beside the page's, not stepped on the virtual clock
+BACKGROUND = os.environ.get("BACKGROUND") == "1"
+if BACKGROUND:
+    if not INTERACTIVE:
+        sys.exit("BACKGROUND=1 needs INTERACTIVE=1")
+    os.environ["MRT_FRAME_REAL_CLOCK"] = "1"
+    # the bridge on the phone with Gecko's process priority manager on (mrt_phone.bridge)
+    os.environ.setdefault("BRIDGE_CFG", "cfg-lmkd.yaml")
+    # a lean bridge tab that renders nothing (SPEC decision 14), as the phone's earlier runs had; with
+    # BG_MIRROR=1 the tab shows the runtime's copy of the page, its media playing, as INTERACTIVE does
+    if os.environ.get("BG_MIRROR") != "1":
+        os.environ["MRT_NO_MIRROR"] = "1"
+REAL_FRAMES = INTERACTIVE and os.environ.get("MRT_FRAME_REAL_CLOCK") == "1"
 
 # the same pages as bench/firefox_realsites.py
 SITES = {
@@ -400,17 +420,21 @@ const refused = { count: 0, examples: [] };
 const mediaRefused = { count: 0, examples: [] };
 // a parent's children made `kids`, moving only those out of place (a move of a <style> drops its
 // rules in Firefox); the moved ones are returned
+// The driver's own <iframe>s (mrt-frame-N, mrt-ctx-N: a frame runtime's context, Frames.open) are not
+// the page's and stay where they are: removed, a frame would lose its document (task 9ccca)
+const pinned = k => k.nodeType === 1 && k.localName === "iframe" && /^mrt-(frame|ctx)-\\d+$/.test(k.id);
 function syncChildren(parent, kids) {
   const want = new Set(kids);
-  for (const k of Array.from(parent.childNodes)) if (!want.has(k)) k.remove();
+  for (const k of Array.from(parent.childNodes)) if (!want.has(k) && !pinned(k)) k.remove();
   const moved = [];
   let cur = parent.firstChild;
   for (const k of kids) {
+    while (cur && pinned(cur) && !want.has(cur)) cur = cur.nextSibling;
     if (cur === k) { cur = cur.nextSibling; continue; }
     if (k.parentNode) moved.push(k);
     parent.insertBefore(k, cur);
   }
-  while (cur) { const next = cur.nextSibling; cur.remove(); cur = next; }
+  while (cur) { const next = cur.nextSibling; if (!pinned(cur)) cur.remove(); cur = next; }
   return moved;
 }
 function build(spec) {
@@ -1475,6 +1499,7 @@ class Runtime:
         self.top = None
         self.navigation = None
         self.first_request = None
+        self.log_path = None        # its stderr's file (its MRT_PID line on the phone)
 
     def next_time(self):
         times = [m["time"] for m in self.queue]
@@ -1561,6 +1586,19 @@ class Frames:
         # Firefox's cookie jar changed since the API process last copied it (Phase 6.2, until fetch
         # moves): the tab's first load set cookies too
         self.cookies_changed = True
+        # REAL_FRAMES: the page's thread and the frame runtimes' threads share one Marionette session,
+        # used by one at a time (its frame context is the session's)
+        self.mlock = threading.RLock()
+        self.stopping = False       # REAL_FRAMES: the page is to stop; the frame runtimes stop first
+        # BACKGROUND (bench/background_driver.py): its control records for the page (bridge.js
+        # runControl), their results by id, the cleanup and pageout asked of each runtime at its next
+        # wait (by runtime), and the tab's visibility as the driver set it (None: the tab's own)
+        self.background = None
+        self.page_events = []
+        self.control_results = {}
+        self.control_cv = threading.Condition()
+        self.flags = {}
+        self.hidden_override = None
 
     def use(self, rt, ctx=None):
         """Marionette in the context of a request of runtime `rt`: the bridge tab, or the <iframe> in
@@ -1571,8 +1609,34 @@ class Frames:
             return
         self.m.switch_to_frame()
         if want:
-            self.m.switch_to_frame(self.m.find_element("id", want))
+            try:
+                element = self.m.find_element("id", want)
+            except errors.NoSuchElementException:
+                # (the tab's copy of the document was rebuilt over it: INTERACTIVE's mirror) made again
+                element = self.remake_frame(want)
+            self.m.switch_to_frame(element)
         self.context = want
+
+    def remake_frame(self, ctx):
+        """A frame's <iframe> in the bridge tab that is gone, made again on its URL (its document
+        loads again there), as a dropped tab's frames are (setup_tab); recorded in `recovery`."""
+        url = None
+        if ctx.startswith("mrt-frame-"):
+            url = self.frame_url.get(int(ctx[len("mrt-frame-"):]))
+        elif ctx.startswith("mrt-ctx-"):
+            cid = int(ctx[len("mrt-ctx-"):])
+            url = self.contexts[cid] if cid < len(self.contexts) else None
+        if url is None:
+            raise errors.NoSuchElementException(f"{ctx}: no URL to make its frame again")
+        self.m.execute_script("const f = document.createElement('iframe'); f.id = arguments[0]; f.src = arguments[1]; "
+                              "document.body.appendChild(f);", script_args=(ctx, url), sandbox="bridge")
+        element = self.m.find_element("id", ctx)
+        self.recovery.append({"frame_remade": ctx, "at": round(time.time(), 1)})
+        print(f"  frame {ctx} made again in the bridge tab", flush=True)
+        self.m.switch_to_frame(element)
+        self.frame_navigated(FRAME_WAIT)
+        self.m.switch_to_frame()
+        return self.m.find_element("id", ctx)
 
     def open(self, parent, req):
         """frameOpen: an <iframe> of the URL in the bridge tab, its document fetched there, and the frame
@@ -1639,9 +1703,16 @@ class Frames:
         open(html_file, "w").write(doc["ok"]["body"] or "")
         args = [REALSITE, html_file, url, "--origin", origin, "--secure-context", str(int(bool(secure))),
                 "--cross-origin-isolated", str(int(bool(isolated))), "--viewport", str(w), str(h), "--frame", str(req.get("time") or 0)]
-        args += shlex.split(os.environ.get("REALSITE_ARGS", ""))
-        log = open(os.path.join(OUT_DIR, f"{self.name}-frame{fid}.log"), "w")
+        args += shlex.split(os.environ.get("REALSITE_ARGS", "")) + (["--interactive"] if REAL_FRAMES else [])
+        rt.log_path = os.path.join(OUT_DIR, f"{self.name}-frame{fid}.log")
+        log = open(rt.log_path, "w")
         rt.proc = start_realsite(args, log)
+        if REAL_FRAMES:
+            # on the real clock beside the page, served by a thread of its own (serve_frame)
+            thread = threading.Thread(target=self.serve_frame, args=(rt,), name=f"frame{fid}", daemon=True)
+            self.threads.append(thread)
+            thread.start()
+            return {"ok": {"id": fid}}
         # its startup (bridge.js's first requests) until it waits for its first turn
         self.run_until_wait(rt)
         if rt.done:
@@ -1817,8 +1888,10 @@ class Frames:
         return {"ok": None}
 
     def serve_frame(self, rt):
-        """A frame runtime on the real clock (open_standalone): its requests served until it exits.
-        Its waits go to its own channel of the viewer, with the messages queued for it."""
+        """A frame runtime on the real clock (open_standalone, or open with REAL_FRAMES): its requests
+        served until it exits. Its waits go to its own channel of the viewer, with the messages
+        queued for it; beside a bridge tab, to wait_frame_bridge, and its other requests are served
+        in the tab one at a time with the page's (mlock)."""
         try:
             while True:
                 line = rt.proc.stdout.readline()
@@ -1826,12 +1899,24 @@ class Frames:
                     break
                 req = json.loads(line)
                 if req["op"] == "wait":
-                    rt.reply(self.wait_of(rt, req))
+                    rt.reply(self.wait_of(rt, req) if self.viewer else self.wait_frame_bridge(rt, req))
                 elif req["op"] == "step":
                     # (a realsite without --interactive would step; this one never should)
                     rt.reply({"ok": {"go": True, "messages": self.take_messages(rt)}})
-                else:
+                elif self.viewer:
                     rt.reply(self.handle(rt, req))
+                else:
+                    # a request that fails gets an error, as a page's would; the runtime goes on
+                    with self.mlock:
+                        try:
+                            reply = self.handle(rt, req)
+                        except Exception as e:
+                            if isinstance(e, (BrokenPipeError, OSError)) and rt.proc.poll() is not None:
+                                raise
+                            reply = {"err": f"{req['op']}: {repr(e)[:300]}"}
+                            rt.failed = getattr(rt, "failed", 0) + 1
+                            print(f"  frame {rt.id}: {req['op']} failed: {repr(e)[:200]}", flush=True)
+                    rt.reply(reply)
         except (BrokenPipeError, OSError, ValueError) as e:
             rt.error = rt.error or repr(e)[:300]
         finally:
@@ -1845,6 +1930,47 @@ class Frames:
             if self.viewer:
                 self.viewer.remove_frame(rt.id)
                 self.viewer.wake()
+
+    def wait_frame_bridge(self, rt, req):
+        """A frame runtime's wait beside an interactive bridge page (REAL_FRAMES): answered when its
+        next timer is due, when a message comes for it, when the driver asks for a cleanup or a
+        pageout, or within 250 ms; with the page's tab visibility (the frame hibernates with it), and
+        `stop` once the page is stopping."""
+        if not req.get("busy"):
+            due = 0.25 if req.get("until") is None else (req["until"] - req["now"]) / 1000
+            end = time.time() + min(max(0.0, due), 0.25)
+            while time.time() < end and not (rt.queue or self.stopping or self.flags.get(id(rt))):
+                time.sleep(0.01)
+        if self.stopping:
+            return {"ok": {"stop": True}}
+        reply = {"ok": {"events": [], "hidden": self.tab_hidden(), "media": []}}
+        reply["ok"].update(self.flags.pop(id(rt), {}))
+        if rt.queue:
+            reply["ok"]["messages"] = self.take_messages(rt)
+        return reply
+
+    def tab_hidden(self):
+        return self.hidden if self.hidden_override is None else self.hidden_override
+
+    def ask(self, rt, **flags):
+        """BACKGROUND: a cleanup or a pageout (flags) at runtime `rt`'s next wait."""
+        with self.serving:
+            self.flags.setdefault(id(rt), {}).update(flags)
+
+    def control(self, source, timeout=60):
+        """BACKGROUND: run `source` (a function body returning a string) in the page's window as an
+        input-ordered task (bridge.js runControl) and return {"value"} or {"error", "message"}; None
+        when no answer came in `timeout` s. Never while the tab is hidden: it would wake the page."""
+        with self.control_cv:
+            self.control_seq = getattr(self, "control_seq", 0) + 1
+            cid = f"bg{self.control_seq}"
+        with self.serving:
+            self.page_events.append({"type": "control", "id": cid, "source": source, "task": -1})
+        end = time.time() + timeout
+        with self.control_cv:
+            while cid not in self.control_results and time.time() < end and not self.page.done:
+                self.control_cv.wait(0.2)
+            return self.control_results.pop(cid, None)
 
     def take_messages(self, rt):
         with self.serving:
@@ -2003,6 +2129,10 @@ class Frames:
             observer = self.viewer.observer if self.viewer else None
             if observer is not None:
                 observer.control_result(rt.id, req)
+            elif BACKGROUND:
+                with self.control_cv:
+                    self.control_results[req.get("id")] = {k: v for k, v in req.items() if k in ("value", "error", "message")}
+                    self.control_cv.notify_all()
             return {"ok": None}
         if req["op"] == "frameOpen":
             return self.open(rt, req)
@@ -2186,7 +2316,9 @@ class Frames:
                 elif nxt is not None:
                     active = nxt
                 continue
-            active.reply(self.handle(active, req))
+            with self.mlock:
+                reply = self.handle(active, req)
+            active.reply(reply)
             if self.unloaded and self.pending_page is not None and active is self.page:
                 active = self.switch_page()
 
@@ -2231,54 +2363,98 @@ class Frames:
         as the tab has some (looked for every 30 ms), else when the page's next timer is due, or
         within 250 ms to look for a stop: the bridge tab closed, or INTERACTIVE_S seconds since the
         page first went idle. A busy page's wait (`busy`) is answered at once with what input there
-        is. The first wait starts catching input in the tab, and does INPUT_ACTIONS there."""
+        is. The first wait starts catching input in the tab, and does INPUT_ACTIONS there.
+
+        With REAL_FRAMES the answer carries the messages of the frame runtimes (which run beside the
+        page), and a stop waits until they have stopped and sent their reports. With BACKGROUND the
+        first wait starts the background driver, whose control records, cleanup and pageout go to
+        the page with the next answer, and which says when to stop. Marionette is used under mlock,
+        never while the wait sleeps."""
         if self.viewer:
             return self.wait_of(self.page, req)
         if self.idle_since is None:
             self.idle_since = time.time()
-            self.bridge_handle = self.m.current_window_handle
-            print(f"  interactive: {self.name} loaded; close its tab to measure it and stop", flush=True)
-            try:
-                self.m.execute_script(INPUT_CAPTURE, sandbox="mirror", new_sandbox=False)
-            except Exception as e:
-                self.input["errors"] += 1
-                self.input["last_error"] = repr(e)[:300]
+            with self.mlock:
+                self.bridge_handle = self.m.current_window_handle
+                print(f"  interactive: {self.name} loaded; close its tab to measure it and stop", flush=True)
+                try:
+                    self.m.execute_script(INPUT_CAPTURE, sandbox="mirror", new_sandbox=False)
+                except Exception as e:
+                    self.input["errors"] += 1
+                    self.input["last_error"] = repr(e)[:300]
             if INPUT_ACTIONS:
                 import input_actions
                 self.actions = input_actions.Steps(json.load(open(INPUT_ACTIONS)), self.on_mark)
+            if BACKGROUND:
+                import background_driver
+                self.background = background_driver.Driver(self)
+                self.background.start()
         if self.firefox_quit:
-            return {"ok": {"stop": True}}
+            return self.stop_reply()
         if self.actions and not self.actions.finished():
-            try:
-                self.actions.advance(self.m)
-            except Exception as e:
-                self.actions.failed = repr(e)[:300]
+            with self.mlock:
+                try:
+                    self.actions.advance(self.m)
+                except Exception as e:
+                    self.actions.failed = repr(e)[:300]
             self.input["actions"] = {"done": self.actions.done, "of": len(self.actions.steps), "failed": self.actions.failed}
         if req.get("busy") and time.time() - self.stop_checked < 0.25:
-            events = self.take_input()
-            return {"ok": {"events": events, "hidden": self.hidden, "media": self.take_media()}}
+            with self.mlock:
+                events = self.take_input()
+            return {"ok": self.answer(events)}
         self.stop_checked = time.time()
-        stop = (INTERACTIVE_S is not None and time.time() - self.idle_since > INTERACTIVE_S)
+        stop = (INTERACTIVE_S is not None and time.time() - self.idle_since > INTERACTIVE_S) or bool(self.background and self.background.finished)
         events = []
         if not stop:
-            stop = not self.bridge_open()
+            with self.mlock:
+                stop = not self.bridge_open()
         if not stop:
             due = 0.25 if req.get("until") is None else (req["until"] - req["now"]) / 1000
             end = time.time() + min(max(0.0, due), 0.25)
             while True:
-                events = self.take_input()
-                if events or self.media or time.time() >= end:
+                with self.mlock:
+                    events = self.take_input()
+                if events or self.media or self.page_events or (REAL_FRAMES and self.page.queue) or self.flags.get(id(self.page)) or time.time() >= end:
                     break
                 time.sleep(min(0.03, max(0.0, end - time.time())))
-        if stop and not self.dropped and self.bridge_open():
-            # the report's requests are served there
-            try:
-                self.m.switch_to_window(self.bridge_handle)
-            except Exception:
-                self.bridge_open()
+        if stop:
+            return self.stop_reply()
         if os.environ.get("INTERACTIVE_DEBUG"):
             print(f"  wait {req} stop={stop} dropped={self.dropped}", flush=True)
-        return {"ok": {"stop": True}} if stop else {"ok": {"events": events, "hidden": self.hidden, "media": self.take_media()}}
+        return {"ok": self.answer(events)}
+
+    def answer(self, events):
+        """A wait's answer to the page: the tab's input and visibility, the tab's media events, and
+        (REAL_FRAMES, BACKGROUND) the frame runtimes' messages and the driver's records and asks."""
+        with self.serving:
+            events = events + self.page_events
+            self.page_events = []
+        out = {"events": events, "hidden": self.tab_hidden(), "media": self.take_media()}
+        out.update(self.flags.pop(id(self.page), {}))
+        # (without REAL_FRAMES the frame runtimes stay at their first step, and the page's wait has
+        # never carried their messages)
+        if REAL_FRAMES and self.page.queue:
+            out["messages"] = self.take_messages(self.page)
+        return out
+
+    def stop_reply(self):
+        """The page's stop: with REAL_FRAMES, the frame runtimes stop first and send their reports
+        (up to 120 s); then back to the bridge tab, where the page's report is served."""
+        if REAL_FRAMES:
+            self.stopping = True
+            end = time.time() + 120
+            while time.time() < end and any(not r.done for r in self.runtimes[1:]):
+                time.sleep(0.1)
+        if not self.firefox_quit:
+            with self.mlock:
+                if not self.dropped and self.bridge_open():
+                    # the report's requests are served there
+                    try:
+                        self.m.switch_to_window(self.bridge_handle)
+                        self.context = None
+                    except Exception:
+                        self.bridge_open()
+        return {"ok": {"stop": True}}
 
     def bridge_open(self):
         """Whether the bridge tab is still open; if not, it counts as dropped, and when Firefox has quit
@@ -2504,6 +2680,7 @@ def run(name, url, app=None):
         env = dict(os.environ, MRT_DUMP_CONSOLE=os.path.join(CONSOLE_DIR, name + "-mini" + ("-" + os.path.basename(os.path.normpath(os.environ["MINI_DIR"])) if os.environ.get("MINI_DIR") else "") + ".json"))
         if HEAP_SCAN:
             env["MRT_DUMP_DOM"] = dom_file
+        started_at = time.time()
         proc = start_realsite(args, log, env)
         heap = bridge_mem = api_mem = None
         tab_ops = {}            # op kind -> [calls, ms]: the requests the bridge tab served (Marionette round trips)
@@ -2513,6 +2690,8 @@ def run(name, url, app=None):
         fetches = open(os.path.join(OUT_DIR, name + "-requests.jsonl"), "w")
         page = Runtime(proc, None, origin, fetches, None)
         page.viewport = [view_w, view_h]
+        page.log_path = log_path
+        page.started_at = started_at
         # the Trusted Types directives of its CSP: the tab's (env) or its document's, read here
         page.csp = trusted_types_of(csp_policies(doc["ok"].get("headers"), doc["ok"]["body"], document_url(doc["ok"]["url"], final)))
         page.doc = doc_policies(doc["ok"].get("headers"), doc["ok"]["body"], document_url(doc["ok"]["url"], final))
@@ -2677,6 +2856,9 @@ def run(name, url, app=None):
             reply = serve_request(rt, req)
             if req["op"] in ("fetch", "image", "ws") and isinstance(reply, dict):
                 request_outcome(rt, req, reply)
+            if BACKGROUND and req["op"] == "env" and isinstance(reply, dict) and isinstance(reply.get("ok"), dict):
+                # the background driver's control records run in the page (bridge.js runControl)
+                reply["ok"]["driverControl"] = True
             return reply
 
         def serve_request(rt, req):
@@ -3029,6 +3211,8 @@ def run(name, url, app=None):
             out["heap_scan"] = heap
         if pageout:
             out["pageout"] = pageout
+        if frames.background:
+            out["background"] = frames.background.result()
         if PHONE:
             out["phone"] = {"bridge": "release Fenix (Marionette over adb)", "viewport": [view_w, view_h]}
         if bridge_mem:
@@ -3116,8 +3300,18 @@ for name in NAMES:
         import traceback
         traceback.print_exc()
         results[name] = {"url": SITES[name], "error": repr(e)[:300]}
+    if PHONE and mrt_phone.SCRATCH:
+        # the bridge app's scratch profile: its tabs at the start, what was closed and removed
+        results[name]["scratch"] = dict(mrt_phone.SCRATCH_STATE)
+        mrt_phone.SCRATCH_STATE.clear()
     r = results[name]
     print(name, "error" if "error" in r else "ok", r.get("error", ""), "| uss", r.get("uss_mb"), "js", r.get("js_mb"), "dom", r.get("dom_mb"),
           "elements", r.get("elements_all"), "scripts", r.get("scripts"), "errors", r.get("js_errors"), "wall", r.get("wall_s"), flush=True)
+    json.dump(results, open(out_file, "w"), indent=1)
+if PHONE and mrt_phone.SCRATCH:
+    # the phone's GeckoView config, debug app and forwards as the first scratch run found them, the
+    # scratch profiles removed from the app side (the harness's scratch_fenix.restore)
+    results["_scratch_restore"] = mrt_phone.scratch_fenix.restore()
+    print("scratch restore", json.dumps(results["_scratch_restore"])[:500], flush=True)
     json.dump(results, open(out_file, "w"), indent=1)
 os._exit(1 if NO_FIREFOX and any("error" in results[name] for name in NAMES) else 0)

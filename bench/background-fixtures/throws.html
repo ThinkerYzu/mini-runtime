@@ -1,0 +1,1 @@
+<!doctype html><title>throws</title><body style="margin:0"><div style="height:20000px"></div><script>window.scrollBy = () => { throw new Error("page replaced scrollBy"); };</script><script>let ticks = 0; setInterval(() => ticks++, 250); globalThis.__mrtFixture = () => ({ticks});</script>

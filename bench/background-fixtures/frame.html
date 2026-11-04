@@ -1,0 +1,13 @@
+<!doctype html><title>frame</title><body style="margin:0"><div style="height:3000px">frame parent</div>
+<script>
+// a cross-site frame (localhost beside 127.0.0.1) whose timer posts a message every 500 ms: its
+// runtime must run on the real clock for the counts to grow (background_check.py)
+let ticks = 0, messages = 0, last = null;
+setInterval(() => ticks++, 250);
+addEventListener("message", e => { if (e.data && e.data.n !== undefined) { messages++; last = e.data.n; } });
+const f = document.createElement("iframe");
+f.src = location.href.replace("127.0.0.1", "localhost").replace("frame.html", "child.html");
+f.width = 300; f.height = 150;
+document.body.appendChild(f);
+globalThis.__mrtFixture = () => ({ticks, messages, last});
+</script>

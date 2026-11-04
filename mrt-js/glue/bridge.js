@@ -10783,9 +10783,10 @@
       if (failed) { mirror.images.set(el, failed); mirror.imagesTouched.add(el); }
       return;
     }
-    // a driver control command (bench/runtime_control.py): not the owner's input, so no activation
-    // and no input counts; it runs here so that it keeps its place among the accepted input
-    if (env.httpViewer && ev.type === "control") {
+    // a driver control command (bench/runtime_control.py, or the background driver's probes in a
+    // bridge run, env.driverControl: task 9ccca): not the owner's input, so no activation and no
+    // input counts; it runs here so that it keeps its place among the accepted input
+    if ((env.httpViewer || env.driverControl) && ev.type === "control") {
       runControl(ev);
       return;
     }
