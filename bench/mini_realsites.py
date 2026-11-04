@@ -22,6 +22,7 @@ usage (from a Firefox source tree, under Xvfb):
                       and take screenshots of it and of the real page: realsites-mini/<site>-*.png
   REPLAY=fill|replay  through mitmproxy, from the site's recording (bench/replay.py; DESIGN "Replay");
                       results go to mini_realsites_replay.json unless MINI_OUT is set
+RESUME=1            sites already in MINI_OUT without an error are kept, not run again
 REALSITE_WRAP="heaptrack -o FILE" MRT_EXIT_AFTER_REPORT=1   realsite under a heap profiler (GAPS A16)
 BRIDGE_LEAN=1       the bridge tab never loads the page: it opens a small document of the page's origin (a 404
                     at /__mrt_lean_bridge__), fetches the document and serves the runtime from there, as
@@ -3294,6 +3295,12 @@ if VIEWER_CONTROL:
     app.serve(run_slot)
     os._exit(0)
 for name in NAMES:
+    # RESUME=1: a site already in the results without an error is kept, not run again (a collection
+    # of many sites taken up where it stopped)
+    if os.environ.get("RESUME") == "1" and isinstance(results.get(name), dict) and "error" not in results[name] \
+            and not (results[name].get("background") or {}).get("error"):
+        print(name, "kept (RESUME=1)", flush=True)
+        continue
     try:
         results[name] = run(name, SITES[name])
     except Exception as e:

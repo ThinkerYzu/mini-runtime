@@ -178,6 +178,9 @@ class Driver:
         self.finished = False
         self.out = {"task": "9ccca", "bg_wait": BG_WAIT, "pageout_asked": BG_PAGEOUT, "match_adj": BG_MATCH_ADJ,
                     "bridge_mirror": os.environ.get("MRT_NO_MIRROR") != "1",
+                    # the API processes' kinds (mini_realsites.py API_PROCESS); none: the bridge tab
+                    # serves every request, and its process is each point's `bridge`
+                    "api_process": os.environ.get("API_PROCESS") or None,
                     "phone": PHONE, "points": {}, "events": []}
         self.pids = {}
         self.other_tab = None

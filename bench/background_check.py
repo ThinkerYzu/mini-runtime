@@ -9,6 +9,8 @@ INTERACTIVE=1 BACKGROUND=1 on each fixture, and fails unless every outcome is th
   bg-frame   none         none       the same, with two runtimes at every point, and the frame
                                      runtime's timer messages reaching the page before and after
                                      the background
+  bg-frames2 none         none       the same with two frames of one site: one runtime for both
+                                     (Firefox's process per site), both windows' messages arriving
   bg-short   scroll       no_effect  stopped after the action, no memory point, the page measured
   bg-inner   scroll       no_effect  the same (only the window's own scrolling is read)
   bg-throws  scroll       error      the same (the page's scrollBy throws)
@@ -30,6 +32,7 @@ CASES = {
     "bg-long": ("long.html", "scroll", "ok"),
     "bg-video": ("video.html", "pause_video", "ok"),
     "bg-frame": ("frame.html", "none", "none"),
+    "bg-frames2": ("frames2.html", "none", "none"),
     "bg-short": ("short.html", "scroll", "no_effect"),
     "bg-inner": ("inner.html", "scroll", "no_effect"),
     "bg-throws": ("throws.html", "scroll", "error"),
@@ -84,6 +87,15 @@ def check(name, r):
         frames = r.get("frames") or []
         if not any("report" in f for f in frames):
             bad.append("no frame runtime report")
+    if name == "bg-frames2":
+        counts = {p: points[p]["count"] for p in points}
+        if any(c != 2 for c in counts.values()):
+            bad.append(f"the two same-site frames are not one runtime beside the page's: {counts}")
+        if not (fx[0] and fx[1] and all(fx[0][w] > 0 and fx[1][w] > fx[0][w] for w in ("a", "b"))):
+            bad.append(f"both frames' messages did not keep coming: {fx}")
+        frames = r.get("frames") or []
+        if not any(len(f.get("frames", [])) == 2 and "report" in f for f in frames):
+            bad.append(f"no frame runtime ran both frames: {[(f.get('id'), len(f.get('frames', []))) for f in frames]}")
     return bad
 
 

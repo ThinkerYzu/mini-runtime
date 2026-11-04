@@ -1,0 +1,16 @@
+<!doctype html><title>frames2</title><body style="margin:0"><div style="height:3000px">two frames of one site</div>
+<script>
+// two cross-site frames of one site (localhost beside 127.0.0.1): Firefox runs them in one process,
+// and the driver in one runtime (G3), whose two windows' timers must both keep posting (background_check.py)
+let ticks = 0;
+const by = {a: 0, b: 0};
+setInterval(() => ticks++, 250);
+addEventListener("message", e => { if (e.data && e.data.who in by) by[e.data.who]++; });
+for (const who of ["a", "b"]) {
+  const f = document.createElement("iframe");
+  f.src = location.href.replace("127.0.0.1", "localhost").replace("frames2.html", "child2.html") + "?" + who;
+  f.width = 300; f.height = 150;
+  document.body.appendChild(f);
+}
+globalThis.__mrtFixture = () => ({ticks, a: by.a, b: by.b});
+</script>

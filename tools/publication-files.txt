@@ -3,7 +3,9 @@
 README.md
 bench/api_summary.py
 bench/background-fixtures/child.html
+bench/background-fixtures/child2.html
 bench/background-fixtures/frame.html
+bench/background-fixtures/frames2.html
 bench/background-fixtures/inner.html
 bench/background-fixtures/long.html
 bench/background-fixtures/short.html
