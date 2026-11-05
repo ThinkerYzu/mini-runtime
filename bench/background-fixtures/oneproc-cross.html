@@ -1,0 +1,17 @@
+<!doctype html><title>cross-site frame</title><body>cross-site frame
+<script>
+// frame B: its parent's document is denied; a worker ticks; nested frame C (the page's site, under
+// this foreign frame) posts here; B answers the page's pings and reports all of it every 500 ms
+let denied = null, worker = 0, c = 0, pong;
+try { parent.document; denied = "allowed"; } catch (e) { denied = e.name; }
+const w = new Worker("oneproc-worker.js");
+w.onmessage = e => { worker = e.data; };
+addEventListener("message", e => {
+  if (e.data && e.data.who === "c") c++;
+  if (e.data && e.data.ping !== undefined) { pong = e.data.ping; parent.postMessage({who: "b", pong, denied, worker, c}, "*"); }
+});
+const f = document.createElement("iframe");
+f.src = location.href.replace("localhost", "127.0.0.1").replace("oneproc-cross.html", "oneproc-nested.html");
+document.body.appendChild(f);
+setInterval(() => parent.postMessage({who: "b", denied, worker, c}, "*"), 500);
+</script>

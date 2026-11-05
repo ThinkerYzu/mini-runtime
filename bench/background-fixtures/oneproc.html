@@ -1,0 +1,39 @@
+<!doctype html><title>oneproc</title><body style="margin:0"><div style="height:3000px">page and all its frames</div>
+<script>
+// task b720e: frames of every kind, for FRAMES_IN_PAGE=1 (one runtime for all) and the per-site
+// control (background_check.py bg-oneproc). Same-origin frame A; cross-site frame B (localhost beside
+// 127.0.0.1) with a worker and a nested frame C of the page's site; cross-site frame D navigated to
+// another document at 2 s; cross-site frame E removed at 3 s.
+let ticks = 0, pongs = 0, pageDenied = null, sameTitle = null, dGen = 0, removedAt = null;
+const by = {b: 0, c: 0, d: 0, e: 0};
+let last = {};
+setInterval(() => ticks++, 250);
+const other = n => location.href.replace("127.0.0.1", "localhost").replace("oneproc.html", n);
+addEventListener("message", e => {
+  const d = e.data || {};
+  if (!(d.who in by)) return;
+  by[d.who]++;
+  if (d.who === "b") { last = d; if (d.pong !== undefined) pongs++; }
+  if (d.who === "d") dGen = d.gen;
+});
+function frame(src) {
+  const f = document.createElement("iframe");
+  f.src = src; f.width = 300; f.height = 150;
+  document.body.appendChild(f);
+  return f;
+}
+const a = frame("oneproc-same.html");
+a.onload = () => { sameTitle = a.contentDocument.title; };
+const b = frame(other("oneproc-cross.html"));
+b.onload = () => {
+  try { b.contentWindow.document; pageDenied = "allowed"; } catch (e) { pageDenied = e.name; }
+};
+let ping = 0;
+setInterval(() => b.contentWindow.postMessage({ping: ++ping}, "*"), 1000);
+const d = frame(other("oneproc-nav.html?1"));
+setTimeout(() => { d.src = other("oneproc-nav.html?2"); }, 2000);
+const e = frame(other("oneproc-nav.html?e"));
+setTimeout(() => { removedAt = by.e; e.remove(); }, 3000);
+globalThis.__mrtFixture = () => ({ticks, pongs, pageDenied, sameTitle, dGen, removedAt, b: by.b, c: by.c, d: by.d, e: by.e,
+                                  frameDenied: last.denied, workerTicks: last.worker, cFromB: last.c});
+</script>

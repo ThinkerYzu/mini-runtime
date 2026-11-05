@@ -185,7 +185,8 @@ class Driver:
                     # the API processes' kinds (mini_realsites.py API_PROCESS); none: the bridge tab
                     # serves every request, and its process is each point's `bridge`
                     "api_process": os.environ.get("API_PROCESS") or None,
-                    "phone": PHONE, "points": {}, "events": []}
+                    "phone": PHONE, "frames_in_page": os.environ.get("FRAMES_IN_PAGE") == "1",
+                    "points": {}, "events": []}
         self.pids = {}
         self.other_tab = None
 
@@ -193,7 +194,21 @@ class Driver:
         threading.Thread(target=self.run, name="background", daemon=True).start()
 
     def result(self):
+        # every frame's opening and closing, in seconds from the driver's start (b720e)
+        with self.f.serving:
+            self.out["frame_log"] = [{**e, "t": round(e["t"] - self.t0, 1)} for e in self.f.frame_log]
         return self.out
+
+    def frames(self):
+        """The page's frames now, wherever they run: the driver's open cross-origin frames (by frame
+        id, with the runtime that runs each and the one that embeds it), the in-process windows of
+        another origin of a runtime's site (contexts), and those Firefox refused to load (b720e)."""
+        with self.f.serving:
+            return {"open": [{"id": fid, "url": self.f.frame_url.get(fid), "host": host.id,
+                              "host_pid": self.pids.get(id(host)),
+                              "parent": getattr(self.f.frame_parent.get(fid), "id", None)}
+                             for fid, host in sorted(self.f.frame_host.items()) if not host.done],
+                    "contexts": list(self.f.contexts), "refused": list(self.f.refused)}
 
     def note(self, what, **data):
         self.out["events"].append({"t": round(time.time() - self.t0, 1), "what": what, **data})
@@ -282,7 +297,8 @@ class Driver:
                 runtimes.append({"id": rt.id, "url": rt.url, "site": rt.site, "frames": len(rt.frames), **read_process(pid)})
         keys = ("uss", "private_anon", "private_anon_less_lazyfree", "lazyfree", "swap", "rss", "pss")
         total = {k: round(sum(r.get(k, 0) for r in runtimes), 2) for k in keys}
-        p = {"t": t, "runtimes": runtimes, "count": len(runtimes), "total": total, "tab_hidden": self.f.tab_hidden()}
+        p = {"t": t, "runtimes": runtimes, "count": len(runtimes), "total": total, "tab_hidden": self.f.tab_hidden(),
+             "frames": self.frames()}
         bpid = self.bridge_pid()
         if PHONE and bpid:
             p["bridge"] = {"pid": bpid, **D.mem(bpid)}

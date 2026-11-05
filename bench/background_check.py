@@ -11,6 +11,11 @@ INTERACTIVE=1 BACKGROUND=1 on each fixture, and fails unless every outcome is th
                                      the background
   bg-frames2 none         none       the same with two frames of one site: one runtime for both
                                      (Firefox's process per site), both windows' messages arriving
+  bg-oneproc none         none       the same, with every kind of frame (task b720e): same-origin,
+                                     cross-site with a worker and a nested frame of the page's site,
+                                     a cross-site frame navigated and one removed; cross-origin
+                                     access denied both ways, messages both ways. FRAMES_IN_PAGE=1:
+                                     one runtime (one PID) at every point; else two (page, localhost)
   bg-short   scroll       no_effect  stopped after the action, no memory point, the page measured
   bg-inner   scroll       no_effect  the same (only the window's own scrolling is read)
   bg-throws  scroll       error      the same (the page's scrollBy throws)
@@ -33,11 +38,15 @@ CASES = {
     "bg-video": ("video.html", "pause_video", "ok"),
     "bg-frame": ("frame.html", "none", "none"),
     "bg-frames2": ("frames2.html", "none", "none"),
+    "bg-oneproc": ("oneproc.html", "none", "none"),
     "bg-short": ("short.html", "scroll", "no_effect"),
     "bg-inner": ("inner.html", "scroll", "no_effect"),
     "bg-throws": ("throws.html", "scroll", "error"),
 }
 FULL = ("fg_raw", "fg", "bg_raw", "bg", "reselected")
+FRAMES_IN_PAGE = os.environ.get("FRAMES_IN_PAGE") == "1"
+# the runtimes beside the page's a fixture of frames of one other site has: none with FRAMES_IN_PAGE
+OTHER = 0 if FRAMES_IN_PAGE else 1
 
 
 def check(name, r):
@@ -80,22 +89,66 @@ def check(name, r):
         bad.append(f"the page's timer did not run on: {fx}")
     if name == "bg-frame":
         counts = {p: points[p]["count"] for p in points}
-        if any(c < 2 for c in counts.values()):
+        if any(c < 1 + OTHER for c in counts.values()):
             bad.append(f"not every point has the frame runtime: {counts}")
         if not (fx[0] and fx[1] and fx[0]["messages"] > 0 and fx[1]["messages"] > fx[0]["messages"] and fx[1]["last"] > fx[0]["last"]):
             bad.append(f"the frame runtime's messages did not keep coming: {fx}")
         frames = r.get("frames") or []
-        if not any("report" in f for f in frames):
+        if not FRAMES_IN_PAGE and not any("report" in f for f in frames):
             bad.append("no frame runtime report")
     if name == "bg-frames2":
         counts = {p: points[p]["count"] for p in points}
-        if any(c != 2 for c in counts.values()):
-            bad.append(f"the two same-site frames are not one runtime beside the page's: {counts}")
+        if any(c != 1 + OTHER for c in counts.values()):
+            bad.append(f"the two same-site frames are not {'in the page runtime' if FRAMES_IN_PAGE else 'one runtime beside the page'}: {counts}")
         if not (fx[0] and fx[1] and all(fx[0][w] > 0 and fx[1][w] > fx[0][w] for w in ("a", "b"))):
             bad.append(f"both frames' messages did not keep coming: {fx}")
         frames = r.get("frames") or []
-        if not any(len(f.get("frames", [])) == 2 and "report" in f for f in frames):
+        if not FRAMES_IN_PAGE and not any(len(f.get("frames", [])) == 2 and "report" in f for f in frames):
             bad.append(f"no frame runtime ran both frames: {[(f.get('id'), len(f.get('frames', []))) for f in frames]}")
+    if name == "bg-oneproc":
+        bad += check_oneproc(points, fx, b)
+    return bad
+
+
+def check_oneproc(points, fx, b):
+    """bg-oneproc: the runtimes and frames at each point, and what the frames did (b720e)."""
+    bad = []
+    counts = {p: points[p]["count"] for p in points}
+    if any(c != 1 + OTHER for c in counts.values()):
+        bad.append(f"runtimes at the points {counts}, want {1 + OTHER}")
+    for p in FULL:
+        pids = {r["pid"] for r in points.get(p, {}).get("runtimes", [])}
+        fr = points.get(p, {}).get("frames") or {}
+        urls = sorted((f["url"] or "").rsplit("/", 1)[-1] for f in fr.get("open", []))
+        # B and D's second document (E removed, D's first replaced); C, of the page's site under B,
+        # is a root window of the page's runtime per site, and with FRAMES_IN_PAGE a window in B's
+        # runtime (its runtime's site), listed with the contexts
+        want = ["oneproc-cross.html", "oneproc-nav.html?2"] + ([] if FRAMES_IN_PAGE else ["oneproc-nested.html"])
+        ctx = [u.rsplit("/", 1)[-1] for u in fr.get("contexts", [])]
+        if FRAMES_IN_PAGE and ctx != ["oneproc-nested.html"]:
+            bad.append(f"{p}: contexts {ctx}, want C")
+        if urls != want:
+            bad.append(f"{p}: open frames {urls}, want {want}")
+        hosts = {f["host_pid"] for f in fr.get("open", [])}
+        if FRAMES_IN_PAGE and (len(pids) != 1 or hosts - pids):
+            bad.append(f"{p}: pids {pids}, frame hosts {hosts}: not one process")
+    log = b.get("frame_log") or []
+    closed = {e["frame"] for e in log if e["op"] == "close"}
+    opened = {e["frame"]: (e.get("url") or "").rsplit("/", 1)[-1] for e in log if e["op"] == "open"}
+    if sorted(opened[f] for f in closed if f in opened) != ["oneproc-nav.html?1", "oneproc-nav.html?e"]:
+        bad.append(f"closed frames {[opened.get(f) for f in closed]}, want D's first document and E")
+    f0, f1 = fx
+    if not (f0 and f1):
+        return bad + [f"no fixture state: {fx}"]
+    for k, want in (("pageDenied", "SecurityError"), ("frameDenied", "SecurityError"), ("sameTitle", "same-origin frame"), ("dGen", 2)):
+        if f1.get(k) != want:
+            bad.append(f"{k} {f1.get(k)!r}, want {want!r}")
+    # (C posts to B, which counts it: cFromB)
+    for k in ("b", "d", "pongs", "workerTicks", "cFromB"):
+        if not ((f0.get(k) or 0) > 0 and (f1.get(k) or 0) > (f0.get(k) or 0)):
+            bad.append(f"{k} did not keep growing: {f0.get(k)} -> {f1.get(k)}")
+    if f1.get("removedAt") is None or f1["e"] > f1["removedAt"] + 1 or f1["e"] != f0["e"]:
+        bad.append(f"the removed frame went on posting: at removal {f1.get('removedAt')}, then {f0.get('e')} -> {f1.get('e')}")
     return bad
 
 

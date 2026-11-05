@@ -1,0 +1,5 @@
+<!doctype html><title>nav frame</title><body>cross-site frame
+<script>
+const gen = location.search.slice(1);
+setInterval(() => parent.postMessage(gen === "e" ? {who: "e"} : {who: "d", gen: Number(gen)}, "*"), 300);
+</script>

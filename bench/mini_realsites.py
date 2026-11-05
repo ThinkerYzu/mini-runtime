@@ -100,6 +100,11 @@ BACKGROUND=1        with INTERACTIVE=1: the matched background measurement (task
                     brought back, the memory of every runtime and of the bridge at each point
                     (`background` in the results). Implies MRT_FRAME_REAL_CLOCK=1: the frame runtimes run
                     on the real clock beside the page, each served by a thread of its own
+FRAMES_IN_PAGE=1    every frame of another site, wherever nested, runs in the page's runtime as a root window
+                    (DESIGN G3's op 14), not in a runtime of its site: one realsite process and one SpiderMonkey
+                    runtime for the page and all its frames (the task b720e experiment; DESIGN "Experiment: one
+                    process for a page and all its frames"). Each window keeps its origin's global, its bridge-tab
+                    context and partition; messages, loads and closes still go through the driver. Firefox bridge only
 HEAP_SCAN=1         at the report, the runtime's resident anonymous memory split into SpiderMonkey's GC chunks
                     and the rest, and its DOM as saved (Dom::to_bytes), each compressed (bench/heap_compress.py)
 Every request the runtime makes through the bridge is listed in realsites-mini/<site>-requests.jsonl
@@ -161,6 +166,13 @@ if BACKGROUND:
     if os.environ.get("BG_MIRROR") != "1":
         os.environ["MRT_NO_MIRROR"] = "1"
 REAL_FRAMES = INTERACTIVE and os.environ.get("MRT_FRAME_REAL_CLOCK") == "1"
+FRAMES_IN_PAGE = os.environ.get("FRAMES_IN_PAGE") == "1"
+# (bridge.js's becomeRootFrame gives a root window of the page's runtime the partition key's
+# foreign-ancestor bit, right for a frame of the page's site under another site's frame, wrong for a
+# frame of another site; the bridge tab ignores the bit and partitions by its own <iframe>, the API
+# process would not)
+if FRAMES_IN_PAGE and (NO_FIREFOX or os.environ.get("API_PROCESS")):
+    sys.exit("FRAMES_IN_PAGE=1 needs the Firefox bridge tab: not NO_FIREFOX (each frame a runtime) or API_PROCESS")
 
 # the same pages as bench/firefox_realsites.py
 SITES = {
@@ -1562,6 +1574,8 @@ class Frames:
         self.firefox_quit = False
         self.setup_tab = None
         self.frame_url = {}         # frame id -> URL of its <iframe>, for a new tab
+        # each frame's opening and closing, wall time (the background driver's frame inventory, b720e)
+        self.frame_log = []
         self.closed_contexts = set()  # the bridge contexts of root windows closed (close_frame, B254)
         self.context_loaded = set()  # the frame contexts Firefox loaded
         self.recovery = []          # what happened to the bridge tab: drops and rebuilds
@@ -1682,6 +1696,11 @@ class Frames:
         if self.page.site is None and self.page_url:
             self.page.site = self.site(self.page_url)
         host = next((r for r in self.runtimes if not r.done and r.site is not None and r.site == site), None)
+        if FRAMES_IN_PAGE and not self.page.done:
+            # the experiment of task b720e: every frame in the page's process, whatever its site
+            host = self.page
+        self.frame_log.append({"t": time.time(), "op": "open", "frame": fid, "url": url, "site": site,
+                               "parent": parent.id, "host": host.id if host is not None else fid})
         if host is not None:
             # a root window in the site's runtime, opened at its next turn from the opener's time
             host.frames.append((fid, url))
@@ -1844,6 +1863,7 @@ class Frames:
                 host = self.frame_host.pop(f, None)
                 self.frame_parent.pop(f, None)
                 self.frame_url.pop(f, None)
+                self.frame_log.append({"t": time.time(), "op": "close", "frame": f})
                 if host is None or host.done:
                     continue
                 # (the page's runtime, which may run frames of its site too, never ends here)
