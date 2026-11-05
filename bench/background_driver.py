@@ -35,7 +35,8 @@ the result states (`priority`).
 Settings: MRT_PHONE_SUPPORT (the project's android/ directory: the action descriptors and, on the
 phone, the background helpers), BG_WAIT, BG_PAGEOUT=1, BG_MATCH_ADJ=0, BG_MATCH=RUN.json (wait in the
 background as long as that background_phone.py run's site did), BG_ACTIONS='{"name": "scroll" |
-"pause_video" | "none" | {descriptor}}' (a page not among the harness's sites, such as a fixture).
+"pause_video" | "none" | {descriptor}}' (a page not among the harness's sites, such as a fixture),
+BG_ACTION_TIMEOUT (seconds to wait for the action's outcome, 120).
 The bridge tab is lean, with no copy of the page (MRT_NO_MIRROR=1), unless BG_MIRROR=1.
 """
 import json, os, re, subprocess, sys, threading, time
@@ -54,6 +55,9 @@ BG_WAIT = int(os.environ.get("BG_WAIT", "60"))
 BG_PAGEOUT = os.environ.get("BG_PAGEOUT") == "1"
 BG_MATCH_ADJ = os.environ.get("BG_MATCH_ADJ", "1") != "0"
 BG_ACTIONS = json.loads(os.environ.get("BG_ACTIONS", "{}"))
+# How long to wait for the action's outcome. A page whose IndexedDB requests go to the bridge tab one
+# Marionette call at a time (Facebook: 798 of them, 118 s) delays the driver's polls behind them.
+BG_ACTION_TIMEOUT = int(os.environ.get("BG_ACTION_TIMEOUT", "120"))
 # BG_MATCH=RUN.json: a background_phone.py run of the same sites, whose time in the background
 # (bg_s: its form-data hold, image expiry and BG_WAIT) each site's runtime waits too
 BG_MATCH = json.load(open(os.environ["BG_MATCH"])) if os.environ.get("BG_MATCH") else None
@@ -220,16 +224,17 @@ class Driver:
             out["status"] = "none"
             return True
         self.control(action_source(use), "action_start")
-        end = time.time() + 120
+        end = time.time() + BG_ACTION_TIMEOUT
         seen = None
         while time.time() < end:
-            v = self.control(POLL, "action_poll")
+            # a poll waits behind the page's own bridge calls (Facebook's IndexedDB: over 60 s once)
+            v = self.control(POLL, "action_poll", timeout=max(60, int(end - time.time())))
             if v:
                 seen = json.loads(v)
                 break
             time.sleep(0.5)
         if seen is None:
-            out.update(status="error", why="no outcome in 120 s")
+            out.update(status="error", why=f"no outcome in {BG_ACTION_TIMEOUT} s")
             return False
         out.update(seen)
         out["status"], why = R.judge(use, seen)
@@ -308,7 +313,9 @@ class Driver:
         while time.time() - t < timeout and len(got) < len(rts):
             for rt in rts:
                 lines = self.log_lines(rt, prefix)
-                if id(rt) not in got and len(lines) > before[id(rt)]:
+                # a line still being written has no newline yet: read it again next time (task 2c36d:
+                # Amazon's MRT_PAGEOUT was once taken half written)
+                if id(rt) not in got and len(lines) > before[id(rt)] and lines[-1].endswith("\n"):
                     try:
                         got[id(rt)] = {"id": rt.id, "after_s": round(time.time() - t, 1), **json.loads(lines[-1][len(prefix):] or "null")}
                     except ValueError:
@@ -375,8 +382,9 @@ class Driver:
     def show(self):
         m = self.f.m
         if PHONE:
-            # by its title: the app's other tabs (kept with SCRATCH_PROFILE) are not the bridge tab
-            D.select_tab(True, self.out.get("bridge_title"))
+            # by its title: the app's other tabs (kept with SCRATCH_PROFILE) are not the bridge tab;
+            # checked by the bridge process reaching the foreground, tapped again if not (task 2c36d)
+            self.out["reselect"] = D.select_tab(True, self.out.get("bridge_title"), pid=self.out.get("bridge_pid"))
         else:
             with self.f.mlock:
                 if self.other_tab is not None:
