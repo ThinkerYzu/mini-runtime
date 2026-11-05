@@ -975,6 +975,20 @@ const base64 = buf => {
                                                                  : {type: "message", ms: at(), binary: true, data: base64(e.data)});
       ws.onerror = () => s.events.push({type: "error", ms: at()});
       ws.onclose = e => s.events.push({type: "close", ms: at(), wasClean: e.wasClean, code: e.code, reason: e.reason});
+      // In a hidden tab Gecko budget-throttles this window's timers by up to 15 s each, so the 5 ms
+      // loop kept the runtime's thread in one bridge call for 17 s on average (Instagram's failing
+      // reconnects in the background, task cc867). There the wait ends at the first event that says
+      // the connection is settled (open or close; an error is followed by its close, and the runtime
+      // stops polling a connection once it has seen either), with the timer only as the PENDING_MS
+      // bound. A visible tab keeps the 5 ms loop: its timing is what the bridge cases compare.
+      if (window.document.hidden) {
+        await new Promise(r => {
+          const settled = () => r();
+          ws.addEventListener("open", settled, {once: true});
+          ws.addEventListener("close", settled, {once: true});
+          window.setTimeout(settled, PENDING_MS);
+        });
+      }
       while (!s.events.length && Date.now() - s.t0 < PENDING_MS) await new Promise(r => window.setTimeout(r, 5));
       return {id, url: ws.url, events: take(s)};
     }

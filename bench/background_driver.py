@@ -254,7 +254,8 @@ class Driver:
         out.update(seen)
         out["status"], why = R.judge(use, seen)
         if use["kind"] == "scroll" and "steps" in seen:
-            out["reached_end"] = any(st["at_end"] for st in seen["steps"])
+            out["reached_end"] = R.reached_end(seen)
+            out["step_kinds"] = [R.step_kind(st) for st in seen["steps"]]
         if why:
             out["why"] = why
         self.note("action", status=out["status"], why=why)
@@ -499,7 +500,7 @@ class Driver:
         self.out["hibernated_at_s"] = self.wait_log(page, "interactive: hibernated at", hib, 15)
         bpid = self.bridge_pid()
         if PHONE and bpid:
-            self.out["hold"] = D.wait_background(LockedChrome(f), bpid)
+            self.out["hold"] = D.wait_background(LockedChrome(f), bpid, frames=False)
             self.match_adj(bpid, "bg")
         # 5. in the background
         target = (self.out.get("hold", {}).get("since_call_s") or 0) + BG_WAIT

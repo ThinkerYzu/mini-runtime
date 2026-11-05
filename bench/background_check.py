@@ -19,6 +19,13 @@ INTERACTIVE=1 BACKGROUND=1 on each fixture, and fails unless every outcome is th
   bg-short   scroll       no_effect  stopped after the action, no memory point, the page measured
   bg-inner   scroll       no_effect  the same (only the window's own scrolling is read)
   bg-throws  scroll       error      the same (the page's scrollBy throws)
+  bg-grow    scroll       ok         the feed race of task cc867: a step asked at the document's end
+                                     that grows during the pause (step kinds at_end and moved)
+  bg-growvp  scroll       ok         the same at width=device-width
+  bg-revert  scroll       no_effect  scrolling undone by the page's scroll listener (blocked)
+  bg-lockmid scroll       no_effect  the same from the second step on (moved, then blocked)
+  bg-noop    scroll       no_effect  the page's scrollBy does nothing (blocked)
+  bg-hidden  scroll       ok         the root's overflow hidden: script scrolling still moves it
 
 With MRT_ADB=1 the runtime is on the phone and the bridge is Fenix (use SCRATCH_PROFILE=1 to keep
 the app's data); the server is reached there through adb reverse. Run with the Python that has
@@ -42,7 +49,16 @@ CASES = {
     "bg-short": ("short.html", "scroll", "no_effect"),
     "bg-inner": ("inner.html", "scroll", "no_effect"),
     "bg-throws": ("throws.html", "scroll", "error"),
+    "bg-grow": ("grow.html", "scroll", "ok"),
+    "bg-growvp": ("growvp.html", "scroll", "ok"),
+    "bg-revert": ("revert.html", "scroll", "no_effect"),
+    "bg-lockmid": ("lockmid.html", "scroll", "no_effect"),
+    "bg-noop": ("noop.html", "scroll", "no_effect"),
+    "bg-hidden": ("hidden.html", "scroll", "ok"),
 }
+# step kinds (realsites_phone.step_kind) a scroll fixture must produce (task cc867)
+KINDS = {"bg-grow": ("at_end", "moved"), "bg-growvp": ("at_end", "moved"), "bg-revert": ("blocked",), "bg-lockmid": ("moved", "blocked"),
+         "bg-noop": ("blocked",)}
 FULL = ("fg_raw", "fg", "bg_raw", "bg", "reselected")
 FRAMES_IN_PAGE = os.environ.get("FRAMES_IN_PAGE") == "1"
 # the runtimes beside the page's a fixture of frames of one other site has: none with FRAMES_IN_PAGE
@@ -61,6 +77,12 @@ def check(name, r):
     status = (b.get("action") or {}).get("status")
     if status != want:
         bad.append(f"action {status}, want {want}")
+    kinds = (b.get("action") or {}).get("step_kinds") or []
+    if [k for k in KINDS.get(name, ()) if k not in kinds]:
+        bad.append(f"step kinds {kinds}, want {KINDS[name]} among them")
+    if name.startswith("bg-grow") and not any(st.get("request", {}).get("at_end") and st["moved"] <= 0 and st["grew"] > 0
+                                     for st in (b.get("action") or {}).get("steps", [])):
+        bad.append("no step was asked at the end and grew before it settled (the race not reproduced)")
     points = b.get("points", {})
     if want not in ("ok", "none"):
         if points:

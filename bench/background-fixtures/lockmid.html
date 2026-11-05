@@ -1,0 +1,1 @@
+<!doctype html><title>lockmid</title><body style="margin:0"><div style="height:20000px"></div><script>let lockAt = null; addEventListener("scroll", () => { if (lockAt === null) { lockAt = scrollY; return; } if (scrollY != lockAt) scrollTo(0, lockAt); });</script><script>let ticks = 0; setInterval(() => ticks++, 250); globalThis.__mrtFixture = () => ({ticks});</script>
