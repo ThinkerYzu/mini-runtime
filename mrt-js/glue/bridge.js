@@ -566,6 +566,14 @@
   const viewportSize = isFrameWindow
     ? () => { const v = __mrtViewport(global.document); return v ? { width: v[0], height: v[1] } : { width: 0, height: 0 }; }
     : () => ({ width: env.innerWidth, height: env.innerHeight });
+  // The layout viewport (the initial containing block), which the root's client size and width media
+  // queries use: the window's inner size, except in the top window of a page Firefox zooms out
+  // (task 32794: a page with no <meta name=viewport> on Fenix is laid out 980 px wide, its innerWidth
+  // and innerHeight are the zoomed-out visual viewport, 1002 x 1874 on Amazon); realsite --viewport
+  // is its layout size then, and env's inner size Firefox's
+  const layoutSize = isFrameWindow
+    ? viewportSize
+    : () => { const v = __mrtViewport(global.document); return v ? { width: v[0], height: v[1] } : viewportSize(); };
   if (isFrameWindow) {
     // [Replaceable] attributes: a page's assignment makes an own value
     const replaceable = (name, get) => getter(global, name, get, v => define(global, name, v));
@@ -3246,8 +3254,8 @@
     if (doc.compatMode !== "BackCompat") return el === doc.documentElement;
     return el === doc.body;  // body's own overflow (IsPotentiallyScrollable) is not looked at
   };
-  if (!isWorker) getter(Element.prototype, "clientWidth", function () { return isScrollingElement(this) ? viewportSize().width : __mrtClientScroll(this)[0]; });
-  if (!isWorker) getter(Element.prototype, "clientHeight", function () { return isScrollingElement(this) ? viewportSize().height : __mrtClientScroll(this)[1]; });
+  if (!isWorker) getter(Element.prototype, "clientWidth", function () { return isScrollingElement(this) ? layoutSize().width : __mrtClientScroll(this)[0]; });
+  if (!isWorker) getter(Element.prototype, "clientHeight", function () { return isScrollingElement(this) ? layoutSize().height : __mrtClientScroll(this)[1]; });
   // The scrolling element's scroll size is the root scroll range's content, at least the port: the
   // root element's scroll size from layout (its margin box, its descendants' overflow and the boxes
   // positioned against the initial containing block, as Gecko's ScrollContainerFrame::GetScrolledRect).
@@ -4538,9 +4546,9 @@
   for (const m of ["addEventListener", "removeEventListener", "dispatchEvent"]) define(BroadcastChannel.prototype, m, EventTarget.prototype[m]);
   define(global, "BroadcastChannel", BroadcastChannel);
 
-  // media queries against the window's viewport, a light theme, a mouse
+  // media queries against the layout viewport (layoutSize), a light theme, a mouse
   function evalMedia(q) {
-    const { width, height } = viewportSize();
+    const { width, height } = layoutSize();
     q = String(q).toLowerCase().trim();
     if (!q || q === "all" || q === "screen") return true;
     return q.split(",").some(part => part.trim().split(/\s+and\s+/).every(t => {

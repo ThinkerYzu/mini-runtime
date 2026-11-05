@@ -76,7 +76,18 @@ return JSON.stringify({readyState: document.readyState, url: location.href, titl
   visibility: document.visibilityState, y: Math.round(scrollY), height: d ? d.scrollHeight : null,
   viewport: [innerWidth, innerHeight], elements: document.querySelectorAll('*').length,
   video: v ? {paused: v.paused, time: Math.round(v.currentTime * 10) / 10} : null,
-  fixture: typeof globalThis.__mrtFixture === 'function' ? globalThis.__mrtFixture() : undefined});"""
+  fixture: typeof globalThis.__mrtFixture === 'function' ? globalThis.__mrtFixture() : undefined,
+  vp: (() => { const r = {}; const v = globalThis.visualViewport;
+    const tryv = (k, f) => { try { r[k] = f(); } catch (e) { r[k] = 'error: ' + e; } };
+    tryv('inner', () => [innerWidth, innerHeight]); tryv('outer', () => [outerWidth, outerHeight]);
+    tryv('client', () => d ? [d.clientWidth, d.clientHeight] : null);
+    tryv('scroll_size', () => d ? [d.scrollWidth, d.scrollHeight] : null); tryv('scroll', () => [scrollX, scrollY]);
+    tryv('visual', () => v ? {width: v.width, height: v.height, scale: v.scale} : null);
+    tryv('dpr', () => devicePixelRatio); tryv('screen', () => [screen.width, screen.height, screen.availWidth, screen.availHeight]);
+    tryv('ua', () => navigator.userAgent); tryv('window_length', () => window.length);
+    tryv('meta_viewport', () => [...document.querySelectorAll('meta[name=viewport i]')].map(m => m.content));
+    tryv('mq', () => { const o = {}; for (const w of [414, 980, 1000, 1002, 1003, 1024]) o['min-width:' + w] = matchMedia('(min-width: ' + w + 'px)').matches; return o; });
+    return r; })()});"""
 LAYOUT = """const t = performance.now(); const d = document.documentElement;
 const h = d ? d.scrollHeight : null; const b = document.body ? document.body.getBoundingClientRect().height : null;
 return JSON.stringify({layout_ms: Math.round((performance.now() - t) * 10) / 10, height: h, body: b});"""
@@ -482,6 +493,9 @@ class Driver:
         if not self.use(use):
             self.note("stop", why="the action failed: no memory point")
             return
+        if use:
+            # the viewports right after the action, as background_phone.py reads Firefox's (task 32794)
+            self.state("after_action")
         # 3. settle, the foreground points
         time.sleep(AFTER_USE_S)
         self.state("after_use")

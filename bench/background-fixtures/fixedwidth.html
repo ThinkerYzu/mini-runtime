@@ -1,0 +1,14 @@
+<!doctype html><title>fixedwidth</title>
+<!-- task 32794: a desktop page with no <meta name=viewport> and a 1002 px minimum width, as Amazon's
+     search page: its text wraps by the window's width, so its height tells the width it was laid out at -->
+<style>body{margin:0;min-width:1002px}.col{width:100%}p{margin:0;font:16px/20px sans-serif}</style>
+<body><div class="col" id="col"></div>
+<script>
+const parsed = {inner: [innerWidth, innerHeight], client: [document.documentElement.clientWidth, document.documentElement.clientHeight]};
+const col = document.getElementById('col');
+for (let i = 0; i < 400; i++) { const p = document.createElement('p'); p.textContent = ('word' + i + ' ').repeat(40); col.appendChild(p); }
+let ticks = 0, resizes = 0; setInterval(() => ticks++, 250); addEventListener('resize', () => resizes++);
+globalThis.__mrtFixture = () => ({ticks, resizes, parsed, inner: [innerWidth, innerHeight],
+  client: [document.documentElement.clientWidth, document.documentElement.clientHeight],
+  width: Math.round(col.getBoundingClientRect().width), height: document.documentElement.scrollHeight});
+</script>

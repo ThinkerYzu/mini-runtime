@@ -33,6 +33,12 @@ INTERACTIVE=1 BACKGROUND=1 on each fixture, and fails unless every outcome is th
                                      rounds keep growing, no error
   bg-idbframe scroll      ok         the same in a cross-site frame (with FRAMES_IN_PAGE=1 a root
                                      window of the page's runtime)
+  bg-fixedwidth scroll    ok         the layout viewport (task 32794): a page with no meta viewport and
+                                     a 1002 px minimum width. With VIEWPORTS='{"bg-fixedwidth":
+                                     {"layout": [W, H], "inner": [IW, IH]}}' the root's client size is
+                                     W x H and innerWidth/innerHeight IW x IH from the first script on,
+                                     and each scroll step moves IH; without it, the bridge tab's size
+  bg-vpresize scroll      ok         the same for width media queries (CSS and matchMedia) and resize
 
 With MRT_ADB=1 the runtime is on the phone and the bridge is Fenix (use SCRATCH_PROFILE=1 to keep
 the app's data); the server is reached there through adb reverse. Run with the Python that has
@@ -64,6 +70,8 @@ CASES = {
     "bg-hidden": ("hidden.html", "scroll", "ok"),
     "bg-idb": ("idb.html", "scroll", "ok"),
     "bg-idbframe": ("idbframe.html", "scroll", "ok"),
+    "bg-fixedwidth": ("fixedwidth.html", "scroll", "ok"),
+    "bg-vpresize": ("vpresize.html", "scroll", "ok"),
 }
 # step kinds (realsites_phone.step_kind) a scroll fixture must produce (task cc867)
 KINDS = {"bg-grow": ("at_end", "moved"), "bg-growvp": ("at_end", "moved"), "bg-revert": ("blocked",), "bg-lockmid": ("moved", "blocked"),
@@ -138,12 +146,57 @@ def check(name, r):
             bad.append(f"no frame runtime ran both frames: {[(f.get('id'), len(f.get('frames', []))) for f in frames]}")
     if name == "bg-oneproc":
         bad += check_oneproc(points, fx, b)
+    if name in ("bg-fixedwidth", "bg-vpresize"):
+        bad += check_viewport(name, r, b, fx)
     if name in ("bg-idb", "bg-idbframe") and fx[1]:
         f = fx[1]
         if f.get("errors") or f.get("orderBad") or f.get("abortBad"):
             bad.append(f"IndexedDB: errors {f.get('errors')}, order {f.get('orderBad')}, abort {f.get('abortBad')}")
         if f.get("version") != 2 or not f.get("versionchange"):
             bad.append(f"IndexedDB upgrade: version {f.get('version')}, versionchange {f.get('versionchange')}")
+    return bad
+
+
+def check_viewport(name, r, b, fx):
+    """The page's layout viewport and inner size are VIEWPORTS's for it, else the bridge tab's, from
+    its first script to the end: in script (innerWidth/innerHeight, the root's client size,
+    matchMedia), in layout (width, CSS media queries) and in the scroll steps (task 32794)."""
+    bad = []
+    spec = json.loads(os.environ.get("VIEWPORTS") or "{}").get(name)
+    if isinstance(spec, dict):
+        layout, inner = spec["layout"], spec.get("inner") or spec["layout"]
+    elif spec:
+        layout = inner = spec
+    else:
+        layout = inner = b.get("viewport")
+    src = r.get("viewport_source") or {}
+    if spec and (src.get("viewport") != layout or src.get("inner") != inner):
+        bad.append(f"viewport_source {src}, want layout {layout}, inner {inner}")
+    if b.get("viewport") != layout:
+        bad.append(f"runtime --viewport {b.get('viewport')}, want {layout}")
+    for label, f in (("after_use", fx[0]), ("final", fx[1])):
+        if not f:
+            bad.append(f"no fixture state at {label}")
+            continue
+        if f["parsed"]["inner"] != inner or f["inner"] != inner:
+            bad.append(f"{label}: innerWidth/innerHeight at parse {f['parsed']['inner']}, now {f['inner']}, want {inner}")
+        if f["resizes"]:
+            bad.append(f"{label}: {f['resizes']} resize events (the viewport changed after the first script)")
+        if name == "bg-fixedwidth":
+            if f["client"] != layout or f["parsed"]["client"] != layout or f["width"] != max(1002, layout[0]):
+                bad.append(f"{label}: client at parse {f['parsed']['client']}, now {f['client']}, laid out {f['width']} wide; "
+                           f"want {layout}, width {max(1002, layout[0])}")
+        else:
+            wide = layout[0] >= 1000
+            box = 30000 if wide else 20000
+            if f["parsed"]["mq1000"] != wide or f["mq1000"] != wide or f["box"] != box or f["mqChanges"]:
+                bad.append(f"{label}: media query (parse {f['parsed']['mq1000']}, now {f['mq1000']}, {f['mqChanges']} changes), box {f['box']}, want {wide} and {box}")
+    vp = ((b.get("states") or {}).get("loaded") or {}).get("vp") or {}
+    if vp.get("inner") != inner:
+        bad.append(f"state loaded inner {vp.get('inner')}, want {inner}")
+    moved = [st.get("moved") for st in (b.get("action") or {}).get("steps", [])]
+    if not moved or any(abs(m - inner[1]) > 1 for m in moved):
+        bad.append(f"scroll steps moved {moved}, want {inner[1]} each")
     return bad
 
 

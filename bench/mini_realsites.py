@@ -105,6 +105,13 @@ FRAMES_IN_PAGE=1    every frame of another site, wherever nested, runs in the pa
                     runtime for the page and all its frames (the task b720e experiment; DESIGN "Experiment: one
                     process for a page and all its frames"). Each window keeps its origin's global, its bridge-tab
                     context and partition; messages, loads and closes still go through the driver. Firefox bridge only
+VIEWPORTS='{"amazon": {"layout": [980, 1833], "inner": [1002, 1874.1]}}'  (or [W, H] for both) lay a
+                    site's page out at this layout viewport, in CSS px, instead of the bridge tab's inner size,
+                    and give its top window that innerWidth/innerHeight (task 32794: Fenix lays a page without
+                    <meta name=viewport> out at its 980 px desktop width and zooms it out to fit content wider
+                    than that, while the lean bridge tab is a width=device-width page). VIEWPORTS=match takes
+                    each site's from the BG_MATCH run's Firefox probe (viewport.loaded: client, inner). Frames
+                    keep their frame element's size. The source is kept in the result (viewport_source)
 HEAP_SCAN=1         at the report, the runtime's resident anonymous memory split into SpiderMonkey's GC chunks
                     and the rest, and its DOM as saved (Dom::to_bytes), each compressed (bench/heap_compress.py)
 Every request the runtime makes through the bridge is listed in realsites-mini/<site>-requests.jsonl
@@ -112,6 +119,32 @@ Every request the runtime makes through the bridge is listed in realsites-mini/<
 """
 import functools, json, os, shlex, shutil, subprocess, sys, threading, time
 import firefox_exit
+
+
+def viewport_override(name):
+    """What VIEWPORTS sets for site `name` (task 32794): the layout viewport [width, height] in CSS px
+    (realsite --viewport: the initial containing block, what width media queries and the root's
+    clientWidth/clientHeight see), the top window's [innerWidth, innerHeight], and where they came
+    from; (None, None, None) without it. Fenix zooms a page wider than its layout viewport out to fit,
+    so the two differ there: Amazon's 980 x 1833 layout and 1002 x 1874.1 inner size."""
+    spec = os.environ.get("VIEWPORTS")
+    if not spec:
+        return None, None, None
+    if spec == "match":
+        run = json.load(open(os.environ["BG_MATCH"]))
+        probe = ((run.get(name) or {}).get("viewport") or {}).get("loaded") or {}
+        if not probe.get("inner") or not probe.get("client"):
+            raise SystemExit(f"VIEWPORTS=match: {os.environ['BG_MATCH']} has no viewport.loaded for {name}")
+        return ([int(probe["client"][0]), int(probe["client"][1])], list(probe["inner"]),
+                {"from": "BG_MATCH viewport.loaded (layout: client, inner: inner)", "run": os.environ["BG_MATCH"]})
+    size = json.loads(spec).get(name)
+    if not size:
+        return None, None, None
+    if isinstance(size, dict):
+        return [int(v) for v in size["layout"]], list(size.get("inner") or size["layout"]), {"from": "VIEWPORTS"}
+    return [int(size[0]), int(size[1])], [size[0], size[1]], {"from": "VIEWPORTS"}
+
+
 VIEWER_HTTP = os.environ.get("VIEWER_HTTP")
 NO_FIREFOX = os.environ.get("NO_FIREFOX") == "1" or bool(VIEWER_HTTP)
 if NO_FIREFOX and any(os.environ.get(k) == "1" for k in ("INTERACTIVE", "RENDER", "MRT_ADB", "API_ENV_CHECK")):
@@ -2715,6 +2748,12 @@ def run(name, url, app=None):
                 view_w, view_h = app.open_viewport
         else:
             view_w, view_h = m.execute_script("return [window.innerWidth, window.innerHeight];", sandbox="bridge")
+        # VIEWPORTS: Firefox's layout viewport for the page instead (task 32794), given before the runtime
+        # starts, so before the page is parsed or laid out; its innerWidth/innerHeight are set in env below
+        bridge_viewport = [view_w, view_h]
+        forced_viewport, forced_inner, viewport_source = viewport_override(name)
+        if forced_viewport:
+            view_w, view_h = forced_viewport
         global_args += ["--viewport", str(view_w), str(view_h)]
         args = shlex.split(os.environ.get("REALSITE_WRAP", "")) + [REALSITE, html_file, document_url(doc["ok"]["url"], final)] + global_args + shlex.split(os.environ.get("REALSITE_ARGS", "")) + (["--render"] if RENDER else []) + (["--interactive"] if INTERACTIVE or VIEWER_HTTP else [])
         dom_file = os.path.join(OUT_DIR, name + ".dom")
@@ -3084,6 +3123,10 @@ def run(name, url, app=None):
             if req["op"] == "env" and "ok" in reply:
                 # the document's Trusted Types directives, as Firefox parsed its CSP (GAPS B91)
                 reply["ok"]["csp"] = trusted_types_policies(m)
+                # VIEWPORTS (task 32794): the page's top window has Firefox's innerWidth/innerHeight, not the
+                # bridge tab's own; a frame window's stays its frame element's size
+                if forced_viewport and rt is page and not req.get("ctx"):
+                    reply["ok"]["innerWidth"], reply["ok"]["innerHeight"] = forced_inner
             if req["op"] == "fetch":
                 log_fetch(rt, req, reply)
             elif req["op"] == "image":
@@ -3284,6 +3327,9 @@ def run(name, url, app=None):
             out["background"] = frames.background.result()
         if PHONE:
             out["phone"] = {"bridge": "release Fenix (Marionette over adb)", "viewport": [view_w, view_h]}
+        if forced_viewport:
+            out["viewport_source"] = {**viewport_source, "viewport": [view_w, view_h], "inner": forced_inner,
+                                      "bridge_viewport": bridge_viewport}
         if bridge_mem:
             out["bridge_memory"] = bridge_mem
         if proxy:

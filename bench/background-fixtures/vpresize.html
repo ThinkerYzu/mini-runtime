@@ -1,0 +1,12 @@
+<!doctype html><title>vpresize</title>
+<!-- task 32794: what a page sees of its viewport while it is parsed and after: innerWidth at the first
+     script, width media queries in CSS (a block's height) and in script, and resize events -->
+<style>body{margin:0}#box{height:20000px}@media (min-width:1000px){#box{height:30000px}}</style>
+<body><div id="box"></div>
+<script>
+const parsed = {inner: [innerWidth, innerHeight], mq1000: matchMedia('(min-width: 1000px)').matches};
+const mql = matchMedia('(min-width: 1000px)'); let mqChanges = 0; mql.addEventListener('change', () => mqChanges++);
+let ticks = 0, resizes = 0; setInterval(() => ticks++, 250); addEventListener('resize', () => resizes++);
+globalThis.__mrtFixture = () => ({ticks, resizes, mqChanges, parsed, inner: [innerWidth, innerHeight], mq1000: mql.matches,
+  box: Math.round(document.getElementById('box').getBoundingClientRect().height), height: document.documentElement.scrollHeight});
+</script>
