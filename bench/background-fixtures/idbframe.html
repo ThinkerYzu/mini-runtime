@@ -1,0 +1,13 @@
+<!doctype html><title>idbframe</title><body style="margin:0"><div style="height:6000px">IndexedDB in a frame</div>
+<script>
+// bg-idb in a cross-site frame (localhost beside 127.0.0.1; task 80d08): the frame runs idb.html,
+// whose state it posts here every 500 ms. With FRAMES_IN_PAGE=1 the frame is a root window of the
+// page's runtime, whose IndexedDB transactions must end as the page's do
+let state = null;
+addEventListener("message", e => { if (e.data && e.data.idb) state = e.data.idb; });
+const f = document.createElement("iframe");
+f.src = location.href.replace("127.0.0.1", "localhost").replace("idbframe.html", "idb.html?frame");
+f.width = 300; f.height = 150;
+document.body.appendChild(f);
+globalThis.__mrtFixture = () => state || { ticks: 0, rounds: 0, errors: ["no state from the frame"] };
+</script>

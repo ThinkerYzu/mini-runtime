@@ -943,6 +943,7 @@ WEBGL_SCRIPT = open(os.path.join(HERE, "http-viewer", "webgl.js")).read() + open
 # the first event (the connection made or failed) up to PENDING_MS, as a fetch waits for its answer.
 WS_SCRIPT = """const [req] = arguments; const done = arguments[arguments.length - 1];
 const PENDING_MS = """ + str(PENDING_MS) + """;
+const QUICK_MS = 25;
 const S = globalThis.__mrtWs || (globalThis.__mrtWs = {next: 1, socks: new Map()});
 const take = s => s.events.splice(0);
 // a binary message's bytes as base64, read through a view in the page's realm (the sandbox cannot
@@ -977,17 +978,24 @@ const base64 = buf => {
       ws.onclose = e => s.events.push({type: "close", ms: at(), wasClean: e.wasClean, code: e.code, reason: e.reason});
       // In a hidden tab Gecko budget-throttles this window's timers by up to 15 s each, so the 5 ms
       // loop kept the runtime's thread in one bridge call for 17 s on average (Instagram's failing
-      // reconnects in the background, task cc867). There the wait ends at the first event that says
-      // the connection is settled (open or close; an error is followed by its close, and the runtime
-      // stops polling a connection once it has seen either), with the timer only as the PENDING_MS
-      // bound. A visible tab keeps the 5 ms loop: its timing is what the bridge cases compare.
+      // reconnects in the background, task cc867). Waiting there for the connection to settle (open
+      // or close, with the timer as the PENDING_MS bound) still held Facebook's thread for 247 s over
+      // 105 opens in its 65 s background (task 80d08), so its cleanup never ran. A hidden tab's open
+      // now waits only QUICK_MS, through message-port turns (not delayed in a hidden tab), and
+      // returns: the runtime's poll (every 250 ms) takes what comes later, and each event keeps its
+      // time from the open (`ms`), at which the runtime dispatches it. A visible tab keeps the 5 ms
+      // loop: its timing is what the bridge cases compare.
       if (window.document.hidden) {
+        const until = Date.now() + QUICK_MS;
         await new Promise(r => {
-          const settled = () => r();
-          ws.addEventListener("open", settled, {once: true});
-          ws.addEventListener("close", settled, {once: true});
-          window.setTimeout(settled, PENDING_MS);
+          const ch = new window.MessageChannel();
+          ch.port1.onmessage = () => {
+            if (s.events.some(e => e.type === "open" || e.type === "close") || Date.now() >= until) { ch.port1.close(); r(); }
+            else ch.port2.postMessage(0);
+          };
+          ch.port2.postMessage(0);
         });
+        return {id, url: ws.url, events: take(s)};
       }
       while (!s.events.length && Date.now() - s.t0 < PENDING_MS) await new Promise(r => window.setTimeout(r, 5));
       return {id, url: ws.url, events: take(s)};
@@ -2719,6 +2727,10 @@ def run(name, url, app=None):
         proc = start_realsite(args, log, env)
         heap = bridge_mem = api_mem = None
         tab_ops = {}            # op kind -> [calls, ms]: the requests the bridge tab served (Marionette round trips)
+        # IndexedDB calls by kind (task 80d08): [calls, round trip ms, Firefox's ms, pending replies]
+        idb_calls = {}
+        idb_log = []            # IDB_LOG=1: every IndexedDB call in order, the first 20,000
+        ws_calls = {}           # WebSocket calls by kind: [calls, round trip ms] (task 80d08)
         pageout = {}
         report, requests, rendered = None, {}, None
         mirrored = {"flushes": 0, "ops": 0, "errors": 0}
@@ -3048,6 +3060,24 @@ def run(name, url, app=None):
             tab_ops.setdefault(req["op"], [0, 0.0])
             tab_ops[req["op"]][0] += 1
             tab_ops[req["op"]][1] += (time.perf_counter() - t_op) * 1000
+            if req["op"] == "ws":
+                row = ws_calls.setdefault(req.get("call"), [0, 0.0])
+                row[0] += 1
+                row[1] += (time.perf_counter() - t_op) * 1000
+            if req["op"] == "idb":
+                ok = reply.get("ok") if isinstance(reply.get("ok"), dict) else {}
+                v = ok.get("value")
+                row = idb_calls.setdefault(req.get("call"), [0, 0.0, 0, 0])
+                row[0] += 1
+                row[1] += (time.perf_counter() - t_op) * 1000
+                pending = isinstance(v, dict) and (v.get("pending") is not None or (v.get("state") or {}).get("kind") == "pending")
+                row[3] += pending
+                # a pending reply's ms is when to ask again (idb_bridge.js), not Firefox's time
+                row[2] += 0 if pending else (ok.get("ms") or 0)
+                if os.environ.get("IDB_LOG") == "1" and len(idb_log) < 20000:
+                    idb_log.append([round(time.time() - t0, 3), req.get("call"), req.get("tx", req.get("id", req.get("req", req.get("db")))),
+                                    req.get("method"), round((time.perf_counter() - t_op) * 1000, 1), ok.get("ms"), bool(pending),
+                                    (v.get("state") or {}).get("kind") if isinstance(v, dict) and isinstance(v.get("state"), dict) else None])
             reply["gen"] = frames.gen
             if req["op"] in TAB_NETWORK_OPS:
                 frames.cookies_changed = True
@@ -3232,6 +3262,10 @@ def run(name, url, app=None):
         if api_mem:
             out["api_memory"] = api_mem
         out["tab_ops"] = {k: {"calls": n, "ms": round(ms, 1)} for k, (n, ms) in sorted(tab_ops.items())}
+        if idb_log:
+            out["idb_log"] = idb_log
+        out["ws_calls"] = {k: {"calls": n, "ms": round(ms, 1)} for k, (n, ms) in sorted(ws_calls.items(), key=lambda kv: str(kv[0]))}
+        out["idb_calls"] = {k: {"calls": n, "ms": round(ms, 1), "firefox_ms": f, "pending": p} for k, (n, ms, f, p) in sorted(idb_calls.items(), key=lambda kv: str(kv[0]))}
         # whether the run had a bridge tab: from the start, or made at the first request that needed one
         out["bridge_tab"] = (frames.tab_made or {"made": False}) if TABLESS else {"made": "at start"}
         if frames.viewer:

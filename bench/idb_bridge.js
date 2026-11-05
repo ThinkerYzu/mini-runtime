@@ -19,6 +19,8 @@ const TEMP_STORE = "\u0000mrt-keepalive";
 // ids start at the time the sandbox was made, so that a bridge tab made after another one was dropped
 // never gives an id the runtime still holds from the old one (bridge.js bridgeLost)
 const S = globalThis.__mrtIdb || (globalThis.__mrtIdb = { next: Date.now() * 1000, objs: new Map(), events: [] });
+// (the answers Firefox has not given yet that the runtime will ask for: answer())
+if (!S.waiting) S.waiting = new Set();
 const put = o => { const id = S.next++; S.objs.set(id, o); return id; };
 const get = id => {
   const o = S.objs.get(id);
@@ -149,24 +151,50 @@ function inTx(rec, inactive, fn) {
 }
 
 // An answer Firefox may not have yet: a transaction waits for an earlier one on the same stores to
-// finish, and that one may be waiting for the runtime's next task. What is not there within `ms` is
-// kept under an id the runtime asks for again ("result"), so a call never blocks the runtime.
-function answer(promise, ms) {
-  const o = { done: false, value: null };
-  promise.then(v => { o.done = true; o.value = v; });
+// finish, and that one may be waiting for the runtime's next task (its commit, a connection it closes
+// on versionchange). The runtime's thread is blocked in this call, so the call waits only QUICK ms,
+// long enough for an answer Firefox has at hand; what is not there is kept under an id the runtime asks
+// for again ("result", "openWait") after the reply's `ms`, running its other tasks meanwhile (task
+// 80d08: waiting 200 ms, or an open's 5 s, inside the call kept Facebook's page thread blocked for
+// two minutes on answers that waited on that thread).
+const QUICK = 25;
+// The retry delay of a pending answer, growing with each ask up to `cap`, or to 100 ms per answer
+// Firefox has not given yet (S.waiting, at most 5 s): the runtime asks for each on its own, and an
+// ask holds its thread for a round trip (about 12 ms on the phone), so 50 answers asked every 200 ms
+// took all of the thread and the transaction they waited for (a cursor's walk, a round trip a step)
+// hardly moved, while the page made more (Facebook in the background, task 80d08). This keeps the
+// asks near ten a second. The runtime's limit of asks (300 results, 30 opens: bridge.js) spans at least 59 s
+// and 44 s, against the old waits' 60 s
+const retry = (o, cap) => (o.asks = Math.min(Math.max(cap, Math.min(5000, 100 * S.waiting.size)), (o.asks || 5) * 2));
+// Waits up to `ms` for `done()`, through message-port turns: a hidden tab's timers run at most once a
+// second (and under budget throttling far later), but a port's messages are not delayed
+function within(ms, done) {
+  const until = Date.now() + ms;
   return new Promise(resolve => {
-    const timer = setTimeout(() => resolve({ pending: put(o) }), ms);
-    promise.then(v => { clearTimeout(timer); resolve(v); });
+    if (done()) return resolve();
+    const ch = new window.MessageChannel();
+    ch.port1.onmessage = () => {
+      if (done() || Date.now() >= until) { ch.port1.close(); resolve(); }
+      else ch.port2.postMessage(0);
+    };
+    ch.port2.postMessage(0);
   });
 }
-async function result(id, ms) {
+async function answer(promise, ms = QUICK) {
+  const o = { done: false, value: null };
+  promise.then(v => { o.done = true; o.value = v; });
+  await within(ms, () => o.done);
+  if (o.done) return o.value;
+  S.waiting.add(o);
+  promise.then(() => S.waiting.delete(o));
+  return { pending: put(o), retryMs: retry(o, 200) };
+}
+function result(id) {
   const o = get(id);
-  if (!o.done) await new Promise(resolve => { const t = setTimeout(resolve, ms); const poll = () => (o.done ? (clearTimeout(t), resolve()) : setTimeout(poll, 5)); poll(); });
-  if (!o.done) return { pending: id };
+  if (!o.done) return { pending: id, retryMs: retry(o, 200) };
   S.objs.delete(id);
   return o.value;
 }
-const WAIT = 200;
 
 // The states of an open or delete request, in the order Firefox fires them.
 function watchOpen(r, isDelete) {
@@ -190,13 +218,11 @@ function watchOpen(r, isDelete) {
   }
   return put(o);
 }
-function nextState(id, ms) {
+async function nextState(id, ms) {
   const o = get(id);
-  if (o.states.length) return Promise.resolve(o.states.shift());
-  return new Promise(resolve => {
-    const timer = setTimeout(() => { o.wake = null; resolve({ kind: "pending" }); }, ms);
-    o.wake = () => { clearTimeout(timer); resolve(o.states.shift()); };
-  });
+  await within(ms, () => o.states.length > 0);
+  if (o.states.length) return o.states.shift();
+  return { kind: "pending", retryMs: retry(o, 2000) };
 }
 
 // A request's result, or the cursor's next position.
@@ -230,7 +256,7 @@ async function run() {
     case "open": {
       const r = req.version === undefined ? window.indexedDB.open(req.name) : window.indexedDB.open(req.name, req.version);
       const id = watchOpen(r, false);
-      return { req: id, state: await nextState(id, 5000) };
+      return { req: id, state: await nextState(id, QUICK) };
     }
     case "reopen": {
       // a database the page had open when its bridge tab was dropped, opened again at its version in
@@ -245,10 +271,10 @@ async function run() {
     }
     case "deleteDatabase": {
       const id = watchOpen(window.indexedDB.deleteDatabase(req.name), true);
-      return { req: id, state: await nextState(id, 5000) };
+      return { req: id, state: await nextState(id, QUICK) };
     }
     case "openWait":
-      return { state: await nextState(req.req, req.ms || 2000) };
+      return { state: await nextState(req.req, 0) };
     case "databases": {
       const l = await window.indexedDB.databases();
       return Array.from(l, d => ({ name: d.name, version: d.version }));
@@ -293,7 +319,7 @@ async function run() {
         const cursor = req.method === "openCursor" || req.method === "openKeyCursor" ? { withValue: req.method === "openCursor" } : null;
         if (cursor) cursor.id = put(cursor);
         settle(r, resolve, cursor);
-      }), WAIT);
+      }));
     }
     case "cursor": {
       // continue, advance or continuePrimaryKey: the same request fires again
@@ -301,7 +327,7 @@ async function run() {
       return answer(inTx(rec, req.inactive, resolve => {
         cursor.c[req.method](...req.args.map((a, i) => arg(a, VALUE_ARG[req.method] === i)));
         settle(cursor.c.request, resolve, cursor);
-      }), WAIT);
+      }));
     }
     case "schema": {
       // createObjectStore, deleteObjectStore, createIndex, deleteIndex, and renames, in a
@@ -340,22 +366,28 @@ async function run() {
     case "commit": {
       const rec = get(req.tx);
       rec.done = true;
-      return answer(rec.result, WAIT);
+      return answer(rec.result);
     }
     case "result":
-      return result(req.id, req.ms || WAIT);
+      return result(req.id);
     case "abort": {
       const rec = get(req.tx);
       rec.done = true;
       try { rec.tx.abort(); } catch (e) { return { throw: errOf(e) }; }
-      return answer(rec.result, WAIT);
+      return answer(rec.result);
     }
   }
   throw new Error("idb: unknown call " + req.call);
 }
 
 // `ms`: how long Firefox took over the call, which the runtime lets pass on its clock before it
-// delivers the answer (SPEC decision 20)
+// delivers the answer (SPEC decision 20); for a pending answer, when to ask again (`retryMs`)
 const t0 = Date.now();
-run().then(ok => done({ ok: { value: ok === undefined ? null : ok, events: S.events.splice(0), ms: Date.now() - t0 } }),
+const took = ok => {
+  const r = ok && typeof ok === "object" && (ok.retryMs || (ok.state && ok.state.retryMs));
+  if (!r) return Date.now() - t0;
+  if (ok.state) delete ok.state.retryMs; else delete ok.retryMs;
+  return r;
+};
+run().then(ok => done({ ok: { value: ok === undefined ? null : ok, events: S.events.splice(0), ms: took(ok) } }),
            e => done({ ok: { throw: errOf(e), events: S.events.splice(0), ms: Date.now() - t0 } }));

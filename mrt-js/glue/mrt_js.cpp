@@ -7062,12 +7062,10 @@ static void ReportPending(MrtJs* js) {
   }
 }
 
-// CycleCollectedJSContext::AfterProcessMicrotasks: after each microtask checkpoint IndexedDB's
-// transactions are cleaned up (CleanupIDBTransactions): bridge.js's __mrtAfterMicrotasks, which makes
-// the transactions of this task inactive and commits the finished ones. Absent without a bridge.
-static void AfterProcessMicrotasks(MrtJs* js) {
+// One window's __mrtAfterMicrotasks (bridge.js), in that window's realm. Absent without a bridge.
+static void AfterProcessMicrotasksIn(MrtJs* js, JS::HandleObject global) {
   JSContext* cx = js->cx;
-  JS::RootedObject global(cx, *js->global);
+  JSAutoRealm ar(cx, global);
   JS::RootedValue fn(cx);
   if (!JS_GetProperty(cx, global, "__mrtAfterMicrotasks", &fn) || !fn.isObject()) {
     JS_ClearPendingException(cx);
@@ -7077,6 +7075,26 @@ static void AfterProcessMicrotasks(MrtJs* js) {
   if (!JS_CallFunctionValue(cx, global, fn, JS::HandleValueArray::empty(), &rval)) {
     js->errors++;
     ReportPending(js);
+  }
+}
+
+// CycleCollectedJSContext::AfterProcessMicrotasks: after each microtask checkpoint IndexedDB's
+// transactions are cleaned up (CleanupIDBTransactions): bridge.js's __mrtAfterMicrotasks, which makes
+// the transactions of this task inactive and commits the finished ones. Gecko keeps one list for the
+// whole JS context; here each window's bridge.js keeps its own, so every open window's is run, the
+// page's first. Only the page's was before task 80d08: a frame window's transactions (an <iframe>, or
+// with FRAMES_IN_PAGE a cross-site frame's root window) never went inactive or committed, so an
+// upgrade in Facebook's fbsbx.com frame held its database, and every later transaction waited.
+static void AfterProcessMicrotasks(MrtJs* js) {
+  JSContext* cx = js->cx;
+  JS::RootedObject global(cx, *js->global);
+  AfterProcessMicrotasksIn(js, global);
+  // by index: a call may open windows (the vector grows)
+  for (size_t i = 0; i < js->windows.size(); i++) {
+    if (js->windows[i].closed) continue;
+    JS::RootedObject w(cx, *js->windows[i].global);
+    if (w == global) continue;
+    AfterProcessMicrotasksIn(js, w);
   }
   js::RunJobs(cx);
 }

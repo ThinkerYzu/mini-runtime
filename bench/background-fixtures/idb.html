@@ -1,0 +1,60 @@
+<!doctype html><title>idb</title><body style="margin:0"><div style="height:6000px">IndexedDB fixture</div>
+<script>
+// IndexedDB through the background (task 80d08, background_check.py bg-idb). Answers the bridge does
+// not have at once must not hold the page: an open that waits for another connection to close on
+// versionchange (the page's own code closes it), and a readwrite transaction queued behind another
+// that commits only at the end of this page's task. A round 250 ms after the last one ended (not on
+// an interval: on the phone a round's ~15 bridge calls take about as long, and rounds would pile up):
+// A writes n, B (same store, started in the same task) must read A's n; C writes and aborts, and must
+// leave n as it was.
+const st = { rounds: 0, orderBad: 0, abortBad: 0, errors: [], version: 0, versionchange: 0, blocked: 0, waits: [] };
+const fail = what => e => { if (st.errors.length < 10) st.errors.push(what + ": " + (e && (e.name || e.message) || e)); };
+indexedDB.deleteDatabase("bgidb").onsuccess = () => {
+  const r1 = indexedDB.open("bgidb", 1);
+  r1.onupgradeneeded = () => r1.result.createObjectStore("s");
+  r1.onerror = fail("open1");
+  r1.onsuccess = () => {
+    const old = r1.result;
+    old.onversionchange = () => { st.versionchange++; old.close(); };
+    const r2 = indexedDB.open("bgidb", 2);
+    r2.onblocked = () => st.blocked++;
+    r2.onerror = fail("open2");
+    r2.onupgradeneeded = () => r2.result.createObjectStore("t");
+    r2.onsuccess = () => { st.version = r2.result.version; loop(r2.result); };
+  };
+};
+function loop(db) {
+  let n = 0;
+  const round = () => {
+    const mine = ++n, t0 = performance.now();
+    const a = db.transaction("s", "readwrite");
+    a.objectStore("s").put(mine, "n");
+    a.onerror = fail("a");
+    const b = db.transaction("s", "readwrite");
+    const g = b.objectStore("s").get("n");
+    g.onsuccess = () => {
+      if (g.result !== mine) st.orderBad++;
+      b.objectStore("s").put(mine, "seen");
+    };
+    b.onerror = fail("b");
+    b.oncomplete = () => {
+      if (st.waits.length < 400) st.waits.push(Math.round(performance.now() - t0));
+      const c = db.transaction("s", "readwrite");
+      c.objectStore("s").put(-1, "n").onsuccess = () => c.abort();
+      c.onabort = () => {
+        const d = db.transaction("s").objectStore("s").get("n");
+        d.onsuccess = () => { if (d.result !== mine) st.abortBad++; st.rounds++; setTimeout(round, 250); };
+        d.onerror = fail("d");
+      };
+    };
+  };
+  setTimeout(round, 250);
+}
+globalThis.__mrtFixture = () => {
+  const w = st.waits.slice().sort((x, y) => x - y);
+  return { ticks: st.rounds, rounds: st.rounds, orderBad: st.orderBad, abortBad: st.abortBad, errors: st.errors,
+           version: st.version, versionchange: st.versionchange, blocked: st.blocked,
+           waitMedianMs: w.length ? w[w.length >> 1] : null, waitMaxMs: w.length ? w[w.length - 1] : null };
+};
+if (location.search === "?frame") setInterval(() => parent.postMessage({ idb: globalThis.__mrtFixture() }, "*"), 500);
+</script>

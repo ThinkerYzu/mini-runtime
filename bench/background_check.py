@@ -26,6 +26,13 @@ INTERACTIVE=1 BACKGROUND=1 on each fixture, and fails unless every outcome is th
   bg-lockmid scroll       no_effect  the same from the second step on (moved, then blocked)
   bg-noop    scroll       no_effect  the page's scrollBy does nothing (blocked)
   bg-hidden  scroll       ok         the root's overflow hidden: script scrolling still moves it
+  bg-idb     scroll       ok         IndexedDB through the background (task 80d08): an upgrade that
+                                     waits for the page to close its old connection on versionchange,
+                                     then rounds 250 ms apart: a readwrite transaction queued behind another
+                                     (must read its value) and an aborted one (must change nothing);
+                                     rounds keep growing, no error
+  bg-idbframe scroll      ok         the same in a cross-site frame (with FRAMES_IN_PAGE=1 a root
+                                     window of the page's runtime)
 
 With MRT_ADB=1 the runtime is on the phone and the bridge is Fenix (use SCRATCH_PROFILE=1 to keep
 the app's data); the server is reached there through adb reverse. Run with the Python that has
@@ -55,6 +62,8 @@ CASES = {
     "bg-lockmid": ("lockmid.html", "scroll", "no_effect"),
     "bg-noop": ("noop.html", "scroll", "no_effect"),
     "bg-hidden": ("hidden.html", "scroll", "ok"),
+    "bg-idb": ("idb.html", "scroll", "ok"),
+    "bg-idbframe": ("idbframe.html", "scroll", "ok"),
 }
 # step kinds (realsites_phone.step_kind) a scroll fixture must produce (task cc867)
 KINDS = {"bg-grow": ("at_end", "moved"), "bg-growvp": ("at_end", "moved"), "bg-revert": ("blocked",), "bg-lockmid": ("moved", "blocked"),
@@ -129,6 +138,12 @@ def check(name, r):
             bad.append(f"no frame runtime ran both frames: {[(f.get('id'), len(f.get('frames', []))) for f in frames]}")
     if name == "bg-oneproc":
         bad += check_oneproc(points, fx, b)
+    if name in ("bg-idb", "bg-idbframe") and fx[1]:
+        f = fx[1]
+        if f.get("errors") or f.get("orderBad") or f.get("abortBad"):
+            bad.append(f"IndexedDB: errors {f.get('errors')}, order {f.get('orderBad')}, abort {f.get('abortBad')}")
+        if f.get("version") != 2 or not f.get("versionchange"):
+            bad.append(f"IndexedDB upgrade: version {f.get('version')}, versionchange {f.get('versionchange')}")
     return bad
 
 
