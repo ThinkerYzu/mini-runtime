@@ -33,6 +33,9 @@ INTERACTIVE=1 BACKGROUND=1 on each fixture, and fails unless every outcome is th
                                      rounds keep growing, no error
   bg-idbframe scroll      ok         the same in a cross-site frame (with FRAMES_IN_PAGE=1 a root
                                      window of the page's runtime)
+  bg-hang    scroll       ok         fetches the server never answers, one every 3 s (task 3ed91): in
+                                     the hidden tab (suspended on Android) each is answered pending at
+                                     the bridge's bound, and no tab op holds the runtime 10 s or more
   bg-fixedwidth scroll    ok         the layout viewport (task 32794): a page with no meta viewport and
                                      a 1002 px minimum width. With VIEWPORTS='{"bg-fixedwidth":
                                      {"layout": [W, H], "inner": [IW, IH]}}' the root's client size is
@@ -70,6 +73,7 @@ CASES = {
     "bg-hidden": ("hidden.html", "scroll", "ok"),
     "bg-idb": ("idb.html", "scroll", "ok"),
     "bg-idbframe": ("idbframe.html", "scroll", "ok"),
+    "bg-hang": ("hang.html", "scroll", "ok"),
     "bg-fixedwidth": ("fixedwidth.html", "scroll", "ok"),
     "bg-vpresize": ("vpresize.html", "scroll", "ok"),
 }
@@ -148,6 +152,12 @@ def check(name, r):
         bad += check_oneproc(points, fx, b)
     if name in ("bg-fixedwidth", "bg-vpresize"):
         bad += check_viewport(name, r, b, fx)
+    if name == "bg-hang":
+        slow = [o for o in r.get("slow_tab_ops") or [] if o["ms"] >= 10000]
+        if slow:
+            bad.append(f"tab ops held the runtime 10 s or more: {slow[:3]}")
+        if not (fx[1] and fx[1].get("started", 0) > (fx[0] or {}).get("started", 0)):
+            bad.append(f"no unanswered fetch started through the background: {fx}")
     if name in ("bg-idb", "bg-idbframe") and fx[1]:
         f = fx[1]
         if f.get("errors") or f.get("orderBad") or f.get("abortBad"):
@@ -242,10 +252,28 @@ def check_oneproc(points, fx, b):
     return bad
 
 
+class Fixtures(http.server.SimpleHTTPRequestHandler):
+    """The fixtures, and /hang (bg-hang): a request held unanswered for HANG_S, then 204."""
+
+    def do_GET(self):
+        if self.path.startswith("/hang?"):
+            threading.Event().wait(HANG_S)
+            try:
+                self.send_response(204)
+                self.end_headers()
+            except OSError:
+                pass
+            return
+        super().do_GET()
+
+
+HANG_S = 300
+
+
 def main():
     out = sys.argv[1]
     names = os.environ.get("ONLY", ",".join(CASES)).split(",")
-    handler = functools.partial(http.server.SimpleHTTPRequestHandler, directory=FIXTURES)
+    handler = functools.partial(Fixtures, directory=FIXTURES)
     handler.log_message = lambda *a: None
     server = http.server.ThreadingHTTPServer(("127.0.0.1", PORT), handler)
     threading.Thread(target=server.serve_forever, daemon=True).start()

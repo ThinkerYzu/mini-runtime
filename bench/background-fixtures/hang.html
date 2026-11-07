@@ -1,0 +1,16 @@
+<!doctype html><title>hang</title><body style="margin:0"><div style="height:6000px">Unanswered fetches</div>
+<script>
+// Fetches the server never answers (task 3ed91, background_check.py bg-hang), one every 3 s, while a
+// timer ticks. The bridge answers each as pending after PENDING_MS; in a hidden tab on Android the
+// window is suspended and that timer never fires, so before task 3ed91 each held the runtime for
+// Marionette's script timeout (90 s) and the ticks, cleanups and the wake waited on it.
+const st = { ticks: 0, started: 0, settled: 0 };
+setInterval(() => st.ticks++, 200);
+const hang = () => {
+  st.started++;
+  fetch("/hang?n=" + st.started).then(() => st.settled++, () => st.settled++);
+  if (st.started < 60) setTimeout(hang, 3000);
+};
+setTimeout(hang, 1000);
+globalThis.__mrtFixture = () => ({ ticks: st.ticks, started: st.started, settled: st.settled });
+</script>

@@ -250,6 +250,10 @@ class _Chrome:
             return self.m.execute_script(script, script_args=args, sandbox="system")
         finally:
             self.m.set_context("content")
+            # the session's own script timeout back (task 3ed91: left at 300 s, a bridge op of the hidden
+            # tab that never returned held the runtime that long)
+            if getattr(self.m, "mrt_script_timeout", None) is not None:
+                self.m.timeout.script = self.m.mrt_script_timeout
 
 
 # Fenix's memory reports for BRIDGE_MEMORY (task bbc6), kept next to the other phone reports

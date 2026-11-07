@@ -42,6 +42,8 @@ The bridge tab is lean, with no copy of the page (MRT_NO_MIRROR=1), unless BG_MI
 import json, os, re, subprocess, sys, threading, time
 
 PHONE = os.environ.get("MRT_ADB") == "1"
+# a hidden bridge tab's op timeout, as mini_realsites.OP_HIDDEN_TIMEOUT_S (PENDING_MS/1000 + 2; task 3ed91)
+OP_HIDDEN_TIMEOUT_S = float(os.environ.get("OP_HIDDEN_TIMEOUT_S", "7"))
 SUPPORT = os.environ.get("MRT_PHONE_SUPPORT")
 if not SUPPORT:
     raise SystemExit("BACKGROUND=1 needs MRT_PHONE_SUPPORT: the harness directory with realsites_phone.py's action descriptors")
@@ -460,7 +462,11 @@ class Driver:
         if PHONE:
             # "Stay in Firefox" and DRM prompts turned down for the whole run, as background_phone.py does
             threading.Thread(target=D.dismiss_prompts, args=(stop,), daemon=True).start()
+        screen = None
         try:
+            if PHONE:
+                # the screen kept on for the run (drop_wake_phone.ScreenOn, task 3ed91)
+                screen = D.ScreenOn().__enter__()
             self.schedule()
         except Exception as e:
             import traceback
@@ -470,6 +476,13 @@ class Driver:
         finally:
             stop.set()
             self.f.hidden_override = None
+            self.f.leaving = False
+            if screen is not None:
+                try:
+                    screen.__exit__(None, None, None)
+                except Exception as e:
+                    screen.record["error"] = repr(e)[:200]
+                self.out["screen"] = screen.record
             self.out["wall_s"] = round(time.time() - self.t0, 1)
             self.finished = True
 
@@ -508,8 +521,14 @@ class Driver:
         self.out["bridge_title"] = self.tab_title()
         hib = self.count_log(page, "interactive: hibernated at")
         t_switch = time.time()
+        # the bridge ops from now until the runtime woke run under the hidden tab's script timeout:
+        # an op that began before the tab's visibilitychange reached the driver may wait on a timer of
+        # the suspended window (mini_realsites.OP_HIDDEN_TIMEOUT_S, task 3ed91)
+        f.leaving = True
         self.hide()
-        self.out["hidden_by"] = self.wait_hidden(True, 5)
+        # the tab's visibilitychange reaches the driver through the Marionette connection, which a
+        # bridge op in flight at the hide may hold up to its hidden-tab timeout (task 3ed91)
+        self.out["hidden_by"] = self.wait_hidden(True, 5 + OP_HIDDEN_TIMEOUT_S)
         self.out["tab_visibility_hidden"] = self.tab_visibility()
         self.out["hibernated_at_s"] = self.wait_log(page, "interactive: hibernated at", hib, 15)
         bpid = self.bridge_pid()
@@ -544,6 +563,7 @@ class Driver:
         t_show = time.time()
         shown_by = self.wait_hidden(False, 10)
         woken = self.wait_log(page, "interactive: woken at", woke, 20)
+        f.leaving = False
         layout_sent = time.time()
         layout = json.loads(self.control(LAYOUT, "resume_layout"))
         self.out["resume"] = {"shown_by": shown_by, "show_call_s": round(t_call - self.t0, 2), "show_s": round(t_show - self.t0, 2),

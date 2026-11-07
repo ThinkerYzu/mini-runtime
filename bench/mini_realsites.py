@@ -246,6 +246,26 @@ JS_OFF = "gBrowser.selectedBrowser.browsingContext.allowJavascript = false;"
 # window seen through Xrays: its WebIDL methods and attributes, none of the page's own JS.
 # a bridge fetch Firefox has not answered by then stays in flight in the runtime (a long poll)
 PENDING_MS = 5000
+# a tab op slower than this is listed in the result (slow_tab_ops) and printed (task 3ed91)
+SLOW_OP_MS = int(os.environ.get("SLOW_OP_MS", "3000"))
+# Marionette's script timeout for the session (seconds), and for a bridge op while the bridge tab is
+# hidden or being hidden (task 3ed91). On Android Gecko suspends an inactive tab's window
+# (dom.suspend_inactive.enabled): its timers stop, so an op bounded by window.setTimeout (a fetch, an
+# image or a WebSocket open Firefox has not answered in PENDING_MS) never returns, and the runtime's
+# thread stayed in the call until the script timed out, 90 s or 300 s (Facebook's background,
+# task e0ea4). There the op gets this much, and its timeout is taken as the bound it would have
+# reached (op_at_bound)
+SCRIPT_TIMEOUT_S = 90
+OP_HIDDEN_TIMEOUT_S = float(os.environ.get("OP_HIDDEN_TIMEOUT_S", str(PENDING_MS / 1000 + 2)))
+
+
+def set_script_timeout(m, seconds):
+    """Marionette's script timeout set to `seconds`, unless it is already (the value is kept on `m`:
+    each change is a round trip). Callers that change it otherwise (mrt_phone, chrome_async) put
+    back the value kept here."""
+    if getattr(m, "mrt_script_timeout", None) != seconds:
+        m.timeout.script = seconds
+        m.mrt_script_timeout = seconds
 
 OP = """const [req] = arguments; const done = arguments[arguments.length - 1];
 const PENDING_MS = """ + str(PENDING_MS) + """;
@@ -835,6 +855,8 @@ def chrome_async(m, script, args=()):
         return m.execute_async_script(script, script_args=args, sandbox="system")
     finally:
         m.set_context("content")
+        if getattr(m, "mrt_script_timeout", None) is not None:
+            m.timeout.script = m.mrt_script_timeout
 
 
 # A GC and a CC in every process, and a memory report of every process (plain, or after "Minimize
@@ -1003,6 +1025,8 @@ const base64 = buf => {
       const s = {ws, t0: Date.now(), events: []};
       const id = S.next++;
       S.socks.set(id, s);
+      // the driver's token for this call: a call it gave up on (op_at_bound) is handed over by it
+      S.lastOpen = [req.tok, id];
       const at = () => Date.now() - s.t0;
       ws.onopen = () => s.events.push({type: "open", ms: at(), protocol: ws.protocol, extensions: ws.extensions});
       ws.onmessage = e => s.events.push(typeof e.data === "string" ? {type: "message", ms: at(), data: e.data}
@@ -1018,19 +1042,33 @@ const base64 = buf => {
       // returns: the runtime's poll (every 250 ms) takes what comes later, and each event keeps its
       // time from the open (`ms`), at which the runtime dispatches it. A visible tab keeps the 5 ms
       // loop: its timing is what the bridge cases compare.
-      if (window.document.hidden) {
+      // On Android the hidden tab's window is suspended (dom.suspend_inactive.enabled) and its timers
+      // stop altogether: an open that began visible and waited on the 5 ms loop as the tab was hidden
+      // never returned, until Marionette's script timeout (90 s, Facebook, task 3ed91). Each 5 ms
+      // wait also ends on visibilitychange, and the loop then takes the hidden tab's wait.
+      const quick = () => new Promise(r => {
         const until = Date.now() + QUICK_MS;
-        await new Promise(r => {
-          const ch = new window.MessageChannel();
-          ch.port1.onmessage = () => {
-            if (s.events.some(e => e.type === "open" || e.type === "close") || Date.now() >= until) { ch.port1.close(); r(); }
-            else ch.port2.postMessage(0);
-          };
-          ch.port2.postMessage(0);
-        });
-        return {id, url: ws.url, events: take(s)};
+        const ch = new window.MessageChannel();
+        ch.port1.onmessage = () => {
+          if (s.events.some(e => e.type === "open" || e.type === "close") || Date.now() >= until) { ch.port1.close(); r(); }
+          else ch.port2.postMessage(0);
+        };
+        ch.port2.postMessage(0);
+      });
+      const turn = () => new Promise(r => {
+        const end = () => { window.clearTimeout(t); window.document.removeEventListener("visibilitychange", end); r(); };
+        const t = window.setTimeout(end, 5);
+        window.document.addEventListener("visibilitychange", end);
+      });
+      if (window.document.hidden) await quick();
+      else {
+        while (!s.events.length && Date.now() - s.t0 < PENDING_MS) {
+          await turn();
+          if (window.document.hidden) { await quick(); break; }
+        }
       }
-      while (!s.events.length && Date.now() - s.t0 < PENDING_MS) await new Promise(r => window.setTimeout(r, 5));
+      // handed over by the driver after its timeout: the runtime has the socket and polls it
+      if (s.handed) return null;
       return {id, url: ws.url, events: take(s)};
     }
     case "poll": {
@@ -1510,6 +1548,58 @@ def api_net_env(m, proxy, recorded=None):
     return env
 
 
+# Prepended to each bridge-tab op's script (task 3ed91): when it began running in the tab and whether
+# the tab was hidden then, read back after a slow op (slow_tab_ops: a late start is the tab's event
+# loop, a long run is the script's own wait)
+OP_ENTRY = "try { globalThis.__mrtEntry = [Date.now(), window.document.hidden]; } catch (e) {}\n"
+OP_SANDBOX = {"ws": "ws", "crypto": "crypto", "webgl": "webgl", "idb": "idb"}
+
+
+def op_entry(m, req):
+    """[epoch ms the slow op's script began in the tab, hidden then], or None (see OP_ENTRY)."""
+    if req["op"] == "fetch" and req.get("script"):
+        return None
+    try:
+        return m.execute_script("return globalThis.__mrtEntry || null;", sandbox=OP_SANDBOX.get(req["op"], "bridge"), new_sandbox=False)
+    except Exception as e:
+        return repr(e)[:120]
+
+
+# The WebSocket open a timed-out ws call made (OP_HIDDEN_TIMEOUT_S), by the call's token: its id and
+# the events so far, as the open would have returned them; the abandoned call, if it ever ends,
+# then returns nothing (handed), so that it takes no event from the runtime's polls
+WS_HANDOVER = """const S = globalThis.__mrtWs;
+const last = S && S.lastOpen;
+if (!last || last[0] !== arguments[0]) return null;
+const s = S.socks.get(last[1]);
+if (!s) return null;
+s.handed = true;
+return {id: last[1], url: s.ws.url, events: s.events.splice(0)};"""
+
+
+def op_at_bound(m, req, reply):
+    """A bridge op that timed out in a hidden tab (OP_HIDDEN_TIMEOUT_S), answered as it would have
+    been at its own PENDING_MS bound, which the suspended window's timer never fired: a fetch, an
+    image or a permission prompt still pending, a WebSocket open with what it has so far. Others,
+    and an open whose script never began, keep the timeout's error. (reply, how) or (reply, None)."""
+    err = reply.get("err") if isinstance(reply, dict) else None
+    if not err or "Timed out after" not in err:
+        return reply, None
+    if req["op"] in ("fetch", "image"):
+        return {"ok": {"pending": True}}, "pending"
+    if req["op"] == "permissions" and req.get("call") in ("geolocation", "requestNotification", "persist"):
+        return {"ok": {"pending": True, "ms": PENDING_MS}}, "pending"
+    if req["op"] == "ws" and req.get("call") == "open":
+        try:
+            got = m.execute_script(WS_HANDOVER, script_args=(req.get("tok"),), sandbox="ws", new_sandbox=False)
+        except Exception as e:
+            got = None
+            err = f"{err}; handover: {repr(e)[:100]}"
+        if got:
+            return {"ok": got}, "ws handed over"
+    return reply, None
+
+
 def run_op(m, req):
     try:
         if req["op"] == "fetch" and req.get("script"):
@@ -1520,17 +1610,17 @@ def run_op(m, req):
                 m.set_context("content")
         if req["op"] == "ws":
             # the connections live in their sandbox between calls, as IndexedDB's objects
-            return m.execute_async_script(WS_SCRIPT, script_args=(req,), sandbox="ws", new_sandbox=False)
+            return m.execute_async_script(OP_ENTRY + WS_SCRIPT, script_args=(req,), sandbox="ws", new_sandbox=False)
         if req["op"] == "crypto":
             # Firefox's keys are kept in their sandbox between calls (a cache: the runtime has the material)
-            return m.execute_async_script(CRYPTO_SCRIPT, script_args=(req,), sandbox="crypto", new_sandbox=False)
+            return m.execute_async_script(OP_ENTRY + CRYPTO_SCRIPT, script_args=(req,), sandbox="crypto", new_sandbox=False)
         if req["op"] == "webgl":
-            return m.execute_async_script(WEBGL_SCRIPT, script_args=(req,), sandbox="webgl", new_sandbox=False)
+            return m.execute_async_script(OP_ENTRY + WEBGL_SCRIPT, script_args=(req,), sandbox="webgl", new_sandbox=False)
         if req["op"] == "idb":
             # IndexedDB keeps Firefox's objects between calls: its own sandbox, never renewed
-            return m.execute_async_script(IDB_SCRIPT, script_args=(req,), sandbox="idb", new_sandbox=False)
+            return m.execute_async_script(OP_ENTRY + IDB_SCRIPT, script_args=(req,), sandbox="idb", new_sandbox=False)
         # BRIDGE_SANDBOX=reuse: one sandbox for the whole run, as a bridge that is not a test harness would keep
-        return m.execute_async_script(OP, script_args=(req,), sandbox="bridge", new_sandbox=BRIDGE_SANDBOX != "reuse")
+        return m.execute_async_script(OP_ENTRY + OP, script_args=(req,), sandbox="bridge", new_sandbox=BRIDGE_SANDBOX != "reuse")
     except errors.MarionetteException as e:
         return {"err": str(e).splitlines()[0][:300]}
 
@@ -1669,6 +1759,9 @@ class Frames:
         self.control_cv = threading.Condition()
         self.flags = {}
         self.hidden_override = None
+        # the background driver is hiding the tab, or it is hidden until the runtime woke (task 3ed91)
+        self.leaving = False
+        self.ws_tok = 0
 
     def use(self, rt, ctx=None):
         """Marionette in the context of a request of runtime `rt`: the bridge tab, or the <iframe> in
@@ -2629,7 +2722,7 @@ def run(name, url, app=None):
             if not PHONE:
                 m.set_window_rect(width=VIEW_W + 40, height=VIEW_H + 120)
             m.timeout.page_load = 120
-            m.timeout.script = 90
+            set_script_timeout(m, SCRIPT_TIMEOUT_S)
         # one visit with JS on first, as a user's: it passes bot checks that need script (Amazon's
         # interstitial reloads the page after a JS challenge) and sets their cookies. Not in replay:
         # the recording already passed them, and the visit would use up recorded answers
@@ -2770,6 +2863,8 @@ def run(name, url, app=None):
         idb_calls = {}
         idb_log = []            # IDB_LOG=1: every IndexedDB call in order, the first 20,000
         ws_calls = {}           # WebSocket calls by kind: [calls, round trip ms] (task 80d08)
+        slow_ops = []           # tab ops over SLOW_OP_MS (task 3ed91)
+        at_bound = {}           # hidden-tab ops that timed out, answered as at their bound (task 3ed91)
         pageout = {}
         report, requests, rendered = None, {}, None
         mirrored = {"flushes": 0, "ops": 0, "errors": 0}
@@ -3093,12 +3188,38 @@ def run(name, url, app=None):
                 except Exception as e:
                     rendered = {"error": repr(e)[:300]}
                     return {"err": repr(e)[:300]}
+            # a hidden (or hiding) bridge tab's op under the short script timeout (task 3ed91)
+            suspendable = bool(frames.hidden or frames.leaving or frames.hidden_override)
+            if not (req["op"] == "fetch" and req.get("script")):
+                set_script_timeout(m, OP_HIDDEN_TIMEOUT_S if suspendable else SCRIPT_TIMEOUT_S)
+            if req["op"] == "ws" and req.get("call") == "open":
+                frames.ws_tok += 1
+                req["tok"] = frames.ws_tok
             t_op = time.perf_counter()
+            sent_ms = time.time() * 1000
             reply = op(m, req)
+            if suspendable:
+                reply, how = op_at_bound(m, req, reply)
+                if how:
+                    key = f"{req['op']} {req.get('call') or ''}".strip()
+                    at_bound.setdefault(key, {}).setdefault(how, 0)
+                    at_bound[key][how] += 1
             # the tab's ops by kind: calls and their Marionette round trips, beside api_process's
             tab_ops.setdefault(req["op"], [0, 0.0])
             tab_ops[req["op"]][0] += 1
             tab_ops[req["op"]][1] += (time.perf_counter() - t_op) * 1000
+            # each tab op over SLOW_OP_MS, the first 200 (task 3ed91): which call held the runtime's
+            # thread, since the runtime's trace (MRT_LOOP_TRACE) times its bridge calls but not by op
+            op_ms = (time.perf_counter() - t_op) * 1000
+            if op_ms >= SLOW_OP_MS and len(slow_ops) < 200:
+                slow_ops.append({"t": round(time.time() - t0, 1), "op": req["op"], "call": req.get("call"), "method": req.get("method"),
+                                 "url": (req.get("url") or "")[:160] or None, "ms": round(op_ms), "err": (reply.get("err") or None) and str(reply["err"])[:200]})
+                entry = op_entry(m, req)
+                if isinstance(entry, list) and len(entry) == 2:
+                    slow_ops[-1].update(start_ms=round(entry[0] - sent_ms), hidden_at_start=entry[1])
+                else:
+                    slow_ops[-1]["entry"] = entry
+                print(f"{name}: slow tab op at {slow_ops[-1]['t']} s: {req['op']} {req.get('call') or req.get('method') or ''} {round(op_ms)} ms {(req.get('url') or '')[:100]} (began {slow_ops[-1].get('start_ms')} ms after sending, hidden {slow_ops[-1].get('hidden_at_start')})", flush=True)
             if req["op"] == "ws":
                 row = ws_calls.setdefault(req.get("call"), [0, 0.0])
                 row[0] += 1
@@ -3307,6 +3428,8 @@ def run(name, url, app=None):
         out["tab_ops"] = {k: {"calls": n, "ms": round(ms, 1)} for k, (n, ms) in sorted(tab_ops.items())}
         if idb_log:
             out["idb_log"] = idb_log
+        out["slow_tab_ops"] = slow_ops
+        out["ops_at_bound"] = at_bound
         out["ws_calls"] = {k: {"calls": n, "ms": round(ms, 1)} for k, (n, ms) in sorted(ws_calls.items(), key=lambda kv: str(kv[0]))}
         out["idb_calls"] = {k: {"calls": n, "ms": round(ms, 1), "firefox_ms": f, "pending": p} for k, (n, ms, f, p) in sorted(idb_calls.items(), key=lambda kv: str(kv[0]))}
         # whether the run had a bridge tab: from the start, or made at the first request that needed one
