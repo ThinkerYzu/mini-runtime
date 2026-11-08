@@ -51,10 +51,10 @@ impl<'a> H<'a> {
         &self.t().name_atoms[name as usize]
     }
 
-    /// The value of the attribute with this local name.
+    /// The value of the attribute in no namespace with this local name.
     fn attr(&self, name: &LocalName) -> Option<&'a str> {
         let dom = &self.t().dom;
-        dom.attrs_of(self.id).iter().find(|a| self.name_atom(a.name) == name).map(|a| dom.attr_value(a))
+        dom.attrs_of(self.id).iter().find(|a| a.ns == 0 && self.name_atom(a.name) == name).map(|a| dom.attr_value(a))
     }
 
     fn has_tag(&self, name: &LocalName) -> bool {
@@ -231,19 +231,31 @@ impl Element for H<'_> {
         self.node().name == other.node().name && self.node().ns == other.node().ns
     }
 
+    // an attribute of this local name in the selector's namespace (none without a prefix, any for
+    // `*|`), Selectors 4 #attrnmsp
     fn attr_matches(
         &self,
-        _ns: &NamespaceConstraint<&GenericAtomIdent<NamespaceStaticSet>>,
+        ns: &NamespaceConstraint<&GenericAtomIdent<NamespaceStaticSet>>,
         local_name: &GenericAtomIdent<LocalNameStaticSet>,
         operation: &AttrSelectorOperation<&AtomString>,
     ) -> bool {
-        let Some(value) = self.attr(&local_name.0) else { return false };
-        match operation {
-            AttrSelectorOperation::Exists => true,
-            AttrSelectorOperation::WithValue { operator, case_sensitivity, value: wanted } => {
-                operator.eval_str(value, wanted.as_ref(), *case_sensitivity)
+        let dom = &self.t().dom;
+        dom.attrs_of(self.id).iter().any(|a| {
+            if self.name_atom(a.name) != &local_name.0 {
+                return false;
             }
-        }
+            if let NamespaceConstraint::Specific(wanted) = ns {
+                if dom.namespace_uri(a.ns) != &*wanted.0 {
+                    return false;
+                }
+            }
+            match operation {
+                AttrSelectorOperation::Exists => true,
+                AttrSelectorOperation::WithValue { operator, case_sensitivity, value: wanted } => {
+                    operator.eval_str(dom.attr_value(a), wanted.as_ref(), *case_sensitivity)
+                }
+            }
+        })
     }
 
     fn match_non_ts_pseudo_class(&self, pseudo_class: &NonTSPseudoClass, _context: &mut MatchingContext<Self::Impl>) -> bool {
@@ -252,6 +264,20 @@ impl Element for H<'_> {
             NonTSPseudoClass::Checked => self.has_tag(&local_name!("input")) && self.attr(&local_name!("checked")).is_some(),
             // the DEFINED state bit (see `state`)
             NonTSPseudoClass::Defined => self.t().dom.is_defined(self.id),
+            NonTSPseudoClass::Disabled => self.t().dom.disabled_state(self.id) == Some(true),
+            NonTSPseudoClass::Enabled => self.t().dom.disabled_state(self.id) == Some(false),
+            // Selectors 4 #lang-pseudo as Gecko's nsStyleUtil::LangTagCompare: the range, or the range
+            // and a hyphen, at the start of the language, ASCII case-insensitive
+            NonTSPseudoClass::Lang(ref range) => self.t().dom.language(self.id).is_some_and(|lang| {
+                !range.is_empty()
+                    && lang.len() >= range.len()
+                    && lang.as_bytes()[..range.len()].eq_ignore_ascii_case(range.as_bytes())
+                    && (lang.len() == range.len() || lang.as_bytes()[range.len()] == b'-')
+            }),
+            NonTSPseudoClass::Target => {
+                let dom = &self.t().dom;
+                dom.target_element(dom.node_document(self.id)) == self.id
+            }
             // Gecko: Gecko_IsTableBorderNonzero (html.css writes `:-moz-table-border-nonzero`, see patch_ua_sheet)
             NonTSPseudoClass::ServoNonZeroBorder => {
                 self.has_tag(&local_name!("table"))
@@ -320,8 +346,15 @@ impl Element for H<'_> {
     fn is_part(&self, name: &AtomIdent) -> bool {
         self.attr(&local_name!("part")).is_some_and(|p| p.split_ascii_whitespace().any(|n| n == &**name))
     }
+    // Selectors 4 #the-empty-pseudo as Gecko's Element::IsEmpty: no child but comments,
+    // processing instructions and empty text
     fn is_empty(&self) -> bool {
-        self.first_child().is_none()
+        let dom = &self.t().dom;
+        dom.children(self.id).all(|c| match dom.node(c).kind {
+            Kind::Comment => true,
+            Kind::Text => dom.node(c).len == 0,
+            _ => false,
+        })
     }
     fn is_root(&self) -> bool {
         self.node().parent == self.t().doc

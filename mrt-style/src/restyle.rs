@@ -23,7 +23,8 @@ use style::invalidation::element::restyle_hints::RestyleHint;
 #[derive(Clone, Debug, Default)]
 pub struct ElementSnapshotData {
     /// (local name, value, namespace number) of every attribute, if an attribute changed.
-    pub attrs: Option<Vec<(String, String, u8)>>,
+    /// (local name, value, namespace URI)
+    pub attrs: Option<Vec<(String, String, String)>>,
     /// `ElementState` bits, if the state changed.
     pub state: Option<u64>,
     pub changed_attrs: Vec<String>,
@@ -405,7 +406,7 @@ impl RestyleRecorder {
                         (
                             dom.names.get(a.name).to_string(),
                             dom.attr_value(a).to_string(),
-                            a.ns,
+                            dom.namespace_uri(a.ns).to_string(),
                         )
                     })
                     .collect(),

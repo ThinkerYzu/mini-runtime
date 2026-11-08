@@ -219,7 +219,17 @@ unsafe fn convert_attrs(d: &mut Dom, attrs: *const MrtAttr, n: u32) -> Vec<Attr>
         let a = unsafe { &*attrs.add(i) };
         let name = String::from_utf16_lossy(unsafe { units(a.name, a.name_len) });
         let (value_off, value_len) = d.push_text(unsafe { units(a.value, a.value_len) });
-        out.push(Attr { name: d.names.intern(&name), value_off, value_len, ns: a.ns as u8 });
+        // the HTML parser's foreign attributes have the prefixes of nsHtml5AttributeName's tables:
+        // xlink:href, xml:lang, xmlns and xmlns:xlink
+        let ns = a.ns as u8;
+        let prefix = match ns {
+            crate::NS_XLINK => Some("xlink"),
+            crate::NS_XML => Some("xml"),
+            crate::NS_XMLNS if name != "xmlns" => Some("xmlns"),
+            _ => None,
+        };
+        let prefix = d.prefix_number(prefix);
+        out.push(Attr { name: d.names.intern(&name), value_off, value_len, ns, prefix });
     }
     out
 }

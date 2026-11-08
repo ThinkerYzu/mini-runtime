@@ -2171,22 +2171,25 @@
       const q = this.tagName, i = q.indexOf(":");
       return i > 0 ? q.slice(0, i) : null;
     });
-    const partLists = new WeakMap();
-    getter(EP, "part", function () {
-      let list = partLists.get(this);
-      if (!list) {
-        list = new Proxy(new DOMTokenList(this, "part"), {
-          get(target, key) {
-            if (typeof key === "string" && /^(0|[1-9][0-9]*)$/.test(key)) return target.item(Number(key)) ?? undefined;
-            const v = reflectGet(target, key, target);
-            return typeof v === "function" ? v.bind(target) : v;
-          },
-          set(target, key, v) { return reflectSet(target, key, v, target); },
-        });
-        partLists.set(this, list);
-      }
-      return list;
-    }, function (v) { this.part.value = v; });
+    const tokenList = global.__mrtTokenListAttribute;
+    delete global.__mrtTokenListAttribute;
+    tokenList(EP, "part", "part");
+    // HTML's DOMTokenList attributes and their supported tokens (Gecko: Element::sAnchorAndFormRelValues,
+    // HTMLLinkElement's sSupportedRelValueCombinations with dom.manifest.enabled and
+    // network.modulepreload as release has them, HTMLIFrameElement::sSupportedSandboxTokens)
+    const P = name => typeof global[name] === "function" ? global[name].prototype : null;
+    const anchorRel = ["noreferrer", "noopener", "opener"];
+    const linkRel = ["modulepreload", "manifest", "preload", "prefetch", "dns-prefetch", "stylesheet", "next", "alternate", "preconnect", "icon", "search"];
+    const sandbox = ["allow-same-origin", "allow-forms", "allow-scripts", "allow-top-navigation", "allow-top-navigation-by-user-activation",
+      "allow-pointer-lock", "allow-orientation-lock", "allow-popups", "allow-modals", "allow-popups-to-escape-sandbox", "allow-presentation",
+      "allow-storage-access-by-user-activation", "allow-downloads", "allow-top-navigation-to-custom-protocols"];
+    tokenList(P("HTMLAnchorElement"), "relList", "rel", anchorRel);
+    tokenList(P("HTMLAreaElement"), "relList", "rel", anchorRel);
+    tokenList(P("HTMLFormElement"), "relList", "rel", anchorRel);
+    tokenList(P("HTMLLinkElement"), "relList", "rel", linkRel);
+    tokenList(P("HTMLLinkElement"), "sizes", "sizes");
+    tokenList(P("HTMLOutputElement"), "htmlFor", "for");
+    tokenList(P("HTMLIFrameElement"), "sandbox", "sandbox", sandbox);
     getter(EP, "scrollTopMax", function () { return mathMax(0, this.scrollHeight - this.clientHeight); });
     getter(EP, "scrollLeftMax", function () { return mathMax(0, this.scrollWidth - this.clientWidth); });
     getter(EP, "currentCSSZoom", function () { return 1; });
@@ -2419,14 +2422,16 @@
     parent.insertBefore(parsedFragment(String(html), parent.nodeType === 1 ? parent : null), this);
     this.remove();
   }));
+  // DOM #insert-adjacent: null when the element has no parent for beforebegin or afterend, a
+  // SyntaxError for any other position (ASCII case-insensitive)
   function insertAdjacent(el, where, node) {
-    switch (String(where).toLowerCase()) {
-      case "beforebegin": if (el.parentNode) el.parentNode.insertBefore(node, el); break;
-      case "afterbegin": el.insertBefore(node, el.firstChild); break;
-      case "beforeend": el.appendChild(node); break;
-      case "afterend": if (el.parentNode) el.parentNode.insertBefore(node, el.nextSibling); break;
+    switch (String(where).replace(/[A-Z]/g, c => c.toLowerCase())) {
+      case "beforebegin": return el.parentNode ? el.parentNode.insertBefore(node, el) : null;
+      case "afterbegin": return el.insertBefore(node, el.firstChild);
+      case "beforeend": return el.appendChild(node);
+      case "afterend": return el.parentNode ? el.parentNode.insertBefore(node, el.nextSibling) : null;
     }
-    return node;
+    throw new DOMException(`Element.insertAdjacent: '${where}' is not a valid position`, "SyntaxError");
   }
   // Range: createContextualFragment parses as innerHTML does (the context element is not used), but
   // its scripts are not marked: they run once inserted, as in Gecko; the boundary methods keep their
@@ -2461,7 +2466,7 @@
     insertAdjacent(this, where, parsedFragment(String(html), context));
   }));
   if (!isWorker) define(Element.prototype, "insertAdjacentElement", ceReactions(function (where, el) { return insertAdjacent(this, where, el); }));
-  if (!isWorker) define(Element.prototype, "insertAdjacentText", ceReactions(function (where, t) { insertAdjacent(this, where, document.createTextNode(String(t))); }));
+  if (!isWorker) define(Element.prototype, "insertAdjacentText", ceReactions(function (where, t) { insertAdjacent(this, where, this.ownerDocument.createTextNode(String(t))); }));
   // Attr (Attr.webidl): the node an element's nsDOMAttributeMap keeps for each attribute name, the
   // same object every time it is asked for (`attributes[i]`, getAttributeNode). Its prototype is
   // Node's, but it is not a node of the arena: its state is here, and it answers the Node members an
@@ -2472,23 +2477,28 @@
   const Attr = { Attr: function () { throw new TypeError("Illegal constructor."); } }.Attr;
   if (!isWorker) objectSetPrototypeOf(Attr, Node);
   if (!isWorker) objectSetPrototypeOf(Attr.prototype, Node.prototype);
-  const attrStates = new WeakMap();  // Attr -> { element (null when detached), name, value }
-  const attrNodes = share("attrNodes", () => new WeakMap());  // element -> Map(name -> Attr)
+  // Attr -> { element (null when detached), namespace, prefix, localName, value }; an attribute is
+  // keyed by its namespace and local name (DOM #concept-element-attributes-get-by-namespace)
+  const attrStates = new WeakMap();
+  const attrNodes = share("attrNodes", () => new WeakMap());  // element -> Map(key -> Attr)
+  const attrKey = (ns, local) => `${ns ?? ""}\u0000${local}`;
   const attrState = (attr, what) => {
     const st = attrStates.get(attr);
     if (!st) throw new TypeError(`'${what}' called on an object that does not implement interface Attr.`);
     return st;
   };
-  const attrValue = st => st.element ? st.element.getAttribute(st.name) ?? st.value : st.value;
-  // the Attr for an attribute the element has (`name` as the element stores it)
-  function attrFor(el, name) {
+  const qualifiedName = st => st.prefix === null ? st.localName : `${st.prefix}:${st.localName}`;
+  const attrValue = st => st.element ? st.element.getAttributeNS(st.namespace, st.localName) ?? st.value : st.value;
+  // the Attr for the attribute [namespace, prefix, localName, value] that `el` has (__mrtAttrAt)
+  function attrFor(el, info) {
     let map = attrNodes.get(el);
     if (!map) attrNodes.set(el, (map = new Map()));
-    let attr = map.get(name);
+    const key = attrKey(info[0], info[2]);
+    let attr = map.get(key);
     if (!attr) {
       attr = objectCreate(Attr.prototype);
-      attrStates.set(attr, { element: el, name, value: "" });
-      map.set(name, attr);
+      attrStates.set(attr, { element: el, namespace: info[0], prefix: info[1], localName: info[2], value: "" });
+      map.set(key, attr);
     }
     return attr;
   }
@@ -2497,26 +2507,44 @@
     st.value = attrValue(st);
     st.element = null;
     const map = attrNodes.get(el);
-    if (map && map.get(st.name) === attr) map.delete(st.name);
+    const key = attrKey(st.namespace, st.localName);
+    if (map && map.get(key) === attr) map.delete(key);
+  };
+  // the attribute infos of an element, in order
+  const attrInfos = el => {
+    const out = [];
+    for (let i = 0, info; (info = __mrtAttrAt(el, i)) !== null; i++) out.push(info);
+    return out;
+  };
+  const infoQName = info => info[1] === null ? info[2] : `${info[1]}:${info[2]}`;
+  // the stored name of an attribute: lowercased for an HTML element only, as getAttribute (an SVG
+  // element's viewBox)
+  const attrName = (el, name) => el.namespaceURI === "http://www.w3.org/1999/xhtml" ? String(name).replace(/[A-Z]/g, c => c.toLowerCase()) : String(name);
+  // DOM #concept-element-attributes-get-by-name and -by-namespace
+  const infoByName = (el, name) => { name = attrName(el, name); return attrInfos(el).find(i => infoQName(i) === name) ?? null; };
+  const infoByNS = (el, ns, local) => {
+    ns = ns === null || ns === undefined || ns === "" ? null : String(ns);
+    local = String(local);
+    return attrInfos(el).find(i => i[0] === ns && i[2] === local) ?? null;
   };
   for (const [key, desc] of objectEntries(objectGetOwnPropertyDescriptors({
-    get localName() { const n = attrState(this, "localName").name; return n.slice(n.indexOf(":") + 1); },
-    get name() { return attrState(this, "name").name; },
+    get localName() { return attrState(this, "localName").localName; },
+    get name() { return qualifiedName(attrState(this, "name")); },
     get value() { return attrValue(attrState(this, "value")); },
     set value(v) {
       const st = attrState(this, "value");
-      if (st.element) st.element.setAttribute(st.name, String(v));
+      // DOM #set-an-existing-attribute-value
+      if (st.element) __mrtSetAttrNS(st.element, st.namespace, st.prefix, st.localName, String(v));
       else st.value = String(v);
     },
-    // namespaced attributes are kept under their qualified name, the namespace dropped (B18)
-    get namespaceURI() { attrState(this, "namespaceURI"); return null; },
-    get prefix() { attrState(this, "prefix"); return null; },
+    get namespaceURI() { return attrState(this, "namespaceURI").namespace; },
+    get prefix() { return attrState(this, "prefix").prefix; },
     get ownerElement() { return attrState(this, "ownerElement").element; },
     get specified() { attrState(this, "specified"); return true; },
   }))) defineOwn(Attr.prototype, key, { ...desc, enumerable: true });
   for (const [key, desc] of objectEntries(objectGetOwnPropertyDescriptors({
     get nodeType() { attrState(this, "nodeType"); return 2; },
-    get nodeName() { return attrState(this, "nodeName").name; },
+    get nodeName() { return qualifiedName(attrState(this, "nodeName")); },
     get nodeValue() { return attrValue(attrState(this, "nodeValue")); },
     set nodeValue(v) { this.value = v === null ? "" : v; },
     get textContent() { return attrValue(attrState(this, "textContent")); },
@@ -2526,11 +2554,8 @@
   }))) defineOwn(Attr.prototype, key, { ...desc, enumerable: false });
   defineOwn(Attr.prototype, Symbol.toStringTag, { value: "Attr", configurable: true });
   define(global, "Attr", Attr);
-  // the stored name of an attribute: lowercased for an HTML element only, as getAttribute (an SVG
-  // element's viewBox)
-  const attrName = (el, name) => el.namespaceURI === "http://www.w3.org/1999/xhtml" ? String(name).toLowerCase() : String(name);
   // Document::CreateAttribute: a detached Attr of no namespace, its name checked
-  // (nsContentUtils::IsValidAttributeLocalName) and lowercased in an HTML document, its value ""
+  // (DOM #valid-attribute-local-name) and lowercased in an HTML document, its value ""
   if (!isWorker) define(Document.prototype, "createAttribute", function createAttribute(name) {
     if (!(this instanceof Document)) throw new TypeError("'createAttribute' called on an object that does not implement interface Document.");
     if (arguments.length < 1) throw new TypeError("Document.createAttribute: At least 1 argument required, but only 0 passed");
@@ -2538,30 +2563,33 @@
     if (!name || /[\0\t\n\f\r >\/=]/.test(name)) throw new DOMException("Invalid attribute name", "InvalidCharacterError");
     if ((this.contentType || "text/html") === "text/html") name = name.replace(/[A-Z]/g, c => c.toLowerCase());
     const attr = objectCreate(Attr.prototype);
-    attrStates.set(attr, { element: null, name, value: "" });
+    attrStates.set(attr, { element: null, namespace: null, prefix: null, localName: name, value: "" });
     return attr;
   });
   if (!isWorker) define(Element.prototype, "getAttributeNode", function getAttributeNode(name) {
-    name = attrName(this, name);
-    return this.hasAttribute(name) ? attrFor(this, name) : null;
+    if (arguments.length < 1) throw new TypeError("Element.getAttributeNode: At least 1 argument required, but only 0 passed");
+    const info = infoByName(this, name);
+    return info ? attrFor(this, info) : null;
   });
   if (!isWorker) define(Element.prototype, "getAttributeNodeNS", function getAttributeNodeNS(ns, localName) {
-    localName = String(localName);
-    const name = this.getAttributeNames().find(n => n.slice(n.indexOf(":") + 1) === localName && (ns == null || ns === "" ? !n.includes(":") : n.includes(":")));
-    return name === undefined ? null : attrFor(this, name);
+    if (arguments.length < 2) throw new TypeError(`Element.getAttributeNodeNS: At least 2 arguments required, but only ${arguments.length} passed`);
+    const info = infoByNS(this, ns, localName);
+    return info ? attrFor(this, info) : null;
   });
-  // Element::SetAttributeNode: the attribute's old node, detached, is returned
+  // DOM #concept-element-attributes-set: the attribute of the same namespace and local name is
+  // replaced, and returned detached
   function setAttributeNode(attr) {
     const st = attrState(attr, "setAttributeNode");
     if (st.element && st.element !== this) throw new DOMException("Element.setAttributeNode: Attribute already in use", "InUseAttributeError");
     if (st.element === this) return attr;
-    const old = this.hasAttribute(st.name) ? attrFor(this, st.name) : null;
+    const info = infoByNS(this, st.namespace, st.localName);
+    const old = info ? attrFor(this, info) : null;
     if (old) detachAttr(this, old);
-    this.setAttribute(st.name, st.value);
+    __mrtSetAttrNS(this, st.namespace, st.prefix, st.localName, st.value);
     st.element = this;
     let map = attrNodes.get(this);
     if (!map) attrNodes.set(this, (map = new Map()));
-    map.set(st.name, attr);
+    map.set(attrKey(st.namespace, st.localName), attr);
     return old;
   }
   if (!isWorker) define(Element.prototype, "setAttributeNode", ceReactions(setAttributeNode));
@@ -2570,7 +2598,7 @@
     const st = attrState(attr, "removeAttributeNode");
     if (st.element !== this) throw new DOMException("Element.removeAttributeNode: Attribute not found", "NotFoundError");
     detachAttr(this, attr);
-    this.removeAttribute(st.name);
+    this.removeAttributeNS(st.namespace, st.localName);
     return attr;
   }));
   // getElementsByTagNameNS: a filtered getElementsByTagName("*"), an array (the page's list is made live below, B11)
@@ -2596,18 +2624,19 @@
     if (!el) throw new TypeError(`'${what}' called on an object that does not implement interface NamedNodeMap.`);
     return el;
   };
-  const attrAt = (el, i) => { const names = el.getAttributeNames(); return i < names.length ? attrFor(el, names[i]) : null; };
-  // the stored name for a qualified name: lowercased on an HTML element, as getAttribute
+  const attrAt = (el, i) => { const info = __mrtAttrAt(el, i); return info ? attrFor(el, info) : null; };
+  // DOM #concept-namednodemap supported property names: the qualified names in order, each once,
+  // and on an HTML element only those without ASCII capitals
   const supportedNames = el => {
-    const names = el.getAttributeNames();
+    const names = [...new Set(el.getAttributeNames())];
     return el.namespaceURI === "http://www.w3.org/1999/xhtml" ? names.filter(n => !/[A-Z]/.test(n)) : names;
   };
   // Element::RemoveAttribute's node path (nsDOMAttributeMap::RemoveNamedItem): the Attr, detached
-  const removeNamed = (el, name, what) => {
-    if (!el.hasAttribute(name)) throw new DOMException(`NamedNodeMap.${what}: Attribute not found`, "NotFoundError");
-    const attr = attrFor(el, name);
+  const removeNamed = (el, info, what) => {
+    if (!info) throw new DOMException(`NamedNodeMap.${what}: Attribute not found`, "NotFoundError");
+    const attr = attrFor(el, info);
     detachAttr(el, attr);
-    el.removeAttribute(name);
+    el.removeAttributeNS(info[0], info[2]);
     return attr;
   };
   if (!isWorker) {
@@ -2621,7 +2650,7 @@
       removeNamedItem(name) {
         const el = mapElement(this, "removeNamedItem");
         if (arguments.length < 1) throw new TypeError("NamedNodeMap.removeNamedItem: At least 1 argument required, but only 0 passed");
-        return removeNamed(el, attrName(el, name), "removeNamedItem");
+        return removeNamed(el, infoByName(el, name), "removeNamedItem");
       },
       item(index) {
         const el = mapElement(this, "item");
@@ -2633,9 +2662,7 @@
       setNamedItemNS(attr) { const el = mapElement(this, "setNamedItemNS"); return setAttributeNode.call(el, attr); },
       removeNamedItemNS(namespace, localName) {
         const el = mapElement(this, "removeNamedItemNS");
-        const attr = el.getAttributeNodeNS(namespace, localName);
-        if (!attr) throw new DOMException("NamedNodeMap.removeNamedItemNS: Attribute not found", "NotFoundError");
-        return removeNamed(el, attr.name, "removeNamedItemNS");
+        return removeNamed(el, infoByNS(el, namespace, localName), "removeNamedItemNS");
       },
     }))) defineOwn(NamedNodeMap.prototype, key, { ...desc, enumerable: true });
     // an indexed getter makes it iterable as an array is (WebIDL's @@iterator)
@@ -2649,12 +2676,12 @@
       // by the named getter (getNamedItem, which lowercases on an HTML element: Gecko's proxy asks
       // the getter, so attributes.ID finds id although only lowercase names are listed)
       const named = (t, k) => typeof k === "string" && index(k) < 0 && !Object.prototype.hasOwnProperty.call(t, k) && !(k in NamedNodeMap.prototype) &&
-        el.hasAttribute(attrName(el, k));
+        infoByName(el, k) !== null;
       const proxy = new Proxy(target, {
         get(t, k, receiver) {
           const i = index(k);
           if (i >= 0) return attrAt(el, i) ?? undefined;
-          return named(t, k) ? attrFor(el, attrName(el, k)) : reflectGet(t, k, receiver);
+          return named(t, k) ? attrFor(el, infoByName(el, k)) : reflectGet(t, k, receiver);
         },
         has(t, k) { const i = index(k); return i >= 0 ? i < el.getAttributeNames().length : named(t, k) || reflectHas(t, k); },
         // no setters: indexed and named properties are read-only and cannot be defined over
@@ -2668,7 +2695,7 @@
         getOwnPropertyDescriptor(t, k) {
           const i = index(k);
           if (i >= 0) { const a = attrAt(el, i); return a ? { value: a, writable: false, enumerable: true, configurable: true } : undefined; }
-          if (named(t, k)) return { value: attrFor(el, attrName(el, k)), writable: false, enumerable: false, configurable: true };
+          if (named(t, k)) return { value: attrFor(el, infoByName(el, k)), writable: false, enumerable: false, configurable: true };
           return reflectGetOwnPropertyDescriptor(t, k);
         },
         // the indices, the supported names, then the target's own keys
@@ -2759,7 +2786,11 @@
       if (previous instanceof Text) mergeWithNextTextNode(previous);
     }));
   }
-  if (!isWorker) define(Element.prototype, "toggleAttribute", function (name, force) {
+  // DOM #dom-element-toggleattribute: the name checked first, whatever is then done
+  if (!isWorker) define(Element.prototype, "toggleAttribute", function toggleAttribute(name, force) {
+    if (arguments.length < 1) throw new TypeError("Element.toggleAttribute: At least 1 argument required, but only 0 passed");
+    name = String(name);
+    if (!name || /[\0\t\n\f\r >\/=]/.test(name)) throw new DOMException("Element.toggleAttribute: String contains an invalid character", "InvalidCharacterError");
     const has = this.hasAttribute(name);
     const want = force === undefined ? !has : !!force;
     if (want && !has) this.setAttribute(name, "");
@@ -5676,15 +5707,6 @@
   });
   if (!isWorker) define(HTMLCanvasElement.prototype, "toBlob", function (cb) { global.__mrt.queueTask(() => global.__mrt.callPage(cb, undefined, [null])); });
 
-  // namespaced attributes: kept under their qualified name, the namespace dropped (an approximation,
-  // counted: the arena DOM's attributes have a namespace, the bindings do not set it yet)
-  const localOf = q => String(q).replace(/^.*:/, "");
-  const attrNamed = (el, local) => el.getAttributeNames().find(a => localOf(a) === String(local));
-  if (!isWorker) define(Element.prototype, "setAttributeNS", function (ns, qname, value) { stub("Element.setAttributeNS"); this.setAttribute(String(qname), value); });
-  if (!isWorker) define(Element.prototype, "getAttributeNS", function (ns, local) { const n = attrNamed(this, local); return n === undefined ? null : this.getAttribute(n); });
-  if (!isWorker) define(Element.prototype, "hasAttributeNS", function (ns, local) { return attrNamed(this, local) !== undefined; });
-  if (!isWorker) define(Element.prototype, "removeAttributeNS", function (ns, local) { const n = attrNamed(this, local); if (n !== undefined) this.removeAttribute(n); });
-
   // ---- DOMRectReadOnly, DOMRect (Gecko's dom/base/DOMRect.cpp) ----
   //
   // What a ResizeObserverEntry's contentRect is. The edges are the min and max of the origin and the
@@ -6837,15 +6859,24 @@
   // nsDocShell::ScrollToAnchor and nsContentUtils::GetTargetElement: try the literal fragment,
   // then UTF-8 percent-decoding, with an ID taking precedence over a legacy HTML named anchor.
   // Use the root-scroll transport shared with scrollIntoView, including reconnect snapshots.
+  // The document's target element (HTML #the-indicated-part-of-the-document, which :target matches)
+  // is set in every window, a frame's too; only the top window scrolls.
   function scrollToFragment(url) {
-    if (isWorker || isFrameWindow || !url.href.includes("#")) return false;
+    if (isWorker) return false;
+    if (!url.href.includes("#")) { __mrtSetTarget(document, null); return false; }
     const raw = url.href.slice(url.href.indexOf("#") + 1);
-    if (!raw) { pageScrollTo(0, 0); return true; }
+    let target = null;
     const decoded = raw.replace(/(?:%[0-9a-f]{2})+/gi, part =>
       new TextDecoder().decode(new Uint8Array(part.slice(1).split("%").map(v => parseInt(v, 16)))));
+    if (raw) for (const name of raw === decoded ? [raw] : [raw, decoded]) {
+      target = document.getElementById(name) || [...document.getElementsByTagName("a")].find(el =>
+        el.namespaceURI === "http://www.w3.org/1999/xhtml" && el.getAttribute("name") === name) || null;
+      if (target) break;
+    }
+    __mrtSetTarget(document, target);
+    if (isFrameWindow) return false;
+    if (!raw) { pageScrollTo(0, 0); return true; }
     for (const name of raw === decoded ? [raw] : [raw, decoded]) {
-      const target = document.getElementById(name) || [...document.getElementsByTagName("a")].find(el =>
-        el.namespaceURI === "http://www.w3.org/1999/xhtml" && el.getAttribute("name") === name);
       if (target) {
         // Invoke our implementation directly, rather than a page's override of scrollIntoView.
         if (__mrtBorderBox(target) !== null) {

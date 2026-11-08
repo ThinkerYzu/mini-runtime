@@ -2130,6 +2130,7 @@ extern "C" fn mrt_dom_set_attr(h: *mut c_void, id: u32, name: *const c_char, nam
     let h = unsafe { host(h) };
     if h.dom.node(id).kind == Kind::Element {
         let name = unsafe { text(name, name_len) };
+        disabled_will_change(h, id, name);
         h.restyle(id, |r, d| r.attribute_will_change(d, id, name));
         h.dom.set_attribute(id, name, unsafe { text(value, value_len) });
         h.sheet_attribute_changed(id, name);
@@ -2145,6 +2146,7 @@ extern "C" fn mrt_dom_remove_attr(h: *mut c_void, id: u32, name: *const c_char, 
     let h = unsafe { host(h) };
     if h.dom.node(id).kind == Kind::Element {
         let name = unsafe { text(name, name_len) };
+        disabled_will_change(h, id, name);
         h.restyle(id, |r, d| r.attribute_will_change(d, id, name));
         h.dom.remove_attribute(id, name);
         h.sheet_attribute_changed(id, name);
@@ -2153,6 +2155,165 @@ extern "C" fn mrt_dom_remove_attr(h: *mut c_void, id: u32, name: *const c_char, 
         h.mirror_touch(id);
         h.changed();
     }
+}
+
+/// Before the `disabled` attribute of `id` changes: the old state bits of the elements whose
+/// `:enabled`/`:disabled` follow it (the element, and for a fieldset or optgroup the elements below),
+/// so the restyle compares states as Gecko's ElementStateChanged does.
+fn disabled_will_change(h: &mut Host, id: NodeId, local: &str) {
+    if local != "disabled" || h.dom.node(id).ns != mrt_style::mrt_dom::NS_HTML {
+        return;
+    }
+    let mut affected = vec![id];
+    if matches!(h.dom.tag(id), "fieldset" | "optgroup") {
+        // (a shadow tree's elements are not in the fieldset's tree: shadow_including_descendants
+        // gives them too, and their state does not change, which the comparison finds)
+        affected.extend(h.dom.shadow_including_descendants(id).into_iter().skip(1).filter(|&d| h.dom.disabled_state(d).is_some()));
+    }
+    for e in affected {
+        let bits = element_state_bits(&h.dom, e);
+        h.restyle(e, |r, _| r.state_will_change(e, bits));
+    }
+}
+
+/// `getAttributeNS`: 1 and the value when element `id` has the attribute in namespace `ns` ("" for
+/// none) with local name `local`.
+#[unsafe(no_mangle)]
+extern "C" fn mrt_dom_get_attr_ns(h: *mut c_void, id: u32, ns: *const c_char, ns_len: usize, local: *const c_char, local_len: usize, out: *mut *const c_char, len: *mut usize) -> i32 {
+    let h = unsafe { host(h) };
+    if !valid(h, id) || h.dom.node(id).kind != Kind::Element {
+        return 0;
+    }
+    match h.dom.get_attribute_ns(id, unsafe { text(ns, ns_len) }, unsafe { text(local, local_len) }).map(str::to_string) {
+        Some(v) => {
+            h.give(v, out, len);
+            1
+        }
+        None => 0,
+    }
+}
+
+/// `setAttributeNS` with validated names (`has_prefix` 0 for no prefix). 0 when the arena cannot
+/// number another namespace (Dom::namespace_number), and nothing changed.
+#[unsafe(no_mangle)]
+extern "C" fn mrt_dom_set_attr_ns(
+    h: *mut c_void,
+    id: u32,
+    ns: *const c_char,
+    ns_len: usize,
+    has_prefix: i32,
+    prefix: *const c_char,
+    prefix_len: usize,
+    local: *const c_char,
+    local_len: usize,
+    value: *const c_char,
+    value_len: usize,
+) -> i32 {
+    let h = unsafe { host(h) };
+    if !valid(h, id) || h.dom.node(id).kind != Kind::Element {
+        return 1;
+    }
+    let (ns, local) = unsafe { (text(ns, ns_len), text(local, local_len)) };
+    let prefix = (has_prefix != 0).then(|| unsafe { text(prefix, prefix_len) });
+    if ns.is_empty() {
+        disabled_will_change(h, id, local);
+    }
+    h.restyle(id, |r, d| r.attribute_will_change(d, id, local));
+    if !h.dom.set_attribute_ns(id, ns, prefix, local, unsafe { text(value, value_len) }) {
+        return 0;
+    }
+    if ns.is_empty() {
+        h.sheet_attribute_changed(id, local);
+        h.frame_op(id, FrameOp::AttrChanged(id, local.to_string()));
+    }
+    h.restyle(id, |r, _| r.attribute_changed(id, local));
+    h.mirror_touch(id);
+    h.changed();
+    1
+}
+
+/// `removeAttributeNS`: 1 when there was such an attribute.
+#[unsafe(no_mangle)]
+extern "C" fn mrt_dom_remove_attr_ns(h: *mut c_void, id: u32, ns: *const c_char, ns_len: usize, local: *const c_char, local_len: usize) -> i32 {
+    let h = unsafe { host(h) };
+    if !valid(h, id) || h.dom.node(id).kind != Kind::Element {
+        return 0;
+    }
+    let (ns, local) = unsafe { (text(ns, ns_len), text(local, local_len)) };
+    if h.dom.get_attribute_ns(id, ns, local).is_none() {
+        return 0;
+    }
+    if ns.is_empty() {
+        disabled_will_change(h, id, local);
+    }
+    h.restyle(id, |r, d| r.attribute_will_change(d, id, local));
+    h.dom.remove_attribute_ns(id, ns, local);
+    if ns.is_empty() {
+        h.sheet_attribute_changed(id, local);
+        h.frame_op(id, FrameOp::AttrChanged(id, local.to_string()));
+    }
+    h.restyle(id, |r, _| r.attribute_changed(id, local));
+    h.mirror_touch(id);
+    h.changed();
+    1
+}
+
+/// A part of the attribute at `index` of element `id`'s list: `part` 0 its namespace, 1 its prefix,
+/// 2 its local name, 3 its value. 1 and the string, or 0 when the part is null (no namespace, no
+/// prefix) or there is no such attribute (then `mrt_dom_attr_count` is the length).
+#[unsafe(no_mangle)]
+extern "C" fn mrt_dom_attr_part(h: *mut c_void, id: u32, index: u32, part: i32, out: *mut *const c_char, len: *mut usize) -> i32 {
+    let h = unsafe { host(h) };
+    if !valid(h, id) {
+        return 0;
+    }
+    let Some((ns, prefix, local, value)) = h.dom.attribute_at(id, index as usize) else { return 0 };
+    let s = match part {
+        0 if !ns.is_empty() => ns,
+        1 => match prefix {
+            Some(p) => p,
+            None => return 0,
+        },
+        2 => local,
+        3 => value,
+        _ => return 0,
+    }
+    .to_string();
+    h.give(s, out, len);
+    1
+}
+
+/// The index in element `id`'s list of its first attribute whose qualified name is `name`, or -1.
+#[unsafe(no_mangle)]
+extern "C" fn mrt_dom_attr_index(h: *mut c_void, id: u32, name: *const c_char, name_len: usize) -> i32 {
+    let h = unsafe { host(h) };
+    if !valid(h, id) || h.dom.node(id).kind != Kind::Element {
+        return -1;
+    }
+    let name = unsafe { text(name, name_len) };
+    h.dom.attribute_names(id).iter().position(|n| n == name).map_or(-1, |i| i as i32)
+}
+
+/// Sets document `doc`'s target element (`element` 0 for none), which `:target` matches; the old
+/// and new targets restyle.
+#[unsafe(no_mangle)]
+extern "C" fn mrt_dom_set_target(h: *mut c_void, doc: u32, element: u32) {
+    let h = unsafe { host(h) };
+    if !valid(h, doc) || h.dom.node(doc).kind != Kind::Document || (element != NONE && !valid(h, element)) {
+        return;
+    }
+    let old = h.dom.target_element(doc);
+    if old == element {
+        return;
+    }
+    for e in [old, element] {
+        if e != NONE {
+            let bits = element_state_bits(&h.dom, e);
+            h.restyle(e, |r, _| r.state_will_change(e, bits));
+        }
+    }
+    h.dom.set_target_element(doc, element);
+    h.changed();
 }
 
 /// The first element in tree order whose `id` is `s` (a walk: Firefox keeps an id table).

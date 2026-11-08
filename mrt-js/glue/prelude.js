@@ -1109,74 +1109,99 @@
   });
   define(global, "QuotaExceededError", QuotaExceededError);
 
-  // Gecko: dom/base/nsDOMTokenList.cpp. The list reads and writes the `class` attribute itself, not
+  // Gecko: dom/base/nsDOMTokenList.cpp. A list reads and writes its attribute itself (`class`, not
   // `className`: a Polymer element that declares a `className` property shadows it with an accessor
-  // that reads undefined, which threw in YouTube's ytd-watch-flexy.updatePageData_ and left the watch
-  // page without its data. One list per element ([SameObject]).
-  const tokenLists = share("tokenLists", () => new WeakMap());
+  // that reads undefined, which threw in YouTube's ytd-watch-flexy.updatePageData_ and left the
+  // watch page without its data). One list per element and attribute ([SameObject]). Web IDL: an
+  // interface with an indexed getter and `iterable<DOMString>`, so it is a proxy whose indices are
+  // read-only own properties, and forEach, keys, values, entries and @@iterator are Array.prototype's
+  // (#es-iterable). `supported` is the attribute's supported tokens (lowercase), or null.
+  const tokenLists = share("tokenLists", () => new WeakMap());  // element -> Map(attr -> list)
+  const tokenListStates = new WeakMap();  // list -> { element, attr, supported }
   const isHTMLWhitespace = c => c === " " || c === "\t" || c === "\n" || c === "\f" || c === "\r";
-  class DOMTokenList {
-    constructor(element, attr) { this._element = element; this._attr = attr; }
-    // GetParsedAttr and RemoveDuplicates: the attribute's tokens, each once, or null without one
-    _tokens() {
-      const value = this._element.getAttribute(this._attr);
-      if (value === null) return null;
-      const tokens = [];
-      for (const t of value.split(/[ \t\n\f\r]+/)) if (t && !tokens.includes(t)) tokens.push(t);
-      return tokens;
+  const tokenState = (self, what) => {
+    const st = self !== null && typeof self === "object" ? tokenListStates.get(self) : undefined;
+    if (!st) throw new TypeError(`'${what}' called on an object that does not implement interface DOMTokenList.`);
+    return st;
+  };
+  // GetParsedAttr and RemoveDuplicates: the attribute's tokens, each once, or null without one
+  const tokensOf = st => {
+    const value = st.element.getAttribute(st.attr);
+    if (value === null) return null;
+    const tokens = [];
+    for (const t of value.split(/[ \t\n\f\r]+/)) if (t && !tokens.includes(t)) tokens.push(t);
+    return tokens;
+  };
+  const writeTokens = (st, tokens) => st.element.setAttribute(st.attr, tokens.join(" "));
+  // CheckToken
+  const checkToken = (token, method) => {
+    if (token === "") throw new DOMException(`DOMTokenList.${method}: The empty string is not a valid token.`, "SyntaxError");
+    for (const c of token) {
+      if (isHTMLWhitespace(c)) throw new DOMException(`DOMTokenList.${method}: The token can not contain whitespace.`, "InvalidCharacterError");
     }
-    _set(tokens) { this._element.setAttribute(this._attr, tokens.join(" ")); }
-    // CheckToken
-    static _check(token, method) {
-      if (token === "") throw new DOMException(`DOMTokenList.${method}: The empty string is not a valid token.`, "SyntaxError");
-      for (const c of token) {
-        if (isHTMLWhitespace(c)) throw new DOMException(`DOMTokenList.${method}: The token can not contain whitespace.`, "InvalidCharacterError");
-      }
-    }
-    get length() { const t = this._tokens(); return t ? t.length : 0; }
-    item(i) { const t = this._tokens(); i = Number(i) >>> 0; return t && i < t.length ? t[i] : null; }
-    get value() { return this._element.getAttribute(this._attr) ?? ""; }
-    set value(v) { this._element.setAttribute(this._attr, String(v)); }
-    toString() { return this.value; }
-    contains(token) { const t = this._tokens(); return !!t && t.includes(String(token)); }
+  };
+  const DOMTokenList = { DOMTokenList: function () { throw new TypeError("Illegal constructor."); } }.DOMTokenList;
+  for (const [key, desc] of Object.entries(Object.getOwnPropertyDescriptors({
+    get length() { const t = tokensOf(tokenState(this, "get length")); return t ? t.length : 0; },
+    item(index) {
+      const st = tokenState(this, "item");
+      if (arguments.length < 1) throw new TypeError("DOMTokenList.item: At least 1 argument required, but only 0 passed");
+      const t = tokensOf(st), i = Number(index) >>> 0;
+      return t && i < t.length ? t[i] : null;
+    },
+    contains(token) {
+      const st = tokenState(this, "contains");
+      if (arguments.length < 1) throw new TypeError("DOMTokenList.contains: At least 1 argument required, but only 0 passed");
+      const t = tokensOf(st);
+      return !!t && t.includes(String(token));
+    },
     // AddInternal
     add(...tokens) {
+      const st = tokenState(this, "add");
       tokens = tokens.map(String);
-      for (const t of tokens) DOMTokenList._check(t, "add");
-      const result = this._tokens() || [];
+      for (const t of tokens) checkToken(t, "add");
+      const result = tokensOf(st) || [];
       for (const t of tokens) if (!result.includes(t)) result.push(t);
-      this._set(result);
-    }
+      writeTokens(st, result);
+    },
     // RemoveInternal: nothing is written without the attribute
     remove(...tokens) {
+      const st = tokenState(this, "remove");
       tokens = tokens.map(String);
-      for (const t of tokens) DOMTokenList._check(t, "remove");
-      const current = this._tokens();
+      for (const t of tokens) checkToken(t, "remove");
+      const current = tokensOf(st);
       if (!current) return;
-      this._set(current.filter(t => !tokens.includes(t)));
-    }
-    toggle(token, force) {
+      writeTokens(st, current.filter(t => !tokens.includes(t)));
+    },
+    // (force is read from arguments: Web IDL's length counts the required arguments only)
+    toggle(token) {
+      const force = arguments[1];
+      const st = tokenState(this, "toggle");
+      if (arguments.length < 1) throw new TypeError("DOMTokenList.toggle: At least 1 argument required, but only 0 passed");
       token = String(token);
-      DOMTokenList._check(token, "toggle");
+      checkToken(token, "toggle");
       const forceOn = force !== undefined && !!force, forceOff = force !== undefined && !force;
-      const current = this._tokens();
+      const current = tokensOf(st);
       let present = !!current && current.includes(token);
       if (present) {
-        if (!forceOn) { this._set(current.filter(t => t !== token)); present = false; }
+        if (!forceOn) { writeTokens(st, current.filter(t => t !== token)); present = false; }
       } else if (!forceOff) {
-        this._set([...(current || []), token]);
+        writeTokens(st, [...(current || []), token]);
         present = true;
       }
       return present;
-    }
+    },
     // Replace and ReplaceInternal: the first of the old or new token becomes the new one, the
     // attribute is not touched when the old token is absent
     replace(token, newToken) {
+      const st = tokenState(this, "replace");
+      if (arguments.length < 2) throw new TypeError(`DOMTokenList.replace: At least 2 arguments required, but only ${arguments.length} passed`);
       token = String(token); newToken = String(newToken);
-      if (newToken === "") throw new DOMException("DOMTokenList.replace: The empty string is not a valid token.", "SyntaxError");
-      DOMTokenList._check(token, "replace");
-      DOMTokenList._check(newToken, "replace");
-      const current = this._tokens();
+      // both checked for the empty string before either for whitespace (DOM #dom-domtokenlist-replace)
+      if (token === "" || newToken === "") throw new DOMException("DOMTokenList.replace: The empty string is not a valid token.", "SyntaxError");
+      checkToken(token, "replace");
+      checkToken(newToken, "replace");
+      const current = tokensOf(st);
       if (!current || !current.includes(token)) return false;
       const result = [];
       let sawIt = false;
@@ -1187,39 +1212,72 @@
         }
         result.push(t);
       }
-      this._set(result);
+      writeTokens(st, result);
       return true;
-    }
-    supports() { throw new TypeError("DOMTokenList.supports: Element.classList has no supported tokens"); }
-    forEach(callback, thisArg) { (this._tokens() || []).forEach((t, i) => callback.call(thisArg, t, i, this)); }
-    keys() { return (this._tokens() || []).keys(); }
-    values() { return (this._tokens() || []).values(); }
-    entries() { return (this._tokens() || []).entries(); }
-    [Symbol.iterator]() { return this.values(); }
-  }
-  defineOwn(DOMTokenList.prototype, Symbol.toStringTag, { value: "DOMTokenList", configurable: true });
-  define(global, "DOMTokenList", DOMTokenList);
-  if (!isWorker) defineOwn(Element.prototype, "classList", {
-    configurable: true,
-    enumerable: true,
-    get() {
-      let list = tokenLists.get(this);
-      if (!list) {
-        // indexed access (classList[0]), as the WebIDL indexed getter
-        list = new Proxy(new DOMTokenList(this, "class"), {
-          get(target, key, receiver) {
-            if (typeof key === "string" && /^(0|[1-9][0-9]*)$/.test(key)) return target.item(Number(key)) ?? undefined;
-            const v = reflectGet(target, key, target);
-            return typeof v === "function" ? v.bind(target) : v;
-          },
-          set(target, key, v) { return reflectSet(target, key, v, target); },
-        });
-        tokenLists.set(this, list);
-      }
-      return list;
     },
-    set(v) { this.classList.value = v; },
-  });
+    // DOM #concept-domtokenlist-validation: a TypeError without supported tokens, else the token
+    // ASCII-lowercased among them
+    supports(token) {
+      const st = tokenState(this, "supports");
+      if (arguments.length < 1) throw new TypeError("DOMTokenList.supports: At least 1 argument required, but only 0 passed");
+      if (!st.supported) throw new TypeError(`DOMTokenList.supports: ${st.attr} attribute has no supported tokens`);
+      return st.supported.includes(String(token).replace(/[A-Z]/g, c => c.toLowerCase()));
+    },
+    get value() { const st = tokenState(this, "get value"); return st.element.getAttribute(st.attr) ?? ""; },
+    set value(v) { const st = tokenState(this, "set value"); st.element.setAttribute(st.attr, String(v)); },
+    toString() { const st = tokenState(this, "toString"); return st.element.getAttribute(st.attr) ?? ""; },
+  }))) Object.defineProperty(DOMTokenList.prototype, key, { ...desc, enumerable: true });
+  for (const name of ["forEach", "keys", "values", "entries"])
+    defineOwn(DOMTokenList.prototype, name, { value: Array.prototype[name], writable: true, enumerable: true, configurable: true });
+  defineOwn(DOMTokenList.prototype, Symbol.iterator, { value: Array.prototype.values, writable: true, configurable: true });
+  defineOwn(DOMTokenList.prototype, Symbol.toStringTag, { value: "DOMTokenList", configurable: true });
+  defineOwn(DOMTokenList, "prototype", { writable: false });
+  define(global, "DOMTokenList", DOMTokenList);
+  const tokenIndex = k => typeof k === "string" && /^(0|[1-9][0-9]*)$/.test(k) && Number(k) < 4294967295 ? Number(k) : -1;
+  const tokenAt = (list, k) => { const i = tokenIndex(k); if (i < 0) return undefined; const t = tokensOf(tokenListStates.get(list)); return t && i < t.length ? t[i] : undefined; };
+  // element's list for `attr` (made on first use)
+  const tokenListFor = (element, attr, supported = null) => {
+    let lists = tokenLists.get(element);
+    if (!lists) tokenLists.set(element, (lists = new Map()));
+    let list = lists.get(attr);
+    if (list) return list;
+    const handler = {
+      get(t, k, receiver) { return tokenIndex(k) >= 0 ? tokenAt(list, k) : reflectGet(t, k, receiver); },
+      has(t, k) { return tokenIndex(k) >= 0 ? tokenAt(list, k) !== undefined : reflectHas(t, k); },
+      getOwnPropertyDescriptor(t, k) {
+        if (tokenIndex(k) < 0) return reflectGetOwnPropertyDescriptor(t, k);
+        const value = tokenAt(list, k);
+        return value === undefined ? undefined : { value, writable: false, enumerable: true, configurable: true };
+      },
+      ownKeys(t) {
+        const n = (tokensOf(tokenListStates.get(list)) || []).length, keys = [];
+        for (let i = 0; i < n; i++) keys.push(String(i));
+        return keys.concat(reflectOwnKeys(t));
+      },
+      set(t, k, v, receiver) { return tokenIndex(k) >= 0 ? false : reflectSet(t, k, v, receiver); },
+      defineProperty(t, k, desc) { return tokenIndex(k) >= 0 ? false : reflectDefineProperty(t, k, desc); },
+      deleteProperty(t, k) { return tokenIndex(k) >= 0 ? tokenAt(list, k) === undefined : reflectDeleteProperty(t, k); },
+    };
+    list = new Proxy(objectCreate(DOMTokenList.prototype), handler);
+    tokenListStates.set(list, { element, attr, supported });
+    lists.set(attr, list);
+    return list;
+  };
+  // a [PutForwards=value] DOMTokenList attribute on `proto`
+  const tokenListAttribute = (proto, prop, attr, supported = null, applies = () => true) => {
+    if (!proto) return;
+    defineOwn(proto, prop, {
+      configurable: true,
+      enumerable: true,
+      get() { return applies(this) ? tokenListFor(this, attr, supported) : undefined; },
+      set(v) { if (applies(this)) tokenListFor(this, attr, supported).value = v; },
+    });
+  };
+  // (bridge.js's HTML attributes; __mrt does not exist yet)
+  if (!isWorker) defineOwn(global, "__mrtTokenListAttribute", { value: tokenListAttribute, configurable: true });
+  if (!isWorker) {
+    tokenListAttribute(Element.prototype, "classList", "class");
+  }
   // document.implementation (DOMImplementation): new HTML documents in the same arena
   class DOMImplementation {
     createHTMLDocument(title) { return __mrtCreateHTMLDocument(title); }
@@ -2543,16 +2601,25 @@
     }
     return out;
   }
-  // the class selector for getElementsByClassName's names, split on ASCII whitespace ("" for none);
-  // a character below U+0020 is escaped with a backslash
-  const classSelector = (names) => {
-    let selector = "", token = "";
-    for (let i = 0; i <= names.length; i++) {
-      const c = i < names.length ? names[i] : " ";
-      if (c === " " || c === "\t" || c === "\n" || c === "\f" || c === "\r") {
-        if (token !== "") { selector += "." + token; token = ""; }
-      } else token += c < " " ? "\\" + c : c;
+  // CSSOM #serialize-an-identifier (CSS.escape): a class token as a class selector's identifier,
+  // so "b,a" is the one class it names and not a selector list
+  const cssIdent = (token) => {
+    let out = "";
+    for (let i = 0; i < token.length; i++) {
+      const c = token.charCodeAt(i);
+      if (c === 0) out += "\uFFFD";
+      else if ((c >= 1 && c <= 0x1f) || c === 0x7f || (c >= 0x30 && c <= 0x39 && (i === 0 || (i === 1 && token[0] === "-"))))
+        out += "\\" + c.toString(16) + " ";
+      else if (i === 0 && token.length === 1 && c === 0x2d) out += "\\-";
+      else if (c >= 0x80 || c === 0x2d || c === 0x5f || (c >= 0x30 && c <= 0x39) || (c >= 0x41 && c <= 0x5a) || (c >= 0x61 && c <= 0x7a)) out += token[i];
+      else out += "\\" + token[i];
     }
+    return out;
+  };
+  // the class selector for getElementsByClassName's names, split on ASCII whitespace ("" for none)
+  const classSelector = (names) => {
+    let selector = "";
+    for (const token of names.split(/[ \t\n\f\r]+/)) if (token !== "") selector += "." + cssIdent(token);
     return selector;
   };
   if (!isWorker) for (const proto of [Element.prototype, Document.prototype, DocumentFragment.prototype]) {

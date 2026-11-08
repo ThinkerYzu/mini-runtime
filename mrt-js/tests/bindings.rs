@@ -166,6 +166,48 @@ const CASES: &[(&str, &str, &[&str])] = &[
         ],
     ),
     (
+        // task 299d9: attributes have a namespace and prefix (DOM #concept-attribute), setAttribute and
+        // removeAttribute take the first by qualified name, the names are validated; selector
+        // matching for :empty, :lang, :enabled/:disabled and :target; required arguments; a NUL in
+        // a string argument; class names that are not identifiers; DOMTokenList as an iterable
+        "namespaced attributes and selectors",
+        r##"<div id=d></div><fieldset disabled><legend><input id=l></legend><input id=f></fieldset><p id=e><!-- c --></p><div lang=en-AU><b id=g></b></div><script>
+        const d = document.getElementById("d");
+        const kind = f => { try { f(); return "none"; } catch (e) { return e instanceof DOMException ? e.name : e.constructor.name; } };
+        const mo = new MutationObserver(() => {});
+        mo.observe(d, { attributes: true, attributeOldValue: true });
+        d.setAttributeNS("http://example.org/", "p:x", "1");
+        d.setAttribute("p:x", "2");
+        d.setAttributeNS("http://example.org/", "q:x", "3");
+        console.log(d.getAttributeNames().join(), d.getAttributeNS("http://example.org/", "x"), d.getAttribute("p:x"), d.getAttributeNS("", "x"));
+        d.removeAttribute("p:x");
+        console.log(d.getAttributeNames().join(), d.hasAttributeNS("http://example.org/", "x"));
+        d.removeAttributeNS("http://example.org/", "x");
+        console.log(mo.takeRecords().map(r => `${r.attributeName}|${r.attributeNamespace}|${r.oldValue}`).join(" "));
+        console.log(kind(() => d.setAttributeNS(null, "a:b", "")), kind(() => d.setAttributeNS("x", "xml:b", "")), kind(() => d.setAttributeNS("x", "b:", "")), kind(() => d.setAttribute("", "")), kind(() => d.setAttributeNS("http://www.w3.org/2000/xmlns/", "a", "")));
+        console.log(kind(() => d.matches()), kind(() => d.closest()), kind(() => document.querySelector()), kind(() => d.getAttributeNS("x")), kind(() => d.setAttribute("a")));
+        console.log(document.getElementById("e").matches(":empty"), document.getElementById("g").matches(":lang(en)"), document.getElementById("g").matches(":lang(e)"),
+          document.getElementById("l").matches(":enabled"), document.getElementById("f").matches(":disabled"), d.matches(":enabled, :disabled"));
+        // (a NUL is kept; in a selector it is U+FFFD, CSS Syntax #input-preprocessing)
+        d.setAttribute("id", "a\0b");
+        d.setAttribute("class", "b,a");
+        console.log(d.id.length, d.matches("#a\0b"), document.getElementsByClassName(["b", "a"]).length, d.matches("[x]"));
+        const cl = d.classList;
+        d.className = "x y";
+        console.log(cl === d.classList, cl[1], cl.forEach === Array.prototype.forEach, cl[Symbol.iterator] === Array.prototype.values, [...cl].join(), kind(() => new DOMTokenList()), kind(() => cl.supports("x")));
+        </script>"##,
+        &[
+            "id,p:x 3 3 null",
+            "id false",
+            "x|http://example.org/|null x|http://example.org/|1 x|http://example.org/|2 x|http://example.org/|3",
+            "NamespaceError NamespaceError InvalidCharacterError InvalidCharacterError NamespaceError",
+            "TypeError TypeError TypeError TypeError TypeError",
+            "true true false true true false",
+            "3 false 1 false",
+            "true y true true x,y TypeError TypeError",
+        ],
+    ),
+    (
         "attributes",
         r#"<div id=d class="a b" data-x=1></div><script>
         const d = document.getElementById("d");

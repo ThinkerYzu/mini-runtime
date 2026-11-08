@@ -1,0 +1,62 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>attribute-namespaces</title>
+<!-- DOM/Web IDL stage 9 (task 299d9): attributes with a namespace and prefix through Attr and
+     NamedNodeMap (getAttributeNodeNS, setAttributeNode, removeNamedItemNS, supported names), name
+     validation of setAttribute, setAttributeNS and toggleAttribute, insertAdjacent* positions,
+     DOMTokenList as a Web IDL iterable and HTML's DOMTokenList attributes with supported tokens,
+     :target after a fragment navigation and :disabled styles that follow the disabled attribute of
+     an element and of its fieldset. Logged lines are compared with Firefox. -->
+<style>input:disabled { width: 33px } input:enabled { width: 44px }</style>
+<div id="d"></div>
+<fieldset id="fs"><legend><input id="l"></legend><input id="f"></fieldset>
+<a id="t" name="t">target</a>
+<script>
+window.__log = [];
+const log = s => window.__log.push(s);
+const kind = f => { try { const v = f(); return v === undefined ? "ok" : String(v); } catch (e) { return `threw ${e.name}`; } };
+const d = document.getElementById("d");
+d.setAttributeNS("http://example.org/", "p:x", "1");
+d.setAttribute("x", "2");
+d.setAttributeNS("http://www.w3.org/1999/xlink", "xlink:href", "u");
+const show = a => `${a.name}|${a.namespaceURI}|${a.prefix}|${a.localName}|${a.value}|${a.ownerElement === d}`;
+log(`attributes: ${[...d.attributes].map(show).join(" ")}`);
+log(`by name: ${d.attributes["p:x"] === d.getAttributeNodeNS("http://example.org/", "x")} ${d.getAttributeNode("p:x") === d.attributes[1]} names ${Object.getOwnPropertyNames(d.attributes).join()}`);
+const attr = d.getAttributeNodeNS("http://example.org/", "x");
+attr.value = "5";
+log(`value through Attr: ${d.getAttributeNS("http://example.org/", "x")}`);
+log(`removeNamedItemNS: ${show(d.attributes.removeNamedItemNS("http://example.org/", "x"))} left ${d.getAttributeNames().join()}`);
+const e = document.createElement("span");
+log(`setAttributeNode: ${e.setAttributeNode(attr)} ${e.getAttributeNS("http://example.org/", "x")} ${e.attributes[0].name} ${attr.ownerElement === e}`);
+log(`errors: ${kind(() => d.setAttribute("a b", ""))} ${kind(() => d.toggleAttribute(""))} ${kind(() => d.toggleAttribute("a>", false))} ${kind(() => d.setAttributeNS(null, "p:y", ""))} ${kind(() => d.setAttributeNS("http://example.org/", "xmlns", ""))} ${kind(() => d.setAttributeNS("http://example.org/", ":y", ""))}`);
+log(`toggleAttribute: ${d.toggleAttribute("hidden")} ${d.hasAttribute("hidden")} ${d.toggleAttribute("hidden", true)} ${d.toggleAttribute("hidden")} ${d.hasAttribute("hidden")}`);
+const s = document.createElement("i");
+log(`insertAdjacent: ${kind(() => d.insertAdjacentElement("nowhere", s))} ${s.isConnected} ${document.createElement("b").insertAdjacentElement("beforeBegin", s)} ${d.insertAdjacentElement("AFTERBEGIN", s) === s} ${kind(() => d.insertAdjacentText("x", "t"))}`);
+// DOMTokenList
+const cl = d.classList;
+d.className = "  b a b ";
+const seen = [];
+cl.forEach(function (v, i, list) { seen.push(`${v}${i}${list === cl}${this.k}`); }, { k: "!" });
+log(`classList: ${cl.length} ${cl[0]} ${cl[2]} ${seen.join()} ${[...cl.entries()].join(";")} ${Object.keys(cl).join()} ${cl.value === "  b a b "}`);
+log(`members: ${cl.forEach === Array.prototype.forEach} ${cl.keys === Array.prototype.keys} ${cl[Symbol.iterator] === Array.prototype.values} ${kind(() => new DOMTokenList())} ${kind(() => DOMTokenList.prototype.add.call({}, "x"))} ${kind(() => cl.supports("b"))}`);
+for (const [tag, prop] of [["a", "relList"], ["area", "relList"], ["form", "relList"], ["link", "relList"], ["link", "sizes"], ["output", "htmlFor"], ["iframe", "sandbox"], ["div", "relList"], ["td", "sandbox"]]) {
+  const el = document.createElement(tag);
+  const list = el[prop];
+  if (!list) { log(`${tag}.${prop}: ${typeof list}`); continue; }
+  el[prop] = "Stylesheet NoOpener allow-forms";
+  const sup = ["noopener", "STYLESHEET", "allow-scripts", "bogus", "modulepreload"].map(t => kind(() => list.supports(t))).join();
+  log(`${tag}.${prop}: ${Object.prototype.toString.call(list)} ${list === el[prop]} ${list.length} ${list.value} supports ${sup}`);
+}
+// :target and :disabled
+location.hash = "t";
+log(`:target: ${document.querySelector(":target")?.id} ${document.getElementById("t").matches(":target")}`);
+location.hash = "";
+log(`:target after #: ${document.querySelector(":target")}`);
+const width = id => getComputedStyle(document.getElementById(id)).width;
+log(`disabled before: ${width("l")} ${width("f")} ${document.getElementById("f").matches(":disabled")}`);
+document.getElementById("fs").setAttribute("disabled", "");
+log(`fieldset disabled: ${width("l")} ${width("f")} ${document.querySelectorAll(":disabled").length}`);
+document.getElementById("fs").removeAttribute("disabled");
+document.getElementById("l").disabled = true;
+log(`input disabled: ${width("l")} ${width("f")}`);
+</script>

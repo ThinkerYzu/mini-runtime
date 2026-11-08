@@ -170,6 +170,13 @@ uint32_t mrt_dom_clone(void* host, uint32_t id, int32_t deep);
 uint32_t mrt_dom_parse_fragment(void* host, const char* s, size_t len, uint32_t context);
 // The attribute names of an element, separated by newlines.
 void mrt_dom_attr_names(void* host, uint32_t id, const char** out, size_t* len);
+int32_t mrt_dom_get_attr_ns(void* host, uint32_t id, const char* ns, size_t ns_len, const char* local, size_t local_len, const char** out, size_t* len);
+int32_t mrt_dom_set_attr_ns(void* host, uint32_t id, const char* ns, size_t ns_len, int32_t has_prefix, const char* prefix, size_t prefix_len,
+                            const char* local, size_t local_len, const char* value, size_t value_len);
+int32_t mrt_dom_remove_attr_ns(void* host, uint32_t id, const char* ns, size_t ns_len, const char* local, size_t local_len);
+int32_t mrt_dom_attr_part(void* host, uint32_t id, uint32_t index, int32_t part, const char** out, size_t* len);
+int32_t mrt_dom_attr_index(void* host, uint32_t id, const char* name, size_t name_len);
+void mrt_dom_set_target(void* host, uint32_t doc, uint32_t element);
 // createHTMLDocument: a new document (with a title element if has_title).
 uint32_t mrt_dom_create_html_document(void* host, const char* title, size_t len, int32_t has_title);
 // DOMParser's parseFromString for text/html: a new document (scripting off, no declarative shadow

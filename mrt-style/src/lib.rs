@@ -115,6 +115,14 @@ pub fn element_state_bits(dom: &Dom, id: NodeId) -> u64 {
     if dom.is_defined(id) {
         state |= ElementState::DEFINED;
     }
+    match dom.disabled_state(id) {
+        Some(true) => state |= ElementState::DISABLED,
+        Some(false) => state |= ElementState::ENABLED,
+        None => {}
+    }
+    if n.kind == Kind::Element && dom.target_element(dom.node_document(id)) == id {
+        state |= ElementState::URLTARGET;
+    }
     state.bits()
 }
 
@@ -884,7 +892,7 @@ impl StyleDom {
                 .iter()
                 .map(|(name, value, ns)| {
                     let local_name = LocalName::from(name.as_str());
-                    let ident = AttrIdentifier { local_name: GenericAtomIdent(local_name.clone()), name: GenericAtomIdent(local_name), namespace: GenericAtomIdent(self.tree.ns_atoms[*ns as usize].clone()), prefix: None };
+                    let ident = AttrIdentifier { local_name: GenericAtomIdent(local_name.clone()), name: GenericAtomIdent(local_name), namespace: GenericAtomIdent(Namespace::from(ns.as_str())), prefix: None };
                     let value = match name.as_str() {
                         "id" => AttrValue::from_atomic(value.clone()),
                         "class" | "part" => AttrValue::from_serialized_tokenlist(value.clone()),

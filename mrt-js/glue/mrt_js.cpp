@@ -119,6 +119,7 @@ enum class ElementCallbackType { eConnected, eDisconnected, eAdopted, eAttribute
 struct LifecycleCallbackArgs {
   std::string mName;
   std::optional<std::string> mOldValue, mNewValue;
+  std::string mNamespace;  // "" for none (null in script)
 };
 
 struct CustomElementDefinition {
@@ -202,7 +203,8 @@ struct ModuleLoader {
 //
 // Translated from Gecko with its names. A record holds node ids, not JS objects: arena nodes are
 // never freed (GAPS B10), so an id stays valid, and the reflectors are made when the records are
-// delivered. Attributes have no namespace here (setAttributeNS keys by the qualified name, B15).
+// delivered. An attribute is named by its namespace ("" for none) and local name, as Gecko's
+// (aNameSpaceID, aAttribute) pair.
 
 struct nsDOMMutationObserver;
 
@@ -212,6 +214,7 @@ struct nsDOMMutationRecord {
   const char* mType = nullptr;  // "attributes", "characterData" or "childList"
   uint32_t mTarget = 0;
   std::optional<std::string> mAttrName;
+  std::optional<std::string> mAttrNamespace;
   std::optional<std::string> mPrevValue;
   std::vector<uint32_t> mAddedNodes, mRemovedNodes;
   uint32_t mPreviousSibling = 0, mNextSibling = 0;
@@ -699,12 +702,15 @@ static bool NewString(JSContext* cx, const char* s, size_t len, JS::MutableHandl
 }
 
 // The argument as UTF-8, converted as the WebIDL DOMString conversion does (ToString).
+// A DOMString argument as UTF-8, all of it: an embedded U+0000 is kept (a C string would end there).
+// Lone surrogates become U+FFFD (the arena holds UTF-8).
 static bool ArgUTF8(JSContext* cx, JS::HandleValue v, std::string& out) {
   JS::RootedString str(cx, JS::ToString(cx, v));
   if (!str) return false;
-  JS::UniqueChars chars = JS_EncodeStringToUTF8(cx, str);
-  if (!chars) return false;
-  out.assign(chars.get());
+  JSLinearString* linear = JS_EnsureLinearString(cx, str);
+  if (!linear) return false;
+  out.resize(JS::GetDeflatedUTF8StringLength(linear));
+  out.resize(JS::DeflateStringToUTF8Buffer(linear, mozilla::Span<char>(out.data(), out.size())));
   return true;
 }
 
@@ -1112,13 +1118,13 @@ static void EnqueueDisconnectedReactions(uint32_t aRoot) {
 
 // Element::SetAttrAndNotify and UnsetAttr's step: attributeChangedCallback for an observed
 // attribute of a custom element. Gecko enqueues it even when the value did not change.
-static void EnqueueAttributeChanged(uint32_t aElement, const std::string& aName, std::optional<std::string> aOldValue,
-                                    std::optional<std::string> aNewValue) {
+static void EnqueueAttributeChanged(uint32_t aElement, const std::string& aNamespace, const std::string& aName,
+                                    std::optional<std::string> aOldValue, std::optional<std::string> aNewValue) {
   if (mrt_dom_ce_state(tJs->host, aElement) != CE_CUSTOM) return;
   CustomElementDefinition* definition = GetCustomElementDefinition(aElement);
   if (!definition || !definition->IsInObservedAttributeList(aName)) return;
   EnqueueLifecycleCallback(ElementCallbackType::eAttributeChanged, aElement,
-                           LifecycleCallbackArgs{aName, std::move(aOldValue), std::move(aNewValue)}, definition);
+                           LifecycleCallbackArgs{aName, std::move(aOldValue), std::move(aNewValue), aNamespace}, definition);
 }
 
 // Elements made by fragment parsing or cloning whose name is defined get an upgrade reaction, as
@@ -1154,7 +1160,8 @@ static bool CallCustomElementCallback(JSContext* cx, uint32_t aElement, const Cu
     } else {
       argv[2].setNull();
     }
-    argv[3].setNull();  // the namespace
+    if (a.mNamespace.empty()) argv[3].setNull();
+    else if (!NewString(cx, a.mNamespace.data(), a.mNamespace.size(), argv[3])) return false;
     argc = 4;
   }
   JS::RootedValue fval(cx, JS::ObjectValue(*func));
@@ -1926,30 +1933,37 @@ void nsAutoMutationBatch::Done() {
   LeaveMutationHandling();
 }
 
-// nsMutationReceiverBase::ObservesAttr (no namespaces; nothing here is chrome-only)
-static bool ObservesAttr(nsMutationReceiver* r, uint32_t aRegisterTarget, uint32_t aElement, const std::string& aAttr) {
-  if (r->GetParent()) return ObservesAttr(r->GetParent(), aRegisterTarget, aElement, aAttr);
+// nsMutationReceiverBase::ObservesAttr (nothing here is chrome-only): a filter names attributes in
+// no namespace only
+static bool ObservesAttr(nsMutationReceiver* r, uint32_t aRegisterTarget, uint32_t aElement, const std::string& aNamespace,
+                         const std::string& aAttr) {
+  if (r->GetParent()) return ObservesAttr(r->GetParent(), aRegisterTarget, aElement, aNamespace, aAttr);
   if (!r->Attributes() || (!r->Subtree() && aElement != r->Target()) ||
       (r->Subtree() && SubtreeRoot(aRegisterTarget) != SubtreeRoot(aElement))) {
     return false;
   }
   if (r->AllAttributes()) return true;
+  if (!aNamespace.empty()) return false;
   auto& filters = r->AttributeFilter();
   return std::find(filters.begin(), filters.end(), aAttr) != filters.end();
 }
 
 // nsMutationReceiver::AttributeWillChange
-static void Receiver_AttributeWillChange(nsMutationReceiver* r, uint32_t aElement, const std::string& aAttribute) {
-  if (nsAutoMutationBatch::IsBatching() || !ObservesAttr(r, r->RegisterTarget(), aElement, aAttribute)) return;
+static void Receiver_AttributeWillChange(nsMutationReceiver* r, uint32_t aElement, const std::string& aNamespace,
+                                         const std::string& aAttribute) {
+  if (nsAutoMutationBatch::IsBatching() || !ObservesAttr(r, r->RegisterTarget(), aElement, aNamespace, aAttribute)) return;
   nsDOMMutationRecord* m = CurrentRecord(r->Observer(), "attributes");
   if (!m->mTarget) {
     m->mTarget = aElement;
     m->mAttrName = aAttribute;
+    if (!aNamespace.empty()) m->mAttrNamespace = aNamespace;
   }
   if (r->AttributeOldValue() && !m->mPrevValue) {
     const char* s;
     size_t len;
-    if (mrt_dom_get_attr(tJs->host, aElement, aAttribute.data(), aAttribute.size(), &s, &len)) m->mPrevValue = std::string(s, len);
+    if (mrt_dom_get_attr_ns(tJs->host, aElement, aNamespace.data(), aNamespace.size(), aAttribute.data(), aAttribute.size(), &s, &len)) {
+      m->mPrevValue = std::string(s, len);
+    }
   }
 }
 
@@ -2067,8 +2081,8 @@ static void NotifyMutationObservers(uint32_t aNode, F&& aNotify) {
   LeaveMutationHandling();
 }
 
-static void NotifyAttributeWillChange(uint32_t aElement, const std::string& aAttribute) {
-  NotifyMutationObservers(aElement, [&](nsMutationReceiver* r) { Receiver_AttributeWillChange(r, aElement, aAttribute); });
+static void NotifyAttributeWillChange(uint32_t aElement, const std::string& aNamespace, const std::string& aAttribute) {
+  NotifyMutationObservers(aElement, [&](nsMutationReceiver* r) { Receiver_AttributeWillChange(r, aElement, aNamespace, aAttribute); });
 }
 static void NotifyCharacterDataWillChange(uint32_t aContent) {
   NotifyMutationObservers(aContent, [&](nsMutationReceiver* r) { Receiver_CharacterDataWillChange(r, aContent); });
@@ -2601,7 +2615,9 @@ static bool MakeMutationRecordObject(JSContext* cx, const nsDOMMutationRecord& r
   v.setNull();
   if (r.mAttrName && !NewString(cx, r.mAttrName->data(), r.mAttrName->size(), &v)) return false;
   JS::SetReservedSlot(obj, MR_ATTR_NAME, v);
-  JS::SetReservedSlot(obj, MR_ATTR_NS, JS::NullValue());
+  v.setNull();
+  if (r.mAttrNamespace && !NewString(cx, r.mAttrNamespace->data(), r.mAttrNamespace->size(), &v)) return false;
+  JS::SetReservedSlot(obj, MR_ATTR_NS, v);
   v.setNull();
   if (r.mPrevValue && !NewString(cx, r.mPrevValue->data(), r.mPrevValue->size(), &v)) return false;
   JS::SetReservedSlot(obj, MR_OLD_VALUE, v);
@@ -2724,15 +2740,17 @@ static void AttrNameForElement(uint32_t self, std::string& name) {
 
 NATIVE(Element_getAttribute) {
   THIS_NODE;
+  if (!args.requireAtLeast(cx, "Element.getAttribute", 1)) return false;
   std::string name;
-  if (!ArgUTF8(cx, args.get(0), name)) return false;
+  if (!ArgUTF8(cx, args[0], name)) return false;
   AttrNameForElement(self, name);
   return GetAttr(cx, args, self, name, true);
 }
 NATIVE(Element_hasAttribute) {
   THIS_NODE;
+  if (!args.requireAtLeast(cx, "Element.hasAttribute", 1)) return false;
   std::string name;
-  if (!ArgUTF8(cx, args.get(0), name)) return false;
+  if (!ArgUTF8(cx, args[0], name)) return false;
   AttrNameForElement(self, name);
   const char* s;
   size_t len;
@@ -2760,16 +2778,212 @@ static void WatchAttrSlots(SlotChangeWatch& aWatch, uint32_t self, const std::st
 static void FrameAttributeChanged(uint32_t aElement, const std::string& aName);
 static void ImageSrcChanged(uint32_t aElement);
 
-static void SetAttr(uint32_t self, const std::string& name, const std::string& value) {
-  std::optional<std::string> old = OldAttr(self, name);
-  SlotChangeWatch slotWatch;
-  WatchAttrSlots(slotWatch, self, name);
-  NotifyAttributeWillChange(self, name);
-  mrt_dom_set_attr(tJs->host, self, name.data(), name.size(), value.data(), value.size());
-  slotWatch.Finish(tJs->cx);
-  EnqueueAttributeChanged(self, name, std::move(old), value);
+// The namespace ("" for none) and local name of the element's first attribute whose qualified name
+// is `name`; for none, no namespace and `name` (the attribute setAttribute would add).
+static std::pair<std::string, std::string> AttrKeyOf(uint32_t self, const std::string& name) {
+  int32_t i = mrt_dom_attr_index(tJs->host, self, name.data(), name.size());
+  if (i < 0) return {"", name};
+  const char* s;
+  size_t len;
+  std::string ns, local = name;
+  if (mrt_dom_attr_part(tJs->host, self, i, 0, &s, &len)) ns.assign(s, len);
+  if (mrt_dom_attr_part(tJs->host, self, i, 2, &s, &len)) local.assign(s, len);
+  return {ns, local};
+}
+
+// The hooks of a change of an attribute in no namespace: the frame's and image's loads.
+static void AttrChangedHooks(uint32_t self, const std::string& name) {
   if ((name == "src" || name == "srcdoc" || name == "name") && !tJs->windows.empty()) FrameAttributeChanged(self, name);
   if (name == "src") ImageSrcChanged(self);
+}
+
+// DOM #concept-element-attributes-change and -append for setAttribute: the attribute is found by
+// qualified name, so a namespaced one (xlink:href) can be the one that changes.
+static void SetAttr(uint32_t self, const std::string& name, const std::string& value) {
+  auto [ns, local] = AttrKeyOf(self, name);
+  std::optional<std::string> old = OldAttr(self, name);
+  SlotChangeWatch slotWatch;
+  if (ns.empty()) WatchAttrSlots(slotWatch, self, local);
+  NotifyAttributeWillChange(self, ns, local);
+  mrt_dom_set_attr(tJs->host, self, name.data(), name.size(), value.data(), value.size());
+  slotWatch.Finish(tJs->cx);
+  EnqueueAttributeChanged(self, ns, local, std::move(old), value);
+  if (ns.empty()) AttrChangedHooks(self, local);
+}
+
+// The same for setAttributeNS, with names validate-and-extract checked: false when the arena cannot
+// number the namespace (a NotSupportedError is thrown).
+static bool SetAttrNS(JSContext* cx, uint32_t self, const std::string& ns, const std::optional<std::string>& prefix,
+                      const std::string& local, const std::string& value) {
+  std::optional<std::string> old;
+  const char* s;
+  size_t len;
+  if (mrt_dom_get_attr_ns(tJs->host, self, ns.data(), ns.size(), local.data(), local.size(), &s, &len)) old = std::string(s, len);
+  SlotChangeWatch slotWatch;
+  if (ns.empty()) WatchAttrSlots(slotWatch, self, local);
+  NotifyAttributeWillChange(self, ns, local);
+  if (!mrt_dom_set_attr_ns(tJs->host, self, ns.data(), ns.size(), prefix.has_value(), prefix ? prefix->data() : "", prefix ? prefix->size() : 0,
+                           local.data(), local.size(), value.data(), value.size())) {
+    return ThrowNamedDOMException(cx, "NotSupportedError", "Too many attribute namespaces in one page");
+  }
+  slotWatch.Finish(cx);
+  EnqueueAttributeChanged(self, ns, local, std::move(old), value);
+  if (ns.empty()) AttrChangedHooks(self, local);
+  return true;
+}
+
+// The attribute name checks of DOM #valid-namespace-prefix and #valid-attribute-local-name.
+static bool IsValidNamespacePrefixForAttr(const std::string& aPrefix) {
+  for (char c : aPrefix) {
+    if (c == 0 || c == ' ' || c == '\t' || c == '\n' || c == '\f' || c == '\r' || c == '/' || c == '>') return false;
+  }
+  return true;
+}
+static bool IsValidAttributeLocalName(const std::string& aName) {
+  if (aName.empty()) return false;
+  for (char c : aName) {
+    if (c == 0 || c == ' ' || c == '\t' || c == '\n' || c == '\f' || c == '\r' || c == '/' || c == '=' || c == '>') return false;
+  }
+  return true;
+}
+
+// DOM #validate-and-extract for an attribute: the namespace ("" for null), prefix and local name of
+// `qname`, or false with an InvalidCharacterError or NamespaceError thrown.
+static bool ValidateAndExtractAttr(JSContext* cx, const std::string& ns, const std::string& qname, std::optional<std::string>& prefix,
+                                   std::string& local) {
+  static const char* kXML = "http://www.w3.org/XML/1998/namespace";
+  static const char* kXMLNS = "http://www.w3.org/2000/xmlns/";
+  local = qname;
+  size_t colon = qname.find(':');
+  if (colon != std::string::npos) {
+    prefix = qname.substr(0, colon);
+    local = qname.substr(colon + 1);
+    if (prefix->empty() || !IsValidNamespacePrefixForAttr(*prefix)) {
+      return ThrowNamedDOMException(cx, "InvalidCharacterError", "String contains an invalid character");
+    }
+  }
+  if (!IsValidAttributeLocalName(local)) return ThrowNamedDOMException(cx, "InvalidCharacterError", "String contains an invalid character");
+  bool bad = (prefix && ns.empty()) || (prefix == "xml" && ns != kXML) || ((qname == "xmlns" || prefix == "xmlns") && ns != kXMLNS) ||
+             (ns == kXMLNS && qname != "xmlns" && prefix != "xmlns");
+  if (bad) {
+    return ThrowNamedDOMException(cx, "NamespaceError", "An attempt was made to create or change an object in a way which is incorrect with regard to namespaces");
+  }
+  return true;
+}
+
+// A `DOMString? namespace` argument: "" for null or undefined, and the empty string is null too
+// (DOM: "If namespace is the empty string, then set it to null").
+static bool NamespaceArg(JSContext* cx, JS::HandleValue v, std::string& ns) {
+  ns.clear();
+  return v.isNullOrUndefined() || ArgUTF8(cx, v, ns);
+}
+
+NATIVE(Element_getAttributeNS) {
+  THIS_NODE;
+  if (!args.requireAtLeast(cx, "Element.getAttributeNS", 2)) return false;
+  std::string ns, local;
+  if (!NamespaceArg(cx, args[0], ns) || !ArgUTF8(cx, args[1], local)) return false;
+  const char* s;
+  size_t len;
+  if (!mrt_dom_get_attr_ns(tJs->host, self, ns.data(), ns.size(), local.data(), local.size(), &s, &len)) {
+    args.rval().setNull();
+    return true;
+  }
+  return NewString(cx, s, len, args.rval());
+}
+NATIVE(Element_hasAttributeNS) {
+  THIS_NODE;
+  if (!args.requireAtLeast(cx, "Element.hasAttributeNS", 2)) return false;
+  std::string ns, local;
+  if (!NamespaceArg(cx, args[0], ns) || !ArgUTF8(cx, args[1], local)) return false;
+  const char* s;
+  size_t len;
+  args.rval().setBoolean(mrt_dom_get_attr_ns(tJs->host, self, ns.data(), ns.size(), local.data(), local.size(), &s, &len));
+  return true;
+}
+NATIVE(Element_setAttributeNS) {
+  THIS_NODE;
+  AutoCEReaction ceReaction(cx);
+  if (!args.requireAtLeast(cx, "Element.setAttributeNS", 3)) return false;
+  std::string ns, qname, value, local;
+  std::optional<std::string> prefix;
+  if (!NamespaceArg(cx, args[0], ns) || !ArgUTF8(cx, args[1], qname) || !ArgUTF8(cx, args[2], value)) return false;
+  if (!ValidateAndExtractAttr(cx, ns, qname, prefix, local) || !SetAttrNS(cx, self, ns, prefix, local, value)) return false;
+  args.rval().setUndefined();
+  return true;
+}
+NATIVE(Element_removeAttributeNS) {
+  THIS_NODE;
+  AutoCEReaction ceReaction(cx);
+  if (!args.requireAtLeast(cx, "Element.removeAttributeNS", 2)) return false;
+  std::string ns, local;
+  if (!NamespaceArg(cx, args[0], ns) || !ArgUTF8(cx, args[1], local)) return false;
+  const char* s;
+  size_t len;
+  if (mrt_dom_get_attr_ns(tJs->host, self, ns.data(), ns.size(), local.data(), local.size(), &s, &len)) {
+    std::optional<std::string> old = std::string(s, len);
+    SlotChangeWatch slotWatch;
+    if (ns.empty()) WatchAttrSlots(slotWatch, self, local);
+    NotifyAttributeWillChange(self, ns, local);
+    mrt_dom_remove_attr_ns(tJs->host, self, ns.data(), ns.size(), local.data(), local.size());
+    slotWatch.Finish(cx);
+    EnqueueAttributeChanged(self, ns, local, std::move(old), std::nullopt);
+    if (ns.empty()) AttrChangedHooks(self, local);
+  }
+  args.rval().setUndefined();
+  return true;
+}
+
+// __mrtAttrAt(element, index): the attribute at `index` of the element's list as
+// [namespace, prefix, localName, value] (null for no namespace or prefix), or null past the end
+// (bridge.js's Attr and NamedNodeMap).
+NATIVE(Global_mrtAttrAt) {
+  JS::CallArgs args = JS::CallArgsFromVp(argc, vp);
+  uint32_t el = NodeOf(args.get(0));
+  double index = args.get(1).isNumber() ? args.get(1).toNumber() : -1;
+  const char* s;
+  size_t len;
+  if (!el || index < 0 || !mrt_dom_attr_part(tJs->host, el, uint32_t(index), 2, &s, &len)) {
+    args.rval().setNull();
+    return true;
+  }
+  JS::RootedObject arr(cx, JS::NewArrayObject(cx, 4));
+  if (!arr) return false;
+  JS::RootedValue v(cx);
+  for (int32_t part = 0; part < 4; part++) {
+    v.setNull();
+    if (mrt_dom_attr_part(tJs->host, el, uint32_t(index), part, &s, &len) && !NewString(cx, s, len, &v)) return false;
+    if (!JS_SetElement(cx, arr, part, v)) return false;
+  }
+  args.rval().setObject(*arr);
+  return true;
+}
+
+// __mrtSetAttrNS(element, namespace, prefix, localName, value): set an attribute whose names are
+// already valid (an Attr's value, setAttributeNode), with setAttributeNS's notifications.
+NATIVE(Global_mrtSetAttrNS) {
+  JS::CallArgs args = JS::CallArgsFromVp(argc, vp);
+  AutoCEReaction ceReaction(cx);
+  uint32_t el = NodeOf(args.get(0));
+  std::string ns, local, value;
+  std::optional<std::string> prefix;
+  args.rval().setUndefined();
+  if (!el) return true;
+  if (!NamespaceArg(cx, args.get(1), ns)) return false;
+  if (!args.get(2).isNullOrUndefined()) {
+    prefix.emplace();
+    if (!ArgUTF8(cx, args.get(2), *prefix)) return false;
+  }
+  return ArgUTF8(cx, args.get(3), local) && ArgUTF8(cx, args.get(4), value) && SetAttrNS(cx, el, ns, prefix, local, value);
+}
+
+// __mrtSetTarget(document, element or null): the document's target element, which :target matches
+// (bridge.js's fragment scroll, HTML #scroll-to-the-fragment-identifier).
+NATIVE(Global_mrtSetTarget) {
+  JS::CallArgs args = JS::CallArgsFromVp(argc, vp);
+  if (uint32_t doc = NodeOf(args.get(0))) mrt_dom_set_target(tJs->host, doc, NodeOf(args.get(1)));
+  args.rval().setUndefined();
+  return true;
 }
 
 // Element::HasAttributes: whether the element has any attribute.
@@ -2784,8 +2998,11 @@ NATIVE(Element_hasAttributes) {
 NATIVE(Element_setAttribute) {
   THIS_NODE;
   AutoCEReaction ceReaction(cx);
+  if (!args.requireAtLeast(cx, "Element.setAttribute", 2)) return false;
   std::string name, value;
-  if (!ArgUTF8(cx, args.get(0), name) || !ArgUTF8(cx, args.get(1), value)) return false;
+  if (!ArgUTF8(cx, args[0], name) || !ArgUTF8(cx, args[1], value)) return false;
+  // DOM #dom-element-setattribute step 1
+  if (!IsValidAttributeLocalName(name)) return ThrowNamedDOMException(cx, "InvalidCharacterError", "String contains an invalid character");
   AttrNameForElement(self, name);
   SetAttr(self, name, value);
   args.rval().setUndefined();
@@ -2794,19 +3011,21 @@ NATIVE(Element_setAttribute) {
 NATIVE(Element_removeAttribute) {
   THIS_NODE;
   AutoCEReaction ceReaction(cx);
+  if (!args.requireAtLeast(cx, "Element.removeAttribute", 1)) return false;
   std::string name;
-  if (!ArgUTF8(cx, args.get(0), name)) return false;
+  if (!ArgUTF8(cx, args[0], name)) return false;
   AttrNameForElement(self, name);
+  auto [ns, local] = AttrKeyOf(self, name);
   std::optional<std::string> old = OldAttr(self, name);
   SlotChangeWatch slotWatch;
-  WatchAttrSlots(slotWatch, self, name);
+  if (ns.empty()) WatchAttrSlots(slotWatch, self, local);
   // Element::UnsetAttr: nothing to notify when the element has no such attribute
-  if (old) NotifyAttributeWillChange(self, name);
+  if (old) NotifyAttributeWillChange(self, ns, local);
   mrt_dom_remove_attr(tJs->host, self, name.data(), name.size());
   slotWatch.Finish(cx);
-  if (old) EnqueueAttributeChanged(self, name, std::move(old), std::nullopt);
-  if (old && name == "src") ImageSrcChanged(self);
-  if (old && name == "name" && !tJs->windows.empty()) FrameAttributeChanged(self, name);
+  if (old) EnqueueAttributeChanged(self, ns, local, std::move(old), std::nullopt);
+  if (old && ns.empty() && local == "src") ImageSrcChanged(self);
+  if (old && ns.empty() && local == "name" && !tJs->windows.empty()) FrameAttributeChanged(self, local);
   args.rval().setUndefined();
   return true;
 }
@@ -2829,10 +3048,17 @@ NATIVE(Element_className) { return Reflect(cx, argc, vp, "class", false); }
 NATIVE(Element_set_className) { return Reflect(cx, argc, vp, "class", true); }
 
 // querySelector and querySelectorAll on elements and the document.
+// CSS Syntax #input-preprocessing: U+0000 becomes U+FFFD before the selector is parsed.
+static void PreprocessCSS(std::string& s) {
+  for (size_t i = s.find('\0'); i != std::string::npos; i = s.find('\0', i + 3)) s.replace(i, 1, "\xEF\xBF\xBD");
+}
+
 static bool Query(JSContext* cx, unsigned argc, JS::Value* vp, bool all) {
   THIS_NODE;
+  if (!args.requireAtLeast(cx, all ? "querySelectorAll" : "querySelector", 1)) return false;
   std::string sel;
-  if (!ArgUTF8(cx, args.get(0), sel)) return false;
+  if (!ArgUTF8(cx, args[0], sel)) return false;
+  PreprocessCSS(sel);
   int32_t n = mrt_dom_query(tJs->host, self, sel.data(), sel.size(), all ? 0 : 1);
   if (n < 0) {
     ThrowNamedDOMException(cx, "SyntaxError", "'%s' is not a valid selector", sel.c_str());
@@ -2855,8 +3081,10 @@ static bool Query(JSContext* cx, unsigned argc, JS::Value* vp, bool all) {
 // Servo_SelectorList_Matches and Servo_SelectorList_Closest).
 static bool MatchSelector(JSContext* cx, unsigned argc, JS::Value* vp, bool closest) {
   THIS_NODE;
+  if (!args.requireAtLeast(cx, closest ? "Element.closest" : "Element.matches", 1)) return false;
   std::string sel;
-  if (!ArgUTF8(cx, args.get(0), sel)) return false;
+  if (!ArgUTF8(cx, args[0], sel)) return false;
+  PreprocessCSS(sel);
   int64_t r = mrt_dom_match(tJs->host, self, sel.data(), sel.size(), closest);
   if (r < 0) {
     ThrowNamedDOMException(cx, "SyntaxError", "'%s' is not a valid selector", sel.c_str());
@@ -4578,6 +4806,10 @@ static const JSFunctionSpec kElementFns[] = {
     JS_FN("setAttribute", Element_setAttribute, 2, JSPROP_ENUMERATE),
     JS_FN("removeAttribute", Element_removeAttribute, 1, JSPROP_ENUMERATE),
     JS_FN("hasAttribute", Element_hasAttribute, 1, JSPROP_ENUMERATE),
+    JS_FN("getAttributeNS", Element_getAttributeNS, 2, JSPROP_ENUMERATE),
+    JS_FN("setAttributeNS", Element_setAttributeNS, 3, JSPROP_ENUMERATE),
+    JS_FN("removeAttributeNS", Element_removeAttributeNS, 2, JSPROP_ENUMERATE),
+    JS_FN("hasAttributeNS", Element_hasAttributeNS, 2, JSPROP_ENUMERATE),
     JS_FN("hasAttributes", Element_hasAttributes, 0, JSPROP_ENUMERATE),
     JS_FN("matches", Element_matches, 1, JSPROP_ENUMERATE),
     JS_FN("webkitMatchesSelector", Element_matches, 1, JSPROP_ENUMERATE),
@@ -5482,6 +5714,9 @@ static bool InitGlobal(JSContext* cx, JS::HandleObject global, uint32_t doc = 1)
       !JS_DefineFunction(cx, global, "__mrtComputed", Global_mrtComputed, 4, 0) ||
       !JS_DefineFunction(cx, global, "__mrtBridge", Global_mrtBridge, 1, 0) ||
       !JS_DefineFunction(cx, global, "__mrtMirrorTake", Global_mrtMirrorTake, 0, 0) ||
+      !JS_DefineFunction(cx, global, "__mrtAttrAt", Global_mrtAttrAt, 2, 0) ||
+      !JS_DefineFunction(cx, global, "__mrtSetTarget", Global_mrtSetTarget, 2, 0) ||
+      !JS_DefineFunction(cx, global, "__mrtSetAttrNS", Global_mrtSetAttrNS, 5, 0) ||
       !JS_DefineFunction(cx, global, "__mrtParseFragment", Global_mrtParseFragment, 2, 0) ||
       !JS_DefineFunction(cx, global, "__mrtCEReactions", Global_mrtCEReactions, 2, 0) ||
       !JS_DefineFunction(cx, global, "__mrtLink", Global_mrtLink, 2, 0) ||

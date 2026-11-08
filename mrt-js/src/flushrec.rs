@@ -156,7 +156,7 @@ pub fn encode_ops(ops: &[RestyleOp]) -> Vec<u8> {
                         for (name, value, ns) in attrs {
                             put_str(&mut out, name);
                             put_str(&mut out, value);
-                            put_u32(&mut out, *ns as u32);
+                            put_str(&mut out, ns);
                         }
                     }
                     None => put_u32(&mut out, u32::MAX),
@@ -196,7 +196,7 @@ pub fn decode_ops(b: &[u8]) -> Vec<RestyleOp> {
             3 => {
                 let n = r.u32();
                 let count = r.u32();
-                let attrs = (count != u32::MAX).then(|| (0..count).map(|_| (r.string(), r.string(), r.u32() as u8)).collect());
+                let attrs = (count != u32::MAX).then(|| (0..count).map(|_| (r.string(), r.string(), r.string())).collect());
                 let state = (r.u32() == 1).then(|| r.u64());
                 let changed_attrs = (0..r.u32()).map(|_| r.string()).collect();
                 let bits = r.u32();

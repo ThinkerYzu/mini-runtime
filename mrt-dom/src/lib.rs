@@ -33,6 +33,21 @@ pub const NS_HTML: u8 = 3;
 pub const NS_XMLNS: u8 = 1;
 pub const NS_XML: u8 = 2;
 pub const NS_XLINK: u8 = 4;
+pub const NS_MATHML: u8 = 5;
+pub const NS_SVG: u8 = 6;
+/// The URIs of the fixed namespace numbers, by number (0 is no namespace).
+pub const FIXED_NAMESPACES: [&str; 7] = [
+    "",
+    "http://www.w3.org/2000/xmlns/",
+    "http://www.w3.org/XML/1998/namespace",
+    "http://www.w3.org/1999/xhtml",
+    "http://www.w3.org/1999/xlink",
+    "http://www.w3.org/1998/Math/MathML",
+    "http://www.w3.org/2000/svg",
+];
+/// The first number of a namespace a script named (`setAttributeNS`): number `NS_FIRST_DYNAMIC + i`
+/// is `Dom::namespaces[i]`.
+pub const NS_FIRST_DYNAMIC: u8 = 16;
 
 /// An element's custom element state, Gecko's `CustomElementData::State`, in the low three bits of
 /// `Node::flags`. Uncustomized (0) is every element whose name is not a valid custom element name;
@@ -114,7 +129,9 @@ pub struct Node {
     pub len: u32,
 }
 
-/// An attribute: interned name, value in the text arena. 16 bytes.
+/// An attribute: interned local name, value in the text arena, namespace number (`FIXED_NAMESPACES`
+/// or `NS_FIRST_DYNAMIC` and up) and prefix (0 for none, else `Dom::prefixes[prefix - 1]`). 16 bytes.
+/// Gecko's mozilla::dom::NodeInfo holds the same three names of an attribute (DOM #concept-attribute).
 #[derive(Clone, Copy)]
 #[repr(C)]
 pub struct Attr {
@@ -122,6 +139,7 @@ pub struct Attr {
     pub value_off: u32,
     pub value_len: u32,
     pub ns: u8,
+    pub prefix: u16,
 }
 
 #[derive(Default, Clone)]
@@ -156,6 +174,13 @@ pub struct Dom {
     /// UTF-8 bytes of all text, comment and attribute values.
     pub text: Vec<u8>,
     pub names: Names,
+    /// The namespaces of attributes beyond the fixed ones, as `names` ids (see `NS_FIRST_DYNAMIC`).
+    pub namespaces: Vec<u32>,
+    /// Attribute prefixes, as `names` ids (`Attr::prefix` 1 is the first).
+    pub prefixes: Vec<u32>,
+    /// Each document's target element (HTML #target-element, Gecko's Document::mTargetElement),
+    /// which `:target` matches: set by the fragment navigations script runs (`set_target_element`).
+    pub target_elements: HashMap<NodeId, NodeId>,
     /// `<template>` element id to the fragment node that holds its contents.
     pub template_contents: HashMap<NodeId, NodeId>,
     /// Shadow host to its shadow root (Gecko keeps it on the host, `Element::GetShadowRoot`); the
@@ -243,10 +268,19 @@ enum Owned {
     /// HTMLTemplateElement clones them).
     /// `shadow`: a clonable shadow root's options and children, copied with its host whether the
     /// copy is deep or not (the DOM's "clone a node", step 7).
-    Element { ns: u8, tag: String, attrs: Vec<(String, String, u8)>, children: Vec<Owned>, contents: Vec<Owned>, shadow: Option<(u8, Vec<Owned>)> },
+    Element { ns: u8, tag: String, attrs: Vec<OwnedAttr>, children: Vec<Owned>, contents: Vec<Owned>, shadow: Option<(u8, Vec<Owned>)> },
     Text(String),
     Comment(String),
     Fragment(Vec<Owned>),
+}
+
+/// An attribute outside the arenas: its names as strings, since another `Dom` numbers namespaces
+/// and prefixes differently.
+struct OwnedAttr {
+    local: String,
+    value: String,
+    namespace: String,
+    prefix: Option<String>,
 }
 
 fn empty_node(kind: Kind) -> Node {
@@ -273,6 +307,9 @@ impl Dom {
             attrs: Vec::new(),
             text: Vec::new(),
             names: Names::default(),
+            namespaces: Vec::new(),
+            prefixes: Vec::new(),
+            target_elements: HashMap::new(),
             template_contents: HashMap::new(),
             shadow_roots: HashMap::new(),
             mode: 0,
@@ -418,6 +455,140 @@ impl Dom {
 
     pub fn attr_value(&self, a: &Attr) -> &str {
         std::str::from_utf8(&self.text[a.value_off as usize..(a.value_off + a.value_len) as usize]).unwrap()
+    }
+
+    /// The URI of namespace number `ns` ("" for none).
+    pub fn namespace_uri(&self, ns: u8) -> &str {
+        match FIXED_NAMESPACES.get(ns as usize) {
+            Some(uri) => uri,
+            None => self.namespaces.get((ns - NS_FIRST_DYNAMIC) as usize).map_or("", |&n| self.names.get(n)),
+        }
+    }
+
+    /// The number of the namespace `uri` ("" for none), if it has one yet.
+    pub fn find_namespace(&self, uri: &str) -> Option<u8> {
+        if let Some(i) = FIXED_NAMESPACES.iter().position(|&f| f == uri) {
+            return Some(i as u8);
+        }
+        self.namespaces.iter().position(|&n| self.names.get(n) == uri).map(|i| NS_FIRST_DYNAMIC + i as u8)
+    }
+
+    /// The number of the namespace `uri`, numbering it if it is new; `None` when the numbers are used
+    /// up (240 namespaces other than the fixed ones in one arena).
+    pub fn namespace_number(&mut self, uri: &str) -> Option<u8> {
+        if let Some(ns) = self.find_namespace(uri) {
+            return Some(ns);
+        }
+        let next = NS_FIRST_DYNAMIC as usize + self.namespaces.len();
+        if next > u8::MAX as usize {
+            return None;
+        }
+        let id = self.names.intern(uri);
+        self.namespaces.push(id);
+        Some(next as u8)
+    }
+
+    /// The value of the attribute in namespace `ns` with local name `local`.
+    fn attr_in(&self, id: NodeId, ns: u8, local: &str) -> Option<&str> {
+        self.find_attr_ns(id, ns, local).map(|i| self.attr_value(&self.attrs[i]))
+    }
+
+    fn is_html_element(&self, id: NodeId, tag: &str) -> bool {
+        let n = self.node(id);
+        n.kind == Kind::Element && n.ns == NS_HTML && self.tag(id) == tag
+    }
+
+    /// An element's language (HTML #language): the `xml:lang` attribute of the nearest inclusive
+    /// ancestor that has one, or its `lang` attribute when it is an HTML or SVG element (Gecko's
+    /// nsIContent::GetLang). None when no ancestor says.
+    pub fn language(&self, id: NodeId) -> Option<&str> {
+        let mut cur = id;
+        while cur != NONE {
+            let n = self.node(cur);
+            if n.kind == Kind::Element {
+                if let Some(v) = self.attr_in(cur, NS_XML, "lang") {
+                    return Some(v);
+                }
+                if matches!(n.ns, NS_HTML | NS_SVG) {
+                    if let Some(v) = self.attr_in(cur, 0, "lang") {
+                        return Some(v);
+                    }
+                }
+            }
+            cur = n.parent;
+        }
+        None
+    }
+
+    /// For the elements `:enabled` and `:disabled` apply to (HTML #selector-enabled: button, input,
+    /// select, textarea, optgroup, option, fieldset), whether the element is disabled
+    /// (#concept-fe-disabled, #concept-option-disabled, #concept-fieldset-disabled): it has a
+    /// `disabled` attribute; or an option's optgroup parent has one; or, for the others, an
+    /// ancestor fieldset has one and the element is not inside that fieldset's first legend child.
+    /// None for any other node. Only attributes and the tree decide it.
+    pub fn disabled_state(&self, id: NodeId) -> Option<bool> {
+        let n = self.node(id);
+        if n.kind != Kind::Element || n.ns != NS_HTML {
+            return None;
+        }
+        let tag = self.tag(id);
+        if !matches!(tag, "button" | "input" | "select" | "textarea" | "optgroup" | "option" | "fieldset") {
+            return None;
+        }
+        if self.attr_in(id, 0, "disabled").is_some() {
+            return Some(true);
+        }
+        match tag {
+            "optgroup" => return Some(false),
+            "option" => return Some(self.is_html_element(n.parent, "optgroup") && self.attr_in(n.parent, 0, "disabled").is_some()),
+            _ => {}
+        }
+        let (mut child, mut p) = (id, n.parent);
+        while p != NONE && self.node(p).kind == Kind::Element {
+            if self.is_html_element(p, "fieldset") && self.attr_in(p, 0, "disabled").is_some() {
+                let first_legend = self.children(p).find(|&c| self.is_html_element(c, "legend"));
+                if first_legend != Some(child) {
+                    return Some(true);
+                }
+            }
+            child = p;
+            p = self.node(p).parent;
+        }
+        Some(false)
+    }
+
+    /// Document `doc`'s target element, `NONE` for none.
+    pub fn target_element(&self, doc: NodeId) -> NodeId {
+        self.target_elements.get(&doc).copied().unwrap_or(NONE)
+    }
+
+    /// Set (or, with `NONE`, clear) document `doc`'s target element.
+    pub fn set_target_element(&mut self, doc: NodeId, element: NodeId) {
+        if element == NONE {
+            self.target_elements.remove(&doc);
+        } else {
+            self.target_elements.insert(doc, element);
+        }
+    }
+
+    /// An attribute's prefix, if it has one.
+    pub fn attr_prefix(&self, a: &Attr) -> Option<&str> {
+        (a.prefix != 0).then(|| self.names.get(self.prefixes[a.prefix as usize - 1]))
+    }
+
+    /// The `Attr::prefix` number of `prefix` (0 for none), numbering it if it is new. The numbers run
+    /// out at 65535 distinct prefixes, after which the attribute keeps no prefix.
+    pub fn prefix_number(&mut self, prefix: Option<&str>) -> u16 {
+        let Some(p) = prefix else { return 0 };
+        let id = self.names.intern(p);
+        if let Some(i) = self.prefixes.iter().position(|&n| n == id) {
+            return i as u16 + 1;
+        }
+        if self.prefixes.len() >= u16::MAX as usize {
+            return 0;
+        }
+        self.prefixes.push(id);
+        self.prefixes.len() as u16
     }
 
     // ---- building ----
@@ -1023,18 +1194,66 @@ impl Dom {
         self.attrs_of(id).iter().map(|a| self.attr_qualified_name(a)).collect()
     }
 
-    /// An attribute's qualified name. The shim passes local names only, but the HTML parser's
-    /// prefixes are fixed by namespace and local name (nsHtml5AttributeName's prefix tables:
-    /// `xlink:href`, `xml:lang`, `xmlns`, `xmlns:xlink`), and script-set attributes have no
-    /// namespace (GAPS B15), so the prefix follows from the pair.
+    /// An attribute's qualified name: its prefix, a colon and its local name, or the local name alone
+    /// (DOM #concept-attribute-qualified-name).
     pub fn attr_qualified_name(&self, a: &Attr) -> Cow<'_, str> {
         let local = self.names.get(a.name);
-        match a.ns {
-            NS_XLINK => Cow::Owned(format!("xlink:{local}")),
-            NS_XML => Cow::Owned(format!("xml:{local}")),
-            NS_XMLNS if local != "xmlns" => Cow::Owned(format!("xmlns:{local}")),
-            _ => Cow::Borrowed(local),
+        match self.attr_prefix(a) {
+            Some(prefix) => Cow::Owned(format!("{prefix}:{local}")),
+            None => Cow::Borrowed(local),
         }
+    }
+
+    /// The index in `attrs` of the element's attribute in namespace `ns` with local name `local`
+    /// (DOM #concept-element-attributes-get-by-namespace).
+    fn find_attr_ns(&self, id: NodeId, ns: u8, local: &str) -> Option<usize> {
+        let n = self.node(id);
+        (n.data as usize..(n.data + n.len) as usize).find(|&i| self.attrs[i].ns == ns && self.names.get(self.attrs[i].name) == local)
+    }
+
+    /// `getAttributeNS(namespace, localName)`'s value ("" namespace for none).
+    pub fn get_attribute_ns(&self, id: NodeId, namespace: &str, local: &str) -> Option<&str> {
+        let ns = self.find_namespace(namespace)?;
+        self.find_attr_ns(id, ns, local).map(|i| self.attr_value(&self.attrs[i]))
+    }
+
+    /// `setAttributeNS` after its names are validated (DOM #concept-element-attributes-set-value):
+    /// an existing attribute of that namespace and local name takes the value and keeps its prefix;
+    /// otherwise a new one is appended. False when the namespace cannot be numbered
+    /// (`namespace_number`), and nothing changes.
+    pub fn set_attribute_ns(&mut self, id: NodeId, namespace: &str, prefix: Option<&str>, local: &str, value: &str) -> bool {
+        let Some(ns) = self.namespace_number(namespace) else { return false };
+        let off = self.text.len() as u32;
+        self.text.extend_from_slice(value.as_bytes());
+        if let Some(i) = self.find_attr_ns(id, ns, local) {
+            self.attrs[i].value_off = off;
+            self.attrs[i].value_len = value.len() as u32;
+            return true;
+        }
+        let prefix = self.prefix_number(prefix);
+        let attr = Attr { name: self.names.intern(local), value_off: off, value_len: value.len() as u32, ns, prefix };
+        self.add_attributes(id, &[attr]);
+        true
+    }
+
+    /// `removeAttributeNS(namespace, localName)`: the removed attribute's qualified name, if there was one.
+    pub fn remove_attribute_ns(&mut self, id: NodeId, namespace: &str, local: &str) -> Option<String> {
+        let ns = self.find_namespace(namespace)?;
+        let i = self.find_attr_ns(id, ns, local)?;
+        let name = self.attr_qualified_name(&self.attrs[i]).into_owned();
+        let end = (self.node(id).data + self.node(id).len) as usize;
+        self.attrs.copy_within(i + 1..end, i);
+        self.nodes[id as usize].len -= 1;
+        Some(name)
+    }
+
+    /// The element's attribute at `index` in its list, as (namespace URI, prefix, local name, value).
+    pub fn attribute_at(&self, id: NodeId, index: usize) -> Option<(&str, Option<&str>, &str, &str)> {
+        if self.node(id).kind != Kind::Element {
+            return None;
+        }
+        let a = self.attrs_of(id).get(index)?;
+        Some((self.namespace_uri(a.ns), self.attr_prefix(a), self.names.get(a.name), self.attr_value(a)))
     }
 
     /// The index in `attrs` of the element's first attribute whose qualified name is `name`, in any
@@ -1093,7 +1312,16 @@ impl Dom {
             Kind::Element => Owned::Element {
                 ns: n.ns,
                 tag: self.tag(id).to_string(),
-                attrs: self.attrs_of(id).iter().map(|a| (self.names.get(a.name).to_string(), self.attr_value(a).to_string(), a.ns)).collect(),
+                attrs: self
+                    .attrs_of(id)
+                    .iter()
+                    .map(|a| OwnedAttr {
+                        local: self.names.get(a.name).to_string(),
+                        value: self.attr_value(a).to_string(),
+                        namespace: self.namespace_uri(a.ns).to_string(),
+                        prefix: self.attr_prefix(a).map(str::to_string),
+                    })
+                    .collect(),
                 children,
                 contents: match self.template_contents.get(&id) {
                     Some(&frag) if deep => self.children(frag).map(|c| self.snapshot(c, true)).collect(),
@@ -1128,12 +1356,15 @@ impl Dom {
                         self.insert_child(frag, cid, NONE);
                     }
                 }
+                // (an attribute whose namespace this arena cannot number is dropped: see namespace_number)
                 let list: Vec<Attr> = attrs
                     .iter()
-                    .map(|(name, value, ans)| {
+                    .filter_map(|a| {
+                        let ns = self.namespace_number(&a.namespace)?;
+                        let prefix = self.prefix_number(a.prefix.as_deref());
                         let off = self.text.len() as u32;
-                        self.text.extend_from_slice(value.as_bytes());
-                        Attr { name: self.names.intern(name), value_off: off, value_len: value.len() as u32, ns: *ans }
+                        self.text.extend_from_slice(a.value.as_bytes());
+                        Some(Attr { name: self.names.intern(&a.local), value_off: off, value_len: a.value.len() as u32, ns, prefix })
                     })
                     .collect();
                 if !list.is_empty() {
@@ -1245,7 +1476,7 @@ impl Dom {
             self.attrs[i].value_len = value.len() as u32;
             return;
         }
-        let attr = Attr { name: self.names.intern(name), value_off: off, value_len: value.len() as u32, ns: 0 };
+        let attr = Attr { name: self.names.intern(name), value_off: off, value_len: value.len() as u32, ns: 0, prefix: 0 };
         self.add_attributes(id, &[attr]);
     }
 
@@ -1313,7 +1544,7 @@ impl Dom {
     /// counts. Node ids are indices, so they survive the round trip and JS reflectors stay valid.
     pub fn to_bytes(&self) -> Vec<u8> {
         let names: usize = self.names.list.iter().map(|s| 4 + s.len()).sum();
-        let mut out = Vec::with_capacity(28 + self.nodes.len() * 35 + self.attrs.len() * 13 + self.text.len() + names + (self.template_contents.len() + self.shadow_roots.len()) * 8);
+        let mut out = Vec::with_capacity(28 + self.nodes.len() * 35 + self.attrs.len() * 15 + self.text.len() + names + (self.template_contents.len() + self.shadow_roots.len()) * 8);
         let u32s = |out: &mut Vec<u8>, v: u32| out.extend_from_slice(&v.to_le_bytes());
         out.extend_from_slice(SAVE_MAGIC);
         for n in [self.nodes.len(), self.attrs.len(), self.text.len(), self.names.len(), self.template_contents.len(), self.shadow_roots.len()] {
@@ -1331,6 +1562,7 @@ impl Dom {
                 u32s(&mut out, v);
             }
             out.push(a.ns);
+            out.extend_from_slice(&a.prefix.to_le_bytes());
         }
         out.extend_from_slice(&self.text);
         for s in &self.names.list {
@@ -1425,6 +1657,19 @@ impl Dom {
             }
             ops(&mut out, &sheet.ops);
         }
+        // the attribute namespace and prefix tables and the target elements (format 07)
+        let mut targets: Vec<u32> = Vec::new();
+        let mut sorted: Vec<_> = self.target_elements.iter().collect();
+        sorted.sort();
+        for (&doc, &el) in sorted {
+            targets.extend([doc, el]);
+        }
+        for table in [&self.namespaces, &self.prefixes, &targets] {
+            u32s(&mut out, table.len() as u32);
+            for &n in table {
+                u32s(&mut out, n);
+            }
+        }
         out
     }
 
@@ -1459,7 +1704,9 @@ impl Dom {
         let mut attrs = Vec::with_capacity(na);
         for _ in 0..na {
             let (name, value_off, value_len) = (r.u32()?, r.u32()?, r.u32()?);
-            attrs.push(Attr { name, value_off, value_len, ns: r.take(1)?[0] });
+            let ns = r.take(1)?[0];
+            let p = r.take(2)?;
+            attrs.push(Attr { name, value_off, value_len, ns, prefix: u16::from_le_bytes([p[0], p[1]]) });
         }
         let text = r.take(nt)?.to_vec();
         let mut names = Names::default();
@@ -1516,6 +1763,23 @@ impl Dom {
             };
             owner_sheets.insert(node, OwnerSheet { ops: r.rule_ops()?, base, disabled });
         }
+        let mut tables = [Vec::new(), Vec::new(), Vec::new()];
+        for table in &mut tables {
+            let n = r.u32()? as usize;
+            for _ in 0..n {
+                table.push(r.u32()?);
+            }
+        }
+        let [namespaces, prefixes, targets] = tables;
+        if targets.len() % 2 != 0 || targets.iter().any(|&n| n as usize >= nn) {
+            return None;
+        }
+        let target_elements: HashMap<NodeId, NodeId> = targets.chunks(2).map(|p| (p[0], p[1])).collect();
+        if namespaces.len() > (u8::MAX - NS_FIRST_DYNAMIC) as usize + 1 || prefixes.len() > u16::MAX as usize
+            || namespaces.iter().chain(&prefixes).any(|&n| n as usize >= nnames)
+        {
+            return None;
+        }
         if r.at != b.len() || names.len() != nnames {
             return None;
         }
@@ -1535,7 +1799,8 @@ impl Dom {
             }
         }
         for a in &attrs {
-            if (a.name as usize) >= nnames || a.value_off as usize + a.value_len as usize > nt || std::str::from_utf8(&text[a.value_off as usize..(a.value_off + a.value_len) as usize]).is_err() {
+            let ns_ok = (a.ns as usize) < FIXED_NAMESPACES.len() || (a.ns >= NS_FIRST_DYNAMIC && ((a.ns - NS_FIRST_DYNAMIC) as usize) < namespaces.len());
+            if !ns_ok || a.prefix as usize > prefixes.len() || (a.name as usize) >= nnames || a.value_off as usize + a.value_len as usize > nt || std::str::from_utf8(&text[a.value_off as usize..(a.value_off + a.value_len) as usize]).is_err() {
                 return None;
             }
         }
@@ -1562,7 +1827,7 @@ impl Dom {
         {
             return None;
         }
-        Some(Dom { nodes, attrs, text, names, template_contents, shadow_roots, mode: mode as i32, constructed_sheets, owner_sheets, adopted_sheets, node_documents, document_modes, script_positions: HashMap::new() })
+        Some(Dom { nodes, attrs, text, names, namespaces, prefixes, target_elements, template_contents, shadow_roots, mode: mode as i32, constructed_sheets, owner_sheets, adopted_sheets, node_documents, document_modes, script_positions: HashMap::new() })
     }
 
     // ---- inspection ----
@@ -1674,7 +1939,7 @@ fn ops_bytes(ops: &Vec<RuleOp>) -> usize {
 }
 
 /// The first bytes of a saved DOM (`Dom::to_bytes`): a name and a format version.
-const SAVE_MAGIC: &[u8; 8] = b"MRTDOM06";
+const SAVE_MAGIC: &[u8; 8] = b"MRTDOM07";
 
 struct Reader<'a> {
     b: &'a [u8],
@@ -1966,6 +2231,36 @@ mod tests {
         assert_eq!(back.dump(), d.dump());
         assert!(back.dump().contains("#shadow-root (closed)"));
         assert_eq!(back.shadow_roots, d.shadow_roots);
+    }
+
+    // task 299d9: an attribute's namespace and prefix (the parser's and a script's), the first by
+    // qualified name, a copy into another arena, the save format and the target element
+    #[test]
+    fn attribute_namespaces_and_prefixes() {
+        let mut d = Dom::parse("<!doctype html><body><svg><a xlink:href=u></a></svg><p></p></body>");
+        let b = body(&d);
+        let a = d.node(d.node(b).first_child).first_child;
+        let p = d.node(b).last_child;
+        assert_eq!(d.attribute_names(a), ["xlink:href"]);
+        assert_eq!(d.attribute_at(a, 0), Some(("http://www.w3.org/1999/xlink", Some("xlink"), "href", "u")));
+        assert!(d.set_attribute_ns(p, "http://example.org/", Some("e"), "x", "1"));
+        d.set_attribute(p, "x", "2");
+        // the same namespace and local name: the value changes, the first prefix stays
+        assert!(d.set_attribute_ns(p, "http://example.org/", Some("f"), "x", "3"));
+        assert_eq!(d.attribute_names(p), ["e:x", "x"]);
+        assert_eq!(d.get_attribute_ns(p, "http://example.org/", "x"), Some("3"));
+        assert_eq!(d.get_attribute_ns(p, "", "x"), Some("2"));
+        assert_eq!(d.get_attribute(p, "e:x"), Some("3"));
+        d.set_target_element(DOCUMENT, p);
+        let mut other = Dom::new();
+        let copy = other.build(&d.snapshot(p, false));
+        assert_eq!(other.attribute_at(copy, 0), Some(("http://example.org/", Some("e"), "x", "3")));
+        let back = Dom::from_bytes(&d.to_bytes()).expect("restores");
+        assert_eq!(back.attribute_names(p), ["e:x", "x"]);
+        assert_eq!(back.attribute_at(a, 0), d.attribute_at(a, 0));
+        assert_eq!(back.target_element(DOCUMENT), p);
+        assert_eq!(d.remove_attribute_ns(p, "http://example.org/", "x").as_deref(), Some("e:x"));
+        assert_eq!(d.attribute_names(p), ["x"]);
     }
 
     #[test]
