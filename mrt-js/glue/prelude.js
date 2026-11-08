@@ -1346,211 +1346,25 @@
   defineOwn(DOMImplementation, "prototype", { writable: false, enumerable: false, configurable: false });
   define(global, "DOMImplementation", DOMImplementation);
   // DOMParser (dom/base/DOMParser.cpp): text/html into a new document, scripts not run and no
-  // declarative shadow roots; the XML types through parseXML below.
+  // declarative shadow roots; the XML types into an XMLDocument by mrt-dom's XML parser (its error
+  // document when the string is not well-formed, with the page's URL as its location).
   class DOMParser {
     parseFromString(str, type) {
       type = String(type);
       if (!["text/html", "text/xml", "application/xml", "application/xhtml+xml", "image/svg+xml"].includes(type)) {
         throw new TypeError(`DOMParser.parseFromString: '${type}' (value of argument 2) is not a valid value for enumeration SupportedType.`);
       }
-      const doc = type === "text/html" ? __mrtParseDocument(String(str)) : parseXML(String(str));
+      const doc = type === "text/html" ? __mrtParseDocument(String(str)) : __mrtParseXML(String(str), type, global.document.URL, false);
       preventExecution(doc);
       return doc;
     }
   }
   define(global, "DOMParser", DOMParser);
 
-  // The DOM methods parseXML builds with, taken before the page can replace them.
+  // The DOM methods createDocument builds with, taken before the page can replace them.
   const xmlDom = isWorker ? null : {
-    createElementNS: Document.prototype.createElementNS, createTextNode: Document.prototype.createTextNode,
-    createComment: Document.prototype.createComment, setAttribute: Element.prototype.setAttribute,
-    appendChild: Node.prototype.appendChild, removeChild: Node.prototype.removeChild,
+    createElementNS: Document.prototype.createElementNS, appendChild: Node.prototype.appendChild,
   };
-  const XML_PREDEFINED = { lt: "<", gt: ">", amp: "&", quot: "\"", apos: "'" };
-  const XML_NAME = /[A-Za-z_:À-￿][\w.\-:·À-￿]*/y;
-  const XMLNS = "http://www.w3.org/2000/xmlns/", XML_NS = "http://www.w3.org/XML/1998/namespace";
-  const XML_PARSERERROR_NS = "http://www.mozilla.org/newlayout/xml/parsererror.xml";
-  // An XML document from `src`, as Gecko's expat sink builds it for DOMParser (nsExpatDriver,
-  // nsXMLContentSink): elements, attributes, text, comments, CDATA, namespaces declared with xmlns.
-  //
-  // The document is a new one of this arena (as createHTMLDocument's, B23) with its children
-  // replaced, so it is still an HTML document for the bindings: an XHTML element's tagName is
-  // uppercased. A CDATA section is a text node, and processing instructions and the doctype are left out
-  // (B27). A document that is not well-formed is Gecko's error document: a <parsererror> root
-  // whose text says what is wrong and where, with the line in a <sourcetext> child.
-  function parseXML(src) {
-    src = src.replace(/\r\n?/g, "\n");
-    const doc = __mrtParseDocument("");
-    const d = xmlDom;
-    xmlDom.removeChild.call(doc, doc.documentElement);
-    let i = 0, root = null, parent = doc;
-    // per open element: its node, its qualified name, and the namespaces in scope inside it
-    const open = [];
-    let scope = { xml: XML_NS, xmlns: XMLNS };
-    class XMLError { constructor(msg, at) { this.msg = msg; this.at = at; } }
-    const fail = (msg, at = i) => { throw new XMLError(msg, at); };
-    const name = () => {
-      XML_NAME.lastIndex = i;
-      const m = XML_NAME.exec(src);
-      if (!m) fail("not well-formed");
-      i += m[0].length;
-      return m[0];
-    };
-    const skipSpace = () => { while (i < src.length && " \t\n".includes(src[i])) i++; };
-    const unescape = (s, at) => s.replace(/&([^;&<]*);?/g, (m, ref, off) => {
-      if (!m.endsWith(";")) fail("not well-formed", at + off);
-      if (ref[0] === "#") {
-        const cp = ref[1] === "x" ? parseInt(ref.slice(2), 16) : parseInt(ref.slice(1), 10);
-        if (!(cp > 0 && cp <= 0x10ffff) || !/^#(x[0-9A-Fa-f]+|[0-9]+)$/.test(ref)) fail("reference to invalid character number", at + off);
-        return stringFromCodePoint(cp);
-      }
-      if (!Object.prototype.hasOwnProperty.call(XML_PREDEFINED, ref)) fail("undefined entity", at + off);
-      return XML_PREDEFINED[ref];
-    });
-    const add = node => d.appendChild.call(parent, node);
-    const text = (s, at) => {
-      if (parent === doc) {
-        // (before the root expat reports the text where it ends)
-        if (/[^ \t\n]/.test(s)) root ? fail("junk after document element", at + s.search(/[^ \t\n]/)) : fail("not well-formed", at + s.length);
-      } else if (s) add(d.createTextNode.call(doc, unescape(s, at)));
-    };
-    const resolve = (qname, isAttr, at) => {
-      const colon = qname.indexOf(":");
-      if (colon < 0) return isAttr ? null : (scope[""] || null);
-      const prefix = qname.slice(0, colon);
-      if (prefix === "xmlns" && isAttr) return XMLNS;
-      if (!(prefix in scope)) fail("prefix not bound to a namespace", at);
-      return scope[prefix];
-    };
-    try {
-      while (i < src.length) {
-        const lt = src.indexOf("<", i);
-        if (lt < 0) { text(src.slice(i), i); i = src.length; break; }
-        if (lt > i) text(src.slice(i, lt), i);
-        i = lt;
-        if (src.startsWith("<!--", i)) {
-          const end = src.indexOf("-->", i + 4);
-          if (end < 0) fail("unclosed token");
-          add(d.createComment.call(doc, src.slice(i + 4, end)));
-          i = end + 3;
-        } else if (src.startsWith("<![CDATA[", i)) {
-          if (parent === doc) fail("syntax error");
-          const end = src.indexOf("]]>", i + 9);
-          if (end < 0) fail("unclosed CDATA section");
-          add(d.createTextNode.call(doc, src.slice(i + 9, end)));
-          i = end + 3;
-        } else if (src.startsWith("<?", i)) {
-          if (src.startsWith("<?xml", i) && /[\s?]/.test(src[i + 5] || "") && i !== 0) fail("XML or text declaration not at start of entity");
-          const end = src.indexOf("?>", i + 2);
-          if (end < 0) fail("unclosed token");
-          i = end + 2;
-        } else if (src.startsWith("<!DOCTYPE", i)) {
-          if (root) fail("syntax error");
-          // to the end of the declaration, past an internal subset in brackets
-          let depth = 0;
-          for (i += 9; i < src.length && (src[i] !== ">" || depth); i++) {
-            if (src[i] === "[") depth++;
-            else if (src[i] === "]") depth--;
-          }
-          if (i >= src.length) fail("unclosed token");
-          i++;
-        } else if (src[i + 1] === "/") {
-          const at = i;
-          i += 2;
-          const qname = name();
-          skipSpace();
-          if (src[i] !== ">") fail(i >= src.length ? "unclosed token" : "not well-formed");
-          i++;
-          const top = open.pop();
-          if (!top) fail("syntax error", at);
-          if (top.qname !== qname) fail(`mismatched tag. Expected: </${top.qname}>.`, at + 2);
-          parent = open.length ? open[open.length - 1].node : doc;
-          scope = top.outer;
-        } else {
-          const at = i;
-          i++;
-          if (parent === doc && root) fail("junk after document element", at);
-          const qname = name();
-          const attrs = [];
-          for (;;) {
-            const before = i;
-            skipSpace();
-            if (src[i] === ">" || src.startsWith("/>", i)) break;
-            if (i >= src.length) fail("unclosed token", at);
-            if (i === before) fail("not well-formed");
-            const nameAt = i;
-            const aname = name();
-            skipSpace();
-            if (src[i] !== "=") fail("not well-formed");
-            i++;
-            skipSpace();
-            const q = src[i];
-            if (q !== "\"" && q !== "'") fail("not well-formed");
-            const end = src.indexOf(q, i + 1);
-            if (end < 0) fail("unclosed token", at);
-            const raw = src.slice(i + 1, end);
-            if (raw.includes("<")) fail("not well-formed", i + 1 + raw.indexOf("<"));
-            if (attrs.some(a => a[0] === aname)) fail("duplicate attribute", nameAt);
-            attrs.push([aname, unescape(raw, i + 1).replace(/[\t\n]/g, " ")]);
-            i = end + 1;
-          }
-          const outer = scope;
-          for (const [aname, value] of attrs) {
-            if (aname === "xmlns" || aname.startsWith("xmlns:")) {
-              if (scope === outer) scope = objectCreate(outer);
-              scope[aname === "xmlns" ? "" : aname.slice(6)] = value || null;
-            }
-          }
-          let node;
-          try {
-            node = d.createElementNS.call(doc, resolve(qname, false, at), qname);
-          } catch (e) {
-            if (e instanceof XMLError) throw e;
-            fail("not well-formed", at + 1);
-          }
-          for (const [aname, value] of attrs) {
-            resolve(aname, true, at);
-            d.setAttribute.call(node, aname, value);
-          }
-          add(node);
-          if (parent === doc) root = node;
-          if (src.startsWith("/>", i)) {
-            i += 2;
-            scope = outer;
-          } else {
-            i++;
-            open.push({ node, qname, outer });
-            parent = node;
-          }
-        }
-      }
-      if (open.length || !root) fail("no root element found", src.length);
-    } catch (e) {
-      if (!(e instanceof XMLError)) throw e;
-      return parseXMLError(src, e.msg, e.at);
-    }
-    return doc;
-  }
-  // Gecko's document for XML that is not well-formed (nsExpatDriver::HandleError): its message,
-  // the document's location, the line and column (1-based, counted in UTF-16 units), then the
-  // line itself and a caret under the column.
-  function parseXMLError(src, msg, at) {
-    const doc = __mrtParseDocument("");
-    const d = xmlDom;
-    d.removeChild.call(doc, doc.documentElement);
-    const lineStart = src.lastIndexOf("\n", at - 1) + 1;
-    const lineEnd = src.indexOf("\n", at) < 0 ? src.length : src.indexOf("\n", at);
-    const line = src.slice(0, lineStart).split("\n").length;
-    const column = at - lineStart + 1;
-    const err = d.createElementNS.call(doc, XML_PARSERERROR_NS, "parsererror");
-    d.appendChild.call(err, d.createTextNode.call(doc,
-      `XML Parsing Error: ${msg}\nLocation: ${global.document.URL}\nLine Number ${line}, Column ${column}:`));
-    const source = d.createElementNS.call(doc, XML_PARSERERROR_NS, "sourcetext");
-    d.appendChild.call(source, d.createTextNode.call(doc, src.slice(lineStart, lineEnd) + "\n" + "-".repeat(column - 1) + "^"));
-    d.appendChild.call(err, source);
-    d.appendChild.call(doc, err);
-    return doc;
-  }
 
   // Interfaces made on first use, as a Firefox window makes its interface objects (its resolve hook,
   // WebIDLGlobalNameHash): a page that never names them pays nothing for them (GAPS D9). The names
@@ -2623,7 +2437,8 @@
   // getElementsByTagName's descendants of `root` with the qualified name `name`: never throws (GAPS B233).
   //
   // DOM's "list of elements with qualified name" (Gecko's NS_GetContentList, nsContentList::Match):
-  // '*' is every element; otherwise an HTML element (every document here is an HTML one) matches the
+  // '*' is every element; otherwise, when `html` (root's node document was an HTML document as the
+  // list was made, nsContentList's mIsHTMLDocument), an HTML element matches the
   // ASCII-lowercased name and any other element the name as given, both against the element's
   // qualified name: the HTML parser never gives a prefix, so its <yt:player> has the localName
   // 'yt:player'; createElementNS(ns, 'yt:player') has the prefix 'yt' and the localName 'player'.
@@ -2650,10 +2465,16 @@
   };
   const elementGetter = name => isWorker ? null : reflectGetOwnPropertyDescriptor(Element.prototype, name).get;
   const prefixOf = elementGetter("prefix"), localNameOf = elementGetter("localName"), namespaceOf = elementGetter("namespaceURI");
-  function byTagName(root, qsa, name) {
+  const ownerDocumentOf = isWorker ? null : reflectGetOwnPropertyDescriptor(Node.prototype, "ownerDocument").get;
+  // whether `node`'s node document is an HTML document (DOM #html-document: not DOC_XML)
+  const inHTMLDocument = node => (__mrtNodeFlags(reflectApply(ownerDocumentOf, node, []) || node) & 1) === 0;
+  // byTagName with Element's querySelectorAll, for __mrt
+  let elementsByTagName = null;
+  function byTagName(root, qsa, name, html = inHTMLDocument(root)) {
     name = `${name}`;
     if (name === "*") return reflectApply(qsa, root, [name]);
-    if (isPlainTagName(name)) {
+    // the type selector compares as root's document now has it
+    if (isPlainTagName(name) && html === inHTMLDocument(root)) {
       const all = reflectApply(qsa, root, [name]), out = [];
       for (let i = 0; i < all.length; i++) {
         if (reflectApply(prefixOf, all[i], []) === null) out[out.length] = all[i];
@@ -2666,7 +2487,7 @@
     for (let i = 0; i < all.length; i++) {
       const el = all[i], prefix = reflectApply(prefixOf, el, []), local = reflectApply(localNameOf, el, []);
       const qualified = prefix === null ? local : `${prefix}:${local}`;
-      if (qualified === (reflectApply(namespaceOf, el, []) === HTML_NS ? lower : name)) out[out.length] = el;
+      if (qualified === (html && reflectApply(namespaceOf, el, []) === HTML_NS ? lower : name)) out[out.length] = el;
     }
     return out;
   }
@@ -2702,6 +2523,8 @@
       }, this);
     });
     define(proto, "getElementsByTagName", function getElementsByTagName(qualifiedName) { return byTagName(this, qsa, qualifiedName); });
+    // (bridge.js's live lists: the document's HTML-ness taken when the list is made)
+    if (proto === Element.prototype) elementsByTagName = (root, name, html) => byTagName(root, qsa, name, html);
     define(proto, "getElementsByClassName", function (names) {
       const selector = classSelector(`${names}`);
       return selector === "" ? [] : reflectApply(qsa, this, [selector]);
@@ -2972,6 +2795,7 @@
   // __mrt.insertedLink does nothing here, bridge.js fetches the sheet. The links inside a subtree
   // that was already in the document (a move) are left alone.
   const isModuleScript = el => (el.getAttribute("type") || "").trim().toLowerCase() === "module";
+  const isHTMLNamed = (el, name) => el.localName === name && el.namespaceURI === "http://www.w3.org/1999/xhtml";
   if (!isWorker) for (const m of ["appendChild", "insertBefore"]) {
     const orig = Node.prototype[m];
     define(Node.prototype, m, function (node, ...rest) {
@@ -2987,12 +2811,16 @@
       for (let i = 0; i < inserted.length; i++) {
         const n = inserted[i];
         if (!n || n.nodeType !== 1 || !n.isConnected) continue;
-        if (n.tagName === "SCRIPT") global.__mrt.insertedScript(n);
-        else if (n.tagName === "LINK") global.__mrt.insertedLink(n);
+        // (an HTML element by local name and namespace: its tagName is lowercase in an XML document).
+        // A script runs only in this window's document: one without a browsing context
+        // (createHTMLDocument's, new Document()'s) has its script loader disabled, as in Gecko
+        const scripting = n.ownerDocument === global.document;
+        if (isHTMLNamed(n, "script")) { if (scripting) global.__mrt.insertedScript(n); }
+        else if (isHTMLNamed(n, "link")) global.__mrt.insertedLink(n);
         else if (n.firstElementChild) {
           for (const el of n.querySelectorAll(moved[i] ? "script" : "script, link")) {
-            if (el.tagName === "SCRIPT") global.__mrt.insertedScript(el);
-            else global.__mrt.insertedLink(el);
+            if (isHTMLNamed(el, "script")) { if (scripting) global.__mrt.insertedScript(el); }
+            else if (isHTMLNamed(el, "link")) global.__mrt.insertedLink(el);
           }
         }
       }
@@ -3113,9 +2941,10 @@
   // A frame's document from its HTML (srcdoc) or its URL (bridge.js fetches it): the frame's window
   // takes the new document, sets its URL and runs its scripts; once the frame's window has its load
   // event, the frame element gets its own, and the parent document's load is unblocked.
-  function loadFrame(el, html, url, unblock = () => {}) {
+  // `type`: the response's Content-Type (an XML MIME type makes an XML document); none for srcdoc.
+  function loadFrame(el, html, url, unblock = () => {}, type = "") {
     if (html === null) { unblock(); return; }
-    const doc = __mrtWindows(WINDOWS.navigate, el, html);
+    const doc = __mrtWindows(WINDOWS.navigate, el, html, type, url);
     const win = el.contentWindow;
     if (!doc || !win) { unblock(); return; }
     win.__mrt.frameNavigated(url);
@@ -3396,6 +3225,7 @@
   // ---- what the driver calls ----
 
   define(global, "__mrt", {
+    elementsByTagName: (root, name, html) => elementsByTagName(root, name, html),
     makeDeclaration,
     setTransitionPrototype(proto) { transitionPrototypes.set(global, proto); },
     // Before style data is discarded, preserve transition timing in the task queue.

@@ -82,7 +82,9 @@ struct Ctx {
 /// on, declarative shadow roots attached): `resume` parses until a `<script>` is popped, which the
 /// caller runs before resuming (Gecko's nsHtml5TreeOpExecutor runs it, then the parser goes on).
 pub struct DocumentParser {
+    /// (null for an XML document, which `xml` parses)
     parser: *mut MrtParser,
+    xml: Option<Box<crate::XmlParser>>,
     /// (the C++ tree builder keeps a copy of it; held for as long as the parser, as the context is)
     _sink: Box<MrtSink>,
     ctx: Box<Ctx>,
@@ -98,7 +100,16 @@ impl DocumentParser {
             mrt_parser_init();
             mrt_parser_begin_document(&*sink, units.as_ptr(), units.len() as u32)
         };
-        DocumentParser { parser, _sink: sink, ctx, done: false }
+        DocumentParser { parser, xml: None, _sink: sink, ctx, done: false }
+    }
+
+    /// An XML document (XML, XHTML or SVG) parsed at its scripts' pace into the page's document,
+    /// which gets these `DOC_*` flags (`DOC_XML` and its content type); `url` is the document's.
+    pub fn new_xml(src: &str, doc_flags: u8, url: &str) -> DocumentParser {
+        let mut ctx = Box::new(Ctx { dom: std::ptr::null_mut(), observer: None });
+        let sink = Box::new(make_sink(&mut *ctx as *mut Ctx as *mut c_void));
+        let xml = Box::new(crate::XmlParser::new(src, DOCUMENT, doc_flags, true, url));
+        DocumentParser { parser: std::ptr::null_mut(), xml: Some(xml), _sink: sink, ctx, done: false }
     }
 
     /// Parse on into `dom` (the page's, which must stay where it is until this returns), telling
@@ -106,6 +117,11 @@ impl DocumentParser {
     pub fn resume(&mut self, dom: &mut Dom, observer: Option<&mut dyn ParserObserver>) -> Option<NodeId> {
         if self.done {
             return None;
+        }
+        if let Some(xml) = &mut self.xml {
+            let script = xml.resume(dom, observer);
+            self.done = script.is_none();
+            return script;
         }
         self.ctx.dom = dom as *mut Dom;
         // (the observer outlives the call; the lifetime is erased for the raw pointer)
@@ -130,7 +146,9 @@ impl DocumentParser {
 
 impl Drop for DocumentParser {
     fn drop(&mut self) {
-        unsafe { mrt_parser_free(self.parser) };
+        if !self.parser.is_null() {
+            unsafe { mrt_parser_free(self.parser) };
+        }
     }
 }
 

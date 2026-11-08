@@ -3549,7 +3549,9 @@ NATIVE(DocumentType_systemId) { return DoctypeId(cx, argc, vp, 1); }
 // Document.contentType (DOM #concept-document-content-type).
 NATIVE(Document_contentType) {
   THIS_NODE;
-  static const char* kTypes[] = {"text/html", "application/xml", "application/xhtml+xml", "image/svg+xml"};
+  // (mrt_dom::CONTENT_TYPES)
+  static const char* kTypes[] = {"text/html", "application/xml", "application/xhtml+xml", "image/svg+xml", "text/xml",
+                                 "application/xml", "application/xml", "application/xml"};
   const char* type = kTypes[(mrt_dom_node_flags(tJs->host, self) & DOC_CONTENT_TYPE) >> 1];
   return NewString(cx, type, strlen(type), args.rval());
 }
@@ -4523,6 +4525,22 @@ NATIVE(Global_mrtParseDocument) {
   // with `true`, as a document whose scripts run (document.write's), else as DOMParser does
   if (JS::ToBoolean(args.get(1))) return Wrap(cx, mrt_dom_parse_frame_document(tJs->host, html.data(), html.size()), args.rval());
   return Wrap(cx, mrt_dom_parse_document(tJs->host, html.data(), html.size()), args.rval());
+}
+
+// __mrtParseXML(src, type, url, nullOnError): `src` as an XML document of MIME type `type` (DOMParser's
+// XML types, XMLHttpRequest's responseXML), scripts not run; with `nullOnError`, null when it is not
+// well-formed, else Gecko's error document.
+NATIVE(Global_mrtParseXML) {
+  JS::CallArgs args = JS::CallArgsFromVp(argc, vp);
+  std::string src, type, url;
+  if (!ArgUTF8(cx, args.get(0), src) || !ArgUTF8(cx, args.get(1), type) || !ArgUTF8(cx, args.get(2), url)) return false;
+  uint32_t doc = mrt_dom_parse_typed_document(tJs->host, src.data(), src.size(), type.data(), type.size(), url.data(), url.size(),
+                                              false, JS::ToBoolean(args.get(3)));
+  if (!doc) {
+    args.rval().setNull();
+    return true;
+  }
+  return Wrap(cx, doc, args.rval());
 }
 
 // __mrtCEReactions(fn, thisArg, ...args): a bridge.js method made of several DOM changes (innerHTML,
@@ -5964,6 +5982,7 @@ static bool InitGlobal(JSContext* cx, JS::HandleObject global, uint32_t doc = 1)
       !JS_DefineFunction(cx, global, "__mrtNewDocument", Global_mrtNewDocument, 1, 0) ||
       !JS_DefineFunction(cx, global, "__mrtNodeFlags", Global_mrtNodeFlags, 1, 0) ||
       !JS_DefineFunction(cx, global, "__mrtParseDocument", Global_mrtParseDocument, 1, 0) ||
+      !JS_DefineFunction(cx, global, "__mrtParseXML", Global_mrtParseXML, 4, 0) ||
       !JS_DefineFunction(cx, global, "__mrtSheet", Global_mrtSheet, 3, 0) ||
       !JS_DefineFunction(cx, global, "__mrtBorderBox", Global_mrtBorderBox, 1, 0) ||
       !JS_DefineFunction(cx, global, "__mrtClientScroll", Global_mrtClientScroll, 1, 0) ||
@@ -7331,14 +7350,18 @@ static bool Global_mrtWindows(JSContext* cx, unsigned argc, JS::Value* vp) {
       return true;
     }
     case 6: {
+      // (element, html, type, url): the frame's new document, of the response's MIME type (an XML
+      // one is an XML document) at `url`
       uint32_t el = NodeOf(args.get(1));
       MrtJs::FrameWindow* w = el ? OpenWindowOfFrame(el) : nullptr;
-      std::string html;
-      if (!w || !ArgUTF8(cx, args.get(2), html)) {
+      std::string html, type, url;
+      if (!w || !ArgUTF8(cx, args.get(2), html) || (args.get(3).isString() && !ArgUTF8(cx, args.get(3), type)) ||
+          (args.get(4).isString() && !ArgUTF8(cx, args.get(4), url))) {
         args.rval().setNull();
         return true;
       }
-      uint32_t doc = mrt_dom_parse_frame_document(js->host, html.data(), html.size());
+      uint32_t doc = mrt_dom_parse_typed_document(js->host, html.data(), html.size(), type.data(), type.size(), url.data(),
+                                                  url.size(), true, false);
       mrt_dom_window_document_changed(js->host, w->doc, doc);
       w->doc = doc;
       JS::RootedObject global(cx, *w->global);

@@ -218,8 +218,10 @@ impl Element for H<'_> {
         }
         None
     }
+    // (an XHTML element of an XML document matches type and attribute selectors case-sensitively)
     fn is_html_element_in_html_document(&self) -> bool {
-        self.node().ns == mrt_dom::NS_HTML
+        let dom = &self.t().dom;
+        self.node().ns == mrt_dom::NS_HTML && dom.is_html_document(dom.node_document(self.id))
     }
     fn has_local_name(&self, local_name: &LocalName) -> bool {
         self.has_tag(local_name)

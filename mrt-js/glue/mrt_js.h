@@ -157,6 +157,8 @@ int32_t mrt_dom_document_mode(void* host, uint32_t doc);
 void mrt_dom_set_document_mode(void* host, uint32_t doc, int32_t mode);
 uint32_t mrt_dom_create_blank_document(void* host);
 uint32_t mrt_dom_parse_frame_document(void* host, const char* html, size_t len);
+uint32_t mrt_dom_parse_typed_document(void* host, const char* src, size_t len, const char* type, size_t type_len, const char* url,
+                                      size_t url_len, bool scripting, bool null_on_error);
 // The JS half of the bindings, to evaluate in every frame's window: 0 prelude.js, 1 bridge.js.
 void mrt_js_set_window_script(MrtJs* js, int32_t which, const char* src, size_t len);
 // getComputedStyle (src/host.rs mrt_dom_computed_style): op 0 the value of property `name` of element

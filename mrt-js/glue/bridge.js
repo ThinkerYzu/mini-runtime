@@ -1139,6 +1139,7 @@
       this.response = "";
       this.responseType = "";
       this.responseURL = "";
+      this.responseXML = null;
       this.withCredentials = false;
       this.timeout = 0;
       this._headers = new Headers();
@@ -1172,6 +1173,16 @@
       if (this.responseType === "json") return decodeBody(bytes, "utf-8", false);
       const label = charsetOf(this._overrideMimeType) ?? charsetOf(this._responseHeaders.get("content-type"));
       return decodeBody(bytes, encodingOfLabel.get(String(label ?? "").trim().toLowerCase()) || "utf-8", true);
+    }
+    // XHR #document-response: an XML MIME type's text as an XML document (null when it is not
+    // well-formed), text/html's as an HTML one for responseType "document" only, else null. Its
+    // final MIME type is the overriding one's, if any (scripts are not run, as DOMParser's).
+    _documentResponse() {
+      const mime = this._overrideMimeType || this._responseHeaders.get("content-type") || "text/xml";
+      const essence = mime.split(";")[0].trim().toLowerCase();
+      if (essence === "text/html") return this.responseType === "document" ? __mrtParseDocument(this.responseText) : null;
+      if (!(essence === "text/xml" || essence === "application/xml" || essence.endsWith("+xml"))) return null;
+      return __mrtParseXML(this.responseText, mime, this.responseURL || this._url, true);
     }
     abort() { this._aborted = true; }
     send(body = null) {
@@ -1214,7 +1225,9 @@
           if (this.responseType === "json") { try { this.response = jsonParse(this.responseText); } catch (e) { this.response = null; } }
           else if (this.responseType === "arraybuffer") this.response = freshBuffer(bytes || bodyAsBytes(this.responseText));
           else if (this.responseType === "blob") this.response = bodyBlob(bytes || bodyAsBytes(this.responseText), this._responseHeaders);
+          else if (this.responseType === "document") this.response = this.responseXML = this._documentResponse();
           else this.response = this.responseText;
+          if (this.responseType === "") this.responseXML = this._documentResponse();
         }
         for (const type of ["readystatechange", r ? "load" : "error", "loadend"]) {
           this.dispatchEvent(new Event(type));
@@ -4045,6 +4058,13 @@
         if (args.length < argc) throw new TypeError(`${iface}.${name}: At least ${argc} argument${argc > 1 ? "s" : ""} required, but only ${args.length} passed`);
         const root = this;
         const converted = name === "getElementsByTagNameNS" ? [args[0] === null || args[0] === undefined ? null : `${args[0]}`, `${args[1]}`] : [`${args[0]}`];
+        if (name === "getElementsByTagName") {
+          // whether to lowercase for HTML elements is decided now, by root's document (DOM: "if root's
+          // node document is an HTML document" when the list is created); it stays so if root moves
+          const html = (__mrtNodeFlags(root.nodeType === 9 ? root : root.ownerDocument) & 1) === 0;
+          const byName = global.__mrt.elementsByTagName;
+          return cachedList(root, `${name}\0${converted[0]}\0${html}`, () => liveList(C, () => byName(root, converted[0], html)));
+        }
         return cachedList(root, `${name}\0${converted[0]}\0${converted[1]}`, () => liveList(C, () => reflectApply(f, root, converted)));
       });
     }
@@ -11738,10 +11758,13 @@
       // the frames in the document as parsed, before its scripts: each gets its window, and its src
       // loads in a task, blocking the document's load
       __mrtWindows(9, document);
-      const ordered = [...document.querySelectorAll("script, link")];
-      const all = ordered.filter(el => el.tagName === "SCRIPT");
+      // (HTML elements by local name and namespace: in an XML document their tagName is lowercase,
+      // and an SVG <script> is left out, as the HTML ones' loader does not read its href)
+      const html = (el, name) => el.localName === name && el.namespaceURI === "http://www.w3.org/1999/xhtml";
+      const ordered = [...document.querySelectorAll("script, link")].filter(el => html(el, "script") || html(el, "link"));
+      const all = ordered.filter(el => html(el, "script"));
       for (const el of ordered) {
-        if (el.tagName === "LINK") loadParsedLink(el);
+        if (html(el, "link")) loadParsedLink(el);
         else if (!deferredScript(el)) { fireParsedLinkEvents(); runScriptElement(el, false); }
       }
       this.setReadyState("interactive");
@@ -11940,7 +11963,8 @@
       let docURL = r.url || abs;
       if (abs.includes("#") && !docURL.includes("#")) docURL += abs.slice(abs.indexOf("#"));
       // loaded when its answer arrives (SPEC decision 20)
-      afterNetwork(r, () => loadFrameDocument(el, r.body || "", docURL, unblock));
+      const type = ((r.headers || []).find(([k]) => k.toLowerCase() === "content-type") || [, ""])[1];
+      afterNetwork(r, () => loadFrameDocument(el, r.body || "", docURL, unblock, type));
       return;
     }
     loadFrameDocument(el, html, url, unblock);

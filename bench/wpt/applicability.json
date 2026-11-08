@@ -46,12 +46,12 @@
    "reason": "Document metadata defaults are DOM; how a loaded resource sets them is HTML/Fetch, needed for the fixtures."
   },
   {
-   "match": "^/dom/nodes/Node-cloneNode-svg|\\.svg$|\\.xhtml$|-xhtml\\.|xml",
+   "match": "^/dom/nodes/Node-cloneNode-svg|\\.svg$|\\.xhtml$|\\.xht$|-xhtml\\.|xml",
    "scope": "dom",
    "needs": [
     "xml-documents"
    ],
-   "reason": "DOM Standard XML documents, namespaces and their nodes; loading XML/XHTML/SVG resources needs an XML parser (HTML Standard 'Parsing XHTML documents', XML 1.0), not built in the runtime."
+   "reason": "DOM Standard XML documents, namespaces and their nodes; loading XML/XHTML/SVG resources needs an XML parser (HTML Standard 'Parsing XHTML documents', XML 1.0): mrt-dom's xml.rs since stage 4 (9f506)."
   }
  ],
  "subtest_rules_doc": "Single subtests another standard owns inside a file that is otherwise in scope. Each names the test URL path and the subtest exactly; wpt_classify.py lists a matching subtest under the file's 'excluded' with the rule's scope and reason and leaves it out of the pass/total counts.",

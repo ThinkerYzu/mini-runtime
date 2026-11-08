@@ -371,6 +371,7 @@ mrt-dom/build.rs
 mrt-dom/src/bin/domcount.rs
 mrt-dom/src/lib.rs
 mrt-dom/src/sink.rs
+mrt-dom/src/xml.rs
 mrt-js/.cargo/config.toml
 mrt-js/Cargo.lock
 mrt-js/Cargo.toml

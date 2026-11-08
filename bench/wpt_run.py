@@ -153,8 +153,10 @@ class Handler(http.server.SimpleHTTPRequestHandler):
                 ctype = "text/javascript"
             elif file.suffix in (".html", ".htm"):
                 ctype = "text/html"
-            elif file.suffix == ".xhtml":
+            elif file.suffix in (".xhtml", ".xht"):
                 ctype = "application/xhtml+xml"
+            elif file.suffix == ".xml":
+                ctype = "application/xml"
             elif file.suffix == ".svg":
                 ctype = "image/svg+xml"
             body = file.read_bytes()
@@ -187,16 +189,11 @@ def test_files(paths):
                     continue   # worker-only; recorded by the inventory, not run here
                 variants = [v for k, v in meta_lines(src) if k == "variant"] or [""]
                 tests.extend("/" + rel[:-3] + ".html" + v for v in variants)
-            elif name.endswith((".html", ".htm", ".xhtml", ".svg")) and not re.search(r"-(ref|notref|manual|crash)\.", name) \
+            elif name.endswith((".html", ".htm", ".xhtml", ".xht", ".xml", ".svg")) and not re.search(r"-(ref|notref|manual|crash)\.", name) \
                     and "-ref" not in name and not name.startswith("ref-"):
-                if name.endswith(".svg") or name.endswith(".xhtml"):
-                    txt = f.read_text(encoding="utf-8", errors="replace")
-                    if "testharness.js" not in txt:
-                        continue
-                else:
-                    txt = f.read_text(encoding="utf-8", errors="replace")
-                    if "testharness.js" not in txt:
-                        continue   # reftests and crashtests are not part of this run
+                txt = f.read_text(encoding="utf-8", errors="replace")
+                if "testharness.js" not in txt:
+                    continue   # reftests, crashtests and frame documents are not part of this run
                 variants = re.findall(r'<meta\s+name=["\']?variant["\']?\s+content=["\']([^"\']*)', txt) or [""]
                 tests.extend("/" + rel + v for v in variants)
     return tests

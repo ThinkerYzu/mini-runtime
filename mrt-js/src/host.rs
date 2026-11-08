@@ -3105,6 +3105,25 @@ extern "C" fn mrt_dom_create_blank_document(h: *mut c_void) -> u32 {
     h.dom.create_blank_document()
 }
 
+/// A document parsed from a response or string of MIME type `type` (its whole Content-Type) at `url`:
+/// an XML document (mrt_dom::XmlParser, `XMLDocument` as Gecko's loaded and DOMParser documents are)
+/// when `type` is an XML MIME type, else an HTML one, as a frame's (`scripting`, whose scripts run
+/// once it is parsed) or DOMParser's. With `null_on_error`, 0 for XML that is not well-formed
+/// (XMLHttpRequest's responseXML), else Gecko's error document.
+#[unsafe(no_mangle)]
+extern "C" fn mrt_dom_parse_typed_document(h: *mut c_void, src: *const c_char, len: usize, ty: *const c_char, ty_len: usize, url: *const c_char, url_len: usize, scripting: bool, null_on_error: bool) -> u32 {
+    let h = unsafe { host(h) };
+    let (src, ty, url) = unsafe { (text(src, len), text(ty, ty_len), text(url, url_len)) };
+    match mrt_style::mrt_dom::xml_document_flags(ty) {
+        Some(flags) => {
+            let (doc, ok) = h.dom.parse_xml_document(src, flags | mrt_style::mrt_dom::DOC_XML_INTERFACE, url);
+            if ok || !null_on_error { doc } else { NONE }
+        }
+        None if scripting => h.dom.parse_frame_document(src),
+        None => h.dom.parse_document(src),
+    }
+}
+
 /// A frame's document parsed from its HTML, scripting on (mrt_dom::Dom::parse_frame_document).
 #[unsafe(no_mangle)]
 extern "C" fn mrt_dom_parse_frame_document(h: *mut c_void, html: *const c_char, len: usize) -> u32 {

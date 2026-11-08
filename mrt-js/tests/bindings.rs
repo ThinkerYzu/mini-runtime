@@ -303,6 +303,33 @@ const CASES: &[(&str, &str, &[&str])] = &[
         ],
     ),
     (
+        "XML documents",
+        r##"<script>
+        const src = "<?xml version='1.0'?><!DOCTYPE r PUBLIC 'p' 's' [<!ENTITY e '<b TITLE=\"t\">E</b>'>]><?pi d?>" +
+          "<r xmlns='http://www.w3.org/1999/xhtml' xmlns:q='urn:q'><P q:a='1'>x&e;<![CDATA[<c>]]></P><q:z/></r>";
+        const x = new DOMParser().parseFromString(src, "application/xml");
+        const r = x.documentElement, P = r.firstChild;
+        console.log(x instanceof XMLDocument, x.contentType, x.doctype.publicId, x.doctype.systemId, x.childNodes[1].target, x.childNodes[1].data);
+        console.log(r.tagName, P.tagName, P.namespaceURI, P.getAttributeNS("urn:q", "a"), r.lastChild.prefix, r.lastChild.namespaceURI);
+        console.log(P.childNodes.length, P.childNodes[1].getAttribute("TITLE"), P.lastChild.nodeName, P.lastChild.data);
+        console.log(x.getElementsByTagName("P").length, x.getElementsByTagName("p").length, x.querySelectorAll("[title]").length, x.querySelectorAll("[TITLE]").length);
+        const bad = new DOMParser().parseFromString("<a><b></a>", "text/xml").documentElement;
+        console.log(bad.localName, bad.namespaceURI, bad.firstChild.data.split("\n")[0], bad.lastChild.textContent.split("\n")[1]);
+        window.ran = 0;
+        const s = document.createElement("script"); s.textContent = "window.ran++";
+        const nd = new Document(); nd.appendChild(nd.createElement("r")).appendChild(s);
+        console.log(window.ran, s.isConnected);
+        </script>"##,
+        &[
+            "true application/xml p s pi d",
+            "r P http://www.w3.org/1999/xhtml 1 q urn:q",
+            "3 t #cdata-section <c>",
+            "1 0 0 1",
+            "parsererror http://www.mozilla.org/newlayout/xml/parsererror.xml XML Parsing Error: mismatched tag. Expected: </b>. --------^",
+            "0 true",
+        ],
+    ),
+    (
         "attributes",
         r#"<div id=d class="a b" data-x=1></div><script>
         const d = document.getElementById("d");

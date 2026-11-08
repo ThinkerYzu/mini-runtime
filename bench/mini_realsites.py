@@ -2888,6 +2888,10 @@ def run(name, url, app=None):
         if forced_viewport:
             view_w, view_h = forced_viewport
         global_args += ["--viewport", str(view_w), str(view_h)]
+        # the response's type: an XML MIME type makes an XML document (realsite --content-type)
+        doc_type = next((v for k, v in doc["ok"].get("headers") or [] if k.lower() == "content-type"), "")
+        if doc_type:
+            global_args += ["--content-type", doc_type]
         args = shlex.split(os.environ.get("REALSITE_WRAP", "")) + [REALSITE, html_file, document_url(doc["ok"]["url"], final)] + global_args + shlex.split(os.environ.get("REALSITE_ARGS", "")) + (["--render"] if RENDER else []) + (["--interactive"] if INTERACTIVE or VIEWER_HTTP else [])
         dom_file = os.path.join(OUT_DIR, name + ".dom")
         # the runtime's console, next to Firefox's from firefox_realsites.py (GAPS B20; not in git)

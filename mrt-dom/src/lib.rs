@@ -2,7 +2,9 @@
 //! Firefox's HTML parser builds it through the `MrtSink` callbacks in `sink.rs`.
 
 mod sink;
+mod xml;
 pub use sink::{DocumentParser, ParserObserver};
+pub use xml::XmlParser;
 
 use std::borrow::Cow;
 use std::collections::HashMap;
@@ -52,8 +54,28 @@ pub const CT_HTML: u8 = 0;
 pub const CT_XML: u8 = 2;
 pub const CT_XHTML: u8 = 4;
 pub const CT_SVG: u8 = 6;
+/// A loaded `text/xml` response's document (its type is the response's, HTML #read-xml).
+pub const CT_TEXT_XML: u8 = 8;
 /// The content types of the `CT_*` numbers, by number / 2.
-pub const CONTENT_TYPES: [&str; 4] = ["text/html", "application/xml", "application/xhtml+xml", "image/svg+xml"];
+pub const CONTENT_TYPES: [&str; 5] = ["text/html", "application/xml", "application/xhtml+xml", "image/svg+xml", "text/xml"];
+
+/// The `DOC_*` flags of a document loaded from a response of MIME type `mime` (its essence or the
+/// whole header value), when it is an XML MIME type (MIME Sniffing #xml-mime-type: text/xml,
+/// application/xml or a `+xml` subtype): `DOC_XML` and the content type. None for any other
+/// type, which the HTML parser reads. A `+xml` type other than XHTML and SVG is recorded as
+/// application/xml (B282).
+pub fn xml_document_flags(mime: &str) -> Option<u8> {
+    let essence = mime.split(';').next().unwrap_or("").trim().to_ascii_lowercase();
+    let ct = match essence.as_str() {
+        "application/xhtml+xml" => CT_XHTML,
+        "image/svg+xml" => CT_SVG,
+        "text/xml" => CT_TEXT_XML,
+        "application/xml" => CT_XML,
+        e if e.ends_with("+xml") && e.contains('/') => CT_XML,
+        _ => return None,
+    };
+    Some(DOC_XML | ct)
+}
 
 /// Attribute namespaces the HTML parser sets on foreign attributes (the shim's numbers).
 pub const NS_XMLNS: u8 = 1;

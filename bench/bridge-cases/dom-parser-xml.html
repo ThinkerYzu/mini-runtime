@@ -2,7 +2,10 @@
 <!-- DOMParser's XML types against release Firefox: bench/compare_bridge.py dom-parser-xml (GAPS B27,
      task 5278). A DASH manifest as Facebook's video player parses it (VideoPlayerNextgendashHostXMLDOMParser:
      the names' case, attributes, text, comments), entities, CDATA, SVG's namespace, and the error
-     document of XML that is not well-formed: its message, line, column and source line. -->
+     document of XML that is not well-formed: its message, line, column and source line. Since stage 4
+     (task 9f506): the node kinds (doctype ids, PIs, CDATA sections), internal entities with markup,
+     XMLDocument, case-sensitive names and attribute selectors, the namespace errors, and an XML
+     XMLHttpRequest response as responseXML. -->
 <html><head><title>dom-parser-xml</title><meta charset="utf-8"></head><body>
 <script>
   window.__log = [];
@@ -27,5 +30,18 @@ for (const bad of ["<a><b></a>", "", "<a>", "<a></a><b/>", "<a x=1/>", "<a>&nope
   const e = d.documentElement;
   log(JSON.stringify(bad), e.localName, e.firstChild.nodeValue.split("\n")[0], e.firstChild.nodeValue.split("\n")[2], JSON.stringify(e.lastChild.textContent), d.querySelector("parsererror") === e);
 }
+const k = p.parseFromString("<?xml version='1.0'?><!DOCTYPE r PUBLIC '-//A//B' 'r.dtd' [<!ENTITY e '<b TITLE=\"t\">E&#33;</b>'><!--sub-->]><?pi  d a?><!--c--><r xmlns='http://www.w3.org/1999/xhtml' xmlns:q='urn:q' q:a='1'><P>x&e;<![CDATA[<c>]]>y</P><q:z/></r>", "application/xml");
+log(k instanceof XMLDocument, k.contentType, Array.from(k.childNodes, n => n.nodeType + ":" + n.nodeName).join(","), k.doctype.publicId, k.doctype.systemId, k.childNodes[1].data);
+const kr = k.documentElement, kp = kr.firstChild;
+log(kr.tagName, kp.tagName, kp.namespaceURI, kr.getAttributeNS("urn:q", "a"), kr.lastChild.prefix, kr.lastChild.namespaceURI, Array.from(kp.childNodes, n => n.nodeType).join(","), kp.textContent);
+log(k.getElementsByTagName("P").length, k.getElementsByTagName("p").length, k.querySelectorAll("[title]").length, k.querySelectorAll("[TITLE]").length, k.querySelectorAll("P").length, k.querySelectorAll("p").length);
+for (const bad of ["<a xmlns:p=''/>", "<a xmlns:xmlns='urn:x'/>", "<a xmlns:xml='urn:x'/>", "<a><!-- x -- y --></a>", "<a>&#0;</a>", "<a>]]></a>", " <?xml version='1.0'?><a/>", "<!DOCTYPE a [<!ENTITY e '&e;'>]><a>&e;</a>"]) {
+  const e = p.parseFromString(bad, "application/xml").documentElement;
+  log(JSON.stringify(bad), e.localName, e.firstChild.nodeValue.split("\n")[0], e.firstChild.nodeValue.split("\n")[2]);
+}
+const xhr = new XMLHttpRequest();
+xhr.open("GET", URL.createObjectURL(new Blob(["<r><s/></r>"], { type: "application/xml" })), false);
+xhr.send();
+log(xhr.responseXML instanceof XMLDocument, xhr.responseXML && xhr.responseXML.documentElement.firstChild.localName, xhr.responseXML && xhr.responseXML.contentType);
 </script>
 </body></html>
