@@ -1,0 +1,179 @@
+{
+ "_doc": "Applicability of WPT dom/ and webidl/ files to task 3ac91's target: DOM Standard whatwg/dom 0300825b1a55d052677dee03f2ebc892dcfa876b and Web IDL whatwg/webidl cca1103c7095eca86af978cbe5d65fdb445017cf, WPT fb83e524cf722ecfbf87c0ea1af5a79e963f271f. The first matching rule (regular expression on the test URL path) wins; a file matching none is in scope as 'dom' or 'webidl' by its directory. Only 'tentative' and 'other-standard' leave the acceptance set, each with its reason; 'needs' marks a prerequisite that blocks the file's coverage, it never removes it.",
+ "rules": [
+  {
+   "match": "/tentative/|\\.tentative\\.",
+   "scope": "tentative",
+   "reason": "WPT marks tentative tests as not yet backed by a standard (web-platform-tests docs, 'Tentative tests'); the features (Observable: WICG proposal; OpaqueRange/createValueRange; moveBefore variants marked tentative) are not in the pinned DOM Standard text. Recorded and run, not acceptance."
+  },
+  {
+   "match": "^/dom/events/scrolling/",
+   "scope": "other-standard",
+   "reason": "scrollend, scroll and wheel event timing are CSSOM View (https://drafts.csswg.org/cssom-view/#scrolling-events) and UI Events, not the DOM Standard; also need testdriver input. The runtime scroll model is gap B155."
+  },
+  {
+   "match": "^/dom/events/webkit-(animation|transition)-",
+   "scope": "dom",
+   "needs": [
+    "css-animations"
+   ],
+   "reason": "DOM Standard 'legacy event types' in dispatch (#concept-event-listener-inner-invoke step) applies, but the events come from CSS Animations/Transitions, not built (B81)."
+  },
+  {
+   "match": "^/dom/events/Body-FrameSet-Event-Handlers\\.html$",
+   "scope": "other-standard",
+   "reason": "Event handler IDL attributes of body/frameset forwarding to the window are HTML (https://html.spec.whatwg.org/#window-reflecting-body-element-event-handler-set)."
+  },
+  {
+   "match": "^/dom/events/Event-dispatch-single-activation-behavior\\.html$",
+   "scope": "dom",
+   "needs": [
+    "html-activation"
+   ],
+   "reason": "Dispatch's activation-target selection is DOM (#concept-event-dispatch steps 5.9-5.13); the per-element activation behaviors it observes (form submit/reset, checkbox, radio, details) are HTML."
+  },
+  {
+   "match": "^/dom/nodes/Element-matches|^/dom/nodes/ParentNode-querySelector|^/dom/nodes/Element-closest",
+   "scope": "dom",
+   "needs": [
+    "selectors"
+   ],
+   "reason": "Method behavior is DOM (#scope-match-a-selectors-string); individual selector support (:invalid, :has(:scope), pseudo-classes) is Selectors Level 4 via Stylo. Selector-only failures are classified as selectors."
+  },
+  {
+   "match": "^/dom/nodes/Document-contentType/|^/dom/nodes/Document-characterSet|^/dom/nodes/Document-URL|^/dom/nodes/Document-doctype",
+   "scope": "dom",
+   "reason": "Document metadata defaults are DOM; how a loaded resource sets them is HTML/Fetch, needed for the fixtures."
+  },
+  {
+   "match": "^/dom/nodes/Node-cloneNode-svg|\\.svg$|\\.xhtml$|-xhtml\\.|xml",
+   "scope": "dom",
+   "needs": [
+    "xml-documents"
+   ],
+   "reason": "DOM Standard XML documents, namespaces and their nodes; loading XML/XHTML/SVG resources needs an XML parser (HTML Standard 'Parsing XHTML documents', XML 1.0), not built in the runtime."
+  }
+ ],
+ "needs_by_include": {
+  "/resources/testdriver.js": "testdriver",
+  "/common/get-host-info.sub.js": "cross-origin"
+ },
+ "needs_doc": {
+  "testdriver": "Needs WebDriver-driven input (test_driver.click/send_keys/action_sequence); the standalone runner has no testdriver backend yet. Harness limitation: equivalent normative coverage or a testdriver backend required.",
+  "cross-origin": "Needs a second origin (get-host-info); the runner serves one origin on localhost.",
+  "xml-documents": "Needs XML/XHTML/SVG documents and createDocument-made XML documents.",
+  "css-animations": "Needs CSS animations/transitions (gap B81).",
+  "html-activation": "Needs HTML element activation behaviors.",
+  "selectors": "Selector-engine coverage (Stylo)."
+ },
+ "sections": [
+  {
+   "id": "dom#trees, #ordered-sets, #namespaces",
+   "title": "Infrastructure: trees, ordered sets, name validation",
+   "tests": "^/dom/(nodes/(Document-createElement|DOMImplementation-create|Document-createAttribute|Element-setAttribute|name-validation|attributes))",
+   "impl": "mrt-js/glue/mrt_js.cpp (validation in native create*), mrt-dom/src/lib.rs"
+  },
+  {
+   "id": "dom#events",
+   "title": "Events: Event, CustomEvent, EventTarget, dispatch, legacy window.event",
+   "tests": "^/dom/events/|^/dom/window-extends-event-target|^/dom/eventPathRemoved",
+   "impl": "mrt-js/glue/prelude.js (EventTarget, dispatch), bridge.js (event subclasses, clickDispatch, window.event)"
+  },
+  {
+   "id": "dom#aborting-ongoing-activities",
+   "title": "AbortController, AbortSignal",
+   "tests": "^/dom/abort/",
+   "impl": "mrt-js/glue/bridge.js (AbortController/AbortSignal)"
+  },
+  {
+   "id": "dom#node-trees",
+   "title": "Node tree: mutation algorithms, ParentNode/ChildNode/NonDocumentTypeChildNode/Slottable mixins, moveBefore, collections",
+   "tests": "^/dom/nodes/(ParentNode|ChildNode|Node-(append|insert|remove|replace)|append-|prepend-|before-|after-|remove-|replaceWith|replaceChildren|insert-|moveBefore/|NodeList-|adoption|insertion-removing-steps/|query|svg-template-querySelector|rootNode)|^/dom/collections/",
+   "impl": "mrt-js/glue/mrt_js.cpp (InsertInternal, mrt_dom_check_insert), bridge.js (liveList, collections), mrt-dom/src/lib.rs"
+  },
+  {
+   "id": "dom#mutation-observers",
+   "title": "Mutation observers",
+   "tests": "^/dom/nodes/MutationObserver",
+   "impl": "mrt-js/glue/mrt_js.cpp (MutationObserver, native since session 46)"
+  },
+  {
+   "id": "dom#interface-node",
+   "title": "Node: properties, normalize, cloneNode, isEqualNode, compareDocumentPosition, contains, namespace lookups",
+   "tests": "^/dom/nodes/(Node-|case\\.html)",
+   "impl": "mrt-js/glue/mrt_js.cpp, bridge.js (lookupNamespaceURI, compareDocumentPosition, normalize)"
+  },
+  {
+   "id": "dom#interface-document",
+   "title": "Document, XMLDocument, DOMImplementation, createX factories, adopt/import",
+   "tests": "^/dom/nodes/(Document-|DOMImplementation-|getElementsBy|document-)",
+   "impl": "mrt-js/glue/mrt_js.cpp, bridge.js, mrt-dom/src/lib.rs"
+  },
+  {
+   "id": "dom#interface-documenttype, #interface-documentfragment",
+   "title": "DocumentType, DocumentFragment",
+   "tests": "^/dom/nodes/(DocumentType-|DocumentFragment-)",
+   "impl": "mrt-js/glue/mrt_js.cpp"
+  },
+  {
+   "id": "dom#interface-shadowroot, #shadow-tree-slots",
+   "title": "ShadowRoot, slots, assignment, slotchange",
+   "tests": "^/dom/nodes/(Element-attachShadow|ShadowRoot|slot)|^/dom/slot-recalc|shadow",
+   "impl": "mrt-js/glue/mrt_js.cpp (attachShadow, slots), mrt-dom/src/lib.rs"
+  },
+  {
+   "id": "dom#interface-element, #interface-namednodemap, #interface-attr",
+   "title": "Element, NamedNodeMap, Attr, attributes, classList, closest/matches, insertAdjacent*",
+   "tests": "^/dom/nodes/(Element-|attributes|NamedNodeMap|Attr-|insert-adjacent)|^/dom/attributes-are-nodes",
+   "impl": "mrt-js/glue/mrt_js.cpp, bridge.js (NamedNodeMap, Attr objects)"
+  },
+  {
+   "id": "dom#interface-characterdata, #interface-text, #interface-cdatasection, #interface-processinginstruction, #interface-comment",
+   "title": "CharacterData and its subclasses",
+   "tests": "^/dom/nodes/(CharacterData|Text-|Comment-|ProcessingInstruction|CDATA)",
+   "impl": "mrt-js/glue/mrt_js.cpp, bridge.js"
+  },
+  {
+   "id": "dom#ranges",
+   "title": "AbstractRange, StaticRange, Range and live range updates",
+   "tests": "^/dom/ranges/",
+   "impl": "mrt-js/glue/bridge.js (Range)"
+  },
+  {
+   "id": "dom#traversal",
+   "title": "NodeIterator, TreeWalker, NodeFilter",
+   "tests": "^/dom/traversal/",
+   "impl": "mrt-js/glue/bridge.js (NodeIterator, TreeWalker)"
+  },
+  {
+   "id": "dom#sets",
+   "title": "DOMTokenList",
+   "tests": "^/dom/lists/",
+   "impl": "mrt-js/glue/prelude.js, bridge.js (DOMTokenList)"
+  },
+  {
+   "id": "dom#xpath",
+   "title": "XPathResult, XPathExpression, XPathEvaluator (B129)",
+   "tests": "^/dom/xpath|^/dom/historical",
+   "impl": "not built (gap B129 59913)"
+  },
+  {
+   "id": "dom#xslt",
+   "title": "XSLTProcessor",
+   "tests": "^/dom/xslt",
+   "impl": "not built"
+  },
+  {
+   "id": "dom#historical, #interface-objects",
+   "title": "Historical removals, exposed interface objects, IDL (idlharness)",
+   "tests": "^/dom/(historical|interface-objects|idlharness)",
+   "impl": "mrt-js/glue/html_interfaces.js, bridge.js, prelude.js, mrt_js.cpp"
+  },
+  {
+   "id": "webidl#js-interfaces, #js-platform-objects, #js-legacy-platform-objects, #js-exceptions, #js-type-mapping, #js-extended-attributes, #js-overloads",
+   "title": "Web IDL JavaScript binding",
+   "tests": "^/webidl/",
+   "impl": "mrt-js/glue/mrt_js.cpp (native bindings), bridge.js/prelude.js (JS-defined interfaces)"
+  }
+ ]
+}

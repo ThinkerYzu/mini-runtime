@@ -1346,3 +1346,8 @@ vendor/zlib-PROVENANCE.md
 vendor/zlib-headers/mozzconf.h
 vendor/zlib-headers/zconf.h
 vendor/zlib-headers/zlib.h
+bench/wpt/applicability.json
+bench/wpt/results.json
+bench/wpt/summary.md
+bench/wpt_classify.py
+bench/wpt_run.py
