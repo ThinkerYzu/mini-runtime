@@ -1598,6 +1598,17 @@ impl Dom {
     /// The checks of the DOM's "ensure pre-insertion validity", reduced to what can go wrong here:
     /// `Err` with the `DOMException` name to throw.
     pub fn check_insert(&self, parent: NodeId, child: NodeId, before: NodeId) -> Result<(), &'static str> {
+        self.check_insert_or_replace(parent, child, before, false)
+    }
+
+    /// The checks of `parent.replaceChild(node, child)` (DOM #concept-node-replace, steps 1 to 6):
+    /// pre-insertion validity with `child` going away, so a document's element or doctype may be
+    /// the one replaced.
+    pub fn check_replace(&self, parent: NodeId, node: NodeId, child: NodeId) -> Result<(), &'static str> {
+        self.check_insert_or_replace(parent, node, child, true)
+    }
+
+    fn check_insert_or_replace(&self, parent: NodeId, child: NodeId, before: NodeId, replacing: bool) -> Result<(), &'static str> {
         if !matches!(self.node(parent).kind, Kind::Document | Kind::Element | Kind::Fragment | Kind::ShadowRoot) {
             return Err("HierarchyRequestError");
         }
@@ -1606,6 +1617,66 @@ impl Dom {
         }
         if before != NONE && self.node(before).parent != parent {
             return Err("NotFoundError");
+        }
+        // steps 4 to 6: what the node may be, and a document's one doctype and one element
+        // (DOM #concept-node-ensure-pre-insertion-validity; Gecko's EnsureAllowedAsChild)
+        let kind = self.node(child).kind;
+        let is_text = kind == Kind::Text;
+        let parent_is_document = self.node(parent).kind == Kind::Document;
+        if (is_text && parent_is_document) || (kind == Kind::Doctype && !parent_is_document) {
+            return Err("HierarchyRequestError");
+        }
+        if !parent_is_document {
+            return Ok(());
+        }
+        // (when replacing, `before` is the child replaced: it does not count, and what follows it
+        // starts after it)
+        let has_child = |id: NodeId, k: Kind| self.children(id).any(|c| self.node(c).kind == k && !(replacing && id == parent && c == before));
+        let doctype_following = |from: NodeId| {
+            let mut c = from;
+            while c != NONE {
+                if self.node(c).kind == Kind::Doctype {
+                    return true;
+                }
+                c = self.node(c).next_sibling;
+            }
+            false
+        };
+        let before_is_doctype = !replacing && before != NONE && self.node(before).kind == Kind::Doctype;
+        let doctype_following = |from: NodeId| doctype_following(if replacing { self.node(from).next_sibling } else { from });
+        match kind {
+            Kind::Fragment | Kind::ShadowRoot => {
+                let elements = self.children(child).filter(|&c| self.node(c).kind == Kind::Element).count();
+                if elements > 1 || has_child(child, Kind::Text) {
+                    return Err("HierarchyRequestError");
+                }
+                if elements == 1 && (has_child(parent, Kind::Element) || before_is_doctype || (before != NONE && doctype_following(before))) {
+                    return Err("HierarchyRequestError");
+                }
+            }
+            Kind::Element => {
+                if has_child(parent, Kind::Element) || before_is_doctype || (before != NONE && doctype_following(before)) {
+                    return Err("HierarchyRequestError");
+                }
+            }
+            Kind::Doctype => {
+                let element_preceding = before != NONE && {
+                    let mut c = self.node(before).prev_sibling;
+                    let mut found = false;
+                    while c != NONE {
+                        if self.node(c).kind == Kind::Element {
+                            found = true;
+                            break;
+                        }
+                        c = self.node(c).prev_sibling;
+                    }
+                    found
+                };
+                if has_child(parent, Kind::Doctype) || element_preceding || (before == NONE && has_child(parent, Kind::Element)) {
+                    return Err("HierarchyRequestError");
+                }
+            }
+            _ => {}
         }
         Ok(())
     }
@@ -2262,6 +2333,44 @@ mod tests {
         // the same tree as the one-shot parse
         assert_eq!(dom.dump(), Dom::parse_with_scripting(html).dump());
         assert!(count.inserted > 20 && count.removed > 0);
+    }
+
+    #[test]
+    fn insert_and_replace_validity() {
+        // DOM #concept-node-ensure-pre-insertion-validity steps 4 to 6 and #concept-node-replace step 6
+        let mut d = Dom::parse("<!doctype html><html><body></body></html>");
+        let doc = 1;
+        let doctype = d.children(doc).next().unwrap();
+        let html = d.children(doc).nth(1).unwrap();
+        let body = d.children(html).last().unwrap();
+        let hre = Err("HierarchyRequestError");
+        let text = d.create_text("t");
+        let element = d.create_element("p");
+        let comment = d.create_comment("c");
+        let doctype2 = d.create_doctype("html", "", "");
+        // a doctype only in a document, text never in one
+        assert_eq!(d.check_insert(body, doctype2, NONE), hre);
+        assert_eq!(d.check_insert(doc, text, NONE), hre);
+        assert_eq!(d.check_insert(doc, comment, doctype), Ok(()));
+        // one element and one doctype, the doctype before the element
+        assert_eq!(d.check_insert(doc, element, NONE), hre);
+        assert_eq!(d.check_insert(doc, doctype2, NONE), hre);
+        assert_eq!(d.check_insert(body, element, NONE), Ok(()));
+        // a fragment: at most one element and no text
+        let frag = d.create_fragment();
+        d.insert_child(frag, comment, NONE);
+        assert_eq!(d.check_insert(doc, frag, NONE), Ok(()));
+        let e2 = d.create_element("i");
+        d.insert_child(frag, e2, NONE);
+        assert_eq!(d.check_insert(doc, frag, NONE), hre);
+        // replacing: the child replaced does not count, a doctype must stay before the element
+        assert_eq!(d.check_replace(doc, element, html), Ok(()));
+        assert_eq!(d.check_replace(doc, doctype2, doctype), Ok(()));
+        assert_eq!(d.check_replace(doc, element, doctype), hre);
+        assert_eq!(d.check_replace(doc, text, html), hre);
+        assert_eq!(d.check_replace(body, element, html), Err("NotFoundError"));
+        // and the inserting checks take the replaced node as present
+        assert_eq!(d.check_insert(doc, element, html), hre);
     }
 
     #[test]

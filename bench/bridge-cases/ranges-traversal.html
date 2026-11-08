@@ -1,0 +1,107 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>ranges-traversal</title>
+<!-- DOM/Web IDL stage 5 (task 888ed): ranges and traversal. Range boundaries moved by insertions,
+     removals, replaceChild, data edits, splitText and normalize; deleteContents, extractContents,
+     cloneContents, insertNode, surroundContents and the stringifier; comparisons; StaticRange
+     and its errors; an Attr boundary; the interfaces' shape; NodeIterator's pre-removing steps;
+     TreeWalker with filters; the pre-insertion and replace checks of a document's children.
+     Logged lines are compared with Firefox. -->
+<div id="d"><p id="a">abcdef</p><p id="b">ghi<b>jk</b>lm</p><p id="c">no</p></div>
+<script>
+window.__log = [];
+const log = s => window.__log.push(s);
+const err = f => { try { f(); return "none"; } catch (e) { return e.name; } };
+const name = n => n === null ? "null" : n.nodeType === 3 ? `"${n.data}"` : n.nodeName;
+const bp = r => `${name(r.startContainer)}:${r.startOffset}-${name(r.endContainer)}:${r.endOffset}`;
+const d = document.getElementById("d"), a = document.getElementById("a"), b = document.getElementById("b"), c = document.getElementById("c");
+const at = a.firstChild;
+
+// live boundaries
+const r = document.createRange();
+r.setStart(at, 2); r.setEnd(d, 3);
+const r2 = new Range(); r2.setStart(d, 1); r2.setEnd(d, 2);
+d.insertBefore(document.createElement("hr"), a);
+const l1 = bp(r) + " " + bp(r2);
+d.removeChild(d.firstChild);
+at.insertData(1, "XY"); const l2 = bp(r);
+at.deleteData(0, 3); const l3 = bp(r);
+at.data = "abcdef"; const l4 = bp(r);
+r.setStart(at, 4);
+const tail = at.splitText(3); const l5 = bp(r) + " " + name(tail);
+a.normalize(); const l6 = bp(r) + " " + a.childNodes.length;
+d.replaceChild(document.createElement("i"), b); const l7 = bp(r) + " " + bp(r2);
+log(`live: ${[l1, l2, l3, l4, l5, l6, l7].join(" | ")}`);
+
+// contents
+d.innerHTML = '<p id="a">abcdef</p><p id="b">ghi<b>jk</b>lm</p><p id="c">no</p>';
+const [pa, pb, pc] = d.children;
+const s = document.createRange();
+s.setStart(pa.firstChild, 3); s.setEnd(pb.lastChild, 1);
+const str = String(s), clone = s.cloneContents();
+const frag = s.extractContents();
+log(`extract: ${[JSON.stringify(str), clone.childNodes.length, frag.childNodes.length, frag.firstChild.textContent, frag.lastChild.innerHTML, d.innerHTML, bp(s), s.collapsed].join(" | ")}`);
+const t = document.createRange();
+t.setStart(pc.firstChild, 1); t.collapse(true);
+t.insertNode(document.createElement("em"));
+const u = document.createRange(); u.selectNodeContents(pa);
+u.deleteContents();
+log(`insert: ${[d.innerHTML, bp(t), bp(u), err(() => t.surroundContents(document)), err(() => { const v = document.createRange(); v.setStart(pa, 0); v.setEnd(pc.firstChild, 1); v.surroundContents(document.createElement("s")); })].join(" | ")}`);
+const w = document.createRange(); w.selectNode(pc.firstChild); w.surroundContents(document.createElement("u"));
+log(`surround: ${[d.innerHTML, bp(w)].join(" | ")}`);
+
+// comparisons and errors
+const x = document.createRange(); x.selectNode(pb);
+const y = document.createRange(); y.selectNodeContents(pc);
+log(`compare: ${[x.compareBoundaryPoints(Range.START_TO_START, y), x.compareBoundaryPoints(Range.END_TO_START, y), y.compareBoundaryPoints(Range.START_TO_END, x),
+  x.comparePoint(pb, 0), x.comparePoint(d, 0), x.isPointInRange(d, 2), x.intersectsNode(pc), x.intersectsNode(pb.firstChild), y.intersectsNode(document),
+  err(() => x.compareBoundaryPoints(4, y)), err(() => x.setStart(document.doctype, 0)), err(() => x.setEnd(pa, 9)), err(() => x.selectNode(document)),
+  err(() => x.comparePoint(document.createElement("q"), 0)), x.isPointInRange(document.createElement("q"), 0), x.commonAncestorContainer.id].join()}`);
+const z = document.createRange(); z.setStart(pc, 0); z.setEnd(document.createElement("q"), 0);
+log(`roots: ${bp(z)}`);
+
+// StaticRange and an Attr boundary
+const sr = new StaticRange({ startContainer: pc, startOffset: 5, endContainer: pa, endOffset: 0 });
+const attr = pa.getAttributeNode("id"), ar = document.createRange(); ar.setStart(attr, 0);
+log(`static: ${[name(sr.startContainer), sr.startOffset, name(sr.endContainer), sr.collapsed, sr instanceof AbstractRange, err(() => new StaticRange()),
+  err(() => new StaticRange({ startContainer: pc, startOffset: 0, endContainer: document.doctype, endOffset: 0 })),
+  err(() => new StaticRange({ startContainer: attr, startOffset: 0, endContainer: pc, endOffset: 0 })),
+  ar.startContainer === attr, ar.collapsed, err(() => ar.setStart(attr, 1)), ar.commonAncestorContainer === attr].join()}`);
+
+// shape
+const desc = (o, k) => { const v = Object.getOwnPropertyDescriptor(o, k); return v ? `${typeof v.get}${v.enumerable ? "e" : ""}` : "none"; };
+log(`shape: ${[Object.getPrototypeOf(Range.prototype) === AbstractRange.prototype, err(() => new AbstractRange()), err(() => new NodeIterator()), err(() => new TreeWalker()),
+  desc(AbstractRange.prototype, "startContainer"), desc(Range.prototype, "commonAncestorContainer"), desc(Range.prototype, "startContainer"),
+  Range.END_TO_START, Range.prototype.END_TO_START, Range.prototype.setStart.length, Object.prototype.toString.call(r), Object.prototype.toString.call(sr),
+  err(() => Range.prototype.collapse.call({})), err(() => r.setStart(a)), typeof NodeFilter, NodeFilter.SHOW_COMMENT, "prototype" in NodeFilter,
+  desc(TreeWalker.prototype, "currentNode"), Object.prototype.toString.call(document.createTreeWalker(d))].join()}`);
+
+// NodeIterator's pre-removing steps
+d.innerHTML = "<p>1</p><p>2</p><p>3</p>";
+const it = document.createNodeIterator(d, NodeFilter.SHOW_ELEMENT);
+it.nextNode(); it.nextNode(); it.nextNode();
+const n1 = `${name(it.referenceNode)}${it.pointerBeforeReferenceNode}`;
+d.removeChild(d.children[1]);
+const n2 = `${name(it.referenceNode)}${it.pointerBeforeReferenceNode}`;
+it.previousNode();
+d.removeChild(d.children[0]);
+const n3 = `${name(it.referenceNode)}${it.pointerBeforeReferenceNode} ${name(it.nextNode())} ${name(it.nextNode())}`;
+log(`iterator: ${[n1, n2, n3].join(" | ")}`);
+
+// TreeWalker filters
+d.innerHTML = "<p>1<b>2</b></p><!--c--><p>3</p>";
+const seen = [];
+const tw = document.createTreeWalker(d, NodeFilter.SHOW_ALL, { acceptNode: n => (seen.push(name(n)), n.nodeName === "B" ? NodeFilter.FILTER_REJECT : n.nodeType === 8 ? NodeFilter.FILTER_SKIP : NodeFilter.FILTER_ACCEPT) });
+const walked = [];
+for (let n = tw.nextNode(); n; n = tw.nextNode()) walked.push(name(n));
+const tw2 = document.createTreeWalker(d, NodeFilter.SHOW_ELEMENT, () => { tw2.nextNode(); });
+log(`walker: ${[walked.join(" "), seen.join(" "), err(() => tw2.firstChild()), err(() => document.createTreeWalker(d, 1, {}).firstChild()), err(() => { tw.currentNode = null; }),
+  name(tw.currentNode), err(() => document.createTreeWalker(null))].join(" | ")}`);
+
+// a document's children
+const doc = document.implementation.createHTMLDocument("t");
+log(`document: ${[err(() => doc.appendChild(doc.createElement("x"))), err(() => doc.appendChild(doc.createTextNode("x"))), err(() => doc.body.appendChild(doc.doctype)),
+  err(() => doc.insertBefore(doc.createComment("x"), doc.doctype)), err(() => doc.replaceChild(doc.createElement("html"), doc.documentElement)),
+  err(() => doc.replaceChild(doc.createElement("x"), doc.doctype)), err(() => doc.replaceChild(document.implementation.createDocumentType("h", "", ""), doc.doctype)),
+  doc.childNodes.length, doc.documentElement.childNodes.length].join()}`);
+</script>

@@ -2537,13 +2537,13 @@
   // SetTextInternal). Offsets and counts are UTF-16 units, as JS strings are; an offset past the
   // length throws IndexSizeError and a count past the end is clamped.
   //
-  // Each edit sets the data once through the native `data` setter, so it makes one characterData
-  // mutation record with the whole old value, as SetTextInternal does. Not done: Range boundary
-  // updates (the runtime has no Range), and a surrogate pair split by an edit becomes U+FFFD
-  // because the arena holds UTF-8 (GAPS B280).
+  // Each edit sets the data once (__mrtSetDataRanged, as the native `data` setter sets it), so it
+  // makes one characterData mutation record with the whole old value, as SetTextInternal does, and
+  // moves the live ranges by its offset and count (DOM #concept-cd-replace). Not done: a surrogate
+  // pair split by an edit becomes U+FFFD because the arena holds UTF-8 (GAPS B280).
   if (!isWorker) {
     const dataDesc = objectGetOwnPropertyDescriptor(CharacterData.prototype, "data");
-    const getData = dataDesc.get, setData = dataDesc.set;
+    const getData = dataDesc.get;
     const checkThis = (self, what) => {
       if (!(self instanceof CharacterData)) throw new TypeError(`'${what}' called on an object that does not implement interface CharacterData.`);
     };
@@ -2552,10 +2552,12 @@
     };
     const indexSizeError = () => new DOMException("Index or size is negative or greater than the allowed amount", "IndexSizeError");
     // DOM "replace data": the checked, clamped replacement of count units at offset
+    const setDataRanged = __mrtSetDataRanged;
     const replaceData = (node, offset, count, data) => {
       const old = getData.call(node);
       if (offset > old.length) throw indexSizeError();
-      setData.call(node, old.slice(0, offset) + data + old.slice(count < old.length - offset ? offset + count : old.length));
+      if (count > old.length - offset) count = old.length - offset;
+      setDataRanged(node, old.slice(0, offset) + data + old.slice(offset + count), offset, count, data.length);
     };
     const ops = {
       substringData(offset, count) {
@@ -2570,7 +2572,7 @@
         checkThis(this, "appendData");
         requireArgs(1, arguments.length, "CharacterData.appendData");
         data = `${data}`;
-        setData.call(this, getData.call(this) + data);
+        replaceData(this, getData.call(this).length, 0, data);
       },
       insertData(offset, data) {
         checkThis(this, "insertData");
@@ -2596,8 +2598,9 @@
     }
 
     // Text.splitText and wholeText, Node.normalize (DOM #interface-text, #dom-node-normalize), over
-    // the native tree accessors taken here. Not done: their live range updates (no Range yet,
-    // stage 5 888ed).
+    // the native tree accessors taken here, with their live range steps (__mrtRangesSplitText,
+    // __mrtRangesMergeText) where the DOM puts them.
+    const rangesSplitText = __mrtRangesSplitText, rangesMergeText = __mrtRangesMergeText;
     const nodeGetter = name => objectGetOwnPropertyDescriptor(Node.prototype, name).get;
     const parentOf = nodeGetter("parentNode"), nextOf = nodeGetter("nextSibling"), prevOf = nodeGetter("previousSibling");
     const firstOf = nodeGetter("firstChild"), typeOf = nodeGetter("nodeType"), docOf = nodeGetter("ownerDocument");
@@ -2617,7 +2620,10 @@
         // a new Text node (a CDATASection's too), inserted after this one before the data changes
         const newNode = createTextNode.call(docOf.call(this), data.slice(offset));
         const parent = parentOf.call(this);
-        if (parent !== null) insertBefore.call(parent, newNode, nextOf.call(this));
+        if (parent !== null) {
+          insertBefore.call(parent, newNode, nextOf.call(this));
+          rangesSplitText(this, newNode, offset);
+        }
         replaceData(this, offset, data.length - offset, "");
         return newNode;
       },
@@ -2656,6 +2662,12 @@
           let data = "";
           for (let c = nextOf.call(node); c !== null && typeOf.call(c) === 3; c = nextOf.call(c)) data += getData.call(c);
           if (data !== "") replaceData(node, length, 0, data);
+          // the live ranges in or around the merged nodes move into node
+          let merged = length;
+          for (let c = nextOf.call(node); c !== null && typeOf.call(c) === 3; c = nextOf.call(c)) {
+            rangesMergeText(node, c, merged);
+            merged += getData.call(c).length;
+          }
           for (let c = nextOf.call(node); c !== null && typeOf.call(c) === 3;) {
             const next = nextOf.call(c);
             removeChild.call(parent, c);

@@ -2471,29 +2471,6 @@
     }
     throw new DOMException(`Element.insertAdjacent: '${where}' is not a valid position`, "SyntaxError");
   }
-  // Range: createContextualFragment parses as innerHTML does (the context element is not used), but
-  // its scripts are not marked: they run once inserted, as in Gecko; the boundary methods keep their
-  // arguments and do nothing else
-  class Range {
-    constructor() { this.startContainer = this.endContainer = this.commonAncestorContainer = document; this.startOffset = this.endOffset = 0; this.collapsed = true; }
-    createContextualFragment(html) { return __mrtCEReactions(__mrtParseFragment, null, String(html)); }
-    setStart(n, o) { stub("Range.boundaries"); this.startContainer = n; this.startOffset = o; }
-    setEnd(n, o) { stub("Range.boundaries"); this.endContainer = n; this.endOffset = o; }
-    setStartBefore(n) { this.setStart(n.parentNode, 0); }
-    setStartAfter(n) { this.setStart(n.parentNode, 0); }
-    setEndBefore(n) { this.setEnd(n.parentNode, 0); }
-    setEndAfter(n) { this.setEnd(n.parentNode, 0); }
-    selectNode(n) { this.setStart(n.parentNode, 0); this.setEnd(n.parentNode, 0); }
-    selectNodeContents(n) { this.setStart(n, 0); this.setEnd(n, 0); }
-    collapse() {}
-    detach() {}
-    cloneRange() { return objectAssign(new Range(), this); }
-    toString() { return ""; }
-    getClientRects() { stub("Range.getClientRects"); return []; }
-    getBoundingClientRect() { stub("Range.getClientRects"); return { x: 0, y: 0, width: 0, height: 0, top: 0, left: 0, right: 0, bottom: 0 }; }
-  }
-  define(global, "Range", Range);
-  if (!isWorker) define(Document.prototype, "createRange", () => new Range());
   // Element::InsertAdjacentHTML: the context is the parent for beforebegin and afterend, else the
   // element; an <html> element of an HTML document parses as a <body>
   if (!isWorker) define(Element.prototype, "insertAdjacentHTML", ceReactions(function (where, html) {
@@ -3473,7 +3450,16 @@
       __mrtReplaceChildren(this, node);
     }));
   }
-  if (!isWorker) define(Node.prototype, "replaceChild", ceReactions(function (n, old) { this.insertBefore(n, old); this.removeChild(old); return old; }));
+  // replaceChild (DOM #concept-node-replace, as Gecko's ReplaceOrInsertBefore orders it): native; an
+  // Attr argument fails insertBefore's checks, which match replace's steps 1 to 4 for it
+  if (!isWorker) {
+    const nativeReplaceChild = __mrtReplaceChild;
+    define(Node.prototype, "replaceChild", ceReactions({ replaceChild(node, child) {
+      if (arguments.length < 2) throw new TypeError(`Node.replaceChild: At least 2 arguments required, but only ${arguments.length} passed`);
+      if (isAttr(node) || isAttr(child)) global.__mrt.insertingAttr(this, node, child);
+      return nativeReplaceChild(this, node, child);
+    } }.replaceChild));
+  }
   if (!isWorker) define(Node.prototype, "isSameNode", function (o) { return this === o; });
   // Gecko: nsINode::IsEqualNode. Two nodes are equal when their types, names and namespaces, their
   // attributes as a set (the same count, each name with the same value), their character data or
@@ -3525,7 +3511,8 @@
   // element in the order of its attributes (DOM #dom-node-comparedocumentposition steps 3 to 5); a
   // detached Attr is a tree of its own.
   if (!isWorker) define(Node.prototype, "compareDocumentPosition", function (other) {
-    if (!(other instanceof Node)) throw new TypeError("Node.compareDocumentPosition: Argument 1 is not an object.");
+    // (a node of any window: nodes adopted from another window keep that window's prototypes)
+    if (!nodeTypeOf(other) && !isAttr(other)) throw new TypeError("Node.compareDocumentPosition: Argument 1 is not an object.");
     if (other === this) return 0;
     let node1 = other, node2 = this;
     const attr1 = node1.nodeType === 2 ? node1 : null, attr2 = node2.nodeType === 2 ? node2 : null;
@@ -4674,9 +4661,11 @@
   if (!isWorker) define(Document.prototype, "execCommand", () => false);
   // The document's Selection (Gecko's Selection.webidl): the bridge tab's, as the owner's input
   // left it (realsite --interactive: each event brings the tab's type, text, anchor and focus); with
-  // no input, nothing selected ("None"). Its range is the runtime's Range, which keeps boundaries
-  // only, and toString() is the tab's text. What the page does to it stays here: the tab's selection
+  // no input, nothing selected ("None"). Its range is a live Range from the anchor to the focus,
+  // and toString() is the tab's text. What the page does to it stays here: the tab's selection
   // does not follow (GAPS B152).
+  // (set by the Range code below: a live Range over two boundary points in tree order)
+  let rangeBetween = null;
   class Selection {
     constructor(token) {
       if (token !== selectionToken) throw new TypeError("Illegal constructor.");
@@ -4694,8 +4683,7 @@
     getRangeAt(index) {
       if (Number(index) !== 0 || this._s.type === "None") throw new DOMException("The index is not in the allowed range.", "IndexSizeError");
       if (!this._range) {
-        this._range = objectAssign(new Range(), { startContainer: this._s.anchor, startOffset: this._s.anchorOffset,
-          endContainer: this._s.focus, endOffset: this._s.focusOffset, collapsed: this._s.type !== "Range" });
+        this._range = rangeBetween(this._s.anchor, this._s.anchorOffset, this._s.focus, this._s.focusOffset);
       }
       return this._range;
     }
@@ -5743,154 +5731,801 @@
 
   // MutationObserver is native since session 46 (glue/mrt_js.cpp, nsDOMMutationObserver)
 
-  // NodeFilter, TreeWalker and NodeIterator: the DOM spec's traversal algorithms over the tree links.
-  // A NodeIterator is not moved when the nodes around it are removed (its pre-removing steps).
-  const NodeFilter = { FILTER_ACCEPT: 1, FILTER_REJECT: 2, FILTER_SKIP: 3, SHOW_ALL: 0xFFFFFFFF, SHOW_ELEMENT: 0x1,
-    SHOW_ATTRIBUTE: 0x2, SHOW_TEXT: 0x4, SHOW_CDATA_SECTION: 0x8, SHOW_ENTITY_REFERENCE: 0x10, SHOW_ENTITY: 0x20,
-    SHOW_PROCESSING_INSTRUCTION: 0x40, SHOW_COMMENT: 0x80, SHOW_DOCUMENT: 0x100, SHOW_DOCUMENT_TYPE: 0x200,
-    SHOW_DOCUMENT_FRAGMENT: 0x400, SHOW_NOTATION: 0x800 };
-  define(global, "NodeFilter", objectFreeze(NodeFilter));
-  // "filter": whatToShow first, then the filter (a function or an object with acceptNode)
-  function filterNode(it, node) {
-    if (it._active) throw new DOMException("The filter is already running", "InvalidStateError");
-    if (!(it.whatToShow & (1 << (node.nodeType - 1)))) return 3;
-    const f = it.filter;
-    if (f === null || f === undefined) return 1;
-    it._active = true;
-    try { return Number(typeof f === "function" ? f.call(undefined, node) : f.acceptNode(node)); }
-    finally { it._active = false; }
-  }
-  class TreeWalker {
-    constructor(root, whatToShow, filter) { this.root = root; this.whatToShow = whatToShow >>> 0; this.filter = filter; this.currentNode = root; this._active = false; }
-    parentNode() {
-      let node = this.currentNode;
-      while (node !== null && node !== this.root) {
-        node = node.parentNode;
-        if (node !== null && filterNode(this, node) === 1) { this.currentNode = node; return node; }
-      }
+  // ---- ranges and traversal (DOM #ranges, #traversal; DESIGN "Ranges and traversal") ----
+  //
+  // AbstractRange, StaticRange and Range, NodeFilter, NodeIterator and TreeWalker, by the DOM's
+  // algorithms. A live range's boundary points and a node iterator's reference are in the runtime's
+  // table (__mrtLiveBoundary), which the native mutations move; the objects' other state is in maps
+  // the windows share, so a range of one window works on another window's nodes. The tree is read
+  // through the native accessors taken here and changed through the DOM methods taken here, never
+  // through what the page put on the prototypes. An Attr (a bridge.js object, not an arena node) can
+  // be a boundary: it has no parent and no children, so no mutation moves it, and it is kept here.
+  if (!isWorker) {
+    const nodeGet = name => objectGetOwnPropertyDescriptor(Node.prototype, name).get;
+    const parentGet = nodeGet("parentNode"), firstGet = nodeGet("firstChild"), lastGet = nodeGet("lastChild");
+    const nextGet = nodeGet("nextSibling"), prevGet = nodeGet("previousSibling"), ownerGet = nodeGet("ownerDocument");
+    const dataGet = objectGetOwnPropertyDescriptor(CharacterData.prototype, "data").get;
+    const dataSet = objectGetOwnPropertyDescriptor(CharacterData.prototype, "data").set;
+    const { insertBefore: insertBeforeOf, appendChild: appendChildOf, removeChild: removeChildOf, cloneNode: cloneNodeOf } = Node.prototype;
+    const { replaceData: replaceDataOf } = CharacterData.prototype;
+    const { splitText: splitTextOf } = Text.prototype;
+    const { createDocumentFragment: createFragmentOf } = Document.prototype;
+    const liveBoundary = __mrtLiveBoundary, boundarySet = __mrtBoundarySet, boundaryGet = __mrtBoundaryGet;
+    const nativeCheckPreInsert = __mrtCheckPreInsert;
+    const callFilter = __mrtCallFilter;
+    // the node type of any window's node or Attr, 0 for anything else
+    const typeOf = n => (isAttr(n) ? 2 : nodeTypeOf(n));
+    const isNode = n => typeOf(n) !== 0;
+    const parentOf = n => (isAttr(n) ? null : reflectApply(parentGet, n, []));
+    const firstChildOf = n => (isAttr(n) ? null : reflectApply(firstGet, n, []));
+    const lastChildOf = n => (isAttr(n) ? null : reflectApply(lastGet, n, []));
+    const nextOf = n => (isAttr(n) ? null : reflectApply(nextGet, n, []));
+    const prevOf = n => (isAttr(n) ? null : reflectApply(prevGet, n, []));
+    const isCharacterData = n => { const t = typeOf(n); return t === 3 || t === 4 || t === 7 || t === 8; };
+    const isText = n => { const t = typeOf(n); return t === 3 || t === 4; };
+    const dataOf = n => reflectApply(dataGet, n, []);
+    const documentOf = n => (typeOf(n) === 9 ? n : isAttr(n) ? attrDocument(attrStates.get(n)) : reflectApply(ownerGet, n, []));
+    const rootOf = n => { for (let p = parentOf(n); p !== null; p = parentOf(p)) n = p; return n; };
+    const indexOf = n => { let i = 0; for (let p = prevOf(n); p !== null; p = prevOf(p)) i++; return i; };
+    const lengthOf = n => {
+      const t = typeOf(n);
+      if (t === 10 || t === 2) return 0;
+      if (isCharacterData(n)) return dataOf(n).length;
+      let i = 0;
+      for (let c = firstChildOf(n); c !== null; c = nextOf(c)) i++;
+      return i;
+    };
+    const childAt = (n, i) => { let c = firstChildOf(n); while (c !== null && i-- > 0) c = nextOf(c); return c; };
+    const isInclusiveAncestor = (a, n) => { for (; n !== null; n = parentOf(n)) if (n === a) return true; return false; };
+    // the next node in tree order after n, inside root (null past its end)
+    const following = (n, root) => {
+      const first = firstChildOf(n);
+      if (first !== null) return first;
+      for (; n !== null && n !== root; n = parentOf(n)) { const next = nextOf(n); if (next !== null) return next; }
       return null;
+    };
+    const preceding = (n, root) => {
+      if (n === root) return null;
+      let p = prevOf(n);
+      if (p === null) return parentOf(n);
+      for (let last = lastChildOf(p); last !== null; last = lastChildOf(p)) p = last;
+      return p;
+    };
+    // whether a precedes b in tree order (both in one tree)
+    const precedes = (a, b) => {
+      if (a === b) return false;
+      const chainA = [], chainB = [];
+      for (let n = a; n !== null; n = parentOf(n)) chainA.push(n);
+      for (let n = b; n !== null; n = parentOf(n)) chainB.push(n);
+      let i = chainA.length - 1, j = chainB.length - 1;
+      while (i >= 0 && j >= 0 && chainA[i] === chainB[j]) { i--; j--; }
+      if (i < 0) return true;  // a is an ancestor of b
+      if (j < 0) return false;  // b is an ancestor of a
+      return indexOf(chainA[i]) < indexOf(chainB[j]);
+    };
+    // DOM #concept-range-bp-position: -1 before, 0 equal, 1 after (same root)
+    const position = (nodeA, offsetA, nodeB, offsetB) => {
+      if (nodeA === nodeB) return offsetA === offsetB ? 0 : offsetA < offsetB ? -1 : 1;
+      if (precedes(nodeB, nodeA)) return -position(nodeB, offsetB, nodeA, offsetA);
+      if (isInclusiveAncestor(nodeA, nodeB)) {
+        let child = nodeB;
+        while (parentOf(child) !== nodeA) child = parentOf(child);
+        if (indexOf(child) < offsetA) return 1;
+      }
+      return -1;
+    };
+    const domError = (name, message) => new DOMException(message, name);
+    const invalidNodeType = () => domError("InvalidNodeTypeError", "The supplied node is incorrect or has an incorrect ancestor for this operation.");
+    const indexSize = () => domError("IndexSizeError", "Index or size is negative or greater than the allowed amount");
+    const wrongDocument = () => domError("WrongDocumentError", "Node cannot be used in a document other than the one in which it was created");
+    const requireArgs = (n, have, what) => {
+      if (have < n) throw new TypeError(`${what}: At least ${n} argument${n > 1 ? "s" : ""} required, but only ${have} passed`);
+    };
+    const toNode = (v, what, i) => {
+      if (!isNode(v)) throw new TypeError(`${what}: Argument ${i} does not implement interface Node.`);
+      return v;
+    };
+    // Web IDL unsigned long and unsigned short
+    const toUint32 = v => Number(v) >>> 0;
+    const toUint16 = v => (Number(v) >>> 0) & 0xFFFF;
+    const toBoolean = v => !!v;
+    // an interface member on a prototype, as Web IDL defines it: enumerable, named, of a length
+    const op = (proto, name, f, length) => {
+      defineOwn(f, "name", { __proto__: null, value: name, configurable: true });
+      defineOwn(f, "length", { __proto__: null, value: length, configurable: true });
+      defineOwn(proto, name, { __proto__: null, value: f, writable: true, configurable: true, enumerable: true });
+    };
+    const attribute = (proto, name, get, set) => {
+      defineOwn(get, "name", { __proto__: null, value: `get ${name}`, configurable: true });
+      if (set) defineOwn(set, "name", { __proto__: null, value: `set ${name}`, configurable: true });
+      defineOwn(proto, name, { __proto__: null, get, set, configurable: true, enumerable: true });
+    };
+    const constants = (targets, table) => {
+      for (const name of reflectOwnKeys(table)) {
+        for (const t of targets) defineOwn(t, name, { __proto__: null, value: table[name], writable: false, configurable: false, enumerable: true });
+      }
+    };
+    const illegalConstructor = name => ({ [name]: function () { throw new TypeError("Illegal constructor."); } })[name];
+    const finishInterface = (C, name, parent) => {
+      if (parent) { objectSetPrototypeOf(C, parent); objectSetPrototypeOf(C.prototype, parent.prototype); }
+      defineOwn(C.prototype, Symbol.toStringTag, { __proto__: null, value: name, configurable: true });
+      defineOwn(C, "prototype", { __proto__: null, writable: false, enumerable: false, configurable: false });
+      define(global, name, C);
+    };
+
+    // A range's state: { live: a holder of the runtime's table, or null for a StaticRange;
+    // static boundaries (StaticRange) or the Attr boundaries of a live range: start, end }
+    const rangeStates = share("rangeStates", () => new WeakMap());
+    const rangeState = (r, what, iface) => {
+      const st = rangeStates.get(r);
+      if (st === undefined || (iface === "Range" && st.live === null)) {
+        throw new TypeError(`'${what}' called on an object that does not implement interface ${iface}.`);
+      }
+      return st;
+    };
+    // [startNode, startOffset, endNode, endOffset]
+    const bounds = st => {
+      if (st.live === null) return [st.sNode, st.sOffset, st.eNode, st.eOffset];
+      return [st.sAttr ?? boundaryGet(st.live, 0), boundaryGet(st.live, 1), st.eAttr ?? boundaryGet(st.live, 2), boundaryGet(st.live, 3)];
+    };
+    // An Attr boundary is kept here; the table gets a node that no mutation moves at offset 0 (the
+    // Attr's document: never removed, its offset 0 never shifted).
+    const setBounds = (st, sNode, sOffset, eNode, eOffset) => {
+      st.sAttr = isAttr(sNode) ? sNode : null;
+      st.eAttr = isAttr(eNode) ? eNode : null;
+      boundarySet(st.live, st.sAttr ? documentOf(sNode) : sNode, sOffset, st.eAttr ? documentOf(eNode) : eNode, eOffset);
+    };
+    // a new live range of `proto`'s window, collapsed at (node, offset)
+    const newRange = (proto, node, offset) => {
+      const r = objectCreate(proto);
+      const st = { live: null, sAttr: null, eAttr: null, proto };
+      st.live = liveBoundary(0, isAttr(node) ? documentOf(node) : node, offset, isAttr(node) ? documentOf(node) : node, offset);
+      st.sAttr = st.eAttr = isAttr(node) ? node : null;
+      rangeStates.set(r, st);
+      return r;
+    };
+
+    // AbstractRange (DOM #interface-abstractrange)
+    const AbstractRange = illegalConstructor("AbstractRange");
+    {
+      const P = AbstractRange.prototype;
+      attribute(P, "startContainer", function () { return bounds(rangeState(this, "get startContainer", "AbstractRange"))[0]; });
+      attribute(P, "startOffset", function () { return bounds(rangeState(this, "get startOffset", "AbstractRange"))[1]; });
+      attribute(P, "endContainer", function () { return bounds(rangeState(this, "get endContainer", "AbstractRange"))[2]; });
+      attribute(P, "endOffset", function () { return bounds(rangeState(this, "get endOffset", "AbstractRange"))[3]; });
+      attribute(P, "collapsed", function () {
+        const b = bounds(rangeState(this, "get collapsed", "AbstractRange"));
+        return b[0] === b[2] && b[1] === b[3];
+      });
     }
-    _traverseChildren(first) {
-      let node = first ? this.currentNode.firstChild : this.currentNode.lastChild;
-      while (node !== null) {
-        const result = filterNode(this, node);
-        if (result === 1) { this.currentNode = node; return node; }
-        if (result === 3) {
-          const child = first ? node.firstChild : node.lastChild;
-          if (child !== null) { node = child; continue; }
+    finishInterface(AbstractRange, "AbstractRange", null);
+
+    // StaticRange (DOM #interface-staticrange): its StaticRangeInit members in Web IDL's order
+    const StaticRange = { StaticRange: function (init) {
+      if (new.target === undefined) throw new TypeError("StaticRange constructor: 'new' is required");
+      requireArgs(1, arguments.length, "StaticRange constructor");
+      if (init !== undefined && init !== null && typeof init !== "object" && typeof init !== "function") {
+        throw new TypeError("StaticRange constructor: Argument 1 can't be converted to a dictionary.");
+      }
+      const member = (name, convert) => {
+        const v = init === undefined || init === null ? undefined : init[name];
+        if (v === undefined) throw new TypeError(`StaticRange constructor: Missing required '${name}' member of StaticRangeInit.`);
+        return convert(v, name);
+      };
+      const node = (v, name) => { if (!isNode(v)) throw new TypeError(`StaticRange constructor: '${name}' member of StaticRangeInit does not implement interface Node.`); return v; };
+      const eNode = member("endContainer", node), eOffset = member("endOffset", toUint32);
+      const sNode = member("startContainer", node), sOffset = member("startOffset", toUint32);
+      for (const n of [sNode, eNode]) {
+        const t = typeOf(n);
+        if (t === 10 || t === 2) throw invalidNodeType();
+      }
+      const r = objectCreate(new.target.prototype);
+      rangeStates.set(r, { live: null, sNode, sOffset, eNode, eOffset });
+      return r;
+    } }.StaticRange;
+    finishInterface(StaticRange, "StaticRange", AbstractRange);
+
+    // Range (DOM #interface-range)
+    const Range = { Range: function () {
+      if (new.target === undefined) throw new TypeError("Range constructor: 'new' is required");
+      const proto = new.target.prototype;
+      const r = newRange(Range.prototype, global.document, 0);
+      if (proto !== Range.prototype) objectSetPrototypeOf(r, proto);
+      return r;
+    } }.Range;
+    const RANGE_CONSTANTS = { START_TO_START: 0, START_TO_END: 1, END_TO_END: 2, END_TO_START: 3 };
+    // DOM #concept-range-bp-set: set the start (isStart) or the end
+    const setBoundary = (st, node, offset, isStart) => {
+      const t = typeOf(node);
+      if (t === 10) throw invalidNodeType();
+      if (offset > lengthOf(node)) throw indexSize();
+      const [sNode, sOffset, eNode, eOffset] = bounds(st);
+      const rangeRoot = rootOf(sNode), sameRoot = rootOf(node) === rangeRoot;
+      if (isStart) {
+        if (!sameRoot || position(node, offset, eNode, eOffset) === 1) setBounds(st, node, offset, node, offset);
+        else setBounds(st, node, offset, eNode, eOffset);
+      } else if (!sameRoot || position(node, offset, sNode, sOffset) === -1) {
+        setBounds(st, node, offset, node, offset);
+      } else {
+        setBounds(st, sNode, sOffset, node, offset);
+      }
+    };
+    // whether node is contained in, or partially contained in, the range of bounds b
+    const contained = (n, b) => rootOf(n) === rootOf(b[0]) && position(n, 0, b[0], b[1]) === 1 && position(n, lengthOf(n), b[2], b[3]) === -1;
+    const partiallyContained = (n, b) => isInclusiveAncestor(n, b[0]) !== isInclusiveAncestor(n, b[2]);
+    const commonAncestor = (a, b) => { let c = a; while (!isInclusiveAncestor(c, b)) c = parentOf(c); return c; };
+    const replaceDataIn = (n, offset, count, data) => reflectApply(replaceDataOf, n, [offset, count, data]);
+    const substring = (n, offset, count) => dataOf(n).slice(offset, offset + count);
+    const cloneOf = (n, deep) => reflectApply(cloneNodeOf, n, [deep]);
+    const append = (parent, n) => reflectApply(appendChildOf, parent, [n]);
+    // the children of `ancestor` that are contained in the range, in tree order
+    const containedChildren = (ancestor, b) => {
+      const out = [];
+      for (let c = firstChildOf(ancestor); c !== null; c = nextOf(c)) if (contained(c, b)) out.push(c);
+      return out;
+    };
+    // where the range collapses after its contents leave: DOM extract steps 10 and 11
+    const collapsePoint = b => {
+      if (isInclusiveAncestor(b[0], b[2])) return [b[0], b[1]];
+      let reference = b[0];
+      while (parentOf(reference) !== null && !isInclusiveAncestor(parentOf(reference), b[2])) reference = parentOf(reference);
+      return [parentOf(reference), indexOf(reference) + 1];
+    };
+    // DOM #concept-range-extract over bounds b; the caller sets the live range's boundaries
+    const extract = b => {
+      const [sNode, sOffset, eNode, eOffset] = b;
+      const fragment = reflectApply(createFragmentOf, documentOf(sNode), []);
+      if (sNode === eNode && sOffset === eOffset) return fragment;
+      if (sNode === eNode && isCharacterData(sNode)) {
+        const clone = cloneOf(sNode, false);
+        reflectApply(dataSet, clone, [substring(sNode, sOffset, eOffset - sOffset)]);
+        append(fragment, clone);
+        replaceDataIn(sNode, sOffset, eOffset - sOffset, "");
+        return fragment;
+      }
+      const ancestor = commonAncestor(sNode, eNode);
+      let firstPartial = null, lastPartial = null;
+      if (!isInclusiveAncestor(sNode, eNode)) {
+        for (let c = firstChildOf(ancestor); c !== null; c = nextOf(c)) if (partiallyContained(c, b)) { firstPartial = c; break; }
+      }
+      if (!isInclusiveAncestor(eNode, sNode)) {
+        for (let c = lastChildOf(ancestor); c !== null; c = prevOf(c)) if (partiallyContained(c, b)) { lastPartial = c; break; }
+      }
+      const children = containedChildren(ancestor, b);
+      for (const c of children) if (typeOf(c) === 10) throw domError("HierarchyRequestError", "Node cannot be inserted at the specified point in the hierarchy");
+      if (firstPartial !== null && isCharacterData(firstPartial)) {
+        const clone = cloneOf(sNode, false);
+        reflectApply(dataSet, clone, [substring(sNode, sOffset, lengthOf(sNode) - sOffset)]);
+        append(fragment, clone);
+        replaceDataIn(sNode, sOffset, lengthOf(sNode) - sOffset, "");
+      } else if (firstPartial !== null) {
+        const clone = cloneOf(firstPartial, false);
+        append(fragment, clone);
+        append(clone, extract([sNode, sOffset, firstPartial, lengthOf(firstPartial)]));
+      }
+      for (const c of children) append(fragment, c);
+      if (lastPartial !== null && isCharacterData(lastPartial)) {
+        const clone = cloneOf(eNode, false);
+        reflectApply(dataSet, clone, [substring(eNode, 0, eOffset)]);
+        append(fragment, clone);
+        replaceDataIn(eNode, 0, eOffset, "");
+      } else if (lastPartial !== null) {
+        const clone = cloneOf(lastPartial, false);
+        append(fragment, clone);
+        append(clone, extract([lastPartial, 0, eNode, eOffset]));
+      }
+      return fragment;
+    };
+    // DOM #concept-range-clone over bounds b
+    const cloneContents = b => {
+      const [sNode, sOffset, eNode, eOffset] = b;
+      const fragment = reflectApply(createFragmentOf, documentOf(sNode), []);
+      if (sNode === eNode && sOffset === eOffset) return fragment;
+      if (sNode === eNode && isCharacterData(sNode)) {
+        const clone = cloneOf(sNode, false);
+        reflectApply(dataSet, clone, [substring(sNode, sOffset, eOffset - sOffset)]);
+        append(fragment, clone);
+        return fragment;
+      }
+      const ancestor = commonAncestor(sNode, eNode);
+      let firstPartial = null, lastPartial = null;
+      if (!isInclusiveAncestor(sNode, eNode)) {
+        for (let c = firstChildOf(ancestor); c !== null; c = nextOf(c)) if (partiallyContained(c, b)) { firstPartial = c; break; }
+      }
+      if (!isInclusiveAncestor(eNode, sNode)) {
+        for (let c = lastChildOf(ancestor); c !== null; c = prevOf(c)) if (partiallyContained(c, b)) { lastPartial = c; break; }
+      }
+      const children = containedChildren(ancestor, b);
+      for (const c of children) if (typeOf(c) === 10) throw domError("HierarchyRequestError", "Node cannot be inserted at the specified point in the hierarchy");
+      if (firstPartial !== null && isCharacterData(firstPartial)) {
+        const clone = cloneOf(sNode, false);
+        reflectApply(dataSet, clone, [substring(sNode, sOffset, lengthOf(sNode) - sOffset)]);
+        append(fragment, clone);
+      } else if (firstPartial !== null) {
+        const clone = cloneOf(firstPartial, false);
+        append(fragment, clone);
+        append(clone, cloneContents([sNode, sOffset, firstPartial, lengthOf(firstPartial)]));
+      }
+      for (const c of children) append(fragment, cloneOf(c, true));
+      if (lastPartial !== null && isCharacterData(lastPartial)) {
+        const clone = cloneOf(eNode, false);
+        reflectApply(dataSet, clone, [substring(eNode, 0, eOffset)]);
+        append(fragment, clone);
+      } else if (lastPartial !== null) {
+        const clone = cloneOf(lastPartial, false);
+        append(fragment, clone);
+        append(clone, cloneContents([lastPartial, 0, eNode, eOffset]));
+      }
+      return fragment;
+    };
+    // DOM #concept-range-insert
+    const insertInto = (st, node) => {
+      const [sNode, sOffset] = bounds(st);
+      const sType = typeOf(sNode);
+      if (sType === 7 || sType === 8 || (isText(sNode) && parentOf(sNode) === null) || sNode === node) {
+        throw domError("HierarchyRequestError", "Node cannot be inserted at the specified point in the hierarchy");
+      }
+      let reference = isText(sNode) ? sNode : childAt(sNode, sOffset);
+      const parent = reference === null ? sNode : parentOf(reference);
+      checkPreInsert(parent, node, reference);
+      if (isText(sNode)) reference = reflectApply(splitTextOf, sNode, [sOffset]);
+      if (node === reference) reference = nextOf(reference);
+      const nodeParent = parentOf(node);
+      if (nodeParent !== null) reflectApply(removeChildOf, nodeParent, [node]);
+      let newOffset = reference === null ? lengthOf(parent) : indexOf(reference);
+      newOffset += typeOf(node) === 11 ? lengthOf(node) : 1;
+      reflectApply(insertBeforeOf, parent, [node, reference]);
+      const b = bounds(st);
+      if (b[0] === b[2] && b[1] === b[3]) setBounds(st, b[0], b[1], parent, newOffset);
+    };
+    // DOM #concept-node-ensure-pre-insertion-validity (an Attr is neither a parent nor a child)
+    const checkPreInsert = (parent, node, child) => {
+      if (isAttr(parent) || isAttr(node)) throw domError("HierarchyRequestError", "Node cannot be inserted at the specified point in the hierarchy");
+      nativeCheckPreInsert(parent, node, child);
+    };
+    const rangeOps = {
+      setStart(node, offset) {
+        const st = rangeState(this, "setStart", "Range");
+        requireArgs(2, arguments.length, "Range.setStart");
+        setBoundary(st, toNode(node, "Range.setStart", 1), toUint32(offset), true);
+      },
+      setEnd(node, offset) {
+        const st = rangeState(this, "setEnd", "Range");
+        requireArgs(2, arguments.length, "Range.setEnd");
+        setBoundary(st, toNode(node, "Range.setEnd", 1), toUint32(offset), false);
+      },
+      setStartBefore(node) {
+        const st = rangeState(this, "setStartBefore", "Range");
+        requireArgs(1, arguments.length, "Range.setStartBefore");
+        const parent = parentOf(toNode(node, "Range.setStartBefore", 1));
+        if (parent === null) throw invalidNodeType();
+        setBoundary(st, parent, indexOf(node), true);
+      },
+      setStartAfter(node) {
+        const st = rangeState(this, "setStartAfter", "Range");
+        requireArgs(1, arguments.length, "Range.setStartAfter");
+        const parent = parentOf(toNode(node, "Range.setStartAfter", 1));
+        if (parent === null) throw invalidNodeType();
+        setBoundary(st, parent, indexOf(node) + 1, true);
+      },
+      setEndBefore(node) {
+        const st = rangeState(this, "setEndBefore", "Range");
+        requireArgs(1, arguments.length, "Range.setEndBefore");
+        const parent = parentOf(toNode(node, "Range.setEndBefore", 1));
+        if (parent === null) throw invalidNodeType();
+        setBoundary(st, parent, indexOf(node), false);
+      },
+      setEndAfter(node) {
+        const st = rangeState(this, "setEndAfter", "Range");
+        requireArgs(1, arguments.length, "Range.setEndAfter");
+        const parent = parentOf(toNode(node, "Range.setEndAfter", 1));
+        if (parent === null) throw invalidNodeType();
+        setBoundary(st, parent, indexOf(node) + 1, false);
+      },
+      collapse(toStart = false) {
+        const st = rangeState(this, "collapse", "Range");
+        const b = bounds(st);
+        if (toBoolean(toStart)) setBounds(st, b[0], b[1], b[0], b[1]);
+        else setBounds(st, b[2], b[3], b[2], b[3]);
+      },
+      selectNode(node) {
+        const st = rangeState(this, "selectNode", "Range");
+        requireArgs(1, arguments.length, "Range.selectNode");
+        const parent = parentOf(toNode(node, "Range.selectNode", 1));
+        if (parent === null) throw invalidNodeType();
+        const index = indexOf(node);
+        setBounds(st, parent, index, parent, index + 1);
+      },
+      selectNodeContents(node) {
+        const st = rangeState(this, "selectNodeContents", "Range");
+        requireArgs(1, arguments.length, "Range.selectNodeContents");
+        if (typeOf(toNode(node, "Range.selectNodeContents", 1)) === 10) throw invalidNodeType();
+        setBounds(st, node, 0, node, lengthOf(node));
+      },
+      compareBoundaryPoints(how, sourceRange) {
+        const st = rangeState(this, "compareBoundaryPoints", "Range");
+        requireArgs(2, arguments.length, "Range.compareBoundaryPoints");
+        how = toUint16(how);
+        const source = rangeStates.get(sourceRange);
+        if (source === undefined || source.live === null) throw new TypeError("Range.compareBoundaryPoints: Argument 2 does not implement interface Range.");
+        if (how > 3) throw domError("NotSupportedError", "Range.compareBoundaryPoints: the comparison method is not supported");
+        const b = bounds(st), s = bounds(source);
+        if (rootOf(b[0]) !== rootOf(s[0])) throw wrongDocument();
+        switch (how) {
+          case 0: return position(b[0], b[1], s[0], s[1]);
+          case 1: return position(b[2], b[3], s[0], s[1]);
+          case 2: return position(b[2], b[3], s[2], s[3]);
+          default: return position(b[0], b[1], s[2], s[3]);
         }
+      },
+      deleteContents() {
+        const st = rangeState(this, "deleteContents", "Range");
+        const b = bounds(st);
+        const [sNode, sOffset, eNode, eOffset] = b;
+        if (sNode === eNode && sOffset === eOffset) return;
+        if (sNode === eNode && isCharacterData(sNode)) {
+          replaceDataIn(sNode, sOffset, eOffset - sOffset, "");
+          return;
+        }
+        // the contained nodes whose parent is not contained, in tree order
+        const toRemove = [];
+        const ancestor = commonAncestor(sNode, eNode);
+        for (let n = following(ancestor, ancestor); n !== null;) {
+          if (contained(n, b)) {
+            toRemove.push(n);
+            // skip its subtree
+            let next = null;
+            for (let m = n; m !== null && m !== ancestor; m = parentOf(m)) { next = nextOf(m); if (next !== null) break; }
+            n = next;
+          } else {
+            n = following(n, ancestor);
+          }
+        }
+        const [newNode, newOffset] = collapsePoint(b);
+        if (isCharacterData(sNode)) replaceDataIn(sNode, sOffset, lengthOf(sNode) - sOffset, "");
+        for (const n of toRemove) { const p = parentOf(n); if (p !== null) reflectApply(removeChildOf, p, [n]); }
+        if (isCharacterData(eNode)) replaceDataIn(eNode, 0, eOffset, "");
+        setBounds(st, newNode, newOffset, newNode, newOffset);
+      },
+      extractContents() {
+        const st = rangeState(this, "extractContents", "Range");
+        const b = bounds(st);
+        if (b[0] === b[2] && b[1] === b[3]) return reflectApply(createFragmentOf, documentOf(b[0]), []);
+        const [newNode, newOffset] = b[0] === b[2] && isCharacterData(b[0]) ? [b[0], b[1]] : collapsePoint(b);
+        const fragment = extract(b);
+        setBounds(st, newNode, newOffset, newNode, newOffset);
+        return fragment;
+      },
+      cloneContents() {
+        return cloneContents(bounds(rangeState(this, "cloneContents", "Range")));
+      },
+      insertNode(node) {
+        const st = rangeState(this, "insertNode", "Range");
+        requireArgs(1, arguments.length, "Range.insertNode");
+        insertInto(st, toNode(node, "Range.insertNode", 1));
+      },
+      surroundContents(newParent) {
+        const st = rangeState(this, "surroundContents", "Range");
+        requireArgs(1, arguments.length, "Range.surroundContents");
+        toNode(newParent, "Range.surroundContents", 1);
+        const b = bounds(st);
+        // (a partially contained node is an inclusive ancestor of one boundary node only)
+        for (const end of [b[0], b[2]]) {
+          for (let n = end; n !== null; n = parentOf(n)) {
+            if (!isText(n) && partiallyContained(n, b)) throw domError("InvalidStateError", "The Range has partially contained non-Text nodes");
+          }
+        }
+        const t = typeOf(newParent);
+        if (t === 9 || t === 10 || t === 11) throw invalidNodeType();
+        const fragment = rangeOps.extractContents.call(this);
+        while (firstChildOf(newParent) !== null) reflectApply(removeChildOf, newParent, [firstChildOf(newParent)]);
+        insertInto(st, newParent);
+        append(newParent, fragment);
+        rangeOps.selectNode.call(this, newParent);
+      },
+      cloneRange() {
+        const st = rangeState(this, "cloneRange", "Range");
+        const b = bounds(st);
+        const r = newRange(st.proto, b[0], b[1]);
+        setBounds(rangeStates.get(r), b[0], b[1], b[2], b[3]);
+        return r;
+      },
+      detach() {
+        rangeState(this, "detach", "Range");
+      },
+      isPointInRange(node, offset) {
+        const st = rangeState(this, "isPointInRange", "Range");
+        requireArgs(2, arguments.length, "Range.isPointInRange");
+        toNode(node, "Range.isPointInRange", 1);
+        offset = toUint32(offset);
+        const b = bounds(st);
+        if (rootOf(node) !== rootOf(b[0])) return false;
+        if (typeOf(node) === 10) throw invalidNodeType();
+        if (offset > lengthOf(node)) throw indexSize();
+        return position(node, offset, b[0], b[1]) !== -1 && position(node, offset, b[2], b[3]) !== 1;
+      },
+      comparePoint(node, offset) {
+        const st = rangeState(this, "comparePoint", "Range");
+        requireArgs(2, arguments.length, "Range.comparePoint");
+        toNode(node, "Range.comparePoint", 1);
+        offset = toUint32(offset);
+        const b = bounds(st);
+        if (rootOf(node) !== rootOf(b[0])) throw wrongDocument();
+        if (typeOf(node) === 10) throw invalidNodeType();
+        if (offset > lengthOf(node)) throw indexSize();
+        if (position(node, offset, b[0], b[1]) === -1) return -1;
+        if (position(node, offset, b[2], b[3]) === 1) return 1;
+        return 0;
+      },
+      intersectsNode(node) {
+        const st = rangeState(this, "intersectsNode", "Range");
+        requireArgs(1, arguments.length, "Range.intersectsNode");
+        toNode(node, "Range.intersectsNode", 1);
+        const b = bounds(st);
+        if (rootOf(node) !== rootOf(b[0])) return false;
+        const parent = parentOf(node);
+        if (parent === null) return true;
+        const offset = indexOf(node);
+        return position(parent, offset, b[2], b[3]) === -1 && position(parent, offset + 1, b[0], b[1]) === 1;
+      },
+      toString() {
+        const b = bounds(rangeState(this, "toString", "Range"));
+        const [sNode, sOffset, eNode, eOffset] = b;
+        if (sNode === eNode && isText(sNode)) return dataOf(sNode).slice(sOffset, eOffset);
+        let s = "";
+        if (isText(sNode)) s += dataOf(sNode).slice(sOffset);
+        const ancestor = commonAncestor(sNode, eNode);
+        for (let n = following(ancestor, ancestor); n !== null; n = following(n, ancestor)) {
+          if (isText(n) && contained(n, b)) s += dataOf(n);
+        }
+        if (isText(eNode)) s += dataOf(eNode).slice(0, eOffset);
+        return s;
+      },
+      // HTML's createContextualFragment parses as innerHTML does (the context element is not used),
+      // but its scripts are not marked: they run once inserted, as in Gecko
+      createContextualFragment(html) {
+        rangeState(this, "createContextualFragment", "Range");
+        requireArgs(1, arguments.length, "Range.createContextualFragment");
+        return __mrtCEReactions(__mrtParseFragment, null, String(html));
+      },
+      // CSSOM View's geometry: not laid out here
+      getClientRects() { rangeState(this, "getClientRects", "Range"); stub("Range.getClientRects"); return []; },
+      getBoundingClientRect() {
+        rangeState(this, "getBoundingClientRect", "Range");
+        stub("Range.getClientRects");
+        return { x: 0, y: 0, width: 0, height: 0, top: 0, left: 0, right: 0, bottom: 0 };
+      },
+    };
+    const RANGE_LENGTHS = { setStart: 2, setEnd: 2, setStartBefore: 1, setStartAfter: 1, setEndBefore: 1, setEndAfter: 1, collapse: 0,
+      selectNode: 1, selectNodeContents: 1, compareBoundaryPoints: 2, deleteContents: 0, extractContents: 0, cloneContents: 0,
+      insertNode: 1, surroundContents: 1, cloneRange: 0, detach: 0, isPointInRange: 2, comparePoint: 2, intersectsNode: 1,
+      toString: 0, createContextualFragment: 1, getClientRects: 0, getBoundingClientRect: 0 };
+    for (const name of reflectOwnKeys(rangeOps)) op(Range.prototype, name, rangeOps[name], RANGE_LENGTHS[name]);
+    attribute(Range.prototype, "commonAncestorContainer", function () {
+      const b = bounds(rangeState(this, "get commonAncestorContainer", "Range"));
+      return commonAncestor(b[0], b[2]);
+    });
+    constants([Range, Range.prototype], RANGE_CONSTANTS);
+    finishInterface(Range, "Range", AbstractRange);
+    defineOwn(Document.prototype, "createRange", { __proto__: null, writable: true, configurable: true, enumerable: true, value: { createRange() {
+      if (nodeTypeOf(this) !== 9) throw new TypeError("'createRange' called on an object that does not implement interface Document.");
+      return newRange(Range.prototype, this, 0);
+    } }.createRange });
+    // for Selection (above): a live range from the anchor to the focus, in tree order
+    rangeBetween = (anchor, anchorOffset, focus, focusOffset) => {
+      const r = newRange(Range.prototype, anchor, anchorOffset);
+      try {
+        if (rootOf(focus) === rootOf(anchor) && position(focus, focusOffset, anchor, anchorOffset) === -1) setBounds(rangeStates.get(r), focus, focusOffset, anchor, anchorOffset);
+        else setBounds(rangeStates.get(r), anchor, anchorOffset, focus, focusOffset);
+      } catch (e) {}
+      return r;
+    };
+
+    // NodeFilter (DOM #interface-nodefilter): a callback interface with constants, so its interface
+    // object is a function that throws, as Web IDL's legacy callback interface object
+    const NodeFilter = { NodeFilter() { throw new TypeError("NodeFilter is not a constructor"); } }.NodeFilter;
+    defineOwn(NodeFilter, "length", { __proto__: null, value: 0, configurable: true });
+    constants([NodeFilter], { FILTER_ACCEPT: 1, FILTER_REJECT: 2, FILTER_SKIP: 3, SHOW_ALL: 0xFFFFFFFF, SHOW_ELEMENT: 0x1,
+      SHOW_ATTRIBUTE: 0x2, SHOW_TEXT: 0x4, SHOW_CDATA_SECTION: 0x8, SHOW_ENTITY_REFERENCE: 0x10, SHOW_ENTITY: 0x20,
+      SHOW_PROCESSING_INSTRUCTION: 0x40, SHOW_COMMENT: 0x80, SHOW_DOCUMENT: 0x100, SHOW_DOCUMENT_TYPE: 0x200,
+      SHOW_DOCUMENT_FRAGMENT: 0x400, SHOW_NOTATION: 0x800 });
+    define(global, "NodeFilter", NodeFilter);
+
+    // A traversal object's state: { root, whatToShow, filter, active, and a TreeWalker's current
+    // node or a NodeIterator's holder (its reference and pointerBeforeReference in the runtime's
+    // table; kept here for an Attr root, which nothing can move) }
+    const traversalStates = share("traversalStates", () => new WeakMap());
+    const traversalState = (o, what, iface) => {
+      const st = traversalStates.get(o);
+      if (st === undefined || st.kind !== iface) throw new TypeError(`'${what}' called on an object that does not implement interface ${iface}.`);
+      return st;
+    };
+    // DOM #concept-node-filter, with Web IDL's call of a callback interface's operation
+    const filterNode = (st, node) => {
+      if (st.active) throw domError("InvalidStateError", "The filter is already running");
+      const n = typeOf(node) - 1;
+      if (!((st.whatToShow >>> n) & 1)) return 3;
+      const f = st.filter;
+      if (f === null) return 1;
+      st.active = true;
+      try {
+        return toUint16(callFilter(f, node));
+      } finally {
+        st.active = false;
+      }
+    };
+    const toFilter = (filter, what) => {
+      if (filter === undefined || filter === null) return null;
+      if (typeof filter !== "object" && typeof filter !== "function") throw new TypeError(`${what}: Argument 3 is not an object.`);
+      return filter;
+    };
+
+    // TreeWalker (DOM #interface-treewalker)
+    const TreeWalker = illegalConstructor("TreeWalker");
+    {
+      const P = TreeWalker.prototype;
+      const tw = (o, what) => traversalState(o, what, "TreeWalker");
+      attribute(P, "root", function () { return tw(this, "get root").root; });
+      attribute(P, "whatToShow", function () { return tw(this, "get whatToShow").whatToShow; });
+      attribute(P, "filter", function () { return tw(this, "get filter").filter; });
+      attribute(P, "currentNode", function () { return tw(this, "get currentNode").current; }, function (node) {
+        const st = tw(this, "set currentNode");
+        st.current = toNode(node, "TreeWalker.currentNode setter", 1);
+      });
+      const traverseChildren = (st, first) => {
+        let node = first ? firstChildOf(st.current) : lastChildOf(st.current);
+        while (node !== null) {
+          const result = filterNode(st, node);
+          if (result === 1) { st.current = node; return node; }
+          if (result === 3) {
+            const child = first ? firstChildOf(node) : lastChildOf(node);
+            if (child !== null) { node = child; continue; }
+          }
+          for (;;) {
+            const sibling = first ? nextOf(node) : prevOf(node);
+            if (sibling !== null) { node = sibling; break; }
+            const parent = parentOf(node);
+            if (parent === null || parent === st.root || parent === st.current) return null;
+            node = parent;
+          }
+        }
+        return null;
+      };
+      const traverseSiblings = (st, next) => {
+        let node = st.current;
+        if (node === st.root) return null;
         for (;;) {
-          const sibling = first ? node.nextSibling : node.previousSibling;
-          if (sibling !== null) { node = sibling; break; }
-          const parent = node.parentNode;
-          if (parent === null || parent === this.root || parent === this.currentNode) return null;
-          node = parent;
+          let sibling = next ? nextOf(node) : prevOf(node);
+          while (sibling !== null) {
+            node = sibling;
+            const result = filterNode(st, node);
+            if (result === 1) { st.current = node; return node; }
+            sibling = next ? firstChildOf(node) : lastChildOf(node);
+            if (result === 2 || sibling === null) sibling = next ? nextOf(node) : prevOf(node);
+          }
+          node = parentOf(node);
+          if (node === null || node === st.root) return null;
+          if (filterNode(st, node) === 1) return null;
         }
-      }
-      return null;
+      };
+      const ops = {
+        parentNode() {
+          const st = tw(this, "parentNode");
+          let node = st.current;
+          while (node !== null && node !== st.root) {
+            node = parentOf(node);
+            if (node !== null && filterNode(st, node) === 1) { st.current = node; return node; }
+          }
+          return null;
+        },
+        firstChild() { return traverseChildren(tw(this, "firstChild"), true); },
+        lastChild() { return traverseChildren(tw(this, "lastChild"), false); },
+        previousSibling() { return traverseSiblings(tw(this, "previousSibling"), false); },
+        nextSibling() { return traverseSiblings(tw(this, "nextSibling"), true); },
+        previousNode() {
+          const st = tw(this, "previousNode");
+          let node = st.current;
+          while (node !== st.root) {
+            let sibling = prevOf(node);
+            while (sibling !== null) {
+              node = sibling;
+              let result = filterNode(st, node);
+              while (result !== 2 && lastChildOf(node) !== null) { node = lastChildOf(node); result = filterNode(st, node); }
+              if (result === 1) { st.current = node; return node; }
+              sibling = prevOf(node);
+            }
+            if (node === st.root || parentOf(node) === null) return null;
+            node = parentOf(node);
+            if (filterNode(st, node) === 1) { st.current = node; return node; }
+          }
+          return null;
+        },
+        nextNode() {
+          const st = tw(this, "nextNode");
+          let node = st.current, result = 1;
+          for (;;) {
+            while (result !== 2 && firstChildOf(node) !== null) {
+              node = firstChildOf(node);
+              result = filterNode(st, node);
+              if (result === 1) { st.current = node; return node; }
+            }
+            let sibling = null;
+            for (let temporary = node; temporary !== null; temporary = parentOf(temporary)) {
+              if (temporary === st.root) return null;
+              sibling = nextOf(temporary);
+              if (sibling !== null) { node = sibling; break; }
+            }
+            if (sibling === null) return null;
+            result = filterNode(st, node);
+            if (result === 1) { st.current = node; return node; }
+          }
+        },
+      };
+      for (const name of reflectOwnKeys(ops)) op(P, name, ops[name], 0);
     }
-    firstChild() { return this._traverseChildren(true); }
-    lastChild() { return this._traverseChildren(false); }
-    _traverseSiblings(next) {
-      let node = this.currentNode;
-      if (node === this.root) return null;
-      for (;;) {
-        let sibling = next ? node.nextSibling : node.previousSibling;
-        while (sibling !== null) {
-          node = sibling;
-          const result = filterNode(this, node);
-          if (result === 1) { this.currentNode = node; return node; }
-          sibling = next ? node.firstChild : node.lastChild;
-          if (result === 2 || sibling === null) sibling = next ? node.nextSibling : node.previousSibling;
+    finishInterface(TreeWalker, "TreeWalker", null);
+
+    // NodeIterator (DOM #interface-nodeiterator); its pre-removing steps run in the runtime
+    const NodeIterator = illegalConstructor("NodeIterator");
+    {
+      const P = NodeIterator.prototype;
+      const ni = (o, what) => traversalState(o, what, "NodeIterator");
+      const reference = st => (st.live === null ? st.reference : boundaryGet(st.live, 0));
+      const beforeReference = st => (st.live === null ? st.before : boundaryGet(st.live, 1) === 1);
+      attribute(P, "root", function () { return ni(this, "get root").root; });
+      attribute(P, "referenceNode", function () { return reference(ni(this, "get referenceNode")); });
+      attribute(P, "pointerBeforeReferenceNode", function () { return beforeReference(ni(this, "get pointerBeforeReferenceNode")); });
+      attribute(P, "whatToShow", function () { return ni(this, "get whatToShow").whatToShow; });
+      attribute(P, "filter", function () { return ni(this, "get filter").filter; });
+      // DOM #concept-nodeiterator-traverse
+      const traverse = (st, next) => {
+        let node = reference(st), before = beforeReference(st);
+        for (;;) {
+          if (next) {
+            if (!before) { node = following(node, st.root); if (node === null) return null; } else before = false;
+          } else if (before) {
+            node = preceding(node, st.root);
+            if (node === null) return null;
+          } else {
+            before = true;
+          }
+          if (filterNode(st, node) === 1) break;
         }
-        node = node.parentNode;
-        if (node === null || node === this.root) return null;
-        if (filterNode(this, node) === 1) return null;
-      }
+        if (st.live === null) { st.reference = node; st.before = before; }
+        else boundarySet(st.live, node, before ? 1 : 0, st.root, 0);
+        return node;
+      };
+      op(P, "nextNode", function () { return traverse(ni(this, "nextNode"), true); }, 0);
+      op(P, "previousNode", function () { return traverse(ni(this, "previousNode"), false); }, 0);
+      op(P, "detach", function () { ni(this, "detach"); }, 0);
     }
-    nextSibling() { return this._traverseSiblings(true); }
-    previousSibling() { return this._traverseSiblings(false); }
-    previousNode() {
-      let node = this.currentNode;
-      while (node !== this.root) {
-        let sibling = node.previousSibling;
-        while (sibling !== null) {
-          node = sibling;
-          let result = filterNode(this, node);
-          while (result !== 2 && node.lastChild !== null) { node = node.lastChild; result = filterNode(this, node); }
-          if (result === 1) { this.currentNode = node; return node; }
-          sibling = node.previousSibling;
-        }
-        if (node === this.root || node.parentNode === null) return null;
-        node = node.parentNode;
-        if (filterNode(this, node) === 1) { this.currentNode = node; return node; }
-      }
-      return null;
-    }
-    nextNode() {
-      let node = this.currentNode, result = 1;
-      for (;;) {
-        while (result !== 2 && node.firstChild !== null) {
-          node = node.firstChild;
-          result = filterNode(this, node);
-          if (result === 1) { this.currentNode = node; return node; }
-        }
-        let sibling = null;
-        for (let temporary = node; temporary !== null; temporary = temporary.parentNode) {
-          if (temporary === this.root) return null;
-          sibling = temporary.nextSibling;
-          if (sibling !== null) { node = sibling; break; }
-        }
-        if (sibling === null) return null;
-        result = filterNode(this, node);
-        if (result === 1) { this.currentNode = node; return node; }
-      }
-    }
+    finishInterface(NodeIterator, "NodeIterator", null);
+
+    const docOps = {
+      createNodeIterator(root, whatToShow = 0xFFFFFFFF, filter = null) {
+        if (nodeTypeOf(this) !== 9) throw new TypeError("'createNodeIterator' called on an object that does not implement interface Document.");
+        requireArgs(1, arguments.length, "Document.createNodeIterator");
+        toNode(root, "Document.createNodeIterator", 1);
+        const st = { kind: "NodeIterator", root, whatToShow: toUint32(whatToShow), filter: toFilter(filter, "Document.createNodeIterator"), active: false,
+          live: null, reference: root, before: true };
+        if (!isAttr(root)) st.live = liveBoundary(1, root, 1, root, 0);
+        const it = objectCreate(NodeIterator.prototype);
+        traversalStates.set(it, st);
+        return it;
+      },
+      createTreeWalker(root, whatToShow = 0xFFFFFFFF, filter = null) {
+        if (nodeTypeOf(this) !== 9) throw new TypeError("'createTreeWalker' called on an object that does not implement interface Document.");
+        requireArgs(1, arguments.length, "Document.createTreeWalker");
+        toNode(root, "Document.createTreeWalker", 1);
+        const st = { kind: "TreeWalker", root, whatToShow: toUint32(whatToShow), filter: toFilter(filter, "Document.createTreeWalker"), active: false, current: root };
+        const w = objectCreate(TreeWalker.prototype);
+        traversalStates.set(w, st);
+        return w;
+      },
+    };
+    op(Document.prototype, "createNodeIterator", docOps.createNodeIterator, 1);
+    op(Document.prototype, "createTreeWalker", docOps.createTreeWalker, 1);
   }
-  // the node after and before `node` in tree order, within `root`
-  const following = (node, root) => {
-    if (node.firstChild) return node.firstChild;
-    for (; node; node = node.parentNode) {
-      if (node === root) return null;
-      if (node.nextSibling) return node.nextSibling;
-    }
-    return null;
-  };
-  const preceding = (node, root) => {
-    if (node === root) return null;
-    let p = node.previousSibling;
-    if (!p) return node.parentNode;
-    while (p.lastChild) p = p.lastChild;
-    return p;
-  };
-  class NodeIterator {
-    constructor(root, whatToShow, filter) {
-      this.root = root; this.whatToShow = whatToShow >>> 0; this.filter = filter;
-      this.referenceNode = root; this.pointerBeforeReferenceNode = true; this._active = false;
-    }
-    _traverse(next) {
-      let node = this.referenceNode, before = this.pointerBeforeReferenceNode;
-      for (;;) {
-        if (next) {
-          if (!before) { node = following(node, this.root); if (node === null) return null; } else before = false;
-        } else {
-          if (before) { node = preceding(node, this.root); if (node === null) return null; } else before = true;
-        }
-        if (filterNode(this, node) === 1) break;
-      }
-      this.referenceNode = node;
-      this.pointerBeforeReferenceNode = before;
-      return node;
-    }
-    nextNode() { return this._traverse(true); }
-    previousNode() { return this._traverse(false); }
-    detach() {}
-  }
-  const checkRoot = root => { if (!(root instanceof Node)) throw new TypeError("Argument 1 is not an object implementing Node."); };
-  if (!isWorker) define(Document.prototype, "createTreeWalker", function (root, whatToShow = 0xFFFFFFFF, filter = null) { checkRoot(root); return new TreeWalker(root, whatToShow, filter); });
-  if (!isWorker) define(Document.prototype, "createNodeIterator", function (root, whatToShow = 0xFFFFFFFF, filter = null) { checkRoot(root); return new NodeIterator(root, whatToShow, filter); });
-  define(global, "TreeWalker", TreeWalker);
-  define(global, "NodeIterator", NodeIterator);
 
   // TextMetrics (CanvasRenderingContext2D.webidl), its members in Gecko's order, all of them on in
   // release Firefox: measureText's answer is the stub's guess (a 6 px advance a character, 8 px up and

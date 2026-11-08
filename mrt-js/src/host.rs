@@ -2119,6 +2119,17 @@ extern "C" fn mrt_dom_check_insert(h: *mut c_void, parent: u32, child: u32, befo
     }
 }
 
+/// `mrt_dom_check_insert` for `parent.replaceChild(node, child)`.
+#[unsafe(no_mangle)]
+extern "C" fn mrt_dom_check_replace(h: *mut c_void, parent: u32, node: u32, child: u32) -> i32 {
+    let h = unsafe { host(h) };
+    match h.dom.check_replace(parent, node, child) {
+        Ok(()) => 0,
+        Err("NotFoundError") => 2,
+        Err(_) => 1,
+    }
+}
+
 #[unsafe(no_mangle)]
 extern "C" fn mrt_dom_insert(h: *mut c_void, parent: u32, child: u32, before: u32) -> i32 {
     let h = unsafe { host(h) };

@@ -330,6 +330,57 @@ const CASES: &[(&str, &str, &[&str])] = &[
         ],
     ),
     (
+        // DOM/Web IDL stage 5 (888ed): the runtime's live boundary table under the native
+        // mutations and prelude.js's CharacterData, splitText and normalize steps; the
+        // pre-insertion checks of a document's children. (Range, StaticRange, NodeIterator and
+        // TreeWalker are bridge.js's: bench/bridge-cases/ranges-traversal.html)
+        "live ranges: the boundary table",
+        r##"<div id=d><p id=a>abcdef</p><p id=b>gh</p></div><script>
+        const d = document.getElementById("d"), a = document.getElementById("a"), t = a.firstChild;
+        const name = n => n.nodeType === 3 ? `"${n.data}"` : n.nodeName;
+        const at = h => `${name(__mrtBoundaryGet(h, 0))}:${__mrtBoundaryGet(h, 1)}-${name(__mrtBoundaryGet(h, 2))}:${__mrtBoundaryGet(h, 3)}`;
+        const err = f => { try { f(); return "none"; } catch (e) { return e.name; } };
+        const r = __mrtLiveBoundary(0, t, 2, d, 2), s = __mrtLiveBoundary(0, d, 1, d, 2);
+        d.insertBefore(document.createElement("hr"), a);
+        const l1 = `${at(r)} ${at(s)}`;
+        d.removeChild(a);
+        const l2 = `${at(r)} ${at(s)}`;
+        d.insertBefore(a, d.lastChild);
+        __mrtBoundarySet(r, t, 4, t, 6);
+        t.insertData(1, "XY"); const l3 = at(r);
+        t.deleteData(0, 5); const l4 = at(r);
+        t.appendData("!"); const l5 = at(r);
+        t.data = "abcdef"; const l6 = at(r);
+        __mrtBoundarySet(r, t, 4, a, 1);
+        const tail = t.splitText(3); const l7 = `${at(r)} ${name(tail)}`;
+        a.normalize(); const l8 = `${at(r)} ${a.childNodes.length}`;
+        console.log(`${l1} | ${l2} | ${l3} | ${l4} | ${l5} | ${l6} | ${l7} | ${l8}`);
+        // (innerHTML is bridge.js's)
+        while (d.firstChild) d.removeChild(d.firstChild);
+        for (const n of "123") d.appendChild(document.createElement("p")).appendChild(document.createTextNode(n));
+        const it = __mrtLiveBoundary(1, d.childNodes[2], 0, d, 0);
+        d.removeChild(d.childNodes[1]);
+        const i1 = `${name(__mrtBoundaryGet(it, 0))}${__mrtBoundaryGet(it, 1)}`;
+        __mrtBoundarySet(it, d.childNodes[0], 1, d, 0);
+        d.removeChild(d.childNodes[0]);
+        const i2 = `${name(__mrtBoundaryGet(it, 0))}${__mrtBoundaryGet(it, 1)}`;
+        __mrtBoundarySet(it, d.firstChild.firstChild, 1, d, 0);
+        d.removeChild(d.firstChild);
+        const i3 = `${name(__mrtBoundaryGet(it, 0))}${__mrtBoundaryGet(it, 1)}`;
+        console.log(`${i1} | ${i2} | ${i3}`);
+        const doc = document.implementation.createHTMLDocument("t");
+        console.log([err(() => doc.appendChild(doc.createElement("x"))), err(() => doc.appendChild(doc.createTextNode("x"))), err(() => doc.body.appendChild(doc.doctype)),
+          err(() => doc.insertBefore(doc.createComment("x"), doc.doctype)), err(() => doc.insertBefore(document.implementation.createDocumentType("h", "", ""), null)),
+          err(() => __mrtReplaceChild(doc, doc.createElement("html"), doc.documentElement)), err(() => __mrtReplaceChild(doc, doc.createElement("x"), doc.doctype)),
+          doc.childNodes.length].join());
+        </script>"##,
+        &[
+            "\"abcdef\":2-DIV:3 DIV:2-DIV:3 | DIV:1-DIV:2 DIV:1-DIV:2 | \"aXYbcdef\":6-\"aXYbcdef\":8 | \"def\":1-\"def\":3 | \"def!\":1-\"def!\":3 | \"abcdef\":0-\"abcdef\":0 | \"def\":1-P:2 \"def\" | \"abcdef\":4-P:1 1",
+            "P0 | P1 | DIV0",
+            "HierarchyRequestError,HierarchyRequestError,HierarchyRequestError,none,HierarchyRequestError,none,HierarchyRequestError,3",
+        ],
+    ),
+    (
         "attributes",
         r#"<div id=d class="a b" data-x=1></div><script>
         const d = document.getElementById("d");

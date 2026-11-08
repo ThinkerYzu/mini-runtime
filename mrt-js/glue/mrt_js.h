@@ -92,6 +92,7 @@ uint32_t mrt_dom_create_text(void* host, const char* s, size_t len);
 int32_t mrt_dom_insert(void* host, uint32_t parent, uint32_t child, uint32_t before);
 // mrt_dom_insert's checks alone: 0, 1 (HierarchyRequestError) or 2 (NotFoundError).
 int32_t mrt_dom_check_insert(void* host, uint32_t parent, uint32_t child, uint32_t before);
+int32_t mrt_dom_check_replace(void* host, uint32_t parent, uint32_t node, uint32_t child);
 int32_t mrt_dom_remove(void* host, uint32_t parent, uint32_t child);
 int32_t mrt_dom_get_attr(void* host, uint32_t id, const char* name, size_t name_len, const char** out, size_t* len);
 void mrt_dom_set_attr(void* host, uint32_t id, const char* name, size_t name_len, const char* value, size_t value_len);

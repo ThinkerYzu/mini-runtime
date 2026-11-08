@@ -422,6 +422,9 @@ struct MrtJs {
   CustomElements ce;
   // Slots whose assigned nodes changed, waiting for their slotchange event (SlotChangeMicroTask).
   std::vector<uint32_t> signalSlots;
+  // The live ranges and node iterators of every window (DESIGN "Ranges and traversal"): each record
+  // is owned by its holder object (kLiveBoundaryClass) and knows its index here.
+  std::vector<struct LiveBoundary*> ranges;
   ModuleLoader modules;
   MutationObservers mo;
   // sessionStorage by origin (SessionStorageManager's caches)
@@ -2148,6 +2151,126 @@ static void NotifyChildAdded(uint32_t aParent, uint32_t aChild, bool aAppending)
   else NotifyContentInserted(aParent, aChild);
 }
 
+// ---- live ranges and node iterators (DOM #ranges, #traversal) ----
+//
+// A live Range's boundary points, or a NodeIterator's root, reference and pointerBeforeReference,
+// kept here so that the native mutations below can move them as the DOM's steps say (Gecko keeps
+// them in nsRange and NodeIterator, mutation observers of their root). Offsets are UTF-16 units for
+// character data and child indexes otherwise; JS passes them in. Nothing is walked while the table
+// is empty.
+enum LiveBoundaryKind : uint32_t { LIVE_RANGE = 0, LIVE_NODE_ITERATOR = 1 };
+struct LiveBoundary {
+  uint32_t kind;
+  // a range: start node and offset, end node and offset; a node iterator: reference node,
+  // pointerBeforeReference (0 or 1), root, unused
+  uint32_t node1, offset1, node2, offset2;
+  size_t index;
+};
+
+// The node's index among its parent's children (0 without a parent).
+static uint32_t NodeIndex(uint32_t aNode) {
+  uint32_t i = 0;
+  for (uint32_t n = PreviousSibling(aNode); n; n = PreviousSibling(n)) ++i;
+  return i;
+}
+
+// Whether aAncestor is aNode or one of its ancestors (in one tree: not across a shadow root).
+static bool IsInclusiveAncestor(uint32_t aAncestor, uint32_t aNode) {
+  for (uint32_t n = aNode; n; n = ParentNode(n)) {
+    if (n == aAncestor) return true;
+  }
+  return false;
+}
+
+// The node that follows aNode's subtree in tree order, or 0.
+static uint32_t FollowingSubtree(uint32_t aNode) {
+  for (uint32_t n = aNode; n; n = ParentNode(n)) {
+    if (uint32_t next = NextSibling(n)) return next;
+  }
+  return 0;
+}
+
+// The last inclusive descendant of aNode in tree order.
+static uint32_t LastInclusiveDescendant(uint32_t aNode) {
+  uint32_t n = aNode;
+  while (uint32_t last = LastChild(n)) n = last;
+  return n;
+}
+
+// NodeIterator's pre-removing steps for one iterator (DOM #nodeiterator-pre-removing-steps).
+static void NodeIteratorPreRemoving(LiveBoundary* it, uint32_t aToBeRemoved) {
+  uint32_t root = it->node2;
+  if (mrt_dom_node_document(tJs->host, root) != mrt_dom_node_document(tJs->host, aToBeRemoved)) return;
+  // (a node that holds the root is not one of the iterator's: DOM's node iterator collection)
+  if (!IsInclusiveAncestor(aToBeRemoved, it->node1) || IsInclusiveAncestor(aToBeRemoved, root)) return;
+  if (it->offset1) {
+    uint32_t next = FollowingSubtree(aToBeRemoved);
+    if (next && IsInclusiveAncestor(root, next)) {
+      it->node1 = next;
+      return;
+    }
+    it->offset1 = 0;
+  }
+  uint32_t previous = PreviousSibling(aToBeRemoved);
+  it->node1 = previous ? LastInclusiveDescendant(previous) : ParentNode(aToBeRemoved);
+}
+
+// The removing steps' live range updates (DOM #concept-node-remove, steps 4 to 8), before aChild
+// leaves aParent: a boundary inside aChild moves to (aParent, index), one after it in aParent
+// moves back by one; then the node iterators' pre-removing steps.
+static void LiveRangesRemoving(uint32_t aParent, uint32_t aChild) {
+  if (tJs->ranges.empty()) return;
+  uint32_t index = NodeIndex(aChild);
+  for (LiveBoundary* r : tJs->ranges) {
+    if (r->kind == LIVE_NODE_ITERATOR) {
+      NodeIteratorPreRemoving(r, aChild);
+      continue;
+    }
+    if (IsInclusiveAncestor(aChild, r->node1)) {
+      r->node1 = aParent;
+      r->offset1 = index;
+    } else if (r->node1 == aParent && r->offset1 > index) {
+      --r->offset1;
+    }
+    if (IsInclusiveAncestor(aChild, r->node2)) {
+      r->node2 = aParent;
+      r->offset2 = index;
+    } else if (r->node2 == aParent && r->offset2 > index) {
+      --r->offset2;
+    }
+  }
+}
+
+// The insertion steps' live range updates (DOM #concept-node-insert, step 6), after aChild was
+// inserted into aParent: a boundary in aParent after aChild's index moves forward by one. (The DOM
+// does it once for all of a fragment's nodes; once per node gives the same offsets.)
+static void LiveRangesInserted(uint32_t aParent, uint32_t aChild) {
+  if (tJs->ranges.empty()) return;
+  uint32_t index = NodeIndex(aChild);
+  for (LiveBoundary* r : tJs->ranges) {
+    if (r->kind != LIVE_RANGE) continue;
+    if (r->node1 == aParent && r->offset1 > index) ++r->offset1;
+    if (r->node2 == aParent && r->offset2 > index) ++r->offset2;
+  }
+}
+
+// Replace data's live range updates (DOM #concept-cd-replace, steps 8 to 11): aCount UTF-16 units
+// at aOffset replaced by aLength units. Setting the whole data is aOffset 0 and an unbounded count.
+static void LiveRangesReplaceData(uint32_t aNode, uint32_t aOffset, uint64_t aCount, uint32_t aLength) {
+  if (tJs->ranges.empty()) return;
+  uint64_t end = uint64_t(aOffset) + aCount;
+  auto update = [&](uint32_t node, uint32_t& offset) {
+    if (node != aNode) return;
+    if (offset > aOffset && offset <= end) offset = aOffset;
+    else if (offset > end) offset = uint32_t(int64_t(offset) + int64_t(aLength) - int64_t(aCount));
+  };
+  for (LiveBoundary* r : tJs->ranges) {
+    if (r->kind != LIVE_RANGE) continue;
+    update(r->node1, r->offset1);
+    update(r->node2, r->offset2);
+  }
+}
+
 static void FramesInserted(JSContext* cx, uint32_t aRoot);
 static std::vector<size_t> FramesIn(uint32_t aChild);
 static void CloseWindow(size_t aIndex);
@@ -2157,6 +2280,7 @@ static void FrameRemoved(uint32_t aFrame);
 // the frame element's UnbindFromTree): their embedding window's __mrt.frameRemoved ends a
 // cross-origin frame's runtime (B249), then their windows here are closed
 static bool RemoveChildNode(uint32_t aParent, uint32_t aChild) {
+  LiveRangesRemoving(aParent, aChild);
   NotifyContentWillBeRemoved(aParent, aChild);
   std::vector<size_t> frames = tJs->windows.empty() ? std::vector<size_t>() : FramesIn(aChild);
   bool removed = mrt_dom_remove(tJs->host, aParent, aChild);
@@ -2316,6 +2440,7 @@ static int32_t InsertInternal(JSContext* cx, uint32_t parent, uint32_t child, ui
       bool appending = mrt_dom_kind(tJs->host, parent) != KIND_DOCUMENT && !nodeToInsertBefore;
       for (uint32_t c : fragChildren) {
         mrt_dom_insert(tJs->host, parent, c, nodeToInsertBefore);
+        LiveRangesInserted(parent, c);
         if (!appending) NotifyContentInserted(parent, c);
       }
       if (mutationBatch && !appending) mutationBatch->NodesAdded();
@@ -2326,6 +2451,7 @@ static int32_t InsertInternal(JSContext* cx, uint32_t parent, uint32_t child, ui
     }
   } else {
     mrt_dom_insert(tJs->host, parent, child, nodeToInsertBefore);
+    LiveRangesInserted(parent, child);
     NotifyChildAdded(parent, child, !nodeToInsertBefore);
   }
   slotWatch.Finish(cx);
@@ -2346,6 +2472,51 @@ static int32_t InsertInternal(JSContext* cx, uint32_t parent, uint32_t child, ui
     FramesInserted(cx, child);
   }
   return 0;
+}
+
+static void RemoveChildInternal(JSContext* cx, uint32_t parent, uint32_t child);
+
+// nsINode::ReplaceOrInsertBefore replacing `child` by `node`: 0, or the DOMException code. As in
+// Gecko, `node` leaves its old parent first, in a batch of its own; then `child` is removed and
+// `node` inserted where it was, in one batch (one childList record).
+static int32_t ReplaceInternal(JSContext* cx, uint32_t parent, uint32_t node, uint32_t child) {
+  AutoCEReaction ceReaction(cx);
+  if (int32_t r = mrt_dom_check_replace(tJs->host, parent, node, child)) return r;
+  uint32_t before = NextSibling(child);
+  if (before == node) before = NextSibling(node);
+  if (uint32_t oldParent = ParentNode(node)) {
+    nsAutoMutationBatch mb(oldParent, true, true);
+    uint32_t previous = PreviousSibling(node), next = NextSibling(node);
+    RemoveChildInternal(cx, oldParent, node);
+    if (nsAutoMutationBatch::GetCurrentBatch() == &mb) {
+      mb.RemovalDone();
+      mb.SetPrevSibling(previous);
+      mb.SetNextSibling(next);
+    }
+  }
+  nsAutoMutationBatch mb;
+  if (node != child) {
+    mb.Init(parent, true, true);
+    RemoveChildInternal(cx, parent, child);
+  }
+  if (nsAutoMutationBatch::GetCurrentBatch() == &mb) {
+    mb.RemovalDone();
+    mb.SetPrevSibling(before ? PreviousSibling(before) : LastChild(parent));
+    mb.SetNextSibling(before);
+  }
+  int32_t r = InsertInternal(cx, parent, node, before);
+  mb.NodesAdded();
+  return r;
+}
+
+// __mrtReplaceChild(parent, node, child): Node.replaceChild; returns child.
+static bool Global_mrtReplaceChild(JSContext* cx, unsigned argc, JS::Value* vp) {
+  JS::CallArgs args = JS::CallArgsFromVp(argc, vp);
+  uint32_t parent, node, child;
+  if (!ArgNode(cx, args, 0, &parent) || !ArgNode(cx, args, 1, &node) || !ArgNode(cx, args, 2, &child)) return false;
+  if (int32_t r = ReplaceInternal(cx, parent, node, child)) return ThrowDOMException(cx, r);
+  args.rval().set(args.get(2));
+  return true;
 }
 
 static bool Insert(JSContext* cx, JS::CallArgs& args, uint32_t parent, uint32_t child, uint32_t before) {
@@ -2373,6 +2544,7 @@ static void SetTextContent(JSContext* cx, uint32_t aNode, const std::string& aVa
   if (kind == KIND_TEXT || kind == KIND_COMMENT) {
     NotifyCharacterDataWillChange(aNode);
     mrt_dom_set_text_content(tJs->host, aNode, aValue.data(), aValue.size());
+    LiveRangesReplaceData(aNode, 0, UINT64_MAX / 2, 0);
     return;
   }
   if (kind != KIND_ELEMENT && kind != KIND_FRAGMENT && kind != KIND_SHADOW_ROOT) return;
@@ -2382,6 +2554,7 @@ static void SetTextContent(JSContext* cx, uint32_t aNode, const std::string& aVa
   if (aValue.empty()) return;
   uint32_t text = mrt_dom_create_text(tJs->host, aValue.data(), aValue.size());
   mrt_dom_insert(tJs->host, aNode, text, 0);
+  LiveRangesInserted(aNode, text);
   NotifyChildAdded(aNode, text, true);
   mb.NodesAdded();
 }
@@ -2422,6 +2595,202 @@ static bool Global_mrtReplaceChildren(JSContext* cx, unsigned argc, JS::Value* v
   if (node) {
     if (int32_t r = InsertInternal(cx, target, node, 0)) return ThrowDOMException(cx, r);
     mb.NodesAdded();
+  }
+  args.rval().setUndefined();
+  return true;
+}
+
+// ---- the natives of Range and NodeIterator (prelude.js) ----
+
+// A holder owns its record: it is in the table while the holder lives, and the finalizer takes it
+// out (during the context's last GC too, while tJs still points at its MrtJs).
+static void LiveBoundary_finalize(JS::GCContext* gcx, JSObject* obj) {
+  auto* r = JS::GetMaybePtrFromReservedSlot<LiveBoundary>(obj, 0);
+  if (!r) return;
+  if (tJs) {
+    std::vector<LiveBoundary*>& table = tJs->ranges;
+    LiveBoundary* last = table.back();
+    table[r->index] = last;
+    last->index = r->index;
+    table.pop_back();
+  }
+  delete r;
+}
+static const JSClassOps kLiveBoundaryOps = {nullptr, nullptr, nullptr, nullptr, nullptr,
+                                            nullptr, LiveBoundary_finalize, nullptr, nullptr, nullptr};
+static const JSClass kLiveBoundaryClass = {"LiveBoundary", JSCLASS_HAS_RESERVED_SLOTS(1) | JSCLASS_FOREGROUND_FINALIZE,
+                                           &kLiveBoundaryOps};
+
+static LiveBoundary* ArgBoundary(JSContext* cx, const JS::CallArgs& args) {
+  JSObject* obj = args.get(0).isObject() ? &args.get(0).toObject() : nullptr;
+  if (!obj || JS::GetClass(obj) != &kLiveBoundaryClass) {
+    ThrowTypeError(cx, "not a live boundary");
+    return nullptr;
+  }
+  return JS::GetMaybePtrFromReservedSlot<LiveBoundary>(obj, 0);
+}
+
+static uint32_t ArgUint32(const JS::CallArgs& args, unsigned i) {
+  return args.get(i).isInt32() ? uint32_t(args.get(i).toInt32()) : uint32_t(args.get(i).isNumber() ? args.get(i).toNumber() : 0);
+}
+
+// __mrtLiveBoundary(kind, node1, offset1, node2, offset2): a new holder with its record in the table.
+static bool Global_mrtLiveBoundary(JSContext* cx, unsigned argc, JS::Value* vp) {
+  JS::CallArgs args = JS::CallArgsFromVp(argc, vp);
+  uint32_t node1, node2;
+  if (!ArgNode(cx, args, 1, &node1) || !ArgNode(cx, args, 3, &node2)) return false;
+  JS::RootedObject obj(cx, JS_NewObject(cx, &kLiveBoundaryClass));
+  if (!obj) return false;
+  auto* r = new LiveBoundary{ArgUint32(args, 0), node1, ArgUint32(args, 2), node2, ArgUint32(args, 4), tJs->ranges.size()};
+  tJs->ranges.push_back(r);
+  JS::SetReservedSlot(obj, 0, JS::PrivateValue(r));
+  args.rval().setObject(*obj);
+  return true;
+}
+
+// __mrtBoundarySet(holder, node1, offset1, node2, offset2)
+static bool Global_mrtBoundarySet(JSContext* cx, unsigned argc, JS::Value* vp) {
+  JS::CallArgs args = JS::CallArgsFromVp(argc, vp);
+  LiveBoundary* r = ArgBoundary(cx, args);
+  uint32_t node1, node2;
+  if (!r || !ArgNode(cx, args, 1, &node1) || !ArgNode(cx, args, 3, &node2)) return false;
+  r->node1 = node1;
+  r->offset1 = ArgUint32(args, 2);
+  r->node2 = node2;
+  r->offset2 = ArgUint32(args, 4);
+  args.rval().setUndefined();
+  return true;
+}
+
+// __mrtBoundaryGet(holder, i): node1, offset1, node2 or offset2 for i 0 to 3.
+static bool Global_mrtBoundaryGet(JSContext* cx, unsigned argc, JS::Value* vp) {
+  JS::CallArgs args = JS::CallArgsFromVp(argc, vp);
+  LiveBoundary* r = ArgBoundary(cx, args);
+  if (!r) return false;
+  switch (ArgUint32(args, 1)) {
+    case 0: return Wrap(cx, r->node1, args.rval());
+    case 1: args.rval().setNumber(r->offset1); return true;
+    case 2: return Wrap(cx, r->node2, args.rval());
+    default: args.rval().setNumber(r->offset2); return true;
+  }
+}
+
+// __mrtCheckPreInsert(parent, node, child): Range.insertNode's "ensure pre-insertion validity"
+// before it splits a Text node; throws the insertion's DOMException.
+static bool Global_mrtCheckPreInsert(JSContext* cx, unsigned argc, JS::Value* vp) {
+  JS::CallArgs args = JS::CallArgsFromVp(argc, vp);
+  uint32_t parent, node, child;
+  if (!ArgNode(cx, args, 0, &parent) || !ArgNode(cx, args, 1, &node) || !ArgNode(cx, args, 2, &child, true)) return false;
+  if (int32_t r = mrt_dom_check_insert(tJs->host, parent, node, child)) return ThrowDOMException(cx, r);
+  args.rval().setUndefined();
+  return true;
+}
+
+// __mrtCallFilter(filter, node): a NodeFilter's acceptNode as Web IDL calls a callback interface's
+// operation (#call-a-user-objects-operation), in the realm of the filter object, so that the
+// TypeErrors of a missing or uncallable acceptNode, or of a revoked proxy, are that realm's. A
+// filter of a closed frame window is not called (Gecko's CallSetup: NotSupportedError).
+static bool Global_mrtCallFilter(JSContext* cx, unsigned argc, JS::Value* vp) {
+  JS::CallArgs args = JS::CallArgsFromVp(argc, vp);
+  if (!args.get(0).isObject()) return ThrowTypeError(cx, "NodeFilter: not an object");
+  JS::RootedObject filter(cx, &args[0].toObject());
+  JSObject* target = js::IsCrossCompartmentWrapper(filter) ? js::UncheckedUnwrap(filter) : filter.get();
+  JS::RootedObject global(cx, JS::GetNonCCWObjectGlobal(target));
+  if (MrtJs::FrameWindow* w = FrameWindowOf(global); w && w->closed) {
+    return ThrowNamedDOMException(cx, "NotSupportedError", "Refusing to execute function from window whose document is no longer active.");
+  }
+  JS::RootedValue rval(cx);
+  {
+    JSAutoRealm ar(cx, global);
+    JS::RootedValue f(cx, JS::ObjectValue(*filter)), node(cx, args.get(1));
+    if (!JS_WrapValue(cx, &f) || !JS_WrapValue(cx, &node)) return false;
+    if (JS::IsCallable(&f.toObject())) {
+      if (!JS::Call(cx, JS::UndefinedHandleValue, f, JS::HandleValueArray(node), &rval)) return false;
+    } else {
+      JS::RootedObject object(cx, &f.toObject());
+      JS::RootedValue accept(cx);
+      if (!JS_GetProperty(cx, object, "acceptNode", &accept)) return false;
+      if (!accept.isObject() || !JS::IsCallable(&accept.toObject())) {
+        return ThrowTypeError(cx, "NodeFilter: 'acceptNode' property is not callable.");
+      }
+      if (!JS::Call(cx, f, accept, JS::HandleValueArray(node), &rval)) return false;
+    }
+  }
+  if (!JS_WrapValue(cx, &rval)) return false;
+  args.rval().set(rval);
+  return true;
+}
+
+// __mrtSetDataRanged(node, data, offset, count, length): CharacterData's replace data
+// (DOM #concept-cd-replace) after prelude.js made the new data: the data set as the `data` setter
+// sets it, one record with the old value, and the live ranges moved for count units at offset
+// replaced by `length` units (UTF-16 units, all three).
+static bool Global_mrtSetDataRanged(JSContext* cx, unsigned argc, JS::Value* vp) {
+  JS::CallArgs args = JS::CallArgsFromVp(argc, vp);
+  AutoCEReaction ceReaction(cx);
+  uint32_t node;
+  std::string text;
+  if (!ArgNode(cx, args, 0, &node) || !ArgUTF8(cx, args.get(1), text)) return false;
+  int kind = mrt_dom_kind(tJs->host, node);
+  if (kind == KIND_TEXT || kind == KIND_COMMENT) {
+    NotifyCharacterDataWillChange(node);
+    mrt_dom_set_text_content(tJs->host, node, text.data(), text.size());
+    LiveRangesReplaceData(node, ArgUint32(args, 2), ArgUint32(args, 3), ArgUint32(args, 4));
+  }
+  args.rval().setUndefined();
+  return true;
+}
+
+// __mrtRangesSplitText(node, newNode, offset): split a Text node's live range steps
+// (DOM #concept-text-split, steps 7.2 to 7.5), after newNode was inserted after node and before
+// node's data is cut: a boundary in node past offset moves into newNode, and one in the parent
+// right after node moves past newNode.
+static bool Global_mrtRangesSplitText(JSContext* cx, unsigned argc, JS::Value* vp) {
+  JS::CallArgs args = JS::CallArgsFromVp(argc, vp);
+  uint32_t node, newNode;
+  if (!ArgNode(cx, args, 0, &node) || !ArgNode(cx, args, 1, &newNode)) return false;
+  uint32_t offset = ArgUint32(args, 2), parent = ParentNode(node);
+  uint32_t after = parent ? NodeIndex(node) + 1 : 0;
+  for (LiveBoundary* r : tJs->ranges) {
+    if (r->kind != LIVE_RANGE) continue;
+    auto move = [&](uint32_t& n, uint32_t& o) {
+      if (n == node && o > offset) {
+        n = newNode;
+        o -= offset;
+      } else if (parent && n == parent && o == after) {
+        ++o;
+      }
+    };
+    move(r->node1, r->offset1);
+    move(r->node2, r->offset2);
+  }
+  args.rval().setUndefined();
+  return true;
+}
+
+// __mrtRangesMergeText(node, current, length): normalize's live range steps for one Text node
+// merged into node (DOM #dom-node-normalize, steps 6.1 and 6.2), before it is removed: a
+// boundary in current moves into node past `length`, one in the parent at current's index to
+// (node, length).
+static bool Global_mrtRangesMergeText(JSContext* cx, unsigned argc, JS::Value* vp) {
+  JS::CallArgs args = JS::CallArgsFromVp(argc, vp);
+  uint32_t node, current;
+  if (!ArgNode(cx, args, 0, &node) || !ArgNode(cx, args, 1, &current)) return false;
+  uint32_t length = ArgUint32(args, 2), parent = ParentNode(current);
+  uint32_t index = parent ? NodeIndex(current) : 0;
+  for (LiveBoundary* r : tJs->ranges) {
+    if (r->kind != LIVE_RANGE) continue;
+    auto move = [&](uint32_t& n, uint32_t& o) {
+      if (n == current) {
+        n = node;
+        o += length;
+      } else if (parent && n == parent && o == index) {
+        n = node;
+        o = length;
+      }
+    };
+    move(r->node1, r->offset1);
+    move(r->node2, r->offset2);
   }
   args.rval().setUndefined();
   return true;
@@ -6004,6 +6373,15 @@ static bool InitGlobal(JSContext* cx, JS::HandleObject global, uint32_t doc = 1)
       !JS_DefineFunction(cx, global, "__mrtModuleStats", Global_mrtModuleStats, 0, 0) ||
       !JS_DefineFunction(cx, global, "__mrtSetInnerHTML", Global_mrtSetInnerHTML, 2, 0) ||
       !JS_DefineFunction(cx, global, "__mrtReplaceChildren", Global_mrtReplaceChildren, 2, 0) ||
+      !JS_DefineFunction(cx, global, "__mrtLiveBoundary", Global_mrtLiveBoundary, 5, 0) ||
+      !JS_DefineFunction(cx, global, "__mrtBoundarySet", Global_mrtBoundarySet, 5, 0) ||
+      !JS_DefineFunction(cx, global, "__mrtBoundaryGet", Global_mrtBoundaryGet, 2, 0) ||
+      !JS_DefineFunction(cx, global, "__mrtSetDataRanged", Global_mrtSetDataRanged, 5, 0) ||
+      !JS_DefineFunction(cx, global, "__mrtCheckPreInsert", Global_mrtCheckPreInsert, 3, 0) ||
+      !JS_DefineFunction(cx, global, "__mrtCallFilter", Global_mrtCallFilter, 2, 0) ||
+      !JS_DefineFunction(cx, global, "__mrtReplaceChild", Global_mrtReplaceChild, 3, 0) ||
+      !JS_DefineFunction(cx, global, "__mrtRangesSplitText", Global_mrtRangesSplitText, 3, 0) ||
+      !JS_DefineFunction(cx, global, "__mrtRangesMergeText", Global_mrtRangesMergeText, 3, 0) ||
       !JS_DefineFunction(cx, global, "__mrtSessionStorage", Global_mrtSessionStorage, 4, 0) ||
       !JS_DefineFunction(cx, global, "__mrtWindows", Global_mrtWindows, 3, 0) ||
       !JS_DefineFunction(cx, global, "__mrtPostMessage", Global_mrtPostMessage, 1, 0) ||
