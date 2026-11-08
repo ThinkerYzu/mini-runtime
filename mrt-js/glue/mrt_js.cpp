@@ -42,6 +42,7 @@
 #include <chrono>
 #include <cmath>
 #include <deque>
+#include <cstdarg>
 #include <cstdio>
 #include <thread>
 #include <cstring>
@@ -800,11 +801,79 @@ static uint32_t NodeOf(JS::HandleValue v) {
   return uint32_t(JS::GetReservedSlot(obj, 0).toInt32());
 }
 
+// ---- exceptions (Web IDL #js-exceptions) ----
+//
+// A native throws through these, never through JS_ReportErrorUTF8, which makes a plain Error.
+
+// The one message of ThrowTypeError and ThrowRangeError: Gecko's dom/bindings/Errors.msg approach,
+// a format string whose exception type is the realm's TypeError or RangeError.
+enum MrtErrorNumber : unsigned { MRT_MSG_TYPEERR, MRT_MSG_RANGEERR, MRT_MSG_COUNT };
+static const JSErrorFormatString kMrtErrorFormats[MRT_MSG_COUNT] = {
+    {"MRT_MSG_TYPEERR", "{0}", 1, JSEXN_TYPEERR},
+    {"MRT_MSG_RANGEERR", "{0}", 1, JSEXN_RANGEERR},
+};
+static const JSErrorFormatString* GetMrtErrorMessage(void*, unsigned aNumber) {
+  return aNumber < MRT_MSG_COUNT ? &kMrtErrorFormats[aNumber] : nullptr;
+}
+
+static std::string FormatMessage(const char* aFormat, va_list aArgs) {
+  char buf[1024];
+  vsnprintf(buf, sizeof buf, aFormat, aArgs);
+  return buf;
+}
+
+static bool ThrowSimpleException(JSContext* cx, unsigned aNumber, const std::string& aMessage) {
+  JS_ReportErrorNumberUTF8(cx, GetMrtErrorMessage, nullptr, aNumber, aMessage.c_str());
+  return false;
+}
+
+// Throws a TypeError of the current realm with a printf-formatted message; false, for the native to
+// return.
+[[gnu::format(printf, 2, 3)]] static bool ThrowTypeError(JSContext* cx, const char* aFormat, ...) {
+  va_list args;
+  va_start(args, aFormat);
+  std::string message = FormatMessage(aFormat, args);
+  va_end(args);
+  return ThrowSimpleException(cx, MRT_MSG_TYPEERR, message);
+}
+
+// Throws `new DOMException(message, aName)` of the current realm, the prelude's class
+// (ErrorResult::ThrowDOMException), with a printf-formatted message; false, for the native to return.
+// Before the prelude has defined DOMException (never for a page's call) it throws a TypeError.
+[[gnu::format(printf, 3, 4)]] static bool ThrowNamedDOMException(JSContext* cx, const char* aName, const char* aFormat, ...) {
+  va_list args;
+  va_start(args, aFormat);
+  std::string text = FormatMessage(aFormat, args);
+  va_end(args);
+  JS::RootedObject global(cx, JS::CurrentGlobalOrNull(cx));
+  JS::RootedValue ctor(cx);
+  if (!JS_GetProperty(cx, global, "DOMException", &ctor)) return false;
+  if (!ctor.isObject()) return ThrowTypeError(cx, "%s: %s", aName, text.c_str());
+  JS::RootedValueArray<2> ctorArgs(cx);
+  JS::RootedString message(cx, JS_NewStringCopyUTF8Z(cx, JS::ConstUTF8CharsZ(text.c_str(), text.size())));
+  JS::RootedString name(cx, JS_NewStringCopyZ(cx, aName));
+  if (!message || !name) return false;
+  ctorArgs[0].setString(message);
+  ctorArgs[1].setString(name);
+  JS::RootedObject exception(cx);
+  if (!JS::Construct(cx, ctor, ctorArgs, &exception)) return false;
+  JS::RootedValue v(cx, JS::ObjectValue(*exception));
+  JS_SetPendingException(cx, v);
+  return false;
+}
+
+// The DOMException for one of mrt_dom's insertion/removal results: 1 HierarchyRequestError,
+// otherwise NotFoundError (Gecko's messages).
+static bool ThrowDOMException(JSContext* cx, int32_t code) {
+  return code == 1 ? ThrowNamedDOMException(cx, "HierarchyRequestError", "Node cannot be inserted at the specified point in the hierarchy")
+                   : ThrowNamedDOMException(cx, "NotFoundError", "The node to be removed is not a child of this node");
+}
+
 // The node `this` stands for; throws a TypeError when `this` is not a node (a brand check).
 static bool ThisNode(JSContext* cx, const JS::CallArgs& args, uint32_t* id) {
   *id = NodeOf(args.thisv());
   if (!*id) {
-    JS_ReportErrorUTF8(cx, "TypeError: 'this' is not a Node");
+    ThrowTypeError(cx, "'this' is not a Node");
     return false;
   }
   return true;
@@ -817,37 +886,10 @@ static bool ArgNode(JSContext* cx, const JS::CallArgs& args, unsigned i, uint32_
   }
   *id = NodeOf(args.get(i));
   if (!*id) {
-    JS_ReportErrorUTF8(cx, "TypeError: argument %u is not a Node", i + 1);
+    ThrowTypeError(cx, "argument %u is not a Node", i + 1);
     return false;
   }
   return true;
-}
-
-// Throws `new DOMException(aMessage, aName)`, the prelude's class (ErrorResult::ThrowDOMException);
-// false, for the native to return.
-static bool ThrowNamedDOMException(JSContext* cx, const char* aName, const char* aMessage) {
-  JS::RootedObject global(cx, JS::CurrentGlobalOrNull(cx));
-  JS::RootedValue ctor(cx);
-  if (!JS_GetProperty(cx, global, "DOMException", &ctor) || !ctor.isObject()) {
-    JS_ReportErrorUTF8(cx, "%s: %s", aName, aMessage);
-    return false;
-  }
-  JS::RootedValueArray<2> ctorArgs(cx);
-  JS::RootedString message(cx, JS_NewStringCopyZ(cx, aMessage)), name(cx, JS_NewStringCopyZ(cx, aName));
-  if (!message || !name) return false;
-  ctorArgs[0].setString(message);
-  ctorArgs[1].setString(name);
-  JS::RootedObject exception(cx);
-  if (!JS::Construct(cx, ctor, ctorArgs, &exception)) return false;
-  JS::RootedValue v(cx, JS::ObjectValue(*exception));
-  JS_SetPendingException(cx, v);
-  return false;
-}
-
-static bool ThrowDOMException(JSContext* cx, int32_t code) {
-  JS_ReportErrorUTF8(cx, "%s", code == 1 ? "HierarchyRequestError: the operation would yield an incorrect node tree"
-                                         : "NotFoundError: the node is not a child of this node");
-  return false;
 }
 
 // ---- custom elements: upgrades and reactions (dom/base/CustomElementRegistry.cpp) ----
@@ -1128,7 +1170,7 @@ static bool DoUpgrade(JSContext* cx, uint32_t aElement, CustomElementDefinition*
   if (!JS::Construct(cx, constructor, JS::HandleValueArray::empty(), &constructResult)) return false;
   JS::RootedValue result(cx, JS::ObjectValue(*constructResult));
   if (NodeOf(result) != aElement) {
-    JS_ReportErrorUTF8(cx, "TypeError: Custom element constructor returned a wrong element");
+    ThrowTypeError(cx, "Custom element constructor returned a wrong element");
     return false;
   }
   return true;
@@ -2326,18 +2368,6 @@ static bool Global_mrtReplaceChildren(JSContext* cx, unsigned argc, JS::Value* v
   return true;
 }
 
-// A TypeError with the message, as Gecko's ErrorResult::ThrowTypeError does for WebIDL bindings.
-static bool ThrowTypeError(JSContext* cx, const char* aMessage) {
-  JS::RootedValue file(cx), message(cx), errorValue(cx);
-  if (!NewString(cx, "", 0, &file) || !NewString(cx, aMessage, strlen(aMessage), &message)) return false;
-  JS::RootedString fileString(cx, file.toString()), messageString(cx, message.toString());
-  if (JS::CreateError(cx, JSEXN_TYPEERR, nullptr, fileString, 0, JS::ColumnNumberOneOrigin(), nullptr, messageString,
-                      JS::NothingHandleValue, &errorValue)) {
-    JS_SetPendingException(cx, errorValue);
-  }
-  return false;
-}
-
 // ---- MutationObserver and MutationRecord (dom/webidl/MutationObserver.webidl) ----
 
 // The observer's reflector holds it in slot 0 and traces its callback. The reflector is traced from
@@ -2382,7 +2412,7 @@ static bool ThisObserver(JSContext* cx, const JS::CallArgs& args, const char* aM
   *aOut = obj && JS::GetClass(obj) == &kMutationObserverClass ? JS::GetMaybePtrFromReservedSlot<nsDOMMutationObserver>(obj, 0) : nullptr;
   if (!*aOut) {
     std::string m = std::string("'") + aMethod + "' called on an object that does not implement interface MutationObserver.";
-    return ThrowTypeError(cx, m.c_str());
+    return ThrowTypeError(cx, "%s", m.c_str());
   }
   return true;
 }
@@ -2805,7 +2835,7 @@ static bool Query(JSContext* cx, unsigned argc, JS::Value* vp, bool all) {
   if (!ArgUTF8(cx, args.get(0), sel)) return false;
   int32_t n = mrt_dom_query(tJs->host, self, sel.data(), sel.size(), all ? 0 : 1);
   if (n < 0) {
-    JS_ReportErrorUTF8(cx, "SyntaxError: '%s' is not a valid selector", sel.c_str());
+    ThrowNamedDOMException(cx, "SyntaxError", "'%s' is not a valid selector", sel.c_str());
     return false;
   }
   if (!all) return Wrap(cx, n ? mrt_dom_result(tJs->host, 0) : 0, args.rval());
@@ -2829,7 +2859,7 @@ static bool MatchSelector(JSContext* cx, unsigned argc, JS::Value* vp, bool clos
   if (!ArgUTF8(cx, args.get(0), sel)) return false;
   int64_t r = mrt_dom_match(tJs->host, self, sel.data(), sel.size(), closest);
   if (r < 0) {
-    JS_ReportErrorUTF8(cx, "SyntaxError: '%s' is not a valid selector", sel.c_str());
+    ThrowNamedDOMException(cx, "SyntaxError", "'%s' is not a valid selector", sel.c_str());
     return false;
   }
   if (!closest) {
@@ -2972,7 +3002,7 @@ NATIVE(Global_mrtViewport) {
 NATIVE(Global_mrtResizeBoxes) {
   JS::CallArgs args = JS::CallArgsFromVp(argc, vp);
   if (!args.get(0).isObject()) {
-    JS_ReportErrorUTF8(cx, "TypeError: __mrtResizeBoxes takes an array of elements");
+    ThrowTypeError(cx, "__mrtResizeBoxes takes an array of elements");
     return false;
   }
   JS::RootedObject list(cx, &args[0].toObject());
@@ -3003,7 +3033,7 @@ NATIVE(Global_mrtResizeBoxes) {
 NATIVE(Global_mrtIntersections) {
   JS::CallArgs args = JS::CallArgsFromVp(argc, vp);
   if (!args.get(2).isObject() || !args.get(3).isObject()) {
-    JS_ReportErrorUTF8(cx, "TypeError: __mrtIntersections takes margins and an array of elements");
+    ThrowTypeError(cx, "__mrtIntersections takes margins and an array of elements");
     return false;
   }
   uint32_t owner = NodeOf(args.get(0)), root = NodeOf(args.get(1));
@@ -3241,15 +3271,6 @@ static bool CreateHTMLElement(JSContext* cx, const std::string& tag, JS::Mutable
   }
   return Wrap(cx, mrt_dom_create_element(tJs->host, tag.data(), tag.size()), rval);
 }
-NATIVE(Document_createElement) {
-  THIS_NODE;
-  AutoCEReaction ceReaction(cx);
-  std::string tag;
-  if (!ArgUTF8(cx, args.get(0), tag)) return false;
-  LowerASCII(tag);
-  return CreateHTMLElement(cx, tag, args.rval(), self);
-}
-
 // nsContentUtils::IsValidElementLocalName and IsValidNamespacePrefix, over UTF-8 (bytes 0x80 and
 // up stand for the non-ASCII characters both accept)
 static bool IsHTMLWhitespaceByte(char c) { return c == ' ' || c == '\t' || c == '\n' || c == '\f' || c == '\r'; }
@@ -3273,11 +3294,23 @@ static bool IsValidElementLocalName(const std::string& aName) {
   }
   return false;
 }
+
 static bool IsValidNamespacePrefix(const std::string& aPrefix) {
   for (char c : aPrefix) {
     if (c == 0 || IsHTMLWhitespaceByte(c) || c == '/' || c == '>') return false;
   }
   return true;
+}
+
+NATIVE(Document_createElement) {
+  THIS_NODE;
+  AutoCEReaction ceReaction(cx);
+  std::string tag;
+  if (!ArgUTF8(cx, args.get(0), tag)) return false;
+  // DOM #dom-document-createelement step 1
+  if (!IsValidElementLocalName(tag)) return ThrowNamedDOMException(cx, "InvalidCharacterError", "String contains an invalid character");
+  LowerASCII(tag);
+  return CreateHTMLElement(cx, tag, args.rval(), self);
 }
 
 // Document::CreateElementNS: the qualified name checked as nsContentUtils::GetNodeInfoFromQName
@@ -3344,7 +3377,7 @@ NATIVE(Node_cloneNode) {
   THIS_NODE;
   AutoCEReaction ceReaction(cx);
   if (mrt_dom_kind(tJs->host, self) == KIND_SHADOW_ROOT) {
-    JS_ReportErrorUTF8(cx, "NotSupportedError: ShadowRoot nodes are not clonable.");
+    ThrowNamedDOMException(cx, "NotSupportedError", "ShadowRoot nodes are not clonable.");
     return false;
   }
   uint32_t clone = mrt_dom_clone(tJs->host, self, JS::ToBoolean(args.get(0)));
@@ -3360,7 +3393,7 @@ NATIVE(Document_importNode) {
   uint32_t node;
   if (!ArgNode(cx, args, 0, &node)) return false;
   if (mrt_dom_kind(tJs->host, node) == KIND_DOCUMENT) {
-    JS_ReportErrorUTF8(cx, "NotSupportedError: Operation is not supported");
+    ThrowNamedDOMException(cx, "NotSupportedError", "Operation is not supported");
     return false;
   }
   uint32_t clone = mrt_dom_clone(tJs->host, node, JS::ToBoolean(args.get(1)));
@@ -3378,7 +3411,7 @@ NATIVE(Document_adoptNode) {
   uint32_t node;
   if (!ArgNode(cx, args, 0, &node)) return false;
   if (mrt_dom_kind(tJs->host, node) == KIND_DOCUMENT) {
-    JS_ReportErrorUTF8(cx, "NotSupportedError: Operation is not supported");
+    ThrowNamedDOMException(cx, "NotSupportedError", "Operation is not supported");
     return false;
   }
   if (uint32_t parent = ParentNode(node)) RemoveChildInternal(cx, parent, node);
@@ -3444,7 +3477,7 @@ static CustomElementDefinition* GetCustomElementDefinition(uint32_t aElement);
 NATIVE(Element_attachShadow) {
   THIS_NODE;
   if (!args.get(0).isObject()) {
-    JS_ReportErrorUTF8(cx, "TypeError: Element.attachShadow: Argument 1 is not an object.");
+    ThrowTypeError(cx, "Element.attachShadow: Argument 1 is not an object.");
     return false;
   }
   JS::RootedObject init(cx, &args[0].toObject());
@@ -3452,7 +3485,7 @@ NATIVE(Element_attachShadow) {
   std::string mode, slotAssignment;
   if (!JS_GetProperty(cx, init, "mode", &v)) return false;
   if (v.isUndefined()) {
-    JS_ReportErrorUTF8(cx, "TypeError: Element.attachShadow: Missing required 'mode' member of ShadowRootInit.");
+    ThrowTypeError(cx, "Element.attachShadow: Missing required 'mode' member of ShadowRootInit.");
     return false;
   }
   if (!ArgUTF8(cx, v, mode)) return false;
@@ -3462,7 +3495,7 @@ NATIVE(Element_attachShadow) {
   } else if (mode == "closed") {
     flags = SR_CLOSED;
   } else {
-    JS_ReportErrorUTF8(cx, "TypeError: Element.attachShadow: '%s' (value of 'mode' member of ShadowRootInit) is not a valid value for enumeration ShadowRootMode.", mode.c_str());
+    ThrowTypeError(cx, "Element.attachShadow: '%s' (value of 'mode' member of ShadowRootInit) is not a valid value for enumeration ShadowRootMode.", mode.c_str());
     return false;
   }
   static const std::pair<const char*, uint32_t> kBools[] = {
@@ -3477,7 +3510,7 @@ NATIVE(Element_attachShadow) {
     if (slotAssignment == "manual") {
       flags |= SR_MANUAL_SLOTS;
     } else if (slotAssignment != "named") {
-      JS_ReportErrorUTF8(cx, "TypeError: Element.attachShadow: '%s' (value of 'slotAssignment' member of ShadowRootInit) is not a valid value for enumeration SlotAssignmentMode.", slotAssignment.c_str());
+      ThrowTypeError(cx, "Element.attachShadow: '%s' (value of 'slotAssignment' member of ShadowRootInit) is not a valid value for enumeration SlotAssignmentMode.", slotAssignment.c_str());
       return false;
     }
   }
@@ -3486,15 +3519,14 @@ NATIVE(Element_attachShadow) {
     CustomElementDefinition* definition = GetCustomElementDefinition(self);
     if (!definition) definition = LookupCustomElementDefinition(LocalName(self));
     if (definition && definition->mDisableShadow) {
-      JS_ReportErrorUTF8(cx, "NotSupportedError: Unable to attach ShadowDOM");
+      ThrowNamedDOMException(cx, "NotSupportedError", "Unable to attach ShadowDOM");
       return false;
     }
   }
   bool hadRoot = mrt_dom_link(tJs->host, self, LINK_SHADOW_ROOT) != 0;
   int64_t root = mrt_dom_attach_shadow(tJs->host, self, flags);
   if (root < 0) {
-    JS_ReportErrorUTF8(cx, hadRoot ? "NotSupportedError: Unable to re-attach to existing ShadowDOM"
-                                   : "NotSupportedError: Unable to attach ShadowDOM");
+    ThrowNamedDOMException(cx, "NotSupportedError", "%s", hadRoot ? "Unable to re-attach to existing ShadowDOM" : "Unable to attach ShadowDOM");
     return false;
   }
   return Wrap(cx, uint32_t(root), args.rval());
@@ -3521,7 +3553,7 @@ static bool ShadowFlag(JSContext* cx, unsigned argc, JS::Value* vp, uint32_t aFl
   THIS_NODE;
   int32_t flags = mrt_dom_shadow_flags(tJs->host, self);
   if (flags < 0) {
-    JS_ReportErrorUTF8(cx, "TypeError: 'this' is not a ShadowRoot");
+    ThrowTypeError(cx, "'this' is not a ShadowRoot");
     return false;
   }
   args.rval().setBoolean(flags & aFlag);
@@ -3649,20 +3681,20 @@ static bool WrapWithProto(JSContext* cx, uint32_t id, JS::HandleObject proto, JS
 static bool HTMLConstructor(JSContext* cx, unsigned argc, JS::Value* vp) {
   JS::CallArgs args = JS::CallArgsFromVp(argc, vp);
   if (!args.isConstructing()) {
-    JS_ReportErrorUTF8(cx, "TypeError: HTMLElement constructor: 'new' is required");
+    ThrowTypeError(cx, "HTMLElement constructor: 'new' is required");
     return false;
   }
   CustomElements& ce = tJs->ce;
   JS::RootedObject newTarget(cx, &args.newTarget().toObject());
   // 1. NewTarget is HTMLElement itself.
   if (newTarget == &args.callee()) {
-    JS_ReportErrorUTF8(cx, "TypeError: Illegal constructor.");
+    ThrowTypeError(cx, "Illegal constructor.");
     return false;
   }
   // 5. The definition whose constructor is NewTarget.
   CustomElementDefinition* definition = LookupCustomElementDefinition(newTarget);
   if (!definition) {
-    JS_ReportErrorUTF8(cx, "TypeError: Illegal constructor.");
+    ThrowTypeError(cx, "Illegal constructor.");
     return false;
   }
   // 10-11. GetDesiredProto: NewTarget.prototype, or HTMLElement.prototype if it is not an object.
@@ -3682,7 +3714,7 @@ static bool HTMLConstructor(JSContext* cx, unsigned argc, JS::Value* vp) {
     // 12-15. An upgrade: the element being upgraded takes the constructor's prototype.
     element = definition->mConstructionStack.back();
     if (element == ALREADY_CONSTRUCTED_MARKER) {
-      JS_ReportErrorUTF8(cx, "TypeError: Cannot instantiate a custom element inside its own constructor during upgrades");
+      ThrowTypeError(cx, "Cannot instantiate a custom element inside its own constructor during upgrades");
       return false;
     }
     if (element < tJs->cache.size() && tJs->cache[element]) {
@@ -3706,7 +3738,7 @@ static bool DoCustomElementCreate(JSContext* cx, CustomElementDefinition* aDefin
   const char* name;
   size_t len;
   if (!element || mrt_dom_kind(tJs->host, element) != KIND_ELEMENT || mrt_dom_name(tJs->host, element, &name, &len) != NS_HTML) {
-    JS_ReportErrorUTF8(cx, "TypeError: \"this\" doesn't implement interface HTMLElement.");
+    ThrowTypeError(cx, "\"this\" doesn't implement interface HTMLElement.");
     return false;
   }
   const char* attrs;
@@ -3714,7 +3746,7 @@ static bool DoCustomElementCreate(JSContext* cx, CustomElementDefinition* aDefin
   mrt_dom_attr_names(tJs->host, element, &attrs, &attrs_len);
   if (mrt_dom_link(tJs->host, element, 0) || mrt_dom_link(tJs->host, element, 1) || attrs_len ||
       LocalName(element) != aDefinition->mLocalName) {
-    JS_ReportErrorUTF8(cx, "NotSupportedError: Operation is not supported");
+    ThrowNamedDOMException(cx, "NotSupportedError", "Operation is not supported");
     return false;
   }
   return true;
@@ -3732,7 +3764,7 @@ static bool JSObjectToStringArray(JSContext* cx, JS::HandleObject aConstructor, 
   JS::ForOfIterator iter(cx);
   if (!iter.init(iterable, JS::ForOfIterator::AllowNonIterable)) return false;
   if (!iter.valueIsIterable()) {
-    JS_ReportErrorUTF8(cx, "TypeError: CustomElementRegistry.define: %s can't be converted to a sequence.", aProp);
+    ThrowTypeError(cx, "CustomElementRegistry.define: %s can't be converted to a sequence.", aProp);
     return false;
   }
   JS::RootedValue v(cx);
@@ -3754,7 +3786,7 @@ static bool GetLifecycleCallback(JSContext* cx, JS::HandleObject aPrototype, con
   if (!JS_GetProperty(cx, aPrototype, aName, &v)) return false;
   if (v.isUndefined()) return true;
   if (!v.isObject() || !JS::IsCallable(&v.toObject())) {
-    JS_ReportErrorUTF8(cx, "TypeError: CustomElementRegistry.define: '%s' is not a function.", aName);
+    ThrowTypeError(cx, "CustomElementRegistry.define: '%s' is not a function.", aName);
     return false;
   }
   if (aOut) *aOut = &v.toObject();
@@ -3770,21 +3802,21 @@ NATIVE(CustomElementRegistry_define) {
   if (!ArgUTF8(cx, args.get(0), name)) return false;
   // 1.
   if (!args.get(1).isObject() || !JS::IsConstructor(&args.get(1).toObject())) {
-    JS_ReportErrorUTF8(cx, "TypeError: CustomElementRegistry.define: Argument 2 is not a constructor.");
+    ThrowTypeError(cx, "CustomElementRegistry.define: Argument 2 is not a constructor.");
     return false;
   }
   JS::RootedObject constructor(cx, &args.get(1).toObject());
   // 2-4.
   if (!mrt_dom_is_custom_element_name(name.data(), name.size())) {
-    JS_ReportErrorUTF8(cx, "SyntaxError: '%s' is not a valid custom element name", name.c_str());
+    ThrowNamedDOMException(cx, "SyntaxError", "'%s' is not a valid custom element name", name.c_str());
     return false;
   }
   if (ce.mCustomDefinitions.count(name)) {
-    JS_ReportErrorUTF8(cx, "NotSupportedError: '%s' has already been defined as a custom element", name.c_str());
+    ThrowNamedDOMException(cx, "NotSupportedError", "'%s' has already been defined as a custom element", name.c_str());
     return false;
   }
   if (CustomElementDefinition* other = LookupCustomElementDefinition(constructor)) {
-    JS_ReportErrorUTF8(cx, "NotSupportedError: '%s' and '%s' have the same constructor", name.c_str(), other->mType.c_str());
+    ThrowNamedDOMException(cx, "NotSupportedError", "'%s' and '%s' have the same constructor", name.c_str(), other->mType.c_str());
     return false;
   }
   // 5-7. `extends` (customized built-in elements) is not supported (GAPS B276).
@@ -3793,13 +3825,13 @@ NATIVE(CustomElementRegistry_define) {
     JS::RootedValue extends(cx);
     if (!JS_GetProperty(cx, options, "extends", &extends)) return false;
     if (!extends.isUndefined()) {
-      JS_ReportErrorUTF8(cx, "NotSupportedError: customized built-in elements are not supported (mini runtime)");
+      ThrowNamedDOMException(cx, "NotSupportedError", "customized built-in elements are not supported (mini runtime)");
       return false;
     }
   }
   // 8.
   if (ce.mIsCustomDefinitionRunning) {
-    JS_ReportErrorUTF8(cx, "NotSupportedError: Cannot define a custom element while defining another custom element");
+    ThrowNamedDOMException(cx, "NotSupportedError", "Cannot define a custom element while defining another custom element");
     return false;
   }
   auto definition = std::make_unique<CustomElementDefinition>();
@@ -3815,7 +3847,7 @@ NATIVE(CustomElementRegistry_define) {
     JS::RootedValue prototype(cx);
     if (!JS_GetProperty(cx, constructor, "prototype", &prototype)) return false;
     if (!prototype.isObject()) {
-      JS_ReportErrorUTF8(cx, "TypeError: CustomElementRegistry.define: constructor.prototype is not an object.");
+      ThrowTypeError(cx, "CustomElementRegistry.define: constructor.prototype is not an object.");
       return false;
     }
     JS::RootedObject proto(cx, &prototype.toObject());
@@ -3898,7 +3930,7 @@ NATIVE(CustomElementRegistry_whenDefined) {
   if (!ArgUTF8(cx, args.get(0), name)) return false;
   JS::RootedObject promise(cx);
   if (!mrt_dom_is_custom_element_name(name.data(), name.size())) {
-    JS_ReportErrorUTF8(cx, "SyntaxError: '%s' is not a valid custom element name", name.c_str());
+    ThrowNamedDOMException(cx, "SyntaxError", "'%s' is not a valid custom element name", name.c_str());
     JS::RootedValue exn(cx);
     if (!JS_GetPendingException(cx, &exn)) return false;
     JS_ClearPendingException(cx);
@@ -5192,7 +5224,7 @@ NATIVE(Global_mrtModuleStats) {
 }
 
 static bool Illegal_constructor(JSContext* cx, unsigned argc, JS::Value* vp) {
-  JS_ReportErrorUTF8(cx, "TypeError: Illegal constructor.");
+  ThrowTypeError(cx, "Illegal constructor.");
   return false;
 }
 
@@ -5209,7 +5241,7 @@ static const JSClass kEventTargetClass = {"EventTarget", 0};
 static bool EventTarget_constructor(JSContext* cx, unsigned argc, JS::Value* vp) {
   JS::CallArgs args = JS::CallArgsFromVp(argc, vp);
   if (!args.isConstructing()) {
-    JS_ReportErrorASCII(cx, "EventTarget constructor: 'new' is required");
+    ThrowTypeError(cx, "EventTarget constructor: 'new' is required");
     return false;
   }
   JSObject* obj = JS_NewObjectForConstructor(cx, &kEventTargetClass, args);

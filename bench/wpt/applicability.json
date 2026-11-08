@@ -54,6 +54,15 @@
    "reason": "DOM Standard XML documents, namespaces and their nodes; loading XML/XHTML/SVG resources needs an XML parser (HTML Standard 'Parsing XHTML documents', XML 1.0), not built in the runtime."
   }
  ],
+ "subtest_rules_doc": "Single subtests another standard owns inside a file that is otherwise in scope. Each names the test URL path and the subtest exactly; wpt_classify.py lists a matching subtest under the file's 'excluded' with the rule's scope and reason and leaves it out of the pass/total counts.",
+ "subtest_rules": [
+  {
+   "test": "/webidl/ecmascript-binding/es-exceptions/DOMException-stack-accessor.any.html",
+   "subtest": "Error.prototype.stack setter ignores Error.prototype itself",
+   "scope": "other-standard",
+   "reason": "Behavior of Error.prototype.stack's setter on Error.prototype itself (SetterThatIgnoresPrototypeProperties) is TC39 proposal-error-stack-accessor (https://tc39.es/proposal-error-stack-accessor/), implemented by the JavaScript engine (SpiderMonkey), not by Web IDL; Gecko's metadata expects FAIL too. Web IDL's own part (DOMException has [[ErrorData]], no own or prototype stack) is covered by the file's other subtests."
+  }
+ ],
  "needs_by_include": {
   "/resources/testdriver.js": "testdriver",
   "/common/get-host-info.sub.js": "cross-origin"

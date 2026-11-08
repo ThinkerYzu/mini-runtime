@@ -791,7 +791,7 @@
     let out = "";
     for (let i = 0; i < s.length; i += 3) {
       const a = s.charCodeAt(i), b = s.charCodeAt(i + 1), c = s.charCodeAt(i + 2);
-      if (a > 255 || b > 255 || c > 255) throw new Error("InvalidCharacterError");
+      if (a > 255 || b > 255 || c > 255) throw new DOMException("String contains an invalid character", "InvalidCharacterError");
       const n = (a << 16) | ((b || 0) << 8) | (c || 0);
       out += B64[n >> 18] + B64[(n >> 12) & 63] + (i + 1 < s.length ? B64[(n >> 6) & 63] : "=") + (i + 2 < s.length ? B64[n & 63] : "=");
     }
@@ -802,7 +802,7 @@
     let out = "", bits = 0, n = 0;
     for (const ch of s) {
       const v = B64.indexOf(ch === "-" ? "+" : ch === "_" ? "/" : ch);
-      if (v < 0) throw new Error("InvalidCharacterError");
+      if (v < 0) throw new DOMException("String contains an invalid character", "InvalidCharacterError");
       n = (n << 6) | v;
       bits += 6;
       if (bits >= 8) { bits -= 8; out += stringFromCharCode((n >> bits) & 255); }
@@ -1469,7 +1469,7 @@
   // prototype chain has a property of that name (Storage is not [LegacyOverrideBuiltIns]); assigning
   // or defining any string property sets an item.
   const storageBackend = new WeakMap();
-  const quotaExceeded = () => new DOMException("The quota has been exceeded.", "QuotaExceededError");
+  const quotaExceeded = () => new QuotaExceededError("The quota has been exceeded.");
   // the document's URI when the window first used localStorage (the storage events' url)
   let storageURL = null;
   const lsBridge = (call, args) => {
@@ -6278,9 +6278,7 @@
     play() {
       if (isMedia(this) && mediaLink.on()) return mediaLink.play(this);
       stub("HTMLMediaElement.play");
-      const e = new Error("The play method is not allowed by the user agent.");
-      e.name = "NotAllowedError";
-      return promiseReject(e);
+      return promiseReject(new DOMException("The play method is not allowed by the user agent.", "NotAllowedError"));
     },
     pause() { if (isMedia(this) && mediaLink.on()) mediaLink.pause(this); },
     load() { if (isMedia(this) && mediaLink.on()) { abortExistingLoad(this); mediaLink.send(this, { o: "load" }); } },
@@ -12738,9 +12736,12 @@
     global.__mrt.defineEventHandlers(global, ["onerror", "onlanguagechange", "onoffline", "ononline", "onrejectionhandled", "onunhandledrejection"]);
 
     // Each name where Firefox's worker has it (worker_names.js): WorkerGlobalScope's members on its
-    // prototype; a name Firefox's worker lacks (a window's that bridge.js defined anyway) removed.
-    // Only names: the standard classes that are not made yet stay unmade.
+    // prototype; a name Firefox's worker lacks (a window's that bridge.js defined anyway) removed,
+    // except the [Exposed=*] interfaces of the pinned Web IDL that release Firefox does not build yet
+    // (QuotaExceededError, task 54dce). Only names: the standard classes that are not made yet stay
+    // unmade.
     {
+      const EXPOSED_EVERYWHERE = ["QuotaExceededError"];
       const wgs = objectGetPrototypeOf(objectGetPrototypeOf(global));
       for (const name of objectGetOwnPropertyNames(global)) {
         if (name.startsWith("__")) continue;
@@ -12748,7 +12749,7 @@
           const desc = objectGetOwnPropertyDescriptor(global, name);
           delete global[name];
           defineOwn(wgs, name, { ...desc, enumerable: true, configurable: true });
-        } else if (!(isShared ? SHARED_WORKER_GLOBAL_NAMES : WORKER_GLOBAL_NAMES).has(name)) {
+        } else if (!(isShared ? SHARED_WORKER_GLOBAL_NAMES : WORKER_GLOBAL_NAMES).has(name) && !EXPOSED_EVERYWHERE.includes(name)) {
           delete global[name];
         }
       }

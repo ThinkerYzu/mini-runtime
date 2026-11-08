@@ -75,6 +75,10 @@
         case "Boolean": case "Number": case "String": case "BigInt":
           return ["w", id, cls, cls === "BigInt" ? String(v.valueOf()) : v.valueOf()];
         case "Error": return ["e", id, String(v.name), String(v.message)];
+        // Web IDL's [Serializable] DOMException and QuotaExceededError (#idl-DOMException,
+        // #quotaexceedederror): their name and message, and the quota and the amount requested
+        case "DOMException": return ["de", id, String(v.name), String(v.message)];
+        case "QuotaExceededError": return ["qe", id, String(v.message), v.quota, v.requested];
       }
       if (VIEWS.includes(cls)) return ["ta", id, cls, toB64(bytes(v.buffer, v.byteOffset, v.byteLength))];
       // what the structured clone refuses: promises, weak collections, proxies of functions
@@ -122,6 +126,13 @@
         }
         case "w": return (refs[x[1]] = g.Object(x[2] === "BigInt" ? g.BigInt(x[3]) : x[3]));
         case "e": return (refs[x[1]] = new (g[x[2]] || g.Error)(x[3]));
+        case "de": return (refs[x[1]] = new g.DOMException(x[3], x[2]));
+        case "qe": {
+          const options = {};
+          if (x[3] !== null) options.quota = x[3];
+          if (x[4] !== null) options.requested = x[4];
+          return (refs[x[1]] = new g.QuotaExceededError(x[2], options));
+        }
         case "ta": {
           const u8 = fromB64(x[3], g.Uint8Array), T = g[x[2]];
           return (refs[x[1]] = x[2] === "DataView" ? new T(u8.buffer) : new T(u8.buffer, 0, u8.byteLength / T.BYTES_PER_ELEMENT));

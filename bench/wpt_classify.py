@@ -6,7 +6,8 @@ usage: python3 -S bench/wpt_classify.py [results.json] [summary.json]
 
 Each test file gets its scope from bench/wpt/applicability.json (first matching rule, else 'dom' or
 'webidl' by directory), its prerequisites ('needs': from the rule and from the scripts it includes),
-and each non-passing subtest is marked `gecko_pass` when Gecko's metadata expects it to pass on
+single subtests another standard owns are listed under 'excluded' (applicability.json
+`subtest_rules`) and not counted, and each non-passing subtest is marked `gecko_pass` when Gecko's metadata expects it to pass on
 desktop Linux (no .ini entry, or an expected value that evaluates to PASS/OK). Gecko's metadata is
 diagnostic only; the normative text decides requirements (TESTING-GUIDE "DOM and Web IDL conformance").
 """
@@ -121,15 +122,20 @@ def main():
     for r in data["results"]:
         scope, needs, reason = classify(r["test"], app["rules"], app["needs_by_include"])
         exp = gecko_expectations(r["test"])
-        subs = []
+        excluded_rules = {x["subtest"]: x for x in app.get("subtest_rules", []) if x["test"] == r["test"]}
+        subs, excluded = [], []
         for s in r["subtests"]:
             g = exp.get(s["name"], "PASS")
+            if s["name"] in excluded_rules:
+                x = excluded_rules[s["name"]]
+                excluded.append({**s, "gecko": g, "scope": x["scope"], "reason": x["reason"]})
+                continue
             subs.append({**s, "gecko": g})
         files.append({"test": r["test"], "status": r["status"], "message": r["message"], "scope": scope,
                       "needs": needs, "reason": reason, "gecko_file": exp.get(None, "OK"),
                       "pass": sum(s["status"] == "PASS" for s in subs), "total": len(subs),
                       "fail_gecko_pass": sum(s["status"] != "PASS" and s["gecko"] == "PASS" for s in subs),
-                      "subtests": subs})
+                      "excluded": excluded, "subtests": subs})
     areas = {}
     for f in files:
         parts = f["test"].split("/")

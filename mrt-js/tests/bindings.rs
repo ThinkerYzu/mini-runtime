@@ -130,12 +130,40 @@ const CASES: &[(&str, &str, &[&str])] = &[
         console.log(l.textContent);
         l.removeChild(two);
         console.log(l.textContent, two.parentNode, two.isConnected, l.isConnected);
-        try { l.removeChild(two); } catch (e) { console.log(e.message.split(":")[0]); }
-        try { two.appendChild(document.documentElement); two.appendChild(two); } catch (e) { console.log(e.message.split(":")[0]); }
+        try { l.removeChild(two); } catch (e) { console.log(e instanceof DOMException || e instanceof TypeError ? e.name : "plain " + e); }
+        try { two.appendChild(document.documentElement); two.appendChild(two); } catch (e) { console.log(e instanceof DOMException || e instanceof TypeError ? e.name : "plain " + e); }
         l.textContent = "";
         console.log(l.childNodes.length, l.hasChildNodes());
         </script>"#,
         &["123 LI true", "231", "31 null false true", "NotFoundError", "HierarchyRequestError", "0 false"],
+    ),
+    (
+        // task 54dce: what a native or the prelude throws is the realm's TypeError or a DOMException
+        // (Web IDL #js-exceptions, #idl-DOMException), not a plain Error named in its message
+        "exception types",
+        r#"<div id=d></div><script>
+        const d = document.getElementById("d");
+        const kind = f => {
+          try { f(); return "none"; } catch (e) {
+            return e instanceof DOMException ? `${e.name} ${e.code}` : e.constructor === TypeError ? "TypeError"
+              : e.constructor === RangeError ? "RangeError" : "plain " + e;
+          }
+        };
+        console.log(kind(() => d.appendChild(null)), kind(() => Node.prototype.appendChild.call({}, d)), kind(() => DOMException()));
+        console.log(kind(() => d.removeChild(document.createElement("p"))), kind(() => d.appendChild(d)), kind(() => d.querySelector("[")), kind(() => document.createElement("")));
+        const e = new DOMException("m", "InUseAttributeError");
+        console.log(Object.getPrototypeOf(DOMException) === Function.prototype, Object.getPrototypeOf(DOMException.prototype) === Error.prototype, Object.getOwnPropertyNames(e).length, e.code, DOMException.INUSE_ATTRIBUTE_ERR, String(e), Object.prototype.toString.call(e), Error.isError(e), typeof e.stack);
+        console.log(kind(() => Object.getOwnPropertyDescriptor(DOMException.prototype, "name").get.call({})), new DOMException().name, new DOMException(undefined, "x").message === "");
+        const q = new QuotaExceededError("full", {quota: 5, requested: 7});
+        console.log(q instanceof DOMException, q.name, q.code, q.quota, q.requested, new QuotaExceededError().quota, kind(() => new QuotaExceededError("", {quota: 9, requested: 1})));
+        </script>"#,
+        &[
+            "TypeError TypeError TypeError",
+            "NotFoundError 8 HierarchyRequestError 3 SyntaxError 12 InvalidCharacterError 5",
+            "true true 0 10 10 InUseAttributeError: m [object DOMException] true string",
+            "TypeError Error true",
+            "true QuotaExceededError 22 5 7 null RangeError",
+        ],
     ),
     (
         "attributes",
@@ -155,11 +183,11 @@ const CASES: &[(&str, &str, &[&str])] = &[
         console.log(document.querySelectorAll(".r > .c").length, document.querySelector("div:nth-child(2) span").textContent);
         const r = document.querySelector(".r");
         console.log(r.querySelectorAll("span").length, r.querySelector(":not(.c)").textContent, document.getElementsByClassName("c").length);
-        try { document.querySelector("!!"); } catch (e) { console.log(e.message.split(":")[0]); }
+        try { document.querySelector("!!"); } catch (e) { console.log(e instanceof DOMException || e instanceof TypeError ? e.name : "plain " + e); }
         const c = document.querySelector(".c"), lone = document.createElement("p");
         lone.className = "x";
         console.log(c.matches(".r > span"), c.matches("div"), c.closest(".r") === r, c.closest("table"), lone.matches("p.x"), lone.closest("p") === lone);
-        try { c.matches("!!"); } catch (e) { console.log(e.message.split(":")[0]); }
+        try { c.matches("!!"); } catch (e) { console.log(e instanceof DOMException || e instanceof TypeError ? e.name : "plain " + e); }
         </script>"#,
         &["2 c", "2 b 2", "SyntaxError", "true false true null true true", "SyntaxError"],
     ),
@@ -625,7 +653,7 @@ setTimeout(() => console.log(log.join(" ; ")), 0);
         console.log(Object.getPrototypeOf(HTMLVideoElement.prototype) === HTMLMediaElement.prototype, Object.getPrototypeOf(HTMLDivElement.prototype) === HTMLElement.prototype);
         console.log(proto("section") === HTMLElement.prototype, proto("x-y") === HTMLElement.prototype, proto("blink") === HTMLUnknownElement.prototype);
         console.log(document.body instanceof HTMLBodyElement, document.body instanceof HTMLDivElement);
-        try { new HTMLDivElement(); } catch (e) { console.log(e.message.split(":")[0]); }
+        try { new HTMLDivElement(); } catch (e) { console.log(e instanceof DOMException || e instanceof TypeError ? e.name : "plain " + e); }
         </script>"#,
         &["true true true", "true true", "true true true", "true false", "TypeError"],
     ),
@@ -673,7 +701,7 @@ setTimeout(() => console.log(log.join(" ; ")), 0);
         class XB extends HTMLElement {}
         const errs = [];
         for (const f of [() => customElements.define("nodash", XB), () => customElements.define("x-a", XB), () => customElements.define("x-c", XA), () => new HTMLElement(), () => new XB()]) {
-          try { f(); errs.push("none"); } catch (e) { errs.push(e.message.split(":")[0]); }
+          try { f(); errs.push("none"); } catch (e) { errs.push(e instanceof DOMException || e instanceof TypeError ? e.name : "plain " + e); }
         }
         console.log(errs.join(" "));
         customElements.define("x-b", XB);
@@ -703,7 +731,7 @@ console.log(r instanceof ShadowRoot, r instanceof DocumentFragment, r.mode, r.ho
 console.log(document.getElementById("in"), inP.textContent, r.querySelectorAll("slot").length, inP.getRootNode() === r, inP.getRootNode({composed: true}) === document, inP.isConnected, r.parentNode, inP.parentNode === r, inP.parentElement, document.getElementById("p").firstElementChild.tagName);
 const span = h.firstElementChild, d = r.getElementById("d");
 console.log(span.assignedSlot === r.querySelector("slot[name=a]"), h.lastChild.assignedSlot === d, d.assignedNodes().length, d.assignedNodes().map(n => n.nodeName).join(), r.querySelector("slot").assignedElements().length, document.createElement("slot").assignedNodes({flatten: true}).length);
-const errName = e => (e.name === "Error" ? e.message.split(":")[0] : e.name);
+const errName = e => (e instanceof DOMException || e instanceof TypeError ? e.name : "plain " + e);
 const errs = [];
 for (const f of [() => c.attachShadow({mode: "open"}), () => document.createElement("a").attachShadow({mode: "open"}), () => document.createElement("div").attachShadow({}), () => document.createElement("div").attachShadow({mode: "x"}), () => r.cloneNode()]) {
   try { f(); errs.push("none"); } catch (e) { errs.push(errName(e)); }
