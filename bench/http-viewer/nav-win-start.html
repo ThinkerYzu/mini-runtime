@@ -1,0 +1,37 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Windows start</title>
+<p id="state">start</p><pre id="log">[]</pre><span id="count">0</span> <button id="increment">Count</button>
+<p><a id="blank" href="/nav-win-child?step=blank" target="_blank">Blank</a>
+<a id="opener-link" href="/nav-win-child?step=openerlink" target="_blank" rel="opener">Opener link</a>
+<a id="noreferrer" href="/nav-win-child?step=noreferrer" target="_blank" rel="noreferrer">No referrer</a>
+<a id="named" href="/nav-win-child?step=named1" target="side">Named</a>
+<a id="named2" href="/nav-win-child?step=named2" target="side">Named again</a>
+<a id="modified" href="/nav-win-child?step=modified">Modified click</a>
+<a id="failing" href="/nav-json" target="_blank">Not a document</a></p>
+<form id="post" method="post" action="/nav-win-child?step=post" target="_blank"><input name="a" value="1"><button id="submit">Post</button></form>
+<p><button id="open">window.open</button> <button id="noopener">window.open noopener</button>
+<button id="post-child">Post to the child</button> <button id="close-child">Close the child</button>
+<button id="report">Report</button> <button id="later">Open later</button></p>
+<script>
+sessionStorage.setItem("k", "opener");
+document.cookie = "shared=opener; Path=/";
+let w = null, count = 0;
+const log = [];
+const show = entry => { log.push(entry); document.getElementById("log").textContent = JSON.stringify(log); };
+const on = (id, f) => document.getElementById(id).addEventListener("click", f);
+addEventListener("message", e => {
+  show({ data: e.data, origin: e.origin, fromChild: e.source === w });
+  if (e.data === "hello") e.source.postMessage("reply", "*");
+});
+// (no user activation: Firefox's popup blocker refuses it)
+setTimeout(() => show({ blocked: window.open("/nav-win-child?step=blocked") === null }), 0);
+on("increment", () => { document.getElementById("count").textContent = String(++count); });
+on("open", () => { w = window.open("/nav-win-child?step=open", "_blank"); show({ opened: typeof w, closed: w.closed }); });
+on("noopener", () => show({ noopener: window.open("/nav-win-child?step=noopener", "_blank", "noopener") === null }));
+on("post-child", () => w.postMessage({ n: 1 }, "*"));
+on("close-child", () => w.close());
+on("report", () => show({ closed: w && w.closed }));
+// (an await after the click: the activation is still valid, as in Firefox)
+on("later", () => { setTimeout(() => show({ later: window.open("/nav-win-child?step=later", "_blank", "noopener") === null }), 300); });
+</script>

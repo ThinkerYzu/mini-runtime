@@ -6431,7 +6431,9 @@
   // warns as before (GAPS B52).
   // (`input`: the owner's input is being dispatched, Gecko's transient user activation: a navigation
   // the page starts then is the user's, Sec-Fetch-User)
-  const navigation = { pending: null, queued: false, input: 0 };
+  // (`activatedAt`: when the owner's last activating input was dispatched, Gecko's transient user
+  // activation, which a new window consumes: GAPS B188)
+  const navigation = { pending: null, queued: false, input: 0, activatedAt: -Infinity };
   const navigable = !isWorker && !isFrameWindow;
   // The document's base URL: its first <base href>, else its URL (Document::GetDocBaseURI)
   function documentBase() {
@@ -6464,9 +6466,16 @@
       if (/^\s*(void\s*\(?\s*0\s*\)?|undefined|)\s*;?\s*$/.test(code)) return;
       return refuseNavigation(url.href, "javascript: URL not run");
     }
-    const target = (opts.target || "").toLowerCase();
-    // a new window: refused, as Firefox refuses a blocked popup (window.open gives null; GAPS B188)
-    if (target && target !== "_self" && target !== "_top" && target !== "_parent") return refuseNavigation(url.href, "new window " + target);
+    const rawTarget = opts.target || "";
+    const target = rawTarget.toLowerCase();
+    // a new window (or one this window opened by that name): the driver's, in a runtime and browser
+    // tab of its own (DESIGN "Top-level windows in the HTTP viewer", GAPS B188); the window's own
+    // name is itself
+    if (target && target !== "_self" && target !== "_top" && target !== "_parent" && rawTarget !== contextNames.byWindow.get(global)) {
+      if (!env.httpViewer) return refuseNavigation(url.href, "new window " + target);
+      openAuxiliary(url.href, rawTarget, opts);
+      return;
+    }
     const noFragment = h => h.replace(/#.*$/s, "");
     if (!opts.reload && opts.traverse === undefined && (opts.method || "GET") === "GET" && url.href.includes("#") &&
         noFragment(url.href) === noFragment(pageURL.href)) {
@@ -6482,7 +6491,8 @@
     }
     navigation.pending = { url: url.href, replace: !!opts.replace, reload: !!opts.reload, traverse: opts.traverse,
       method: opts.method || "GET", body: opts.body, contentType: opts.contentType, noReferrer: !!opts.noReferrer,
-      referrerPolicy: opts.referrerPolicy || "", user: !!opts.user || navigation.input > 0 };
+      referrerPolicy: opts.referrerPolicy || "", user: !!opts.user || navigation.input > 0,
+      ...(opts.referrer !== undefined ? { referrerOverride: opts.referrer } : {}) };
     if (!navigation.queued) { navigation.queued = true; global.__mrt.queueTask(startNavigation); }
   }
   // nsDocShell::ScrollToAnchor and nsContentUtils::GetTargetElement: try the literal fragment,
@@ -6556,7 +6566,7 @@
     const items = __mrtSessionStorage(pageURL.origin, "names").map(k => [k, __mrtSessionStorage(pageURL.origin, "getItem", k)]);
     let reply;
     try {
-      reply = bridge("navigate", { ...nav, origin: global.origin, referrer: nav.noReferrer ? "" : referrerURL(),
+      reply = bridge("navigate", { ...nav, origin: global.origin, referrer: nav.noReferrer ? "" : nav.referrerOverride ?? referrerURL(),
         metaReferrer: docMetaReferrer(), history: { entries: entries.map(e => e.url), index: historyState.index },
         sessionStorage: { origin: pageURL.origin, items } });
     } catch (e) {
@@ -6598,8 +6608,15 @@
       target = base ? base.getAttribute("target") : "";
     }
     const rel = (link.getAttribute("rel") || "").toLowerCase().split(/[\t\n\f\r ]+/);
+    // (a modified click opens the link from the browser's side, with no opener; target=_blank implies
+    // noopener unless rel=opener, Gecko's dom.targetBlankNoOpener.enabled)
     navigateTo(href, { target: newWindow ? "_blank" : target, noReferrer: rel.includes("noreferrer"),
-      referrerPolicy: link.getAttribute("referrerpolicy") || "", user, link: true });
+      noopener: newWindow || noOpener(target, rel), referrerPolicy: link.getAttribute("referrerpolicy") || "", user, link: true });
+  }
+  // Whether a link's or form's new window gets no opener: rel noopener or noreferrer, or a _blank
+  // target without rel=opener (HTMLLinkElement's and HTMLFormElement's rel, Gecko's implicit noopener)
+  function noOpener(target, rel) {
+    return rel.includes("noopener") || rel.includes("noreferrer") || ((target || "").toLowerCase() === "_blank" && !rel.includes("opener"));
   }
   // The click's activation target: the first link or submit button from its target up, across
   // shadow roots (EventDispatcher's activation, as for the elements whose default action the runtime
@@ -6809,7 +6826,7 @@
     if (url.protocol !== "http:" && url.protocol !== "https:") return refuseNavigation(url.href, "form action scheme " + url.protocol);
     const entries = entryList(form, submitter);
     const rel = (form.getAttribute("rel") || "").toLowerCase().split(/[\t\n\f\r ]+/);
-    const common = { target, user, noReferrer: rel.includes("noreferrer") };
+    const common = { target, user, noReferrer: rel.includes("noreferrer"), noopener: noOpener(target, rel) };
     if (method !== "post") {
       const query = entries.map(([k, v]) => formEncode(k) + "=" + formEncode(typeof v === "string" ? v : "")).join("&");
       return navigateTo(url.href.replace(/[?#].*$/s, "") + "?" + query + url.hash, common);
@@ -8833,8 +8850,8 @@
   define(global, "scrollBy", function scrollBy_() { scrollBy(arguments, "Window.scrollBy"); });
   define(global, "confirm", () => false);
   define(global, "prompt", () => null);
-  define(global, "open", () => null);
-  define(global, "close", () => {});
+  define(global, "open", function open(url, target, features) { return windowOpen(url, target, features); });
+  define(global, "close", function close() { closeAuxiliarySelf(); });
 
   // ---- IndexedDB (dom/indexedDB), forwarded to Firefox (SPEC decision 12) ----
   //
@@ -10948,6 +10965,11 @@
     for (const [k, v] of objectEntries({ ...ev.fields, ...extra })) defineOwn(e, k, { value: v, writable: true, enumerable: true, configurable: true });
     // (the tab made the click's toggle and label forwarding: clickDispatch leaves it alone)
     replayedInput.add(e);
+    // (the activation-triggering input events of HTML's user activation: keydown but for Escape,
+    // mousedown, pointerdown and pointerup of a mouse, touchend)
+    if ((ev.type === "keydown" && ev.fields && ev.fields.key !== "Escape") || ev.type === "mousedown" || ev.type === "touchend" ||
+        ((ev.type === "pointerdown" || ev.type === "pointerup") && (!ev.fields || ev.fields.pointerType !== "touch")) || ev.type === "click")
+      navigation.activatedAt = clockNow();
     navigation.input++;
     try { fireInputDefault(target, e, ev); } finally { navigation.input--; }
     editCanceled(ev, e);
@@ -11427,6 +11449,153 @@
     crossOriginTargets.set(proxy, target);
     return proxy;
   }
+  // ---- top-level windows of other runtimes (DESIGN "Top-level windows in the HTTP viewer", GAPS B188) ----
+  //
+  // A new window runs in a runtime, driver and browser tab of its own; the driver gives it a number
+  // and answers at once, so window.open returns before its document loads, as Gecko's does. Its
+  // WindowProxy here (and its opener's, "opener", in it) is a cross-runtime one, as a cross-origin
+  // frame's: also for a window of this origin, whose document is in another process (no synchronous
+  // access). Messages, location changes and close go through the drivers' link; "windowClosed" says
+  // the window ended.
+  const auxWindows = new Map();   // its number, or "opener" -> { closed, proxy }
+  function auxState(id) {
+    let w = auxWindows.get(id);
+    if (!w) auxWindows.set(id, w = { closed: false, proxy: null });
+    return w;
+  }
+  function auxiliaryWindow(id) {
+    const w = auxState(id);
+    if (w.proxy) return w.proxy;
+    const deny = name => new DOMException(`Permission denied to access property "${String(name)}" on cross-origin object`, "SecurityError");
+    const navigate = u => {
+      let url;
+      try { url = new URL(resolve(String(u), documentBase())).href; }
+      catch (e) { throw new DOMException(`Location.href: '${u}' is not a valid URL.`, "SyntaxError"); }
+      if (!w.closed) bridge("windowNavigate", { to: id, url, referrer: referrerURL() });
+    };
+    const methods = {
+      postMessage(message, options = "/") {
+        let targetOrigin = typeof options === "string" ? options : (options && options.targetOrigin) || "/";
+        if (targetOrigin === "/") targetOrigin = global.origin;
+        else if (targetOrigin !== "*") {
+          try { targetOrigin = new URL(targetOrigin).origin; } catch (e) { throw new DOMException("The string did not match the expected pattern.", "SyntaxError"); }
+        }
+        let data;
+        try { data = CODEC.encode(message, cloneOptions); } catch (e) {
+          if (e === CLONE_FAIL) throw new DOMException("The object could not be cloned.", "DataCloneError");
+          throw e;
+        }
+        if (!w.closed) bridge("windowMessage", { to: id, origin: global.origin, data, targetOrigin });
+      },
+      // (only a window this one opened: an opener is not closed by the window it opened)
+      close() { if (!w.closed && id !== "opener") { try { bridge("windowClose", { to: id }); } catch (e) {} } },
+      focus() {}, blur() {},
+    };
+    const location = crossOriginLocation(navigate);
+    const proxy = new Proxy(objectCreate(null), {
+      get(_, name) {
+        if (name in methods) return methods[name];
+        if (name === "closed") return w.closed;
+        if (name === "length") return 0;
+        if (name === "window" || name === "self" || name === "frames" || name === "top" || name === "parent") return proxy;
+        if (name === "opener") return null;
+        if (name === "location") return location;
+        if (name === "then" || typeof name === "symbol") return undefined;
+        throw deny(name);
+      },
+      set(_, name, value) {
+        if (name === "location") { navigate(value); return true; }
+        throw deny(name);
+      },
+      has(_, name) { return CROSS_ORIGIN_ALLOWED.has(name); },
+    });
+    w.proxy = proxy;
+    return proxy;
+  }
+  // A new window for a link, form or window.open (`opts`: navigateTo's, with noopener): its
+  // WindowProxy, or null with noopener and when Firefox's popup blocker would refuse it (no
+  // transient user activation; the window consumes it)
+  function openAuxiliary(href, rawTarget, opts) {
+    const now = clockNow();
+    if (!(navigation.input > 0 || now - navigation.activatedAt < 5000)) {
+      refuseNavigation(href, "pop-up blocked");
+      return null;
+    }
+    navigation.activatedAt = -Infinity;
+    const blank = rawTarget.toLowerCase() === "_blank";
+    const noopener = !!opts.noopener || !!opts.noReferrer;
+    // (HTML copies the opener's session storage into a new auxiliary window; the driver gives it to
+    // the new document if it is of this origin)
+    const items = noopener ? [] : __mrtSessionStorage(pageURL.origin, "names").map(k => [k, __mrtSessionStorage(pageURL.origin, "getItem", k)]);
+    let reply;
+    try {
+      reply = bridge("openWindow", { url: href, method: opts.method || "GET", body: opts.body, contentType: opts.contentType,
+        origin: global.origin, referrer: opts.noReferrer ? "" : referrerURL(), referrerPolicy: opts.referrerPolicy || "",
+        metaReferrer: docMetaReferrer(), user: true, name: blank ? "" : rawTarget, opener: !noopener,
+        sessionStorage: { origin: pageURL.origin, items } });
+    } catch (e) {
+      report("console", "warn", ["window not opened:", href, String(e.message).replace(/^openWindow: /, "")]);
+      return null;
+    }
+    if (!reply || reply.id === undefined) return null;
+    if (reply.reused) auxState(reply.id).closed = false;
+    return noopener ? null : auxiliaryWindow(reply.id);
+  }
+  // window.open(url, target, features) (nsGlobalWindowOuter::OpenInternal): `features` only for
+  // noopener and noreferrer; every window is a tab. Not in a frame window or a worker.
+  function windowOpen(url, target, features) {
+    if (isWorker || !navigable || !env.httpViewer) return null;
+    const href = url === undefined || url === null ? "" : String(url);
+    let rawTarget = target === undefined || target === null ? "_blank" : String(target);
+    if (rawTarget === "") rawTarget = "_blank";
+    const tokens = new Map();
+    for (const part of String(features ?? "").split(/[\s,]+/)) {
+      if (!part) continue;
+      const eq = part.indexOf("=");
+      tokens.set((eq < 0 ? part : part.slice(0, eq)).toLowerCase(), eq < 0 ? "" : part.slice(eq + 1).toLowerCase());
+    }
+    const on = k => tokens.has(k) && (["", "yes", "true"].includes(tokens.get(k)) || (parseInt(tokens.get(k), 10) || 0) !== 0);
+    const noReferrer = on("noreferrer"), noopener = on("noopener") || noReferrer;
+    let resolved;
+    try { resolved = new URL(resolve(href === "" ? "about:blank" : href, documentBase())); }
+    catch (e) { throw new DOMException(`Window.open: '${href}' is not a valid URL.`, "SyntaxError"); }
+    const t = rawTarget.toLowerCase();
+    if (t === "_self" || t === "_top" || t === "_parent" || rawTarget === contextNames.byWindow.get(global)) {
+      if (resolved.href !== "about:blank") navigateTo(resolved.href, { user: navigation.input > 0 });
+      return noopener ? null : global;
+    }
+    // (an about:blank window would be written by its opener, which another runtime cannot do)
+    if (resolved.protocol === "about:" || resolved.protocol === "javascript:") {
+      refuseNavigation(resolved.href, "a new " + resolved.protocol + " window is not supported");
+      return null;
+    }
+    return openAuxiliary(resolved.href, rawTarget, { noopener, noReferrer });
+  }
+  // window.close() of a window opened by a link, form or script (Gecko lets script close a window it
+  // opened, or one with a single history entry); the original page's stays a no-op
+  function closeAuxiliarySelf() {
+    if (isWorker || !navigable || !env.httpViewer || !env.navigation || !env.navigation.auxiliary) return;
+    try { bridge("windowClose", { to: "self" }); } catch (e) {}
+  }
+  // A driver message about another top-level window: a message, its end, or (from the opener) a
+  // location change of this window
+  function deliverWindowEvent(m) {
+    if (m.kind === "windowClosed") { auxState(m.from).closed = true; return; }
+    if (m.kind === "windowNavigate") { navigateTo(m.url, { referrer: m.referrer || "" }); return; }
+    const source = auxiliaryWindow(m.from);
+    let data;
+    try { data = CODEC.decode(m.data, global); } catch (e) {
+      global.dispatchEvent(new global.MessageEvent("messageerror", { origin: m.origin, source }));
+      return;
+    }
+    global.dispatchEvent(new global.MessageEvent("message", { data, origin: m.origin, source, ports: [] }));
+  }
+  // this window's opener and name, when the driver opened it for another window
+  if (!isWorker && navigable && env.navigation && env.navigation.auxiliary) {
+    let opener = env.navigation.opener ? auxiliaryWindow("opener") : null;
+    getter(global, "opener", () => opener, v => { opener = v; });
+    if (env.navigation.name) setContextName(global, env.navigation.name);
+  }
   // A URL's site (scheme and registrable domain), as Firefox's eTLD service gives it, or null; asked
   // once per origin for all the runtime's windows
   function siteOf(url) {
@@ -11738,6 +11907,11 @@
         }
         if (m.kind === "close") {
           global.__mrt.queueRuntimeAt(() => closeRootWindow(m), m.time);
+          continue;
+        }
+        // (another top-level window's message, end or location change: a task of the page's window)
+        if (m.kind === "windowMessage" || m.kind === "windowClosed" || m.kind === "windowNavigate") {
+          global.__mrt.queueAt(() => global.__mrt.queueTask(() => deliverWindowEvent(m)), m.time);
           continue;
         }
         const owners = shared.crossFrameOwners;

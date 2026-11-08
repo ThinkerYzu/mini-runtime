@@ -61,7 +61,8 @@ def runtime_of(ident):
 def after_notice(viewer):
     """Whether a poll has news beyond batches: a notice, or a navigation's start or end, it has not
     given yet"""
-    return viewer.polled_notice != viewer.notice_seq or viewer.polled_navigating != viewer.navigating
+    return (viewer.polled_notice != viewer.notice_seq or viewer.polled_navigating != viewer.navigating or
+            viewer.polled_windows != viewer.windows_seq)
 
 
 # the capability answers a profile keeps (Viewer media_cache)
@@ -161,6 +162,15 @@ class Viewer:
         self.committed_at = None
         self.polled_notice = 0
         self.polled_navigating = None
+        # the top-level windows the page opened (DESIGN "Top-level windows in the HTTP viewer", GAPS
+        # B188): by number, each one's state ("opening", "ready" with its viewer URL, "failed" with
+        # why, "closed") and the change's number; a session is given the changes after its attach.
+        # `closed`: this window's own page closed it (window.close()), and its viewer may close its tab
+        self.windows = {}
+        self.windows_seq = 0
+        self.windows_floor = 0
+        self.polled_windows = 0
+        self.closed = False
         # runtime control (bench/runtime_control.py): the broker told of waits, frames and document
         # changes (called outside this lock), the main document's channel epoch (a navigation's
         # commit starts a new one, so a control record never reaches the next document), and the
@@ -314,6 +324,7 @@ class Viewer:
             self.document_attached = True
             self.stats["attachments"] += 1
             self.committed_at = None
+            self.windows_floor = self.windows_seq
             return {"session": self.session, "runtime": self.name, "url": self.page_url, "pid": self.runtime_pid, "mediaEpoch": self.media_epoch}
 
     def detach(self, session):
@@ -433,7 +444,8 @@ class Viewer:
                 if left <= 0:
                     break
                 self.lock.wait(left)
-            return self._state({"batches": [], "stopped": self.stop_requested, "mediaEpoch": self.media_epoch})
+            return self._state({"batches": [], "stopped": self.stop_requested, "mediaEpoch": self.media_epoch,
+                                **({"closed": True} if self.closed else {})})
 
     def _state(self, result):
         """A poll's navigation fields: the load in progress, and the latest notice"""
@@ -441,8 +453,30 @@ class Viewer:
             result["navigation"] = {"state": "loading", "url": self.navigating}
         if self.notice:
             result["notice"] = {"seq": self.notice_seq, "text": self.notice}
-        self.polled_notice, self.polled_navigating = self.notice_seq, self.navigating
+        changed = [w for w in self.windows.values() if w["seq"] > self.windows_floor]
+        if changed:
+            result["windows"] = sorted((dict(w) for w in changed), key=lambda w: w["seq"])
+        self.polled_notice, self.polled_navigating, self.polled_windows = self.notice_seq, self.navigating, self.windows_seq
         return result
+
+    def window_event(self, n, state, **fields):
+        """A window the page opened changed state (bench/viewer_windows.py): the session's viewer opens,
+        points or closes its browser tab; a failure is also the status line's notice."""
+        with self.lock:
+            self.windows_seq += 1
+            entry = self.windows.setdefault(n, {"id": n})
+            entry.update({k: v for k, v in fields.items() if v is not None}, state=state, seq=self.windows_seq)
+            self.stats["windows_" + state] = self.stats.get("windows_" + state, 0) + 1
+            if state == "failed":
+                self._notice(f"New window for {entry.get('url')} failed: {fields.get('why')}")
+            self.lock.notify_all()
+
+    def close_window(self):
+        """This window's page closed it (window.close()), or its opener's driver ended: the runtime
+        stops, and the session's viewer is told so"""
+        with self.lock:
+            self.closed = True
+        self.stop()
 
     def navigation_started(self, url):
         with self.lock:

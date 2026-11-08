@@ -1221,6 +1221,8 @@ class Runtime(unittest.TestCase):
                                     '{document.getElementById("count").textContent=String(++n)};</script>')
                         script += "setTimeout(()=>{document.write(" + json.dumps(document).replace("</script>", "<\\/script>") + ");document.close();},2500);"
                     send(200, ("<!doctype html><script>" + script + "</script>").encode())
+                elif url.path in ("/nav-win-start", "/nav-win-child"):
+                    send(200, (HERE / "http-viewer" / (url.path[1:] + ".html")).read_bytes())
                 elif url.path == "/nav-redirect":
                     send(302, extra=[("Location", query["to"][0])])
                 elif url.path == "/nav-nocontent":
@@ -1425,6 +1427,8 @@ class Runtime(unittest.TestCase):
             page = "canceled-scroll.html?own=1"
         if self._testMethodName.startswith(("test_navigation", "test_browser_navigation")):
             page = "nav-start"
+        if self._testMethodName in ("test_windows", "test_browser_windows"):
+            page = "nav-win-start"
         if self._testMethodName == "test_browser_images_journey":
             page = "images-journey.html"
         if self._testMethodName in ("test_frames", "test_browser_frames"):
@@ -3886,11 +3890,11 @@ class Runtime(unittest.TestCase):
         self.until(lambda: (lambda d: self.text(d[2]["hashes"]) == "#part" and self.text(d[2]["state"]) == "cancelled click stayed")(self.document()))
         a, seq, el = self.document()
         # refused and failed ones keep the document and say why
-        for name, says in (("blank", "new window"), ("broken", "failed"), ("nocontent", "HTTP 204"), ("json", "application/json")):
+        for name, says in (("broken", "failed"), ("nocontent", "HTTP 204"), ("json", "application/json")):
             self.send_input(a, seq, el[name])
             self.notice(a, seq, says)
         self.assertEqual(self.call("runtimes")[0]["pid"], pid)
-        self.assertFalse(self.requests_for("cancelled") + self.requests_for("blank"))
+        self.assertFalse(self.requests_for("cancelled"))
         self.send_input(a, seq, el["increment"], task=3)
         self.until(lambda: self.text(self.document()[2]["count"]) == "1")
         # a same-origin link: a new runtime
@@ -3964,8 +3968,171 @@ class Runtime(unittest.TestCase):
         self.assertEqual(result["viewer"]["navigations"], 7, result["navigations"])
         self.assertEqual(result["final_url"], f"{local}/nav-echo?step=redirected")
         kinds = [n.get("refused") or ("error" if "error" in n else n["how"]) for n in result["navigations"]]
-        self.assertEqual(kinds, ["new window _blank", "error", "error", "error", "push", "push", "push", "traverse", "push", "replace", "reload"])
+        self.assertEqual(kinds, ["error", "error", "error", "push", "push", "push", "traverse", "push", "replace", "reload"])
         self.assertEqual(len({n["pid"] for n in result["navigations"] if "pid" in n}), 7)
+
+    # ---- top-level windows (DESIGN "Top-level windows in the HTTP viewer", GAPS B188) ----
+
+    def window_states(self, session, seq, done, timeout=40):
+        """Poll the opener's session until `done(windows by number)` holds; the windows' states"""
+        seen = {}
+        end = time.monotonic() + timeout
+        while time.monotonic() < end:
+            reply = self.call(f"poll?session={session}&after={seq}")
+            for w in reply.get("windows", []):
+                seen[w["id"]] = w
+            if done(seen):
+                return seen
+        self.fail(f"windows: {seen}; driver log: " + (self.root / "driver.log").read_text()[-3000:])
+
+    def in_window(self, viewer_url):
+        """Talk to another window's service from now on (call, document, ...); the old one's origin and token"""
+        old = (self.origin, self.token)
+        parsed = urlsplit(viewer_url)
+        self.origin, self.token = f"{parsed.scheme}://{parsed.netloc}", parse_qs(parsed.query)["token"][0]
+        return old
+
+    def window_info(self, viewer_url, ready=lambda info: True):
+        """A window's document's info (nav-win-child.html), once `ready(info)` holds"""
+        old = self.in_window(viewer_url)
+        try:
+            end = time.monotonic() + 20
+            while True:
+                session, seq, el = self.document()
+                info = self.info(el)
+                if ready(info) or time.monotonic() > end:
+                    return info, (session, seq, el)
+                time.sleep(0.2)
+        finally:
+            self.origin, self.token = old
+
+    def opener_log(self, done, timeout=20):
+        end = time.monotonic() + timeout
+        while True:
+            log = json.loads(self.text(self.document()[2]["log"]))
+            if done(log) or time.monotonic() > end:
+                return log
+            time.sleep(0.2)
+
+    def test_windows(self):
+        port = self.server.server_port
+        local = f"http://localhost:{port}"
+        pid = self.call("runtimes")[0]["pid"]
+        # a window.open with no user activation: refused as Firefox's popup blocker does
+        self.assertIn({"blocked": True}, self.opener_log(lambda log: {"blocked": True} in log))
+        opened = {}
+
+        def open_window(name, task=1, **extra):
+            """Click `name` in the opener; the new window's state once ready"""
+            a, seq, el = self.document()
+            before = dict(opened)
+            self.send_input(a, seq, el[name], task=task, **extra)
+            fresh = lambda ws: [w for w in ws.values() if w["state"] in ("ready", "failed") and w["id"] not in before]
+            new = fresh(self.window_states(a, seq, lambda ws: bool(fresh(ws))))
+            self.assertEqual(len(new), 1, new)
+            self.assertEqual(new[0]["state"], "ready", new[0])
+            opened[new[0]["id"]] = new[0]
+            return new[0]
+
+        # target=_blank: no opener (implicit noopener), the opener's referrer, shared cookies; the opener runs on
+        blank = open_window("blank")
+        info, _ = self.window_info(blank["viewer"])
+        self.assertEqual({k: info[k] for k in ("href", "referrer", "opener", "name", "ss", "length")},
+                         {"href": f"{local}/nav-win-child?step=blank", "referrer": f"{local}/nav-win-start", "opener": None,
+                          "name": "", "ss": None, "length": 1})
+        self.assertIn("shared=opener", info["cookie"])
+        r = self.requests_for("blank")[-1]
+        self.assertEqual((r["Sec-Fetch-Dest"], r["Sec-Fetch-Mode"], r["Sec-Fetch-Site"], r["Sec-Fetch-User"]), ("document", "navigate", "same-origin", "?1"))
+        self.assertIn("shared=opener", r["Cookie"])
+        self.assertEqual(self.call("runtimes")[0]["pid"], pid)
+        a, seq, el = self.document()
+        self.send_input(a, seq, el["increment"], task=2)
+        self.until(lambda: self.text(self.document()[2]["count"]) == "1")
+        # rel=opener: an opener, the opener's sessionStorage copied; its message reaches the opener
+        link = open_window("opener-link")
+        info, _ = self.window_info(link["viewer"])
+        self.assertEqual((info["opener"], info["ss"]), ("object", "opener"))
+        self.opener_log(lambda log: any(e.get("data") == "loaded openerlink" for e in log))
+        # rel=noreferrer: no referrer
+        info, _ = self.window_info(open_window("noreferrer")["viewer"])
+        self.assertEqual((info["referrer"], info["opener"]), ("", None))
+        self.assertIsNone(self.requests_for("noreferrer")[-1]["Referer"])
+        # a named target: the window's name; the same name again navigates that window
+        named = open_window("named")
+        info, _ = self.window_info(named["viewer"])
+        self.assertEqual((info["name"], info["opener"]), ("side", "object"))
+        a, seq, el = self.document()
+        self.send_input(a, seq, el["named2"])
+        info, _ = self.window_info(named["viewer"], lambda i: "named2" in i["href"])
+        self.assertEqual((info["href"], info["length"]), (f"{local}/nav-win-child?step=named2", 2))
+        # a ctrl click: a new window with no opener
+        info, _ = self.window_info(open_window("modified", fields={"button": 0, "ctrlKey": True})["viewer"])
+        self.assertEqual((info["href"], info["opener"]), (f"{local}/nav-win-child?step=modified", None))
+        # a window whose document does not load: it fails, the notice says why, its tab is closed
+        a, seq, el = self.document()
+        self.send_input(a, seq, el["failing"])
+        states = self.window_states(a, seq, lambda ws: any(w["state"] == "failed" for w in ws.values()))
+        failed = [w for w in states.values() if w["state"] == "failed"][0]
+        self.assertIn("application/json", failed["why"])
+        self.notice(a, seq, "New window for")
+        opened[failed["id"]] = failed
+        # a form with target=_blank: a POST navigation request
+        info, _ = self.window_info(open_window("submit")["viewer"])
+        r = self.requests_for("post")[-1]
+        self.assertEqual((r["method"], r["body"], r["Origin"]), ("POST", "a=1", local))
+        # window.open: a WindowProxy; messages both ways, each with its source
+        child = open_window("open")
+        log = self.opener_log(lambda log: any(e.get("data") == "loaded open" for e in log))
+        self.assertIn({"opened": "object", "closed": False}, log)
+        self.assertIn({"data": "loaded open", "origin": local, "fromChild": True}, log)
+        a, seq, el = self.document()
+        self.send_input(a, seq, el["post-child"], task=3)
+        info, _ = self.window_info(child["viewer"], lambda i: i.get("got") == "reply")
+        self.assertEqual((info["got"], info["fromOpener"]), ("reply", True))
+        self.assertIn({"data": "hello", "origin": local, "fromChild": True}, self.opener_log(lambda log: any(e.get("data") == "hello" for e in log)))
+        # noopener: null, but a window; a window opened from a timer soon after the click
+        open_window("noopener")
+        self.assertIn({"noopener": True}, self.opener_log(lambda log: {"noopener": True} in log))
+        open_window("later")
+        self.assertIn({"later": True}, self.opener_log(lambda log: {"later": True} in log))
+        # the opener closes its window: closed afterwards, and its driver is gone
+        a, seq, el = self.document()
+        self.send_input(a, seq, el["close-child"], task=4)
+        self.window_states(a, seq, lambda ws: ws.get(child["id"], {}).get("state") == "closed")
+        a, seq, el = self.document()
+        self.send_input(a, seq, el["report"], task=5)
+        self.assertIn({"closed": True}, self.opener_log(lambda log: {"closed": True} in log))
+        # a window closes itself (window.close()): its viewer is told, the opener sees it closed
+        _, (session, seq, el) = self.window_info(blank["viewer"])
+        old = self.in_window(blank["viewer"])
+        try:
+            self.send_input(session, seq, el["close"], task=1)
+            end = time.monotonic() + 15
+            closed = None
+            while time.monotonic() < end and closed is None:
+                try:
+                    reply = self.call(f"poll?session={session}&after={seq}")
+                except OSError:
+                    break
+                if reply.get("stopped"):
+                    closed = reply.get("closed")
+            self.assertTrue(closed)
+        finally:
+            self.origin, self.token = old
+        a, seq, el = self.document()
+        self.window_states(a, seq, lambda ws: ws.get(blank["id"], {}).get("state") == "closed")
+        # the opener's driver ends: so do its windows' drivers
+        self.call("stop", {})
+        self.proc.wait(timeout=60)
+        result = json.loads((self.root / "result.json").read_text())["demo"]
+        self.assertEqual(self.proc.returncode, 0, result)
+        self.assertEqual(result["js_errors"], 0, result)
+        self.assertEqual(len(result["windows"]), 10, result["windows"])
+        self.assertEqual(self.children(self.proc.pid), [])
+        self.assertEqual(sorted(w["state"] for w in result["windows"]).count("failed"), 1, result["windows"])
+        for w in result["windows"]:
+            # (a window whose document did not load ends as a failed run does)
+            self.assertEqual(w.get("exit"), 1 if w["state"] == "failed" else 0, w)
 
     def test_navigation_toolbar_commands(self):
         session,seq,el=self.document()
@@ -4140,9 +4307,15 @@ class Runtime(unittest.TestCase):
             browser.switch_to_frame()
             waiting(lambda: "failed" in status(), 30)
             browser.switch_to_frame(browser.find_element("id", "page"))
+            # (a new window is a browser tab of its own since B188, test_browser_windows; it is closed here)
+            before = browser.window_handles
+            viewer_tab = browser.current_window_handle
             click("blank")
+            self.until(lambda: len(browser.window_handles) > len(before), 20)
+            browser.switch_to_window([h for h in browser.window_handles if h not in before][0])
+            browser.close()
+            browser.switch_to_window(viewer_tab)
             browser.switch_to_frame()
-            waiting(lambda: "new window" in status(), 15)
             start_pid = self.call("runtimes")[0]["pid"]
             # the viewer tab closed, and a new one attached: the current document, same runtime
             browser.switch_to_frame()
@@ -4172,6 +4345,79 @@ class Runtime(unittest.TestCase):
         self.assertFalse(result["unsupported_ops"], result)
         self.assertEqual(result["bridge_tab"], {"made": False})
         self.assertEqual(result["viewer"]["navigations"], 7, result["navigations"])
+
+    @unittest.skipUnless(os.environ.get("VIEWER_BROWSER") == "1", "set VIEWER_BROWSER=1 with the pinned Python environment to drive Firefox")
+    def test_browser_windows(self):
+        """(B188) A new window is a browser tab of its own, with its own runtime; the opener's tab keeps its page"""
+        from marionette_driver.marionette import Marionette
+        import firefox_exit
+        local = f"http://localhost:{self.server.server_port}"
+        # (the popup blocker on, as in a user's Firefox: Marionette's own preferences turn it off)
+        browser = Marionette(bin=os.environ["FIREFOX_BIN"], prefs={"marionette.allowSystemAccess": True,
+            "browser.aboutwelcome.enabled": False, "browser.shell.checkDefaultBrowser": False, "dom.disable_open_during_load": True})
+        browser.start_session()
+
+        def shown(test, timeout=30):
+            def check():
+                browser.switch_to_frame()
+                # (a new tab is blank, "Loading…", until it is pointed at its window's viewer)
+                if not browser.execute_script('const s = document.getElementById("status"); return !!s && s.textContent.startsWith("Connected")'):
+                    return False
+                browser.switch_to_frame(browser.find_element("id", "page"))
+                return browser.execute_script(test)
+            self.until(check, timeout)
+
+        def new_tab(before):
+            self.until(lambda: len(browser.window_handles) > len(before), 20)
+            handle = [h for h in browser.window_handles if h not in before][0]
+            browser.switch_to_window(handle)
+            return handle
+
+        def info():
+            return browser.execute_script('return JSON.parse(document.getElementById("info").textContent)')
+
+        def log():
+            return browser.execute_script('return JSON.parse(document.getElementById("log").textContent)')
+        try:
+            browser.set_context("content")
+            browser.navigate(self.viewer_url)
+            opener = browser.current_window_handle
+            shown('return !!document.getElementById("blank")')
+            # a target=_blank link: a new tab, showing the new window's runtime page
+            before = browser.window_handles
+            browser.find_element("id", "blank").click()
+            blank = new_tab(before)
+            shown('return !!document.getElementById("info")')
+            self.assertEqual((info()["href"], info()["opener"], info()["referrer"]),
+                             (f"{local}/nav-win-child?step=blank", None, f"{local}/nav-win-start"))
+            browser.switch_to_frame()
+            self.assertNotEqual(urlsplit(browser.get_url()).netloc, urlsplit(self.viewer_url).netloc)
+            # the opener's tab still has its page, which still runs
+            browser.switch_to_window(opener)
+            shown('return !!document.getElementById("increment")')
+            browser.find_element("id", "increment").click()
+            shown('return document.getElementById("count").textContent === "1"')
+            # window.open: a tab whose page has an opener; their messages
+            before = browser.window_handles
+            browser.find_element("id", "open").click()
+            child = new_tab(before)
+            shown('return !!document.getElementById("info")')
+            self.assertEqual(info()["opener"], "object")
+            browser.switch_to_window(opener)
+            shown('return document.getElementById("log").textContent.includes("loaded open")')
+            browser.find_element("id", "post-child").click()
+            browser.switch_to_window(child)
+            shown('return JSON.parse(document.getElementById("info").textContent).got === "reply"')
+            # the page closes its window: its tab closes too
+            browser.switch_to_window(blank)
+            shown('return !!document.getElementById("close")')
+            browser.find_element("id", "close").click()
+            self.until(lambda: blank not in browser.window_handles, 20)
+            browser.switch_to_window(opener)
+            shown('return !!document.getElementById("log")')
+            self.assertIn({"opened": "object", "closed": False}, log())
+        finally:
+            firefox_exit.close(browser)
 
     @unittest.skipUnless(os.environ.get("VIEWER_BROWSER") == "1", "set VIEWER_BROWSER=1 with the pinned Python environment to drive Firefox")
     def test_browser_navigation_empty_document(self):

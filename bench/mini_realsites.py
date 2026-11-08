@@ -226,6 +226,13 @@ NAMES = os.environ.get("ONLY", "cnn,amazon").split(",")
 if "gdocs" in NAMES and not os.environ.get("GDOC_URL") and "gdocs" not in json.loads(os.environ.get("EXTRA_SITES", "{}")):
     sys.exit("Set GDOC_URL to your own document, or override gdocs in EXTRA_SITES.")
 VIEWER_MCP = os.environ.get("VIEWER_MCP") if VIEWER_HTTP else None
+# a top-level window another page opened (DESIGN "Top-level windows in the HTTP viewer", GAPS B188):
+# the request that opened it and the link to its opener's driver (bench/viewer_windows.py)
+WINDOW = json.loads(os.environ["MRT_WINDOW"]) if VIEWER_HTTP and os.environ.get("MRT_WINDOW") else None
+OPENER_LINK = None
+if WINDOW is not None and os.environ.get("MRT_WINDOW_FD"):
+    import viewer_windows
+    OPENER_LINK = viewer_windows.ChildLink(WINDOW, int(os.environ["MRT_WINDOW_FD"]))
 VIEWER_CONTROL = (os.environ.get("VIEWER_CONTROL") or VIEWER_MCP) if VIEWER_HTTP else None
 if VIEWER_CONTROL and not os.environ.get("ONLY"):
     NAMES = []
@@ -1739,6 +1746,9 @@ class Frames:
         # handler of the op, the destination's runtime once it is ready (until the old page has
         # unloaded), and run()'s switch to it
         self.navigate = None
+        # the HTTP viewer's top-level windows (run()'s handler of openWindow and the window ops,
+        # bench/viewer_windows.py)
+        self.window_op = None
         self.pending_page = None
         self.unloaded = False
         self.on_switch = None
@@ -2289,7 +2299,8 @@ class Frames:
         """A request other than a step."""
         if NO_FIREFOX and req["op"] not in API_ROUTED and req["op"] not in (
                 "site", "report", "bridgeDrop", "frameMessage", "frameLoaded", "frameNavigate", "navigate", "navigateDone",
-                "frameOpen", "frameContext", "frameResize", "frameClose", "controlResult") and not (self.viewer and req["op"] in ("mirror", "mirrorCheck", "webgl", "mediaResource")):
+                "frameOpen", "frameContext", "frameResize", "frameClose", "controlResult",
+                "openWindow", "windowMessage", "windowClose", "windowNavigate") and not (self.viewer and req["op"] in ("mirror", "mirrorCheck", "webgl", "mediaResource")):
             kind = req["op"]
             self.unsupported_ops[kind] = self.unsupported_ops.get(kind, 0) + 1
             return {"err": f"NO_FIREFOX=1: {kind} requires the Firefox bridge"}
@@ -2303,6 +2314,10 @@ class Frames:
                     self.control_results[req.get("id")] = {k: v for k, v in req.items() if k in ("value", "error", "message")}
                     self.control_cv.notify_all()
             return {"ok": None}
+        if req["op"] in ("openWindow", "windowMessage", "windowClose", "windowNavigate"):
+            if self.window_op is None or rt is not self.page:
+                return {"err": "new windows need the HTTP viewer's page (VIEWER_HTTP; GAPS B188)"}
+            return self.window_op(rt, req)
         if req["op"] == "frameOpen":
             return self.open(rt, req)
         if req["op"] == "frameClose":
@@ -2810,7 +2825,32 @@ def run(name, url, app=None):
             doc_fetch = lambda r: fetch_reply(api.call(doc_site, doc_site, dict(r, origin=tab_origin, referrer=tab_url)))
         else:
             doc_fetch = lambda r: op(m, r)
-        doc = doc_fetch(doc_req)
+        if WINDOW is not None:
+            # a new window's first document: a navigation request from its opener (method, body,
+            # referrer and policy, Sec-Fetch-Site from the initiator, Sec-Fetch-User), as a navigation's
+            # destination is fetched (load_destination)
+            nav_req = {"op": "fetch", "navigate": True, "url": final, "method": WINDOW.get("method") or "GET",
+                       "headers": [["content-type", WINDOW["contentType"]]] if WINDOW.get("contentType") else [],
+                       "body": WINDOW.get("body"), "origin": WINDOW.get("origin") or "null", "referrer": WINDOW.get("referrer") or "",
+                       "referrerPolicy": WINDOW.get("referrerPolicy") or "", "metaReferrer": WINDOW.get("metaReferrer") or "",
+                       "initiatorSite": WINDOW.get("initiatorSite"), "user": bool(WINDOW.get("user")), "cache": "default"}
+            if WINDOW.get("doc"):
+                nav_req["doc"] = WINDOW["doc"]
+            doc = fetch_reply(api.call(doc_site, doc_site, nav_req))
+            why = doc.get("err")
+            if "ok" in doc:
+                got_headers = {k.lower(): v for k, v in doc["ok"].get("headers") or []}
+                kind_of = got_headers.get("content-type", "").split(";")[0].strip().lower()
+                if doc["ok"].get("status") in (204, 205):
+                    why = f"HTTP {doc['ok']['status']}: no content"
+                elif "attachment" in got_headers.get("content-disposition", "").lower():
+                    why = "a download (Content-Disposition: attachment)"
+                elif kind_of and kind_of not in ("text/html", "application/xhtml+xml"):
+                    why = f"a {kind_of} document, which the runtime does not show"
+            if why:
+                return {"url": url, "error": "document: " + why}
+        else:
+            doc = doc_fetch(doc_req)
         if "err" in doc:
             # Docs' recording first answers its document with a redirect to the login page and back, which
             # a fetch of the page's origin cannot follow across origins (task 6da8; a profile without the
@@ -2876,6 +2916,13 @@ def run(name, url, app=None):
         # the Trusted Types directives of its CSP: the tab's (env) or its document's, read here
         page.csp = trusted_types_of(csp_policies(doc["ok"].get("headers"), doc["ok"]["body"], document_url(doc["ok"]["url"], final)))
         page.doc = doc_policies(doc["ok"].get("headers"), doc["ok"]["body"], document_url(doc["ok"]["url"], final))
+        if WINDOW is not None:
+            # (its referrer, a one-entry history, its opener's sessionStorage if of its origin, its name)
+            kept = WINDOW.get("sessionStorage") or {}
+            page.navigation = {"referrer": doc["ok"].get("referrer") or "", "type": 0,
+                               "history": {"entries": [document_url(doc["ok"]["url"], final)], "index": 0},
+                               "sessionStorage": {"origin": origin, "items": (kept.get("items") or []) if kept.get("origin") == origin else []},
+                               "auxiliary": True, "opener": bool(WINDOW.get("opener")), "name": WINDOW.get("name") or ""}
         frames = Frames(m, name, page, global_args, page_url=document_url(doc["ok"]["url"], final))
         frames.site_of = site_of
         if VIEWER_HTTP:
@@ -2898,6 +2945,8 @@ def run(name, url, app=None):
                     "op": "media", "range": rng, **{k: v for k, v in entry.items() if k in ("url", "crossOrigin", "kind", "origin", "referrer", "metaReferrer", "referrerPolicy", "doc") and v is not None}}))
             if app is None:
                 print(f"VIEWER_URL {viewer_service.url}", flush=True)
+            if OPENER_LINK is not None:
+                OPENER_LINK.send({"kind": "ready", "viewer": viewer_service.url, "url": frames.viewer.page_url, "pid": proc.pid})
         if TABLESS:
             frames.dropped = frames.tabless = True
         sites = {}
@@ -3329,6 +3378,9 @@ def run(name, url, app=None):
             entry_referrer[dest] = got.get("referrer") or ""
             new.navigation = {"referrer": got.get("referrer") or "", "history": {"entries": entries, "index": index}, "type": kind,
                               "sessionStorage": {"origin": origin, "items": tab_session.get(origin, [])}}
+            if WINDOW is not None:
+                # (a window keeps its opener across its navigations; its name is not carried)
+                new.navigation.update(auxiliary=True, opener=bool(WINDOW.get("opener")))
             why = frames.load_until_ready(new)
             if why:
                 if new.proc.poll() is None:
@@ -3395,6 +3447,68 @@ def run(name, url, app=None):
 
         if frames.viewer:
             frames.navigate, frames.on_switch = navigate, switch
+
+        # ---- top-level windows (DESIGN "Top-level windows in the HTTP viewer", GAPS B188) ----
+        windows = None
+
+        def deliver_window(msg):
+            """A message about another top-level window for the current page, a task of its window. A
+            postMessage's targetOrigin is checked against the page's origin now (Window::PostMessage
+            checks it at dispatch: the window may have navigated)."""
+            if msg["kind"] == "windowMessage" and msg.get("targetOrigin") not in ("*", frames.page.origin):
+                return
+            with frames.serving:
+                frames.page.queue.append(dict(msg, time=0.0))
+            frames.viewer.wake()
+
+        def window_op(rt, req):
+            """openWindow and the ops on a window: `to` a number this page got, or (in a window another
+            page opened) "opener" or "self"."""
+            nonlocal windows
+            kind, to = req["op"], req.get("to")
+            if kind == "openWindow":
+                if windows is None:
+                    import viewer_windows
+                    windows = viewer_windows.Windows(OUT_DIR, os.path.abspath(__file__), name, os.path.abspath(api.store), deliver_window, lambda: frames.viewer)
+                return windows.open(rt, req, api_site(rt))
+            if to == "self":
+                if kind == "windowClose" and OPENER_LINK is not None:
+                    frames.viewer.close_window()
+                return {"ok": None}
+            if to == "opener":
+                if OPENER_LINK is not None and WINDOW.get("opener"):
+                    if kind == "windowMessage":
+                        OPENER_LINK.send({"kind": "message", "origin": req.get("origin") or rt.origin, "data": req.get("data"),
+                                          "targetOrigin": req.get("targetOrigin")})
+                    elif kind == "windowNavigate":
+                        OPENER_LINK.send({"kind": "navigate", "url": req.get("url"), "referrer": req.get("referrer") or ""})
+                return {"ok": None}
+            if windows is not None and isinstance(to, int):
+                if kind == "windowMessage":
+                    windows.send(to, {"kind": "message", "origin": req.get("origin") or rt.origin, "data": req.get("data"),
+                                      "targetOrigin": req.get("targetOrigin")})
+                elif kind == "windowNavigate":
+                    windows.send(to, {"kind": "navigate", "url": req.get("url"), "referrer": req.get("referrer") or ""})
+                elif kind == "windowClose":
+                    windows.send(to, {"kind": "close"})
+            return {"ok": None}
+
+        if frames.viewer:
+            frames.window_op = window_op
+        if OPENER_LINK is not None:
+            def from_opener(msg):
+                kind = msg.get("kind")
+                if kind == "message":
+                    deliver_window({"kind": "windowMessage", "from": "opener", "origin": msg.get("origin"), "data": msg.get("data"),
+                                    "targetOrigin": msg.get("targetOrigin")})
+                elif kind == "navigate":
+                    deliver_window({"kind": "windowNavigate", "from": "opener", "url": msg.get("url"), "referrer": msg.get("referrer") or ""})
+                elif kind == "close":
+                    frames.viewer.close_window()
+            OPENER_LINK.on_message = from_opener
+            # (the opener's driver ended: so does this window)
+            OPENER_LINK.on_end = frames.viewer.close_window
+            OPENER_LINK.start()
         # a new bridge tab, after a drop: as this one, on the URL it ended at; with no tab at the start,
         # a lean one (SPEC decision 27: one that renders nothing)
         frames.setup_tab = (lambda: setup_tab(final, lean=True)) if TABLESS else (lambda: setup_tab(final))
@@ -3403,6 +3517,8 @@ def run(name, url, app=None):
         finally:
             frames.close()
             api.close()
+            if windows is not None:
+                windows.close_all()
         rc = proc.wait()
         fetches.close()
         page.fetches.close()
@@ -3438,6 +3554,8 @@ def run(name, url, app=None):
             out["viewer"] = dict(frames.viewer.stats, runtime_pid=proc.pid)
             out["navigations"] = navigations
             out["final_url"] = page.url
+            if windows is not None:
+                out["windows"] = windows.log
         if NO_FIREFOX:
             out["firefox_started"] = False
             out["environment_file"] = env_path
@@ -3544,6 +3662,11 @@ for name in NAMES:
         import traceback
         traceback.print_exc()
         results[name] = {"url": SITES[name], "error": repr(e)[:300]}
+    if OPENER_LINK is not None:
+        # a new window's end (GAPS B188): its document did not load, or it closed
+        if not OPENER_LINK.ready_sent:
+            OPENER_LINK.send({"kind": "failed", "why": results[name].get("error") or "the window ended before it was shown"})
+        OPENER_LINK.send({"kind": "closed"})
     if PHONE and mrt_phone.SCRATCH:
         # the bridge app's scratch profile: its tabs at the start, what was closed and removed
         results[name]["scratch"] = dict(mrt_phone.SCRATCH_STATE)

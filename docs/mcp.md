@@ -160,7 +160,7 @@ A lost reply is not evidence that nothing happened. Ask `operation.status` with 
 | Legacy protocol sessions | 16 at once, ended after 10 idle minutes |
 | Page diagnostics | 1000 records / 1 MiB kept per runtime, 100 per call; 500 records / 512 KiB per document between calls |
 
-The endpoint listens on IPv4 loopback with the viewer. It requires the listener's own `Host`, an `Origin` (when sent) equal to the viewer's origin, no query string, and the bearer token; these are checked before the SDK reads the request. Not supported: remote hosting, OAuth, stdio transport, more than one top-level page per service, screenshots, isolated script worlds and scripts that run on every new document.
+The endpoint listens on IPv4 loopback with the viewer. It requires the listener's own `Host`, an `Origin` (when sent) equal to the viewer's origin, no query string, and the bearer token; these are checked before the SDK reads the request. Not supported: remote hosting, OAuth, stdio transport, more than one top-level page per service (a window the page opens runs in a separate viewer service that control does not list), screenshots, isolated script worlds and scripts that run on every new document.
 
 The service writes one line per call to `mcp.log` in the session directory: time, tool, operation id, outcome code, duration and sizes. Tokens, scripts, arguments, results and page content are not logged. Values an authenticated client asks for can contain page data; keep client transcripts as private as the profile.
 

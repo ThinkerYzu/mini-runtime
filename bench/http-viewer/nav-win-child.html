@@ -1,0 +1,17 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Window child</title>
+<pre id="info"></pre><button id="close">Close</button>
+<script>
+const step = new URL(location.href).searchParams.get("step");
+const info = { href: location.href, referrer: document.referrer, opener: window.opener === null ? null : typeof window.opener,
+  name: window.name, ss: sessionStorage.getItem("k"), length: history.length, cookie: document.cookie };
+const show = () => { document.getElementById("info").textContent = JSON.stringify(info); };
+show();
+addEventListener("message", e => {
+  info.got = e.data; info.fromOpener = e.source === window.opener; show();
+  if (e.data && e.data.n === 1) window.opener.postMessage("hello", "*");
+});
+if (window.opener) window.opener.postMessage("loaded " + step, "*");
+document.getElementById("close").addEventListener("click", () => window.close());
+</script>

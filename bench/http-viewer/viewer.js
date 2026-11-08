@@ -5,6 +5,7 @@ const token = new URL(location.href).searchParams.get("token") || "";
 const frame = document.getElementById("page"), status = document.getElementById("status");
 const select = document.getElementById("runtime"), connect = document.getElementById("attach"), disconnect = document.getElementById("detach");
 const back = document.getElementById("back"), forward = document.getElementById("forward");
+const openWindowButton = document.getElementById("open-window");
 let historyState = null, historyPending = null;
 function connectedStatus() {
   if (session && inputPending && !restoring && !navigating)
@@ -162,6 +163,43 @@ function scrollElement(node, x, y) {
 // a navigation of the runtime's page: the URL loading (no input meanwhile), the last notice (a failed
 // or refused navigation) and its number
 let navigating = null, notice = "", noticeSeq = 0;
+// The page's new top-level windows (DESIGN "Top-level windows in the HTTP viewer", GAPS B188): each
+// is another runtime's viewer, shown in a browser tab of its own. The tab is opened empty as soon as
+// the service says the window is opening, still inside the click's user activation, and pointed at
+// that viewer once it is up; a tab the browser blocked is offered on the "Open window" button.
+const windowTabs = new Map();   // the window's number -> {tab, seq}
+const unopened = [];            // viewer URLs whose tab was blocked
+function offerWindow(url) {
+  unopened.push(url);
+  openWindowButton.hidden = false;
+  openWindowButton.textContent = unopened.length > 1 ? `Open window (${unopened.length})` : "Open window";
+}
+openWindowButton.onclick = () => {
+  const url = unopened.shift();
+  if (url) window.open(url, "_blank", "noopener");
+  if (unopened.length) openWindowButton.textContent = unopened.length > 1 ? `Open window (${unopened.length})` : "Open window";
+  else openWindowButton.hidden = true;
+};
+function handleWindows(list) {
+  for (const w of list) {
+    const known = windowTabs.get(w.id) || {tab: null, seq: 0};
+    if (w.seq <= known.seq) continue;
+    known.seq = w.seq;
+    windowTabs.set(w.id, known);
+    if (w.state === "opening" && !known.tab) {
+      known.tab = window.open("", "_blank");
+      if (known.tab) {
+        try { known.tab.opener = null; known.tab.document.title = "Loading…"; known.tab.document.body.textContent = "Loading " + w.url + "…"; } catch (e) {}
+      }
+    } else if (w.state === "ready") {
+      if (known.tab && !known.tab.closed) known.tab.location.replace(w.viewer);
+      else offerWindow(w.viewer);
+    } else if (w.state === "failed") {
+      if (known.tab && !known.tab.closed) known.tab.close();
+      known.tab = null;
+    }
+  }
+}
 const NAVIGATED = /^Document replaced by a navigation/;
 const resourceDone = new WeakSet(), resourceWatched = new WeakSet();
 const viewport = () => [Math.max(1, frame.clientWidth), Math.max(1, frame.clientHeight)];
@@ -816,16 +854,24 @@ async function attach() {
     const result = await api("attach", {runtime: select.value, viewport: viewport()});
     newGPU(); newMedia(result.mediaEpoch);
     session = result.session; pageURL = result.url;
+    // (one tab per window: the tab says whose page it shows)
+    try { document.title = new URL(pageURL).host + " · Runtime viewer"; } catch (e) {}
     connect.disabled = true; disconnect.disabled = false; frame.style.pointerEvents = "none";
     status.textContent = "Synchronizing…";
     current = session;
     while (session === current) {
       const reply = await api("poll", {session: current, after});
       if (session !== current) break;
-      if (reply.stopped) { disconnected("Runtime stopped"); break; }
+      if (reply.stopped) {
+        // (its page closed this window, window.close(): so does its tab, which a viewer opened)
+        if (reply.closed) { disconnected("The page closed this window"); window.close(); }
+        else disconnected("Runtime stopped");
+        break;
+      }
       if (reply.mediaEpoch !== mediaEpoch) newMedia(reply.mediaEpoch);
       navigating = reply.navigation ? reply.navigation.url : null;
       if (reply.notice && reply.notice.seq !== noticeSeq) { noticeSeq = reply.notice.seq; notice = reply.notice.text; }
+      if (reply.windows) handleWindows(reply.windows);
       if (navigating) { ready = false; discardInput(); historyControls(); frame.style.pointerEvents = "none"; status.textContent = "Loading " + navigating + "…"; }
       if (reply.mediaType) await api("media-type", {session: current, id: reply.mediaType.id, reply: media.capabilities(reply.mediaType.type)});
       for (const batch of reply.batches) {

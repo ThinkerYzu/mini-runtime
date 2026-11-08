@@ -1,0 +1,230 @@
+"""Top-level windows of the HTTP viewer (DESIGN "Top-level windows in the HTTP viewer", GAPS B188).
+
+A page's new window (a link or form with a new-window target, a modified click, window.open) runs in
+a child driver: another mini_realsites.py process with its own viewer listener, session directory,
+runtime and API processes, on the same profile store, so the two windows share cookies and storage.
+The opener's driver and the child are linked by a socketpair carrying JSON lines:
+
+  opener -> child   {"kind": "message", "origin", "data", "targetOrigin"}   postMessage
+                    {"kind": "navigate", "url", "referrer"}                  location set
+                    {"kind": "close"}                                        close()
+  child -> opener   {"kind": "ready", "viewer", "url", "pid"}               its listener is up
+                    {"kind": "failed", "why"}                                its document did not load
+                    {"kind": "message" | "navigate", ...}                    to window.opener
+                    {"kind": "closed"}                                       it ended
+
+`Windows` is the opener's side (the windows its page opened); `ChildLink` is the child's side.
+A closed link ends the child, so the tree of drivers ends with the launcher's.
+"""
+import json
+import os
+import socket
+import subprocess
+import sys
+import threading
+
+
+class Link:
+    """One end of a socketpair: JSON lines out (thread-safe), JSON lines in."""
+
+    def __init__(self, sock):
+        self.sock = sock
+        self.file = sock.makefile("r", encoding="utf-8")
+        self.lock = threading.Lock()
+
+    def send(self, msg):
+        """Send one message; False once the other end is gone."""
+        data = (json.dumps(msg) + "\n").encode()
+        with self.lock:
+            try:
+                self.sock.sendall(data)
+                return True
+            except OSError:
+                return False
+
+    def messages(self):
+        """The messages from the other end, until it closes."""
+        try:
+            for line in self.file:
+                try:
+                    msg = json.loads(line)
+                except ValueError:
+                    continue
+                if isinstance(msg, dict):
+                    yield msg
+        except (OSError, ValueError):
+            return
+
+    def close(self):
+        try:
+            self.sock.shutdown(socket.SHUT_RDWR)
+        except OSError:
+            pass
+        self.sock.close()
+
+
+def child_env(out_dir, n, runtime, url, request, link_fd, store):
+    """The environment of window `n`'s driver: this one's, with its own listener (a free port of the
+    same loopback host), session directory and first page, no runtime control, and this driver's
+    profile store `store` (a launcher's, or a direct run's own)."""
+    env = dict(os.environ, MRT_VIEWER_STORE=store)
+    if env.pop("VIEWER_CONTROL", None) or env.pop("VIEWER_MCP", None):
+        # (the control helper the service injected; the child has no control endpoint)
+        env.pop("MRT_EVAL_BEFORE", None)
+    env.pop("VIEWER_MCP", None)
+    host = env["VIEWER_HTTP"].rsplit(":", 1)[0]
+    session = os.path.join(out_dir, f"window-{n}")
+    env.update(VIEWER_HTTP=f"{host}:0", MINI_DIR=session, MINI_OUT=os.path.join(session, "report.json"),
+               MRT_CONSOLE_DIR=os.path.join(session, "console"), ONLY=runtime, EXTRA_SITES=json.dumps({runtime: url}),
+               MRT_WINDOW=json.dumps(request), MRT_WINDOW_FD=str(link_fd))
+    return env, session
+
+
+class Windows:
+    """The top-level windows a driver's page opened (its children). `runtime` is the runtime name
+    each window's viewer lists (the opener's), `store` the profile store they share; `deliver(msg)` queues a message for the driver's
+    current page (windowMessage, windowClosed, windowNavigate); `viewer()` is the current viewer,
+    told of each window's state for the browser tab it shows it in."""
+
+    def __init__(self, out_dir, script, runtime, store, deliver, viewer):
+        self.out_dir, self.script, self.runtime, self.store = out_dir, script, runtime, store
+        self.deliver, self.viewer = deliver, viewer
+        self.lock = threading.Lock()
+        self.children = {}      # number -> {"link", "proc", "name", "state", "url", "viewer"}
+        self.names = {}         # a window name -> its number, while it is open
+        self.next = 1
+        self.log = []           # each window's opening and end, for the report
+
+    def open(self, rt, req, initiator_site):
+        """openWindow from the page's runtime `rt`: the window's number at once (its load goes on in its
+        driver); a window this page opened by the same name is navigated instead."""
+        name = req.get("name") or ""
+        with self.lock:
+            n = self.names.get(name) if name else None
+            child = self.children.get(n) if n is not None else None
+            if child is not None and child["state"] in ("opening", "ready"):
+                child["link"].send({"kind": "navigate", "url": req["url"], "referrer": req.get("referrer") or ""})
+                return {"ok": {"id": n, "reused": True}}
+            n = self.next
+            self.next += 1
+        ss = req.get("sessionStorage") or {}
+        request = {"url": req["url"], "method": req.get("method") or "GET", "body": req.get("body"),
+                   "contentType": req.get("contentType"), "origin": req.get("origin") or rt.origin,
+                   "referrer": req.get("referrer") or "", "referrerPolicy": req.get("referrerPolicy") or "",
+                   "metaReferrer": req.get("metaReferrer") or "", "initiatorSite": initiator_site, "user": bool(req.get("user")),
+                   "name": name, "opener": bool(req.get("opener")), "doc": rt.doc,
+                   "sessionStorage": ss if req.get("opener") else {}, "number": n}
+        mine, theirs = socket.socketpair()
+        env, session = child_env(self.out_dir, n, self.runtime, req["url"], request, theirs.fileno(), self.store)
+        os.makedirs(session, exist_ok=True)
+        log = open(os.path.join(self.out_dir, f"window-{n}.log"), "w")
+        args = [sys.executable] + (["-S"] if sys.flags.no_site else []) + [self.script]
+        proc = subprocess.Popen(args, env=env, stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT, pass_fds=(theirs.fileno(),))
+        theirs.close()
+        log.close()
+        link = Link(mine)
+        with self.lock:
+            self.children[n] = {"link": link, "proc": proc, "name": name, "state": "opening", "url": req["url"], "viewer": None}
+            if name:
+                self.names[name] = n
+            self.log.append({"window": n, "url": req["url"], "name": name, "opener": bool(req.get("opener")), "pid": proc.pid})
+        viewer = self.viewer()
+        if viewer:
+            viewer.window_event(n, "opening", url=req["url"])
+        threading.Thread(target=self.serve, args=(n, link, proc), name=f"window{n}", daemon=True).start()
+        return {"ok": {"id": n}}
+
+    def serve(self, n, link, proc):
+        """Window n's messages, until its driver ends."""
+        for msg in link.messages():
+            kind = msg.get("kind")
+            if kind == "ready":
+                self._state(n, "ready", viewer=msg.get("viewer"), url=msg.get("url"))
+            elif kind == "failed":
+                self._state(n, "failed", why=str(msg.get("why") or "")[:500])
+            elif kind == "closed":
+                break
+            elif kind in ("message", "navigate"):
+                self.deliver(dict(msg, kind="windowMessage" if kind == "message" else "windowNavigate", **{"from": n}))
+        link.close()
+        try:
+            proc.wait(timeout=30)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+            proc.wait()
+        with self.lock:
+            child = self.children.get(n)
+            failed = child is not None and child["state"] == "failed"
+            if child is not None and child["name"] and self.names.get(child["name"]) == n:
+                del self.names[child["name"]]
+            for entry in self.log:
+                if entry["window"] == n:
+                    entry["exit"] = proc.returncode
+        if not failed:
+            self._state(n, "closed")
+        self.deliver({"kind": "windowClosed", "from": n})
+
+    def _state(self, n, state, **fields):
+        with self.lock:
+            child = self.children.get(n)
+            if child is not None:
+                child["state"] = state
+                child.update(fields)
+            for entry in self.log:
+                if entry["window"] == n:
+                    entry["state"] = state
+                    if fields.get("why"):
+                        entry["why"] = fields["why"]
+        viewer = self.viewer()
+        if viewer:
+            viewer.window_event(n, state, **fields)
+
+    def send(self, n, msg):
+        """A message for window n (a number this page's script got); dropped once it has ended."""
+        with self.lock:
+            child = self.children.get(n)
+        if child is not None and child["state"] in ("opening", "ready"):
+            child["link"].send(msg)
+
+    def close_all(self):
+        """The opener's driver ends: every window it opened ends with it (their links close)."""
+        with self.lock:
+            children = list(self.children.values())
+        for child in children:
+            child["link"].close()
+        for child in children:
+            try:
+                child["proc"].wait(timeout=20)
+            except subprocess.TimeoutExpired:
+                child["proc"].kill()
+                child["proc"].wait()
+
+
+class ChildLink:
+    """The child's side: its link to the opener's driver (MRT_WINDOW_FD) and the request that opened
+    it (MRT_WINDOW). `on_message(msg)` gets the opener's messages; `on_end()` runs when the link
+    closes (the opener's driver ended): this window ends too."""
+
+    def __init__(self, request, fd):
+        self.request = request
+        self.link = Link(socket.socket(fileno=fd))
+        self.on_message = None
+        self.on_end = None
+        self.ready_sent = False
+        self.ended = False
+
+    def start(self):
+        threading.Thread(target=self._serve, name="opener-link", daemon=True).start()
+
+    def _serve(self):
+        for msg in self.link.messages():
+            if self.on_message:
+                self.on_message(msg)
+        self.ended = True
+        if self.on_end:
+            self.on_end()
+
+    def send(self, msg):
+        if msg.get("kind") == "ready":
+            self.ready_sent = True
+        return self.link.send(msg)

@@ -252,6 +252,8 @@ bench/http-viewer/media-replay-quota.html
 bench/http-viewer/media.js
 bench/http-viewer/nav-echo.html
 bench/http-viewer/nav-start.html
+bench/http-viewer/nav-win-child.html
+bench/http-viewer/nav-win-start.html
 bench/http-viewer/scroll-restore.css
 bench/http-viewer/scroll-restore.html
 bench/http-viewer/shadow-adopted.html
@@ -308,6 +310,7 @@ bench/test_runtime_control.py
 bench/textrun_profile.py
 bench/trivial.html
 bench/viewer_asgi.py
+bench/viewer_windows.py
 bench/webgl_bridge.js
 bench/webgl_dummy.py
 bench/worker_census.js
