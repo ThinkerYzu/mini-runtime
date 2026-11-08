@@ -20,6 +20,7 @@ bench/bridge-cases/ancestor-frame-child.html
 bench/bridge-cases/ancestor-frame-middle.html
 bench/bridge-cases/ancestor-frame.html
 bench/bridge-cases/animate-style.html
+bench/bridge-cases/attr-nodes.html
 bench/bridge-cases/attribute-namespaces.html
 bench/bridge-cases/blob-workers.html
 bench/bridge-cases/blob.html

@@ -1,0 +1,50 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>attr-nodes</title>
+<!-- GAPS B65 (task dda2f): an Attr is a Node. Its Node members (a leaf with no parent and no
+     children), an Attr as the node to insert or as the child (HierarchyRequestError and NotFoundError in DOM's check order), an Attr
+     detached by every removal path (removeAttribute, a reflected boolean setter, toggleAttribute)
+     keeping its value, cloneNode, isEqualNode, createAttributeNS, compareDocumentPosition between
+     Attrs and nodes, importNode and adoptNode, and the operations' Web IDL shape. Logged lines are
+     compared with Firefox. -->
+<div id="d" title="t"></div>
+<script>
+window.__log = [];
+const log = s => window.__log.push(s);
+const err = f => { try { f(); return "none"; } catch (e) { return e.name; } };
+const d = document.getElementById("d");
+const a = d.getAttributeNode("title"), n = document.createAttribute("x");
+log(`members: ${[a.parentNode, a.parentElement, a.firstChild, a.lastChild, a.previousSibling, a.nextSibling, a.childNodes.length,
+  a.childNodes === a.childNodes, a.isConnected, a.hasChildNodes(), a.getRootNode() === a, a.contains(a), a.contains(null),
+  d.contains(a), a.ownerDocument === document, a.nodeType, a.nodeName, a.nodeValue, a.textContent, n.ownerDocument === document].join()}`);
+log(`insert: ${[err(() => d.appendChild(n)), err(() => d.insertBefore(n, null)), err(() => d.replaceChild(n, d.appendChild(document.createElement("p")))),
+  err(() => d.insertBefore(n, document.body)), err(() => document.createTextNode("").appendChild(n)),
+  err(() => a.appendChild(document.createElement("p"))), err(() => a.insertBefore(document.createElement("p"), null)),
+  err(() => a.removeChild(d)), err(() => d.removeChild(a)), err(() => d.insertBefore(document.createElement("p"), a)),
+  err(() => d.replaceChild(document.createElement("p"), a)), err(() => d.insertBefore(document.body, a)), err(() => d.firstChild.insertBefore(document.createElement("p"), a))].join()}`);
+d.removeAttribute("title");
+log(`removeAttribute: ${a.ownerElement} ${a.value} ${d.attributes.length} ${err(() => document.body.setAttributeNode(a))} ${a.ownerElement === document.body} ${document.body.getAttribute("title")}`);
+d.setAttribute("hidden", "");
+const h = d.attributes[d.attributes.length - 1];
+d.hidden = false;
+d.toggleAttribute("y", true);
+const y = d.getAttributeNode("y");
+d.toggleAttribute("y");
+d.setAttributeNS("urn:z", "z:w", "9");
+const w = d.getAttributeNodeNS("urn:z", "w");
+d.removeAttributeNS("urn:z", "w");
+log(`other removals: ${h.ownerElement} ${h.value === ""} ${y.ownerElement} ${w.ownerElement} ${w.value} ${w.prefix}`);
+const c = a.cloneNode(), q = document.createAttributeNS("urn:x", "p:q");
+log(`clone: ${c !== a} ${c.ownerElement} ${c.value} ${c.isEqualNode(a)} ${c.ownerDocument === document} ${a.isEqualNode(n)}`);
+log(`createAttributeNS: ${q.prefix} ${q.localName} ${q.namespaceURI} ${q.nodeName} ${q.value === ""} ${err(() => document.createAttributeNS(null, "p:q"))} ${err(() => document.createAttributeNS("urn:x", "a b"))} ${err(() => document.createAttributeNS("urn:x", "xmlns"))}`);
+d.setAttribute("u", "1");
+d.setAttribute("v", "2");
+const u = d.getAttributeNode("u"), v = d.getAttributeNode("v");
+const P = Node.DOCUMENT_POSITION_PRECEDING, F = Node.DOCUMENT_POSITION_FOLLOWING, S = Node.DOCUMENT_POSITION_IMPLEMENTATION_SPECIFIC;
+log(`compareDocumentPosition: ${[u.compareDocumentPosition(v), v.compareDocumentPosition(u), u.compareDocumentPosition(d), d.compareDocumentPosition(u),
+  u.compareDocumentPosition(document.body), document.body.compareDocumentPosition(u), d.firstChild.compareDocumentPosition(u), u.compareDocumentPosition(d.firstChild),
+  !!(n.compareDocumentPosition(u) & Node.DOCUMENT_POSITION_DISCONNECTED), u.compareDocumentPosition(u)].join()}`);
+const doc = document.implementation.createHTMLDocument(""), i = doc.importNode(u), m = doc.adoptNode(v);
+log(`import and adopt: ${i.ownerDocument === doc} ${i.value} ${i.ownerElement} ${m === v} ${v.ownerElement} ${d.hasAttribute("v")} ${v.ownerDocument === doc} ${v.value}`);
+log(`shape: ${err(() => { "use strict"; Attr.prototype = 1; })} ${["getAttributeNode", "getAttributeNodeNS", "setAttributeNode", "setAttributeNodeNS", "removeAttributeNode"].map(k => Element.prototype[k].length).join()} ${Document.prototype.createAttributeNS.length} ${err(() => Element.prototype.getAttributeNode.call({}, "x"))} ${err(() => Document.prototype.createAttribute.call(d, "x"))} ${Object.prototype.toString.call(a)}`);
+</script>

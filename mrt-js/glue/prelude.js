@@ -2823,7 +2823,13 @@
   if (!isWorker) for (const m of ["appendChild", "insertBefore"]) {
     const orig = Node.prototype[m];
     define(Node.prototype, m, function (node, ...rest) {
-      const inserted = node && node.nodeType === 11 ? arrayFrom(node.childNodes) : [node];
+      const type = node && node.nodeType;
+      // an Attr (as the node, or as insertBefore's child) is not a node of the arena: bridge.js
+      // throws DOM's error for it
+      if ((type === 2 || (m === "insertBefore" && rest[0] && rest[0].nodeType === 2)) && (m === "appendChild" || rest.length) && global.__mrt.insertingAttr) {
+        global.__mrt.insertingAttr(this, node, rest[0]);
+      }
+      const inserted = type === 11 ? arrayFrom(node.childNodes) : [node];
       const moved = inserted.map(n => !!n && n.isConnected);
       const r = orig.call(this, node, ...rest);
       for (let i = 0; i < inserted.length; i++) {

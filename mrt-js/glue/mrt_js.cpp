@@ -2986,6 +2986,28 @@ NATIVE(Global_mrtSetAttrNS) {
   return ArgUTF8(cx, args.get(3), local) && ArgUTF8(cx, args.get(4), value) && SetAttrNS(cx, el, ns, prefix, local, value);
 }
 
+// __mrtValidateAttrName(namespace, qualifiedName): DOM #validate-and-extract for an attribute, as
+// setAttributeNS checks it: [namespace, prefix, localName] (null for no namespace or prefix), or an
+// InvalidCharacterError or NamespaceError thrown (bridge.js's createAttributeNS).
+NATIVE(Global_mrtValidateAttrName) {
+  JS::CallArgs args = JS::CallArgsFromVp(argc, vp);
+  std::string ns, qname, local;
+  std::optional<std::string> prefix;
+  if (!NamespaceArg(cx, args.get(0), ns) || !ArgUTF8(cx, args.get(1), qname)) return false;
+  if (!ValidateAndExtractAttr(cx, ns, qname, prefix, local)) return false;
+  JS::RootedObject arr(cx, JS::NewArrayObject(cx, 3));
+  if (!arr) return false;
+  JS::RootedValue v(cx, JS::NullValue());
+  if (!ns.empty() && !NewString(cx, ns.data(), ns.size(), &v)) return false;
+  if (!JS_SetElement(cx, arr, 0, v)) return false;
+  v.setNull();
+  if (prefix && !NewString(cx, prefix->data(), prefix->size(), &v)) return false;
+  if (!JS_SetElement(cx, arr, 1, v)) return false;
+  if (!NewString(cx, local.data(), local.size(), &v) || !JS_SetElement(cx, arr, 2, v)) return false;
+  args.rval().setObject(*arr);
+  return true;
+}
+
 // __mrtSetTarget(document, element or null): the document's target element, which :target matches
 // (bridge.js's fragment scroll, HTML #scroll-to-the-fragment-identifier).
 NATIVE(Global_mrtSetTarget) {
@@ -5725,6 +5747,7 @@ static bool InitGlobal(JSContext* cx, JS::HandleObject global, uint32_t doc = 1)
       !JS_DefineFunction(cx, global, "__mrtAttrAt", Global_mrtAttrAt, 2, 0) ||
       !JS_DefineFunction(cx, global, "__mrtSetTarget", Global_mrtSetTarget, 2, 0) ||
       !JS_DefineFunction(cx, global, "__mrtSetAttrNS", Global_mrtSetAttrNS, 5, 0) ||
+      !JS_DefineFunction(cx, global, "__mrtValidateAttrName", Global_mrtValidateAttrName, 2, 0) ||
       !JS_DefineFunction(cx, global, "__mrtParseFragment", Global_mrtParseFragment, 2, 0) ||
       !JS_DefineFunction(cx, global, "__mrtCEReactions", Global_mrtCEReactions, 2, 0) ||
       !JS_DefineFunction(cx, global, "__mrtLink", Global_mrtLink, 2, 0) ||

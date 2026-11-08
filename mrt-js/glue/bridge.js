@@ -2466,20 +2466,39 @@
   if (!isWorker) define(Element.prototype, "insertAdjacentElement", ceReactions(function (where, el) { return insertAdjacent(this, where, el); }));
   if (!isWorker) define(Element.prototype, "insertAdjacentText", ceReactions(function (where, t) { insertAdjacent(this, where, this.ownerDocument.createTextNode(String(t))); }));
   // Attr (Attr.webidl): the node an element's nsDOMAttributeMap keeps for each attribute name, the
-  // same object every time it is asked for (`attributes[i]`, getAttributeNode). Its prototype is
-  // Node's, but it is not a node of the arena: its state is here, and it answers the Node members an
-  // attribute answers (nodeType, nodeName, nodeValue, textContent) on Attr.prototype (GAPS B65).
-  // While attached, its value reads and writes the element's attribute (Attr::GetValue,
-  // Attr::SetValue: YouTube renames its icons' ids with attr.value += "_yt1"); detached
-  // (removeAttributeNode, or replaced by setAttributeNode), it keeps its last value.
+  // same object every time it is asked for (`attributes[i]`, getAttributeNode). As Gecko's Attr, it
+  // is a wrapper over the element's attribute, not a node of the arena: its state is here, and the
+  // Node members (DOM #interface-attr: a leaf with no parent and no children) answer it on
+  // Attr.prototype, so the native Node accessors stay unwrapped for the arena's nodes (GAPS B65).
+  // Where an Attr is an argument (appendChild, contains, compareDocumentPosition, importNode, ...),
+  // the Node members check for it below. While attached, its value reads and writes the element's
+  // attribute (Attr::GetValue, Attr::SetValue: YouTube renames its icons' ids with attr.value +=
+  // "_yt1"); detached (its attribute removed by any path, or replaced by setAttributeNode), it keeps
+  // its last value.
   const Attr = { Attr: function () { throw new TypeError("Illegal constructor."); } }.Attr;
   if (!isWorker) objectSetPrototypeOf(Attr, Node);
   if (!isWorker) objectSetPrototypeOf(Attr.prototype, Node.prototype);
-  // Attr -> { element (null when detached), namespace, prefix, localName, value }; an attribute is
-  // keyed by its namespace and local name (DOM #concept-element-attributes-get-by-namespace)
-  const attrStates = new WeakMap();
+  // Attr -> { element (null when detached), document (its node document while detached), namespace,
+  // prefix, localName, value }; an attribute is keyed by its namespace and local name
+  // (DOM #concept-element-attributes-get-by-namespace). Shared by the windows, as the element -> Attr
+  // maps are, so an Attr found through another window's element is still an Attr.
+  const attrStates = share("attrStates", () => new WeakMap());
   const attrNodes = share("attrNodes", () => new WeakMap());  // element -> Map(key -> Attr)
   const attrKey = (ns, local) => `${ns ?? ""}\u0000${local}`;
+  const isAttr = o => o !== null && typeof o === "object" && attrStates.has(o);
+  // An Attr is made in the window of its element or document (Gecko wraps a node in its own global;
+  // webidl/current-realm.html): each window's maker, found from a node's prototype chain by that
+  // window's Node.prototype.
+  const attrMakers = share("attrMakers", () => new WeakMap());
+  const makeAttr = state => { const attr = objectCreate(Attr.prototype); attrStates.set(attr, state); return attr; };
+  if (!isWorker) attrMakers.set(Node.prototype, makeAttr);
+  const attrMakerOf = node => {
+    for (let o = objectGetPrototypeOf(node); o; o = objectGetPrototypeOf(o)) { const make = attrMakers.get(o); if (make) return make; }
+    return makeAttr;
+  };
+  // the node type of a node of any window, 0 for anything else (the native getter's brand check)
+  const nativeNodeType = isWorker ? null : objectGetOwnPropertyDescriptor(Node.prototype, "nodeType").get;
+  const nodeTypeOf = o => { try { return reflectApply(nativeNodeType, o, []); } catch (e) { return 0; } };
   const attrState = (attr, what) => {
     const st = attrStates.get(attr);
     if (!st) throw new TypeError(`'${what}' called on an object that does not implement interface Attr.`);
@@ -2487,6 +2506,10 @@
   };
   const qualifiedName = st => st.prefix === null ? st.localName : `${st.prefix}:${st.localName}`;
   const attrValue = st => st.element ? st.element.getAttributeNS(st.namespace, st.localName) ?? st.value : st.value;
+  const attrDocument = st => st.element ? st.element.ownerDocument : st.document;
+  // a new detached Attr of `document`
+  const newAttr = (document, namespace, prefix, localName, value) =>
+    attrMakerOf(document)({ element: null, document, namespace, prefix, localName, value });
   // the Attr for the attribute [namespace, prefix, localName, value] that `el` has (__mrtAttrAt)
   function attrFor(el, info) {
     let map = attrNodes.get(el);
@@ -2494,8 +2517,7 @@
     const key = attrKey(info[0], info[2]);
     let attr = map.get(key);
     if (!attr) {
-      attr = objectCreate(Attr.prototype);
-      attrStates.set(attr, { element: el, namespace: info[0], prefix: info[1], localName: info[2], value: "" });
+      attr = attrMakerOf(el)({ element: el, document: null, namespace: info[0], prefix: info[1], localName: info[2], value: "" });
       map.set(key, attr);
     }
     return attr;
@@ -2503,6 +2525,7 @@
   const detachAttr = (el, attr) => {
     const st = attrStates.get(attr);
     st.value = attrValue(st);
+    st.document = el.ownerDocument;
     st.element = null;
     const map = attrNodes.get(el);
     const key = attrKey(st.namespace, st.localName);
@@ -2525,6 +2548,27 @@
     local = String(local);
     return attrInfos(el).find(i => i[0] === ns && i[2] === local) ?? null;
   };
+  // An attribute removed by any path loses its Attr (Element::UnsetAttr ->
+  // nsDOMAttributeMap::DropAttribute: the Attr keeps the value it had). Every removal reaches one of
+  // these two natives (toggleAttribute, the reflected setters, removeAttributeNode); the Attr is
+  // detached before the native removes the attribute, while its value can still be read.
+  if (!isWorker) {
+    const { removeAttribute: nativeRemoveAttribute, removeAttributeNS: nativeRemoveAttributeNS } = Element.prototype;
+    const dropAttr = (el, info) => {
+      const attr = info && attrNodes.get(el).get(attrKey(info[0], info[2]));
+      if (attr) detachAttr(el, attr);
+    };
+    for (const [key, desc] of objectEntries(objectGetOwnPropertyDescriptors({
+      removeAttribute(name) {
+        if (arguments.length >= 1 && attrNodes.has(this)) dropAttr(this, infoByName(this, name));
+        return reflectApply(nativeRemoveAttribute, this, arguments);
+      },
+      removeAttributeNS(namespace, localName) {
+        if (arguments.length >= 2 && attrNodes.has(this)) dropAttr(this, infoByNS(this, namespace, localName));
+        return reflectApply(nativeRemoveAttributeNS, this, arguments);
+      },
+    }))) defineOwn(Element.prototype, key, { ...desc, enumerable: true });
+  }
   for (const [key, desc] of objectEntries(objectGetOwnPropertyDescriptors({
     get localName() { return attrState(this, "localName").localName; },
     get name() { return qualifiedName(attrState(this, "name")); },
@@ -2540,6 +2584,13 @@
     get ownerElement() { return attrState(this, "ownerElement").element; },
     get specified() { attrState(this, "specified"); return true; },
   }))) defineOwn(Attr.prototype, key, { ...desc, enumerable: true });
+  // DOM #pre-insert and #concept-node-pre-remove where the parent is an Attr: an Attr is never a
+  // parent, so insertion is a HierarchyRequestError (step 2) and removal a NotFoundError
+  const nodeArg = (o, what, n) => {
+    if (!(o instanceof Node) && !isAttr(o)) throw new TypeError(`Node.${what}: Argument ${n} is not an object.`);
+    return o;
+  };
+  const attrParentError = () => new DOMException("Node cannot be inserted at the specified point in the hierarchy", "HierarchyRequestError");
   for (const [key, desc] of objectEntries(objectGetOwnPropertyDescriptors({
     get nodeType() { attrState(this, "nodeType"); return 2; },
     get nodeName() { return qualifiedName(attrState(this, "nodeName")); },
@@ -2548,28 +2599,134 @@
     get textContent() { return attrValue(attrState(this, "textContent")); },
     set textContent(v) { this.value = v === null ? "" : v; },
     get parentNode() { attrState(this, "parentNode"); return null; },
-    get ownerDocument() { const st = attrState(this, "ownerDocument"); return st.element ? st.element.ownerDocument : document; },
+    get parentElement() { attrState(this, "parentElement"); return null; },
+    get firstChild() { attrState(this, "firstChild"); return null; },
+    get lastChild() { attrState(this, "lastChild"); return null; },
+    get previousSibling() { attrState(this, "previousSibling"); return null; },
+    get nextSibling() { attrState(this, "nextSibling"); return null; },
+    // [SameObject], and always empty
+    get childNodes() { attrState(this, "childNodes"); return sameObject(this, "childNodes", () => makeList(NodeList, [])); },
+    get isConnected() { attrState(this, "isConnected"); return false; },
+    get ownerDocument() { return attrDocument(attrState(this, "ownerDocument")); },
+    hasChildNodes() { attrState(this, "hasChildNodes"); return false; },
+    getRootNode() { attrState(this, "getRootNode"); return this; },
+    // DOM #concept-node-clone: a detached Attr of the same names and value, in the same document
+    cloneNode() {
+      const st = attrState(this, "cloneNode");
+      return newAttr(attrDocument(st), st.namespace, st.prefix, st.localName, attrValue(st));
+    },
+    contains(other) {
+      attrState(this, "contains");
+      if (arguments.length < 1) throw new TypeError("Node.contains: At least 1 argument required, but only 0 passed");
+      return other === null ? false : nodeArg(other, "contains", 1) === this;
+    },
+    appendChild(node) {
+      attrState(this, "appendChild");
+      if (arguments.length < 1) throw new TypeError("Node.appendChild: At least 1 argument required, but only 0 passed");
+      nodeArg(node, "appendChild", 1);
+      throw attrParentError();
+    },
+    insertBefore(node, child) {
+      attrState(this, "insertBefore");
+      if (arguments.length < 2) throw new TypeError(`Node.insertBefore: At least 2 arguments required, but only ${arguments.length} passed`);
+      nodeArg(node, "insertBefore", 1);
+      if (child !== null) nodeArg(child, "insertBefore", 2);
+      throw attrParentError();
+    },
+    removeChild(child) {
+      attrState(this, "removeChild");
+      if (arguments.length < 1) throw new TypeError("Node.removeChild: At least 1 argument required, but only 0 passed");
+      nodeArg(child, "removeChild", 1);
+      throw new DOMException("The node to be removed is not a child of this node", "NotFoundError");
+    },
   }))) defineOwn(Attr.prototype, key, { ...desc, enumerable: false });
   defineOwn(Attr.prototype, Symbol.toStringTag, { value: "Attr", configurable: true });
+  defineOwn(Attr, "prototype", { writable: false, enumerable: false, configurable: false });
   define(global, "Attr", Attr);
+  if (!isWorker) {
+    // an Attr as the node to insert or as the child to insert before
+    // (DOM #concept-node-ensure-pre-insertion-validity): the parent's checks (steps 1 and 2), then a
+    // NotFoundError for a child that is not the parent's (step 3; an Attr never is), then a
+    // HierarchyRequestError for an Attr node (step 4). prelude.js's appendChild and insertBefore
+    // call this when the node or the child has node type 2.
+    const nativeContains = Node.prototype.contains;
+    global.__mrt.insertingAttr = (parent, node, child) => {
+      const attrNode = isAttr(node), attrChild = isAttr(child);
+      if (!attrNode && !attrChild) return;
+      nodeArg(node, "insertBefore", 1);
+      const type = nodeTypeOf(parent);
+      if (type !== 1 && type !== 9 && type !== 11) throw attrParentError();
+      if (!attrNode && reflectApply(nativeContains, node, [parent])) throw attrParentError();
+      if (child !== null && child !== undefined && (attrChild || child.parentNode !== parent)) {
+        throw new DOMException("Child to insert before is not a child of this node", "NotFoundError");
+      }
+      throw attrParentError();
+    };
+    // removeChild(attr): an Attr is no node's child (DOM #concept-node-pre-remove)
+    const nativeRemoveChild = Node.prototype.removeChild;
+    defineOwn(Node.prototype, "removeChild", { value: { removeChild(child) {
+      if (isAttr(child) && nodeTypeOf(this)) throw new DOMException("The node to be removed is not a child of this node", "NotFoundError");
+      return reflectApply(nativeRemoveChild, this, arguments);
+    } }.removeChild, writable: true, enumerable: true, configurable: true });
+
+    // contains(attr): an Attr is no node's descendant (it has no parent)
+    defineOwn(Node.prototype, "contains", { value: { contains(other) {
+      if (isAttr(other) && this instanceof Node) return false;
+      return reflectApply(nativeContains, this, arguments);
+    } }.contains, writable: true, enumerable: true, configurable: true });
+    // importNode(attr) is a copy in this document, adoptNode(attr) takes it from its element
+    // (DOM #concept-node-adopt step 2: "remove an attribute") into this document
+    const { importNode: nativeImportNode, adoptNode: nativeAdoptNode } = Document.prototype;
+    for (const [key, desc] of objectEntries(objectGetOwnPropertyDescriptors({
+      importNode(node) {
+        if (!isAttr(node) || !(this instanceof Document)) return reflectApply(nativeImportNode, this, arguments);
+        const st = attrStates.get(node);
+        return newAttr(this, st.namespace, st.prefix, st.localName, attrValue(st));
+      },
+      adoptNode(node) {
+        if (!isAttr(node) || !(this instanceof Document)) return reflectApply(nativeAdoptNode, this, arguments);
+        const st = attrStates.get(node);
+        if (st.element) st.element.removeAttributeNode(node);
+        st.document = this;
+        return node;
+      },
+    }))) defineOwn(Document.prototype, key, { ...desc, enumerable: true });
+  }
   // Document::CreateAttribute: a detached Attr of no namespace, its name checked
   // (DOM #valid-attribute-local-name) and lowercased in an HTML document, its value ""
-  if (!isWorker) define(Document.prototype, "createAttribute", function createAttribute(name) {
-    if (!(this instanceof Document)) throw new TypeError("'createAttribute' called on an object that does not implement interface Document.");
+  if (!isWorker) defineOwn(Document.prototype, "createAttribute", { value: function createAttribute(name) {
+    if (nodeTypeOf(this) !== 9) throw new TypeError("'createAttribute' called on an object that does not implement interface Document.");
     if (arguments.length < 1) throw new TypeError("Document.createAttribute: At least 1 argument required, but only 0 passed");
     name = String(name);
     if (!name || /[\0\t\n\f\r >\/=]/.test(name)) throw new DOMException("Invalid attribute name", "InvalidCharacterError");
     if ((this.contentType || "text/html") === "text/html") name = name.replace(/[A-Z]/g, c => c.toLowerCase());
-    const attr = objectCreate(Attr.prototype);
-    attrStates.set(attr, { element: null, namespace: null, prefix: null, localName: name, value: "" });
-    return attr;
-  });
-  if (!isWorker) define(Element.prototype, "getAttributeNode", function getAttributeNode(name) {
+    return newAttr(this, null, null, name, "");
+  }, writable: true, enumerable: true, configurable: true });
+  // Document::CreateAttributeNS: DOM #validate-and-extract (__mrtValidateAttrName, setAttributeNS's
+  // checks), no case change
+  if (!isWorker) defineOwn(Document.prototype, "createAttributeNS", { value: function createAttributeNS(namespace, qualifiedName) {
+    if (nodeTypeOf(this) !== 9) throw new TypeError("'createAttributeNS' called on an object that does not implement interface Document.");
+    if (arguments.length < 2) throw new TypeError(`Document.createAttributeNS: At least 2 arguments required, but only ${arguments.length} passed`);
+    const names = __mrtValidateAttrName(namespace === null || namespace === undefined ? null : String(namespace), String(qualifiedName));
+    return newAttr(this, names[0], names[1], names[2], "");
+  }, writable: true, enumerable: true, configurable: true });
+  // an operation with its Web IDL name and length (ceReactions' wrapper has neither)
+  const defineOp = (proto, name, length, fn) => {
+    defineOwn(fn, "name", { value: name, writable: false, enumerable: false, configurable: true });
+    defineOwn(fn, "length", { value: length, writable: false, enumerable: false, configurable: true });
+    defineOwn(proto, name, { value: fn, writable: true, enumerable: true, configurable: true });
+  };
+  const elementThis = (el, what) => {
+    if (nodeTypeOf(el) !== 1) throw new TypeError(`'${what}' called on an object that does not implement interface Element.`);
+  };
+  if (!isWorker) defineOp(Element.prototype, "getAttributeNode", 1, function getAttributeNode(name) {
+    elementThis(this, "getAttributeNode");
     if (arguments.length < 1) throw new TypeError("Element.getAttributeNode: At least 1 argument required, but only 0 passed");
     const info = infoByName(this, name);
     return info ? attrFor(this, info) : null;
   });
-  if (!isWorker) define(Element.prototype, "getAttributeNodeNS", function getAttributeNodeNS(ns, localName) {
+  if (!isWorker) defineOp(Element.prototype, "getAttributeNodeNS", 2, function getAttributeNodeNS(ns, localName) {
+    elementThis(this, "getAttributeNodeNS");
     if (arguments.length < 2) throw new TypeError(`Element.getAttributeNodeNS: At least 2 arguments required, but only ${arguments.length} passed`);
     const info = infoByNS(this, ns, localName);
     return info ? attrFor(this, info) : null;
@@ -2577,6 +2734,8 @@
   // DOM #concept-element-attributes-set: the attribute of the same namespace and local name is
   // replaced, and returned detached
   function setAttributeNode(attr) {
+    elementThis(this, "setAttributeNode");
+    if (arguments.length < 1) throw new TypeError("Element.setAttributeNode: At least 1 argument required, but only 0 passed");
     const st = attrState(attr, "setAttributeNode");
     if (st.element && st.element !== this) throw new DOMException("Element.setAttributeNode: Attribute already in use", "InUseAttributeError");
     if (st.element === this) return attr;
@@ -2585,14 +2744,17 @@
     if (old) detachAttr(this, old);
     __mrtSetAttrNS(this, st.namespace, st.prefix, st.localName, st.value);
     st.element = this;
+    st.document = null;
     let map = attrNodes.get(this);
     if (!map) attrNodes.set(this, (map = new Map()));
     map.set(attrKey(st.namespace, st.localName), attr);
     return old;
   }
-  if (!isWorker) define(Element.prototype, "setAttributeNode", ceReactions(setAttributeNode));
-  if (!isWorker) define(Element.prototype, "setAttributeNodeNS", ceReactions(setAttributeNode));
-  if (!isWorker) define(Element.prototype, "removeAttributeNode", ceReactions(function removeAttributeNode(attr) {
+  if (!isWorker) defineOp(Element.prototype, "setAttributeNode", 1, ceReactions(setAttributeNode));
+  if (!isWorker) defineOp(Element.prototype, "setAttributeNodeNS", 1, ceReactions(setAttributeNode));
+  if (!isWorker) defineOp(Element.prototype, "removeAttributeNode", 1, ceReactions(function removeAttributeNode(attr) {
+    elementThis(this, "removeAttributeNode");
+    if (arguments.length < 1) throw new TypeError("Element.removeAttributeNode: At least 1 argument required, but only 0 passed");
     const st = attrState(attr, "removeAttributeNode");
     if (st.element !== this) throw new DOMException("Element.removeAttributeNode: Attribute not found", "NotFoundError");
     detachAttr(this, attr);
@@ -2615,8 +2777,9 @@
   // the prototype chain wins. It was a new Array each time; BotGuard (B237) types element.attributes
   // and an array is not what Firefox gives.
   const NamedNodeMap = { NamedNodeMap: function () { throw new TypeError("Illegal constructor."); } }.NamedNodeMap;
-  const attrMaps = new WeakMap();       // element -> its NamedNodeMap
-  const attrMapElement = new WeakMap(); // NamedNodeMap -> element
+  // shared by the windows, as the Attrs are: one map per element, whichever window's getter made it
+  const attrMaps = share("attrMaps", () => new WeakMap());             // element -> its NamedNodeMap
+  const attrMapElement = share("attrMapElement", () => new WeakMap()); // NamedNodeMap -> element
   const mapElement = (map, what) => {
     const el = attrMapElement.get(map);
     if (!el) throw new TypeError(`'${what}' called on an object that does not implement interface NamedNodeMap.`);
@@ -2666,6 +2829,7 @@
     // an indexed getter makes it iterable as an array is (WebIDL's @@iterator)
     defineOwn(NamedNodeMap.prototype, Symbol.iterator, { value: Array.prototype.values, writable: true, configurable: true });
     defineOwn(NamedNodeMap.prototype, Symbol.toStringTag, { value: "NamedNodeMap", configurable: true });
+    defineOwn(NamedNodeMap, "prototype", { writable: false, enumerable: false, configurable: false });
     define(global, "NamedNodeMap", NamedNodeMap);
     const index = k => typeof k === "string" && /^(0|[1-9][0-9]*)$/.test(k) && Number(k) < 2 ** 32 - 1 ? Number(k) : -1;
     const makeAttrMap = el => {
@@ -3277,7 +3441,10 @@
     if (typeof other !== "object" || typeof other.nodeType !== "number") throw new TypeError("Node.isEqualNode: Argument 1 is not an object.");
     const equal = (a, b) => {
       if (a === b) return true;
-      if (a.nodeType !== b.nodeType || a.nodeName !== b.nodeName) return false;
+      if (a.nodeType !== b.nodeType) return false;
+      // an Attr: its namespace, local name and value (DOM #concept-node-equals; not its prefix)
+      if (a.nodeType === 2) return a.namespaceURI === b.namespaceURI && a.localName === b.localName && a.value === b.value;
+      if (a.nodeName !== b.nodeName) return false;
       switch (a.nodeType) {
         case 1: {
           if (a.namespaceURI !== b.namespaceURI || a.prefix !== b.prefix || a.localName !== b.localName) return false;
@@ -3308,21 +3475,40 @@
   // Nodes of different trees are disconnected, in an order kept per pair of roots.
   const treeOrder = new WeakMap();
   let treeOrderNext = 0;
+  // An Attr is placed by its owner element, after it and before its children, and two Attrs of one
+  // element in the order of its attributes (DOM #dom-node-comparedocumentposition steps 3 to 5); a
+  // detached Attr is a tree of its own.
   if (!isWorker) define(Node.prototype, "compareDocumentPosition", function (other) {
     if (!(other instanceof Node)) throw new TypeError("Node.compareDocumentPosition: Argument 1 is not an object.");
     if (other === this) return 0;
+    let node1 = other, node2 = this;
+    const attr1 = node1.nodeType === 2 ? node1 : null, attr2 = node2.nodeType === 2 ? node2 : null;
+    if (attr1) node1 = attr1.ownerElement ?? attr1;
+    if (attr2) {
+      node2 = attr2.ownerElement ?? attr2;
+      if (attr1 && node1 === node2 && node1 !== attr1) {
+        for (const at of node2.attributes) {
+          if (at === attr1) return Node.DOCUMENT_POSITION_IMPLEMENTATION_SPECIFIC | Node.DOCUMENT_POSITION_PRECEDING;
+          if (at === attr2) return Node.DOCUMENT_POSITION_IMPLEMENTATION_SPECIFIC | Node.DOCUMENT_POSITION_FOLLOWING;
+        }
+      }
+    }
     const chain = n => { const c = []; for (; n; n = n.parentNode) c.push(n); return c; };
-    const mine = chain(this), theirs = chain(other);
+    const mine = chain(node2), theirs = chain(node1);
     let i = mine.length - 1, j = theirs.length - 1;
     if (mine[i] !== theirs[j]) {
       for (const root of [mine[i], theirs[j]]) if (!treeOrder.has(root)) treeOrder.set(root, treeOrderNext++);
       return Node.DOCUMENT_POSITION_DISCONNECTED | Node.DOCUMENT_POSITION_IMPLEMENTATION_SPECIFIC |
         (treeOrder.get(theirs[j]) < treeOrder.get(mine[i]) ? Node.DOCUMENT_POSITION_PRECEDING : Node.DOCUMENT_POSITION_FOLLOWING);
     }
+    // one Attr's owner element is the other node (step 6 and 7's second halves)
+    if (node1 === node2) return attr2 ? Node.DOCUMENT_POSITION_CONTAINS | Node.DOCUMENT_POSITION_PRECEDING
+                                      : Node.DOCUMENT_POSITION_CONTAINED_BY | Node.DOCUMENT_POSITION_FOLLOWING;
     while (i >= 0 && j >= 0 && mine[i] === theirs[j]) { i--; j--; }
-    // one chain ended: that node is an ancestor of the other
-    if (i < 0) return Node.DOCUMENT_POSITION_CONTAINED_BY | Node.DOCUMENT_POSITION_FOLLOWING;
-    if (j < 0) return Node.DOCUMENT_POSITION_CONTAINS | Node.DOCUMENT_POSITION_PRECEDING;
+    // one chain ended: that node is an ancestor of the other (an Attr's ancestors are its owner's,
+    // so its owner's ancestor only precedes it)
+    if (i < 0) return attr2 ? Node.DOCUMENT_POSITION_FOLLOWING : Node.DOCUMENT_POSITION_CONTAINED_BY | Node.DOCUMENT_POSITION_FOLLOWING;
+    if (j < 0) return attr1 ? Node.DOCUMENT_POSITION_PRECEDING : Node.DOCUMENT_POSITION_CONTAINS | Node.DOCUMENT_POSITION_PRECEDING;
     for (let s = mine[i].nextSibling; s; s = s.nextSibling) if (s === theirs[j]) return Node.DOCUMENT_POSITION_FOLLOWING;
     return Node.DOCUMENT_POSITION_PRECEDING;
   });
