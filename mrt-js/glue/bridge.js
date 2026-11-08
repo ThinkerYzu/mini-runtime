@@ -4132,7 +4132,7 @@
   // `any error` has no default, so it is undefined)
   const EVENT_INIT_DEFAULTS = { view: null, relatedTarget: null, data: null, origin: "", lastEventId: "", source: null, wasClean: false, reason: "", message: "", filename: "", error: undefined };
   // an interface's own defaults where a field name means something else elsewhere (KeyboardEvent's key)
-  const EVENT_INIT_DEFAULTS_OF = { StorageEvent: { key: null, oldValue: null, newValue: null, url: "", storageArea: null } };
+  const EVENT_INIT_DEFAULTS_OF = { TransitionEvent: { propertyName: "", elapsedTime: 0, pseudoElement: "" }, StorageEvent: { key: null, oldValue: null, newValue: null, url: "", storageArea: null } };
   // each interface's parent in Gecko's WebIDL, when it is not Event (MouseEvent : UIEvent)
   const EVENT_PARENTS = { MouseEvent: "UIEvent", PointerEvent: "MouseEvent", WheelEvent: "MouseEvent", KeyboardEvent: "UIEvent",
     FocusEvent: "UIEvent", InputEvent: "UIEvent", TouchEvent: "UIEvent" };
@@ -4140,7 +4140,7 @@
     ["PointerEvent", ["pointerId", "pointerType"]], ["KeyboardEvent", ["key", "code", "keyCode", "charCode", "which", "ctrlKey", "shiftKey", "altKey", "metaKey", "repeat"]], ["FocusEvent", ["relatedTarget"]],
     ["MessageEvent", ["data", "origin", "lastEventId", "source", "ports"]], ["CloseEvent", ["wasClean", "code", "reason"]], ["ErrorEvent", ["message", "filename", "lineno", "colno", "error"]], ["PopStateEvent", ["state"]],
     ["StorageEvent", ["key", "oldValue", "newValue", "url", "storageArea"]], ["ProgressEvent", ["loaded", "total", "lengthComputable"]], ["PageTransitionEvent", ["persisted"]],
-    ["HashChangeEvent", ["oldURL", "newURL"]], ["AnimationEvent", ["animationName"]], ["TransitionEvent", ["propertyName"]], ["WheelEvent", ["deltaX", "deltaY"]],
+    ["HashChangeEvent", ["oldURL", "newURL"]], ["AnimationEvent", ["animationName"]], ["TransitionEvent", ["propertyName", "elapsedTime", "pseudoElement"]], ["WheelEvent", ["deltaX", "deltaY"]],
     ["TouchEvent", ["touches"]], ["InputEvent", ["data", "inputType"]], ["SubmitEvent", ["submitter"]], ["PromiseRejectionEvent", ["promise", "reason"]]]) {
     if (name === "TouchEvent" && !touchEnabled) continue;
     const own = EVENT_INIT_DEFAULTS_OF[name] || {};
@@ -4158,6 +4158,7 @@
     defineOwn(C, "name", { value: name });
     defineOwn(C.prototype, Symbol.toStringTag, { value: name, configurable: true });
     define(global, name, C);
+    if (name === "TransitionEvent") global.__mrt.setTransitionPrototype(C.prototype);
   }
   // UIEvent::InitUIEvent and MouseEvent::InitMouseEvent (the legacy initializers of createEvent's
   // events): nothing while the event is being dispatched; the WebIDL long arguments ToInt32

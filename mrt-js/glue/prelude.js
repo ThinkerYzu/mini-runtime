@@ -53,6 +53,17 @@
   const isWorker = typeof __mrtWorkerScope === "object";
   const share = (name, make) => (Object.prototype.hasOwnProperty.call(shared, name) ? shared[name] : (shared[name] = make()));
 
+  // CSS transition completion timing (B81, c6203): the style thread supplies before/after
+  // changes; only active transitions retain nodes. No interpolation or CSS keyframe timeline.
+  const nativeComputed = !isWorker ? __mrtComputed : null;
+  const transitionPrototypes = share("transitionPrototypes", () => new WeakMap());
+  const transitionEvents = share("transitionEvents", () => ({ enabled: false, generation: -1, pending: null }));
+  function observeTransitions(type) {
+    if (isWorker || transitionEvents.enabled || !/^transition(run|start|end|cancel)$/.test(type)) return;
+    nativeComputed(4, null, "", "");
+    transitionEvents.enabled = true;
+  }
+
   // Event handler IDL attributes (`onload`, ...) defined as accessors on an interface's prototype or
   // on the window: Gecko keeps the handler in the target's EventListenerManager; here in a table by
   // target, which dispatch reads after the listeners, as it reads a handler set as an own property.
@@ -83,7 +94,7 @@
       defineOwn(obj, name, {
         get() { return eventHandlerOf(this, name) ?? null; },
         set(value) {
-          if (value !== null && value !== undefined) watchResize(this, name.slice(2));
+          if (value !== null && value !== undefined) { watchResize(this, name.slice(2)); observeTransitions(name.slice(2)); }
           let m = eventHandlers.get(this);
           if (!m) eventHandlers.set(this, (m = objectCreate(null)));
           m[name] = (typeof value === "object" || typeof value === "function") && value !== null ? value : null;
@@ -213,6 +224,7 @@
   function addListener(incumbent, type, callback, options) {
     if (callback == null) return;
     type = String(type);
+    observeTransitions(type);
     const capture = captureOf(options);
     const once = !!(options && typeof options === "object" && options.once);
     const list = listenersOf(this ?? global, true);
@@ -539,6 +551,7 @@
     if (isWorker || refresh.at >= 0) return false;
     if (visibility.background) return refresh.opens.length > 0;
     if (refresh.opens.length > 0 || refresh.paints.size > 0 || refresh.scrolls.length > 0 || __mrtRefresh(0)) return true;
+    if (transitionEvents.enabled && __mrtRefresh(1) !== transitionEvents.generation) return true;
     if (resizeObservers.scheduled) return true;
     if (resizeObservers.docs.some(d => d.observers.length > 0) && __mrtRefresh(1) !== resizeObservers.generation) return true;
     if (intersectionObservers.scheduled) return true;
@@ -552,9 +565,10 @@
       return;
     }
     __mrtRefresh(3);
-    if (refresh.watchers > 0) {
-      __mrtRefresh(2);
+    if (refresh.watchers > 0 || transitionEvents.enabled) {
+      if (transitionEvents.enabled) nativeComputed(5, null, "", ""); else __mrtRefresh(2);
       refresh.generation = __mrtRefresh(1);
+      transitionEvents.generation = refresh.generation;
     }
     // the cross-origin frames inserted since the last tick get their size from this layout, and their
     // runtimes
@@ -606,7 +620,52 @@
   // frame's, after its callbacks, as Gecko's refresh driver runs them before the layout phase: now
   // when the task that just ran was one of them, else with the earliest frame callback waiting, else
   // 16 ms on.
+  function transitionEvent(record, type, elapsed) {
+    const win = record.node.ownerDocument.defaultView || (record.node.ownerDocument === global.document ? global : null);
+    if (!win || windowClosed(win)) return;
+    const event = new Event(type, { bubbles: true });
+    // TransitionEvent's prototype plus its native fields, without invoking a page constructor.
+    const proto = transitionPrototypes.get(win);
+    if (proto) objectSetPrototypeOf(event, proto);
+    objectAssign(event, { propertyName: record.property, elapsedTime: elapsed, pseudoElement: "", isTrusted: true });
+    record.node.dispatchEvent(event);
+  }
+  function cancelTransition(record) {
+    for (const id of record.tasks) timers.delete(id);
+    const pending = transitionEvents.pending;
+    pending.delete(record.key);
+    addTimer(() => transitionEvent(record, "transitioncancel", mathMin(record.duration, mathMax(0, (clock.now - record.at - record.delay) / 1000))), 0, [], false);
+  }
+  function scheduleTransitions() {
+    if (isWorker || !transitionEvents.enabled) return;
+    // Removal must not leave an end event queued for a node no longer in its document.
+    if (transitionEvents.pending) for (const record of transitionEvents.pending.values()) {
+      if (!record.node.isConnected || windowClosed(record.node.ownerDocument.defaultView)) cancelTransition(record);
+    }
+    const changes = nativeComputed(3, null, "", "");
+    if (!changes.length) return;
+    const pending = transitionEvents.pending ??= new Map();
+    for (const [node, property, duration, delay, value] of changes) {
+      if (!node) continue;
+      // Node identity (not a selector) survives style flushes and window/frame changes.
+      let key = null, old = null;
+      for (const [k, r] of pending) if (r.node === node && r.property === property) { key = k; old = r; break; }
+      if (old && old.value === value && duration + delay > 0) continue;
+      if (old) cancelTransition(old);
+      if (duration < 0 || duration + delay <= 0 || !node.isConnected) continue;
+      const record = { key: key || {}, node, property, duration, delay: delay * 1000, value, at: clock.now, tasks: [] };
+      pending.set(record.key, record);
+      const initialElapsed = mathMin(duration, mathMax(0, -delay));
+      record.tasks.push(addTimer(() => transitionEvent(record, "transitionrun", initialElapsed), 0, [], false));
+      record.tasks.push(addTimer(() => transitionEvent(record, "transitionstart", initialElapsed), mathMax(0, delay * 1000), [], false));
+      record.tasks.push(addTimer(() => {
+        pending.delete(record.key);
+        if (record.node.isConnected) transitionEvent(record, "transitionend", duration);
+      }, (duration + delay) * 1000, [], false));
+    }
+  }
   function nextDueTimer() {
+    scheduleTransitions();
     if (refreshWanted()) {
       let at = clock.now + 16;
       if (clock.ranFrame) at = clock.now;
@@ -2952,6 +3011,11 @@
 
   define(global, "__mrt", {
     makeDeclaration,
+    setTransitionPrototype(proto) { transitionPrototypes.set(global, proto); },
+    // Before style data is discarded, preserve transition timing in the task queue.
+    prepareTransitions() {
+      if (transitionEvents.enabled && !visibility.background) { nativeComputed(5, null, "", ""); scheduleTransitions(); }
+    },
     url: { URL_RE, removeDots, resolve },
     trustedTypes,
     // an approximated API was used (bridge.js counts them in its report)

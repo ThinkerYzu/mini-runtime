@@ -2,8 +2,8 @@
 <!-- CSS transitions and animations against release Firefox: bench/compare_bridge.py transitions.
      The runtime has no animation timeline, so its styles are the after-change styles at once
      (vendor/stylo/README-mrt.md); Firefox's are too once a transition has run. A box read after
-     the transition's duration must agree; read during it, and an animation's fill, and the events,
-     differ (GAPS B81). -->
+     the transition's duration must agree. Transition completion events are supported (c6203);
+     mid-transition reads and CSS animation fill still differ (GAPS B81). -->
 <html><head><title>transitions</title><meta charset="utf-8">
 <style>
   #cap { display: inline-block; width: 120px; height: 10px; transition: width 100ms; }

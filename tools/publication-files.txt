@@ -258,6 +258,7 @@ bench/http-viewer/scroll-restore.css
 bench/http-viewer/scroll-restore.html
 bench/http-viewer/shadow-adopted.html
 bench/http-viewer/slow-fetch.html
+bench/http-viewer/transition-completion.html
 bench/http-viewer/viewer.js
 bench/http-viewer/webgl-demo.html
 bench/http-viewer/webgl.js

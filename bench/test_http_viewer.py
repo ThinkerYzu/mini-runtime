@@ -1451,6 +1451,8 @@ class Runtime(unittest.TestCase):
             page = "image-corp-quirks.html"
         if self._testMethodName in ("test_fragment_scroll", "test_browser_fragment_scroll"):
             page = "fragment-scroll.html#initial"
+        if self._testMethodName == "test_browser_transition_completion":
+            page = "transition-completion.html"
         resources = self._testMethodName in ("test_media_resources", "test_browser_media_resources")
         if resources:
             page = "media-origin.html"
@@ -2125,6 +2127,57 @@ class Runtime(unittest.TestCase):
         self.assertEqual(self.proc.returncode, 0, result)
         self.assertFalse(result["unsupported_ops"])
         self.assertGreater(result["requests"]["mediaType"], 0)
+
+    @unittest.skipUnless(os.environ.get("VIEWER_BROWSER") == "1", "set VIEWER_BROWSER=1 to drive Firefox")
+    def test_browser_transition_completion(self):
+        from marionette_driver.marionette import Marionette
+        import firefox_exit
+        browser = Marionette(bin=os.environ["FIREFOX_BIN"], prefs={"marionette.allowSystemAccess": True,
+            "browser.aboutwelcome.enabled": False, "browser.shell.checkDefaultBrowser": False})
+        browser.start_session()
+        expected = "1 transform 300 true true TransitionEvent"
+        def read(viewer):
+            browser.switch_to_frame()
+            if viewer:
+                if not browser.execute_script('return document.getElementById("status").textContent').startswith("Connected"):
+                    return None
+                browser.switch_to_frame(browser.find_element("id", "page"))
+            return browser.execute_script('return document.getElementById("result")?.textContent')
+        try:
+            browser.set_context("content")
+            # Plain Firefox is the local baseline, with a real CSS transition.
+            browser.navigate(f"http://localhost:{self.server.server_port}/transition-completion.html")
+            browser.find_element("id", "next").click()
+            self.until(lambda: read(False) == expected)
+            self.assertTrue(browser.find_element("id", "continue").is_enabled())
+            # The mirrored page must complete in the runtime and accept the next real click.
+            browser.navigate(self.viewer_url)
+            self.until(lambda: read(True) == "idle")
+            browser.find_element("id", "next").click()
+            self.until(lambda: read(True) == "busy")
+            # Disconnect after the runtime accepted the click, before completion.
+            browser.switch_to_frame()
+            browser.find_element("id", "detach").click()
+            time.sleep(0.5)
+            browser.find_element("id", "attach").click()
+            try:
+                self.until(lambda: read(True) == expected, 15)
+            except AssertionError:
+                seen = read(True)
+                logs = "\n".join(p.read_text()[-3000:] for p in (self.root / "logs").glob("demo*.log"))
+                self.fail(f"transition result {seen!r}; runtime logs: {logs}")
+            self.assertTrue(browser.find_element("id", "continue").is_enabled())
+            self.assertFalse(browser.find_element("id", "progress").is_displayed())
+            browser.find_element("id", "continue").click()
+            self.until(lambda: read(True) == expected and browser.execute_script('return document.getElementById("count").textContent') == "1")
+            self.assertEqual(browser.execute_script('return document.querySelectorAll("#old").length'), 0)
+        finally:
+            firefox_exit.close(browser)
+        self.call("stop", {})
+        self.proc.wait(timeout=20)
+        result = json.loads((self.root / "result.json").read_text())["demo"]
+        self.assertEqual(result["js_errors"], 0, result)
+        self.assertEqual(result["exit"], 0, result)
 
     @unittest.skipUnless(os.environ.get("VIEWER_BROWSER") == "1", "set VIEWER_BROWSER=1 with the pinned Python environment to drive Firefox")
     def test_browser_slow_fetch(self):

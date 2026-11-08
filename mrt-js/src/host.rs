@@ -20,6 +20,10 @@ pub struct Host {
     /// The result of the last query.
     results: Vec<NodeId>,
     pub console: Vec<String>,
+    /// CSS transition completion observation is opt-in at the first transition listener.
+    transition_observation: bool,
+    /// Undrained style-change batches, serialized for the JS scheduler. No per-node cache.
+    transition_changes: Vec<String>,
     pub echo_console: bool,
     /// Bumped by every change of the DOM; a document's boxes are for one generation.
     generation: u64,
@@ -240,6 +244,8 @@ impl Host {
             scratch: String::new(),
             results: Vec::new(),
             console: Vec::new(),
+            transition_observation: false,
+            transition_changes: Vec::new(),
             echo_console: false,
             generation: 0,
             flushes: 0,
@@ -642,6 +648,7 @@ impl Host {
             // the DOM goes to the layout thread for the flush and comes back with the boxes (nothing
             // else runs meanwhile); the frames read it while they are built and reflowed
             let request = LayoutRequest {
+                observe_transitions: self.transition_observation,
                 doc,
                 viewport,
                 dom: std::mem::take(&mut self.dom),
@@ -658,6 +665,7 @@ impl Host {
             let thread = shell.layout_thread.get_or_insert_with(|| LayoutThread::start(shell.kept_sheets.take()));
             let reply = thread.flush(request);
             self.dom = reply.dom;
+            if !reply.computed.is_empty() { self.transition_changes.push(reply.computed); }
             shell.boxes_complete = reply.boxes.is_none();
             let subdocuments = match reply.boxes {
                 Some(_) => {
@@ -1104,6 +1112,7 @@ impl Host {
 /// stay valid after a removal (GAPS B10), so a change can name a node that is no longer in the tree.
 /// What a flush hands the layout thread.
 struct LayoutRequest {
+    observe_transitions: bool,
     /// The document laid out (Tree::doc) and its viewport.
     doc: NodeId,
     viewport: (i32, i32),
@@ -1128,7 +1137,7 @@ struct LayoutReply {
     /// The answer to a Boxes query; for a flush, Some (empty) when its layout did not panic.
     boxes: Option<HashMap<NodeId, [f64; 8]>>,
     restyle_state: (HashMap<NodeId, u32>, std::collections::HashSet<NodeId>),
-    /// The answer to a ComputedValue query.
+    /// A ComputedValue answer, or compact transition-change rows on a Flush (empty when none).
     computed: String,
     /// The size each frame element gives its document (nsSubDocumentFrame::GetSubdocumentSize).
     subdocuments: HashMap<NodeId, (i32, i32)>,
@@ -1640,11 +1649,15 @@ fn layout_flush(state: &mut LayoutState, request: LayoutRequest) -> (LayoutReply
                 }
             }
         }
+        let before = if request.observe_transitions && !first { sd.transition_snapshot() } else { Vec::new() };
         let everything = if first { true } else { sd.apply_restyle_ops(&request.ops) };
         let t2 = std::time::Instant::now();
         sd.flush_stylist();
         let t3 = std::time::Instant::now();
         sd.resolve();
+        let changes = sd.transition_changes(&before);
+        let transition_data = changes.iter().map(|(node, property, duration, delay, value)|
+            format!("[{}, {}, {}, {}, {}]", node, crate::js_string(property), duration, delay, crate::js_string(value))).collect::<Vec<_>>().join(",");
         let damaged = sd.take_damage();
         let t4 = std::time::Instant::now();
         let rebuilt = everything || frames.is_none();
@@ -1694,10 +1707,10 @@ fn layout_flush(state: &mut LayoutState, request: LayoutRequest) -> (LayoutReply
                 counts.mContainerReframes,
             );
         }
-        (boxes, subdocuments)
+        (boxes, subdocuments, transition_data)
     }));
     match result {
-        Ok((boxes, subdocuments)) => {
+        Ok((boxes, subdocuments, transition_data)) => {
             if let Some((dom, link_sheets)) = copy {
                 let depth: usize = std::env::var("MRT_VERIFY_DUMP").ok().and_then(|v| v.parse().ok()).unwrap_or(0);
                 let frames = state.frames.as_ref();
@@ -1711,7 +1724,7 @@ fn layout_flush(state: &mut LayoutState, request: LayoutRequest) -> (LayoutReply
             let restyle_state = sd.restyle_state();
             let dom = sd.detach_dom();
             add_task_times(|tt| tt.state_ms += t8.elapsed().as_secs_f64() * 1000.0);
-            (LayoutReply { dom, boxes: Some(boxes), restyle_state, computed: String::new(), subdocuments, offsets: None, resize_boxes: Vec::new(), intersections: Vec::new(), hits: Vec::new(), inner_text: None }, false)
+            (LayoutReply { dom, boxes: Some(boxes), restyle_state, computed: transition_data, subdocuments, offsets: None, resize_boxes: Vec::new(), intersections: Vec::new(), hits: Vec::new(), inner_text: None }, false)
         }
         Err(_) => {
             // (the frames are left to the thread's end: their stores may be half built)
@@ -1835,7 +1848,7 @@ pub fn replay_flushes(dir: &std::path::Path, range: std::ops::RangeInclusive<usi
                 let mut state = LayoutState::default();
                 for (i, &flush) in list.iter().enumerate() {
                     let r = crate::flushrec::read_flush(&dir, flush);
-                    let request = LayoutRequest { doc: mrt_style::mrt_dom::DOCUMENT, viewport: crate::viewport(), dom: r.dom, link_sheets: r.sheets, ops: r.ops, frame_ops: r.frame_ops, flush, scroll: (0, 0), element_scroll: Vec::new() };
+                    let request = LayoutRequest { observe_transitions: false, doc: mrt_style::mrt_dom::DOCUMENT, viewport: crate::viewport(), dom: r.dom, link_sheets: r.sheets, ops: r.ops, frame_ops: r.frame_ops, flush, scroll: (0, 0), element_scroll: Vec::new() };
                     let (_, panicked) = layout_flush(&mut state, request);
                     if panicked {
                         return (i + 1, true);
@@ -2775,6 +2788,16 @@ extern "C" fn mrt_dom_computed_style(
                 Ok(pseudo) if valid(h, id) => h.computed_value(id, pseudo, name),
                 _ => String::new(),
             }
+        }
+        3 => {
+            let changes = std::mem::take(&mut h.transition_changes);
+            format!("[{}]", changes.join(","))
+        }
+        4 => { h.transition_observation = true; String::new() }
+        5 => {
+            let docs: Vec<NodeId> = h.shells.keys().copied().collect();
+            for doc in docs { h.flush_document(doc); }
+            String::new()
         }
         1 => names.len().to_string(),
         2 => name.parse::<usize>().ok().and_then(|i| names.get(i)).map(|n| n.to_string()).unwrap_or_default(),

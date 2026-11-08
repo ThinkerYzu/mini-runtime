@@ -333,6 +333,7 @@ impl Page {
     /// The page is then a background tab (SPEC decision 22, prelude.js's `hide`): each document
     /// gets `visibilitychange` in a task and is hidden, animation frames wait, timeouts are throttled.
     pub fn hibernate(&mut self) {
+        self.eval("__mrt.prepareTransitions()", "driver");
         self.host.hibernate();
         self.eval("__mrt.hide()", "driver");
     }

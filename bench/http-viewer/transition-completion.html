@@ -1,0 +1,32 @@
+<!doctype html><meta charset=utf-8><title>Transition completion</title>
+<style>
+#old { width: 250px; overflow: hidden; }
+#old .slide { transform: translateX(0); }
+#old.animate .slide { transition: transform .3s .02s; }
+#old.leave .slide { transform: translateX(-100%); }
+</style>
+<button id=next>Next</button><div id=progress hidden>Loading</div>
+<div id=old><div class=slide>Old view</div></div>
+<div id=new hidden><button id=continue disabled>Continue</button></div>
+<pre id=result>idle</pre><pre id=count>0</pre>
+<script>
+let completions = 0, clicks = 0;
+const old = document.getElementById('old'), progress = document.getElementById('progress');
+const next = document.getElementById('next'), button = document.getElementById('continue');
+next.onclick = () => {
+  next.disabled = true; progress.hidden = false;
+  document.getElementById("result").textContent = "busy";
+  old.classList.add('animate');
+  old.addEventListener('transitionend', e => {
+    if (e.propertyName !== 'transform') return;
+    completions++;
+    document.getElementById('result').textContent = [completions,e.propertyName,Math.round(e.elapsedTime*1000),e.bubbles,e.isTrusted,e.constructor.name].join(' ');
+    old.remove(); progress.hidden = true;
+    document.getElementById('new').hidden = false; button.disabled = false;
+  }, {once: true});
+  // The sign-in app forces a before-change style before starting its outgoing slide.
+  old.getBoundingClientRect();
+  old.classList.add('leave');
+};
+button.onclick = () => document.getElementById('count').textContent = String(++clicks);
+</script>

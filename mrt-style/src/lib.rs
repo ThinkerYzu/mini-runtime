@@ -1170,6 +1170,51 @@ impl StyleDom {
         self.tree.snapshots.clear();
     }
 
+    /// Temporary before-change references for transition event timing. Kept only across a
+    /// restyle, and only when script has registered a transition listener (B81, c6203).
+    pub fn transition_snapshot(&self) -> Vec<(NodeId, ServoArc<ComputedValues>)> {
+        self.tree.slot_of.iter().enumerate().filter_map(|(n, &slot)| {
+            if slot == u32::MAX { return None; }
+            self.computed(n as NodeId).map(|s| (n as NodeId, s))
+        }).collect()
+    }
+
+    /// Changed interpolable longhands and their after-change timing; zero duration cancels.
+    /// Values remain the immediate after-change values, as before, without interpolation.
+    pub fn transition_changes(&self, before: &[(NodeId, ServoArc<ComputedValues>)]) -> Vec<(NodeId, String, f32, f32, String)> {
+        use style::properties::{LonghandId, PropertyDeclarationId};
+        use style::properties::animated_properties::AnimationValue;
+        let mut out = Vec::new();
+        for (node, old) in before {
+            let Some(new) = self.computed(*node) else { continue };
+            if ServoArc::ptr_eq(old, &new) { continue; }
+            let enabled = |s: &ComputedValues| s.get_ui().transition_duration_iter().any(|d| d.seconds() > 0.0);
+            if !enabled(old) && !enabled(&new) { continue; }
+            let mut props: HashMap<LonghandId, (f32, f32)> = HashMap::new();
+            for t in old.transition_properties() {
+                if let PropertyDeclarationId::Longhand(p) = t.property.as_borrowed().to_physical(old.writing_mode) {
+                    props.insert(p, (0.0, 0.0));
+                }
+            }
+            for t in new.transition_properties() {
+                if let PropertyDeclarationId::Longhand(p) = t.property.as_borrowed().to_physical(new.writing_mode) {
+                    props.insert(p, (new.get_ui().transition_duration_mod(t.index).seconds(), new.get_ui().transition_delay_mod(t.index).seconds()));
+                }
+            }
+            let displayed = !new.get_box().clone_display().is_none() && self.tree.dom.shadow_including_root(*node) == self.tree.doc;
+            for (p, (duration, delay)) in props {
+                let id = PropertyDeclarationId::Longhand(p);
+                if !id.is_animatable() || id.is_discrete_animatable() { continue; }
+                let (Some(from), Some(to)) = (AnimationValue::from_computed_values(id, old), AnimationValue::from_computed_values(id, &new)) else { continue };
+                if from == to && displayed { continue; }
+                let duration = if displayed && from.interpolable_with(&to) { duration } else { 0.0 };
+                out.push((*node, p.name().to_string(), duration, delay, new.computed_value_to_string(id)));
+            }
+        }
+        out.sort_by(|a, b| (a.0, &a.1).cmp(&(b.0, &b.1)));
+        out
+    }
+
     /// The style of an anonymous box (one with no element, such as the box around a text node, a list
     /// marker, the viewport or the canvas): the inherited properties of `parent` and the initial
     /// values for the rest, as Gecko's `ResolveInheritingAnonymousBoxStyle` gives. `display` replaces

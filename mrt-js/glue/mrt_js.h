@@ -157,7 +157,7 @@ uint32_t mrt_dom_parse_frame_document(void* host, const char* html, size_t len);
 void mrt_js_set_window_script(MrtJs* js, int32_t which, const char* src, size_t len);
 // getComputedStyle (src/host.rs mrt_dom_computed_style): op 0 the value of property `name` of element
 // `id` with pseudo-element `pseudo` (flushes style and layout), op 1 the length, op 2 the name at index
-// `name`.
+// `name`; op 3 drains transition changes, op 4 enables transition observation, op 5 flushes its documents.
 int32_t mrt_dom_computed_style(void* host, uint32_t id, int32_t op, const char* pseudo, size_t pseudo_len, const char* name,
                                size_t name_len, const char** out, size_t* out_len);
 void mrt_dom_link_sheet(void* host, uint32_t id, const char* url, size_t url_len, const char* css, size_t css_len, int32_t loaded);

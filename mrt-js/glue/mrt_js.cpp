@@ -18,6 +18,7 @@
 #include <js/friend/WindowProxy.h>
 #include <js/GCAPI.h>
 #include <js/Initialization.h>
+#include <js/JSON.h>
 #include <js/MemoryMetrics.h>
 #include <js/Modules.h>
 #include <js/Principals.h>
@@ -4433,7 +4434,7 @@ NATIVE(Global_mrtStyle) {
 }
 
 // __mrtComputed(op, element, pseudo, name): mrt_dom_computed_style for the prelude's getComputedStyle;
-// the element is ignored for ops 1 and 2.
+// the element is ignored for ops 1 and 2. Op 3 drains transition-change rows, op 4 enables observation, op 5 flushes observed documents.
 NATIVE(Global_mrtComputed) {
   JS::CallArgs args = JS::CallArgsFromVp(argc, vp);
   int32_t op = 0;
@@ -4445,7 +4446,26 @@ NATIVE(Global_mrtComputed) {
   const char* out = nullptr;
   size_t len = 0;
   mrt_dom_computed_style(tJs->host, id, op, pseudo.data(), pseudo.size(), name.data(), name.size(), &out, &len);
-  return NewString(cx, out, len, args.rval());
+  if (op != 3) return NewString(cx, out, len, args.rval());
+  // Transition batches are data from the style thread; return the target's ordinary reflector
+  // in this realm, including cross-compartment wrapping for a frame window.
+  JS::RootedValue text(cx), parsed(cx);
+  if (!NewString(cx, out, len, &text)) return false;
+  JS::RootedString json(cx, text.toString());
+  if (!JS_ParseJSON(cx, json, &parsed)) return false;
+  JS::RootedObject rows(cx, &parsed.toObject());
+  uint32_t count = 0;
+  if (!JS::GetArrayLength(cx, rows, &count)) return false;
+  for (uint32_t i = 0; i < count; ++i) {
+    JS::RootedValue item(cx), idValue(cx), node(cx);
+    if (!JS_GetElement(cx, rows, i, &item)) return false;
+    JS::RootedObject row(cx, &item.toObject());
+    if (!JS_GetElement(cx, row, 0, &idValue)) return false;
+    uint32_t id = 0;
+    if (!JS::ToUint32(cx, idValue, &id) || !Wrap(cx, id, &node) || !JS_SetElement(cx, row, 0, node)) return false;
+  }
+  args.rval().set(parsed);
+  return true;
 }
 
 // __mrtBridge(request): the request (a JSON string) to Firefox through the driver, the reply string

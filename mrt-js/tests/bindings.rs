@@ -1164,11 +1164,39 @@ fn input_order_checks() -> usize {
     usize::from(!ok)
 }
 
+/// A CSS completion event must unblock a view independently of a rendering browser.
+fn transition_completion_checks() -> usize {
+    let html = r#"<!doctype html><style>
+    .box { opacity: 0; transition: opacity 50ms 20ms; }
+    #zero { transition-duration: 0s; transition-delay: 0s; }
+    </style><div id=parent><div id=done class=box></div><div id=replace class=box></div>
+    <div id=removed class=box></div><div id=zero class=box></div><div id=same class=box></div></div>
+    <script>
+    var events = [], early = false;
+    const container = document.getElementById('parent');
+    container.addEventListener('transitionend', e => events.push([e.target.id,e.propertyName,Math.round(e.elapsedTime*1000),e.bubbles,e.isTrusted]));
+    var boxes = ['done','replace','removed','zero','same'].map(id=>document.getElementById(id));
+    boxes[0].getBoundingClientRect();
+    for (const e of boxes.slice(0,4)) e.style.opacity = '1';
+    setTimeout(()=>{ early = events.length === 0; boxes[2].remove(); }, 10);
+    setTimeout(()=>{ boxes[1].style.opacity = '.5';  }, 30);
+    </script>"#;
+    let mut page = Page::new(Dom::parse(html));
+    page.run_scripts("transitions");
+    page.run_timers_stepwise(200, 50_000);
+    page.eval("console.log(early, JSON.stringify(events))", "check");
+    let want = "true [[\"done\",\"opacity\",50,true,true],[\"replace\",\"opacity\",50,true,true]]";
+    let ok = page.errors() == 0 && page.console() == [want];
+    println!("{} CSS transition completion timing", if ok { "ok  " } else { "FAIL" });
+    if !ok { println!("  want: {want:?}\n  got: {:?} errors {}", page.console(), page.errors()); }
+    usize::from(!ok)
+}
+
 fn main() {
     let failures = std::thread::Builder::new()
         .stack_size(2 << 30)
         .spawn(|| {
-            let mut failures = global_checks() + hibernation_checks() + wake_checks() + input_order_checks() + kept_boxes_checks();
+            let mut failures = global_checks() + hibernation_checks() + wake_checks() + input_order_checks() + kept_boxes_checks() + transition_completion_checks();
             for (name, body, want) in CASES {
                 let (got, errors) = run_case(body);
                 let ok = errors == 0 && got.iter().map(String::as_str).eq(want.iter().copied());

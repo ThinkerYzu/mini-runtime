@@ -157,6 +157,12 @@ Search form submission and immediate startup redirects are supported. Isolated l
 
 reCAPTCHA's frames are of `www.google.com`, the page's own origin, so the viewer displays them and passes your input to them. Their names and named lookup (`parent.frames[name]`) work, as do the cross-window MessagePort and ArrayBuffer transfers they use. Solving the check is left to you; the runtime does not automate it. Whether Google then accepts the result is not established. Rebuild and restart the service to load runtime fixes; reconnecting alone keeps the running executable. These compatibility fixes do not remove Google's traffic verification.
 
+### CSS transition completion
+
+Pages waiting for a CSS transition can proceed when its duration and delay expire. For example, submitting an email on the Gmail sign-in page removes its loading overlay and exposes the password screen. This does not establish successful account authentication.
+
+Completion events run in the runtime and survive viewer detach/reconnect. Computed values still jump to their final values; interpolated CSS values, CSS keyframe animations, pseudo-element transitions and full CSS/Web Animations integration remain incomplete. Restart the service after rebuilding to use the change.
+
 ### Media and replay quota
 
 HTTP media commands drive native browser video/audio and MediaSource/SourceBuffer objects, returning playback state, events and promise results. Media resource bytes come through the API process with the page's origin and cookies. Normal browser autoplay and codec restrictions apply.
