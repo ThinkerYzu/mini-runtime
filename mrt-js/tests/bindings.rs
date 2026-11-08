@@ -262,6 +262,47 @@ const CASES: &[(&str, &str, &[&str])] = &[
         ],
     ),
     (
+        "documents and node factories",
+        r##"<p id=p>ab</p><script>
+        const err = f => { try { f(); return "none"; } catch (e) { return e.name; } };
+        const impl = document.implementation;
+        const t = impl.createDocumentType("svg:svg", "p", "s");
+        console.log(t.name, t.publicId, t.systemId, impl === document.implementation, err(() => new DOMImplementation()));
+        const x = impl.createDocument("http://www.w3.org/2000/svg", "svg:svg", t);
+        console.log(x instanceof XMLDocument, x.contentType, x.doctype === t, t.ownerDocument === x, x.documentElement.prefix, x.documentElement.tagName);
+        const nd = new Document();
+        console.log(nd instanceof XMLDocument, nd.contentType, nd.childNodes.length, nd.createElement("aB").namespaceURI, nd.createElement("aB").tagName);
+        const pi = x.createProcessingInstruction("t", "d"), cd = x.createCDATASection("c<");
+        console.log(pi.nodeType, pi.nodeName, pi.target, pi instanceof ProcessingInstruction, cd.nodeType, cd.nodeName, cd instanceof CDATASection, cd instanceof Text);
+        console.log(err(() => document.createCDATASection("a")), err(() => x.createCDATASection("]]>")), err(() => x.createProcessingInstruction("1", "")),
+          err(() => x.createProcessingInstruction("t", "?>")), err(() => impl.createDocumentType("a b", "", "")), err(() => impl.createDocument(null, "x:y")));
+        x.documentElement.appendChild(pi); x.documentElement.appendChild(cd);
+        const xc = x.cloneNode(true), kids = xc.documentElement.childNodes;
+        console.log(xc instanceof XMLDocument, xc.doctype.systemId, kids[0].target, kids[1].nodeType, kids[1].ownerDocument === xc, kids[1].data);
+        const h = impl.createHTMLDocument("T"), c = h.cloneNode(true);
+        console.log(c.nodeType, c.contentType, c.doctype.name, c.documentElement.ownerDocument === c, c.documentElement.tagName, c.title === undefined || c.title === "T");
+        const tx = new Text("abc"), cm = new Comment("m"), fr = new DocumentFragment();
+        console.log(tx.ownerDocument === document, cm.data, fr.nodeName, err(() => Text()));
+        const p = document.getElementById("p"), first = p.firstChild, second = first.splitText(1);
+        console.log(first.data, second.data, p.childNodes.length, first.wholeText, err(() => first.splitText(9)));
+        for (const n of ["", "c", document.createComment("z"), "d"]) p.appendChild(typeof n === "string" ? new Text(n) : n);
+        p.normalize();
+        console.log(p.childNodes.length, p.firstChild.data, p.lastChild.data, first.data, first.wholeText);
+        </script>"##,
+        &[
+            "svg:svg p s true TypeError",
+            "true image/svg+xml true true svg svg:svg",
+            "false application/xml 0 null aB",
+            "7 t t true 4 #cdata-section true true",
+            "NotSupportedError InvalidCharacterError InvalidCharacterError InvalidCharacterError InvalidCharacterError NamespaceError",
+            "true s t 4 true c<",
+            "9 text/html html true HTML true",
+            "true m #document-fragment TypeError",
+            "a b 2 ab IndexSizeError",
+            "3 abc d abc abc",
+        ],
+    ),
+    (
         "attributes",
         r#"<div id=d class="a b" data-x=1></div><script>
         const d = document.getElementById("d");

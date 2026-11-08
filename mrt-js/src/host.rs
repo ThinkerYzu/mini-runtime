@@ -2939,8 +2939,52 @@ extern "C" fn mrt_dom_create_node(h: *mut c_void, kind: i32, s: *const c_char, l
     let h = unsafe { host(h) };
     match kind {
         3 => h.dom.create_comment(unsafe { text(s, len) }),
+        // a CDATASection (createCDATASection)
+        8 => h.dom.create_cdata_section(unsafe { text(s, len) }),
         _ => h.dom.create_fragment(),
     }
+}
+
+/// `createProcessingInstruction(target, data)`: a new ProcessingInstruction node.
+#[unsafe(no_mangle)]
+extern "C" fn mrt_dom_create_pi(h: *mut c_void, t: *const c_char, tl: usize, d: *const c_char, dl: usize) -> u32 {
+    let h = unsafe { host(h) };
+    h.dom.create_processing_instruction(unsafe { text(t, tl) }, unsafe { text(d, dl) })
+}
+
+/// `createDocumentType(name, publicId, systemId)`: a new doctype node.
+#[unsafe(no_mangle)]
+extern "C" fn mrt_dom_create_doctype(h: *mut c_void, n: *const c_char, nl: usize, p: *const c_char, pl: usize, s: *const c_char, sl: usize) -> u32 {
+    let h = unsafe { host(h) };
+    h.dom.create_doctype(unsafe { text(n, nl) }, unsafe { text(p, pl) }, unsafe { text(s, sl) })
+}
+
+/// A new empty document with these `DOC_*` flags (`new Document()`, `createDocument`).
+#[unsafe(no_mangle)]
+extern "C" fn mrt_dom_create_document(h: *mut c_void, flags: i32) -> u32 {
+    let h = unsafe { host(h) };
+    h.dom.create_document(flags as u8)
+}
+
+/// A node's `Node::flags` (a CDATASection's or ProcessingInstruction's mark, a document's type and
+/// content type), -1 for no node.
+#[unsafe(no_mangle)]
+extern "C" fn mrt_dom_node_flags(h: *mut c_void, id: u32) -> i32 {
+    let h = unsafe { host(h) };
+    if valid(h, id) { h.dom.node(id).flags as i32 } else { -1 }
+}
+
+/// A doctype's public (`which` 0) or system (1) id.
+#[unsafe(no_mangle)]
+extern "C" fn mrt_dom_doctype_id(h: *mut c_void, id: u32, which: i32, out: *mut *const c_char, len: *mut usize) {
+    let h = unsafe { host(h) };
+    let s = if valid(h, id) {
+        let (p, sys) = h.dom.doctype_ids(id);
+        if which == 0 { p.to_string() } else { sys.to_string() }
+    } else {
+        String::new()
+    };
+    h.give(s, out, len);
 }
 
 #[unsafe(no_mangle)]

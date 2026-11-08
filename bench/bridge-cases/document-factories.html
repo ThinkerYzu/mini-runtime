@@ -1,0 +1,48 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>document-factories</title>
+<!-- DOM/Web IDL stage 3 (task d6339): documents and node factories. createDocumentType,
+     createDocument (an XMLDocument with its content type by namespace) and createHTMLDocument,
+     new Document()/Text()/Comment()/DocumentFragment(), ProcessingInstruction and CDATASection
+     with their checks and serialization, the doctype's ids, cloneNode of a document,
+     createElement in an XML document, splitText, wholeText, normalize and nodeValue. Logged lines
+     are compared with Firefox. -->
+<p id="p">ab</p>
+<script>
+window.__log = [];
+const log = s => window.__log.push(s);
+const err = f => { try { f(); return "none"; } catch (e) { return e.name; } };
+const impl = document.implementation;
+const t = impl.createDocumentType("svg:svg", "p", "s");
+log(`doctype: ${[t.nodeType, t.nodeName, t.name, t.publicId, t.systemId, t.ownerDocument === document, impl === document.implementation,
+  err(() => new DOMImplementation()), err(() => impl.createDocumentType("a b", "", "")), err(() => impl.createDocumentType("a>", "", "")), impl.createDocumentType("", "", "").name === ""].join()}`);
+const x = impl.createDocument("http://www.w3.org/2000/svg", "svg:svg", t);
+log(`createDocument: ${[x instanceof XMLDocument, Object.getPrototypeOf(x) === XMLDocument.prototype, x.contentType, x.URL, x.compatMode, x.characterSet,
+  x.doctype === t, t.ownerDocument === x, x.documentElement.prefix, x.documentElement.tagName, x.location, x.defaultView,
+  impl.createDocument("http://www.w3.org/1999/xhtml", "").contentType, impl.createDocument(null, "").contentType, impl.createDocument(null, "", null).childNodes.length,
+  err(() => impl.createDocument(null, "x:y")), err(() => impl.createDocument("", "1")), err(() => impl.createDocument(null, "x", {}))].join()}`);
+const nd = new Document();
+log(`new Document: ${[nd instanceof XMLDocument, nd.contentType, nd.URL, nd.childNodes.length, nd.createElement("aB").namespaceURI, nd.createElement("aB").tagName,
+  impl.createDocument("http://www.w3.org/1999/xhtml", "html").createElement("aB").namespaceURI, impl.createDocument("http://www.w3.org/1999/xhtml", "html").createElement("aB").tagName].join()}`);
+const pi = x.createProcessingInstruction("t", "d"), cd = x.createCDATASection("c<");
+log(`kinds: ${[pi.nodeType, pi.nodeName, pi.target, pi.data, pi.nodeValue, pi instanceof ProcessingInstruction, pi instanceof CharacterData,
+  cd.nodeType, cd.nodeName, cd instanceof CDATASection, cd instanceof Text, cd.wholeText, document.createProcessingInstruction("a", "b").nodeType].join()}`);
+log(`errors: ${[err(() => document.createCDATASection("a")), err(() => x.createCDATASection("]]>")), err(() => x.createProcessingInstruction("1", "")),
+  err(() => x.createProcessingInstruction("t", "?>")), err(() => x.createProcessingInstruction("a:b", "")), err(() => document.createProcessingInstruction())].join()}`);
+x.documentElement.append(pi, cd);
+log(`serialize: ${new XMLSerializer().serializeToString(x.documentElement)} ${new XMLSerializer().serializeToString(t)} ${(() => { const d = document.createElement("div"); d.append(document.createProcessingInstruction("t", "d"), cd.cloneNode()); return d.innerHTML; })()}`);
+const h = impl.createHTMLDocument("T"), c = h.cloneNode(true), xc = x.cloneNode(true);
+log(`clone: ${[c.nodeType, c.URL, c.title, c.contentType, c.doctype.name, c.documentElement.ownerDocument === c, h.isEqualNode(c), h.URL,
+  xc instanceof XMLDocument, xc.contentType, xc.doctype.systemId, xc.isEqualNode(x), x.doctype.cloneNode().nodeType, impl.createHTMLDocument().title].join()}`);
+const tx = new Text("abc"), cm = new Comment("m"), fr = new DocumentFragment();
+class MyText extends Text {}
+log(`constructors: ${[tx.ownerDocument === document, tx.data, new Text().data, cm.data, cm.nodeType, fr.nodeName, fr.ownerDocument === document,
+  new MyText("q") instanceof MyText, err(() => Text()), err(() => Document())].join()}`);
+const p = document.getElementById("p"), first = p.firstChild, second = first.splitText(1);
+log(`splitText: ${[first.data, second.data, p.childNodes.length, first.wholeText, second.wholeText, err(() => first.splitText(9)), first.splitText(1).data].join()}`);
+p.append("", "c", document.createComment("z"), "d");
+p.normalize();
+log(`normalize: ${[p.childNodes.length, p.firstChild.data, p.lastChild.data].join()}`);
+first.nodeValue = null;
+log(`nodeValue: ${[first.data === "", document.nodeValue, t.nodeValue, (cm.nodeValue = 5, cm.data), (cm.data = undefined, cm.data), (cm.textContent = undefined, cm.data === "")].join()}`);
+</script>

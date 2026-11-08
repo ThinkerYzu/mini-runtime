@@ -1278,13 +1278,72 @@
   if (!isWorker) {
     tokenListAttribute(Element.prototype, "classList", "class");
   }
-  // document.implementation (DOMImplementation): new HTML documents in the same arena
-  class DOMImplementation {
-    createHTMLDocument(title) { return __mrtCreateHTMLDocument(title); }
-    hasFeature() { return true; }
+  // document.implementation (DOMImplementation, DOM #interface-domimplementation): one per document
+  // ([SameObject]), whose associated document it is; the new documents are in the same arena. A
+  // document it makes has the URL about:blank (bridge.js's URL getter reads DOC_ABOUT_BLANK).
+  const DOMImplementation = { DOMImplementation: function () { throw new TypeError("Illegal constructor."); } }.DOMImplementation;
+  // (shared by the windows: one window's method works on another's DOMImplementation)
+  const implementationDocs = share("implementationDocs", () => new WeakMap()), implementations = share("implementations", () => new WeakMap());
+  const doctypeTypeOf = isWorker ? null : objectGetOwnPropertyDescriptor(Node.prototype, "nodeType").get;
+  const DOC_XML = 1, CT_XML = 2, CT_XHTML = 4, CT_SVG = 6, DOC_XML_INTERFACE = 16, DOC_ABOUT_BLANK = 32;
+  const implementationDoc = (self, what) => {
+    const doc = implementationDocs.get(self);
+    if (doc === undefined) throw new TypeError(`'${what}' called on an object that does not implement interface DOMImplementation.`);
+    return doc;
+  };
+  const requireImplArgs = (n, have, what) => {
+    if (have < n) throw new TypeError(`DOMImplementation.${what}: At least ${n} argument${n > 1 ? "s" : ""} required, but only ${have} passed`);
+  };
+  const implementationOps = {
+    createDocumentType(name, publicId, systemId) {
+      const doc = implementationDoc(this, "createDocumentType");
+      requireImplArgs(3, arguments.length, "createDocumentType");
+      return __mrtCreateDocumentType(doc, `${name}`, `${publicId}`, `${systemId}`);
+    },
+    createDocument(namespace, qualifiedName, doctype = null) {
+      implementationDoc(this, "createDocument");
+      requireImplArgs(2, arguments.length, "createDocument");
+      namespace = namespace === null || namespace === undefined ? null : `${namespace}`;
+      qualifiedName = qualifiedName === null ? "" : `${qualifiedName}`;
+      let isDoctype = false;
+      try { isDoctype = doctypeTypeOf.call(doctype) === 10; } catch (e) {}
+      if (doctype !== null && doctype !== undefined && !isDoctype) {
+        throw new TypeError("DOMImplementation.createDocument: Argument 3 is not an object.");
+      }
+      const type = namespace === "http://www.w3.org/1999/xhtml" ? CT_XHTML : namespace === "http://www.w3.org/2000/svg" ? CT_SVG : CT_XML;
+      const doc = __mrtNewDocument(DOC_XML | type | DOC_XML_INTERFACE | DOC_ABOUT_BLANK, implementationDocs.get(this));
+      // the internal createElementNS steps first: their errors leave the doctype where it was
+      const element = qualifiedName === "" ? null : xmlDom.createElementNS.call(doc, namespace, qualifiedName);
+      if (doctype !== null && doctype !== undefined) xmlDom.appendChild.call(doc, doctype);
+      if (element !== null) xmlDom.appendChild.call(doc, element);
+      return doc;
+    },
+    createHTMLDocument() {
+      return __mrtCreateHTMLDocument(arguments[0], implementationDoc(this, "createHTMLDocument"));
+    },
+    hasFeature() {
+      implementationDoc(this, "hasFeature");
+      return true;
+    },
+  };
+  for (const name of reflectOwnKeys(implementationOps)) {
+    defineOwn(DOMImplementation.prototype, name, { __proto__: null, value: implementationOps[name], writable: true, configurable: true, enumerable: true });
   }
-  const implementation = new DOMImplementation();
-  if (!isWorker) defineOwn(Document.prototype, "implementation", { get() { return implementation; }, configurable: true, enumerable: true });
+  defineOwn(DOMImplementation.prototype, Symbol.toStringTag, { value: "DOMImplementation", configurable: true });
+  if (!isWorker) defineOwn(Document.prototype, "implementation", {
+    configurable: true, enumerable: true,
+    get: { implementation() {
+      if (!(this instanceof Document)) throw new TypeError("'get implementation' called on an object that does not implement interface Document.");
+      let impl = implementations.get(this);
+      if (impl === undefined) {
+        impl = objectCreate(DOMImplementation.prototype);
+        implementations.set(this, impl);
+        implementationDocs.set(impl, this);
+      }
+      return impl;
+    } }.implementation,
+  });
+  defineOwn(DOMImplementation, "prototype", { writable: false, enumerable: false, configurable: false });
   define(global, "DOMImplementation", DOMImplementation);
   // DOMParser (dom/base/DOMParser.cpp): text/html into a new document, scripts not run and no
   // declarative shadow roots; the XML types through parseXML below.
@@ -2648,7 +2707,7 @@
       return selector === "" ? [] : reflectApply(qsa, this, [selector]);
     });
   }
-  if (!isWorker) for (const proto of [Element.prototype, CharacterData.prototype]) {
+  if (!isWorker) for (const proto of [Element.prototype, CharacterData.prototype, DocumentType.prototype]) {
     define(proto, "remove", function () { if (this.parentNode) this.parentNode.removeChild(this); });
   }
   // CharacterData's editing methods (CharacterData.webidl; Gecko: CharacterData::SubstringData and
@@ -2712,6 +2771,99 @@
     for (const name of reflectOwnKeys(ops)) {
       defineOwn(CharacterData.prototype, name, { __proto__: null, value: ops[name], writable: true, configurable: true, enumerable: true });
     }
+
+    // Text.splitText and wholeText, Node.normalize (DOM #interface-text, #dom-node-normalize), over
+    // the native tree accessors taken here. Not done: their live range updates (no Range yet,
+    // stage 5 888ed).
+    const nodeGetter = name => objectGetOwnPropertyDescriptor(Node.prototype, name).get;
+    const parentOf = nodeGetter("parentNode"), nextOf = nodeGetter("nextSibling"), prevOf = nodeGetter("previousSibling");
+    const firstOf = nodeGetter("firstChild"), typeOf = nodeGetter("nodeType"), docOf = nodeGetter("ownerDocument");
+    const { insertBefore, removeChild } = Node.prototype;
+    const { createTextNode } = Document.prototype;
+    const isText = n => n !== null && (typeOf.call(n) === 3 || typeOf.call(n) === 4);
+    // a node's type, or 0 for a value that is not a node (a node of any window: no instanceof)
+    const typeOrZero = n => { try { return typeOf.call(n); } catch (e) { return 0; } };
+    const textOps = {
+      splitText(offset) {
+        const type = typeOrZero(this);
+        if (type !== 3 && type !== 4) throw new TypeError("'splitText' called on an object that does not implement interface Text.");
+        requireArgs(1, arguments.length, "Text.splitText");
+        offset >>>= 0;
+        const data = getData.call(this);
+        if (offset > data.length) throw indexSizeError();
+        // a new Text node (a CDATASection's too), inserted after this one before the data changes
+        const newNode = createTextNode.call(docOf.call(this), data.slice(offset));
+        const parent = parentOf.call(this);
+        if (parent !== null) insertBefore.call(parent, newNode, nextOf.call(this));
+        replaceData(this, offset, data.length - offset, "");
+        return newNode;
+      },
+    };
+    defineOwn(Text.prototype, "splitText", { __proto__: null, value: textOps.splitText, writable: true, configurable: true, enumerable: true });
+    defineOwn(Text.prototype, "wholeText", {
+      __proto__: null, configurable: true, enumerable: true,
+      get: { wholeText() {
+        const type = typeOrZero(this);
+        if (type !== 3 && type !== 4) throw new TypeError("'get wholeText' called on an object that does not implement interface Text.");
+        // the contiguous Text nodes (CDATASections included), in tree order
+        let first = this;
+        for (let p = prevOf.call(first); isText(p); p = prevOf.call(p)) first = p;
+        let out = "";
+        for (let n = first; isText(n); n = nextOf.call(n)) out += getData.call(n);
+        return out;
+      } }.wholeText,
+    });
+    const normalize = { normalize() {
+      if (typeOrZero(this) === 0) throw new TypeError("'normalize' called on an object that does not implement interface Node.");
+      // each descendant exclusive Text node in tree order: an empty one removed, the next ones merged in
+      const visit = parent => {
+        for (let node = firstOf.call(parent); node !== null;) {
+          if (typeOf.call(node) !== 3) {
+            visit(node);
+            node = nextOf.call(node);
+            continue;
+          }
+          const length = getData.call(node).length;
+          if (length === 0) {
+            const next = nextOf.call(node);
+            removeChild.call(parent, node);
+            node = next;
+            continue;
+          }
+          let data = "";
+          for (let c = nextOf.call(node); c !== null && typeOf.call(c) === 3; c = nextOf.call(c)) data += getData.call(c);
+          if (data !== "") replaceData(node, length, 0, data);
+          for (let c = nextOf.call(node); c !== null && typeOf.call(c) === 3;) {
+            const next = nextOf.call(c);
+            removeChild.call(parent, c);
+            c = next;
+          }
+          node = nextOf.call(node);
+        }
+      };
+      visit(this);
+    } }.normalize;
+    defineOwn(Node.prototype, "normalize", { __proto__: null, value: normalize, writable: true, configurable: true, enumerable: true });
+    // NonElementParentNode's getElementById on DocumentFragment (Document's is native): the first
+    // element in tree order whose id is elementId
+    defineOwn(DocumentFragment.prototype, "getElementById", {
+      __proto__: null, writable: true, configurable: true, enumerable: true,
+      value: { getElementById(elementId) {
+        if (typeOrZero(this) !== 11) throw new TypeError("'getElementById' called on an object that does not implement interface DocumentFragment.");
+        requireArgs(1, arguments.length, "DocumentFragment.getElementById");
+        elementId = `${elementId}`;
+        const find = parent => {
+          for (let n = firstOf.call(parent); n !== null; n = nextOf.call(n)) {
+            if (typeOf.call(n) !== 1) continue;
+            if (elementId !== "" && n.getAttribute("id") === elementId) return n;
+            const found = find(n);
+            if (found !== null) return found;
+          }
+          return null;
+        };
+        return find(this);
+      } }.getElementById,
+    });
   }
   define(global, "CSS", { escape: s => String(s).replace(/[^a-zA-Z0-9_ -￿-]/g, c => "\\" + c) });
 

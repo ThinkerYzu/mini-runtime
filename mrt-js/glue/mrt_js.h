@@ -166,8 +166,15 @@ int32_t mrt_dom_computed_style(void* host, uint32_t id, int32_t op, const char* 
                                size_t name_len, const char** out, size_t* out_len);
 void mrt_dom_link_sheet(void* host, uint32_t id, const char* url, size_t url_len, const char* css, size_t css_len, int32_t loaded);
 void mrt_console(void* host, const char* s, size_t len);
-// createComment (kind 3, with its text) and createDocumentFragment (kind 5).
+// createComment (kind 3, with its text), createCDATASection (kind 8) and createDocumentFragment (kind 5).
 uint32_t mrt_dom_create_node(void* host, int32_t kind, const char* s, size_t len);
+// createProcessingInstruction, createDocumentType, new Document()/createDocument (DOC_* flags)
+uint32_t mrt_dom_create_pi(void* host, const char* t, size_t tl, const char* d, size_t dl);
+uint32_t mrt_dom_create_doctype(void* host, const char* n, size_t nl, const char* p, size_t pl, const char* s, size_t sl);
+uint32_t mrt_dom_create_document(void* host, int32_t flags);
+// a node's flags (mrt_dom TEXT_CDATA, COMMENT_PI, DOC_*), -1 for no node; a doctype's ids (0 public, 1 system)
+int32_t mrt_dom_node_flags(void* host, uint32_t id);
+void mrt_dom_doctype_id(void* host, uint32_t id, int32_t which, const char** out, size_t* len);
 uint32_t mrt_dom_clone(void* host, uint32_t id, int32_t deep);
 // innerHTML: the markup parsed as body content into a new fragment; returns the fragment.
 // markup parsed into a new fragment in the context of element `context` (0: a <body>)

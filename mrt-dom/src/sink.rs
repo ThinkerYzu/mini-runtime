@@ -361,12 +361,14 @@ extern "C" fn add_attributes(ctx: *mut c_void, node: u32, attrs: *const MrtAttr,
     }
 }
 
-// The public and system ids are only used to pick the document mode, which the parser already did.
-extern "C" fn append_doctype(ctx: *mut c_void, name: *const u16, name_len: u32, _p: *const u16, _pl: u32, _s: *const u16, _sl: u32) {
+// The doctype with its public and system ids (DocumentType.publicId, systemId; the parser already
+// picked the document mode from them).
+extern "C" fn append_doctype(ctx: *mut c_void, name: *const u16, name_len: u32, p: *const u16, pl: u32, s: *const u16, sl: u32) {
     let d = unsafe { dom(ctx) };
     let name = String::from_utf16_lossy(unsafe { units(name, name_len) });
-    let name = d.names.intern(&name);
-    let id = d.add_node(Node { kind: Kind::Doctype, name, ..d.nodes[0] });
+    let id_of = |ptr: *const u16, len: u32| if ptr.is_null() || len == 0 { String::new() } else { String::from_utf16_lossy(unsafe { units(ptr, len) }) };
+    let (public_id, system_id) = (id_of(p, pl), id_of(s, sl));
+    let id = d.create_doctype(&name, &public_id, &system_id);
     d.append(id, DOCUMENT);
     notify(ctx, |o| o.inserted(id));
 }

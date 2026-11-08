@@ -85,6 +85,7 @@ enum ProtoSlot {
   // interfaces with no nodes in an HTML document, there for scripts that patch their prototypes
   SLOT_CDATA_SECTION,
   SLOT_PROCESSING_INSTRUCTION,
+  SLOT_XML_DOCUMENT,
   SLOT_MUTATION_OBSERVER,
   SLOT_MUTATION_RECORD,
   // a worker's global (DESIGN, "Workers: the build plan"): WorkerGlobalScope's prototype, and its own
@@ -98,6 +99,11 @@ enum ProtoSlot {
 
 // Node kinds as mrt_dom::Kind numbers them.
 enum NodeKind { KIND_DOCUMENT, KIND_ELEMENT, KIND_TEXT, KIND_COMMENT, KIND_DOCTYPE, KIND_FRAGMENT, KIND_SHADOW_ROOT };
+// The marks in an arena node's flags (mrt_dom's TEXT_CDATA, COMMENT_PI, DOC_*): a text node that is a
+// CDATASection, a comment node that is a ProcessingInstruction, a document's type, content type and
+// interface.
+enum NodeFlag { TEXT_CDATA = 1, COMMENT_PI = 1, DOC_XML = 1, DOC_CONTENT_TYPE = 14, DOC_XML_INTERFACE = 16, DOC_ABOUT_BLANK = 32 };
+static const int32_t CT_HTML = 0, CT_XML = 2, CT_XHTML = 4, CT_SVG = 6;
 // mrt_dom_link's `which`
 enum NodeLink { LINK_PARENT, LINK_FIRST, LINK_LAST, LINK_NEXT, LINK_PREV, LINK_HOST, LINK_SHADOW_ROOT,
                 LINK_SHADOW_INCLUDING_PARENT, LINK_ASSIGNED_SLOT };
@@ -749,10 +755,10 @@ static int ElementProtoSlot(uint32_t id) {
 
 static int ProtoSlotOf(uint32_t id) {
   switch (mrt_dom_kind(tJs->host, id)) {
-    case KIND_DOCUMENT: return SLOT_DOCUMENT;
+    case KIND_DOCUMENT: return mrt_dom_node_flags(tJs->host, id) & DOC_XML_INTERFACE ? SLOT_XML_DOCUMENT : SLOT_DOCUMENT;
     case KIND_ELEMENT: return ElementProtoSlot(id);
-    case KIND_TEXT: return SLOT_TEXT;
-    case KIND_COMMENT: return SLOT_COMMENT;
+    case KIND_TEXT: return mrt_dom_node_flags(tJs->host, id) & TEXT_CDATA ? SLOT_CDATA_SECTION : SLOT_TEXT;
+    case KIND_COMMENT: return mrt_dom_node_flags(tJs->host, id) & COMMENT_PI ? SLOT_PROCESSING_INSTRUCTION : SLOT_COMMENT;
     case KIND_DOCTYPE: return SLOT_DOCUMENT_TYPE;
     case KIND_SHADOW_ROOT: return SLOT_SHADOW_ROOT;
     default: return SLOT_DOCUMENT_FRAGMENT;
@@ -1423,20 +1429,40 @@ NATIVE(Element_lastElementChild) { return Link(cx, argc, vp, 2, true); }
 NATIVE(Element_nextElementSibling) { return Link(cx, argc, vp, 3, true); }
 NATIVE(Element_previousElementSibling) { return Link(cx, argc, vp, 4, true); }
 
+// Node.nodeType: by the arena kind, a CDATASection's and a ProcessingInstruction's by their mark.
+static int NodeTypeOf(uint32_t id) {
+  static const int kTypes[] = {9, 1, 3, 8, 10, 11, 11};
+  int kind = mrt_dom_kind(tJs->host, id);
+  if ((kind == KIND_TEXT || kind == KIND_COMMENT) && (mrt_dom_node_flags(tJs->host, id) & (kind == KIND_TEXT ? TEXT_CDATA : COMMENT_PI))) {
+    return kind == KIND_TEXT ? 4 : 7;
+  }
+  return kTypes[kind];
+}
 NATIVE(Node_nodeType) {
   THIS_NODE;
-  static const int kTypes[] = {9, 1, 3, 8, 10, 11, 11};
-  args.rval().setInt32(kTypes[mrt_dom_kind(tJs->host, self)]);
+  args.rval().setInt32(NodeTypeOf(self));
   return true;
 }
 
-// nodeName and tagName: the qualified name, uppercased for HTML elements (Element::NodeName; every
-// document is an HTML document for the bindings).
+// Whether document `doc` is an HTML document (DOM #html-document), not an XML one.
+static bool IsHTMLDocument(uint32_t doc) { return !(mrt_dom_node_flags(tJs->host, doc) & DOC_XML); }
+
+// nodeName and tagName: the qualified name, uppercased for an HTML element in an HTML document
+// (Element::NodeName); a ProcessingInstruction's target, a doctype's name.
 static bool NodeName(JSContext* cx, JS::CallArgs& args, uint32_t self) {
-  switch (mrt_dom_kind(tJs->host, self)) {
-    case KIND_DOCUMENT: return NewString(cx, "#document", 9, args.rval());
-    case KIND_TEXT: return NewString(cx, "#text", 5, args.rval());
-    case KIND_COMMENT: return NewString(cx, "#comment", 8, args.rval());
+  switch (NodeTypeOf(self)) {
+    case 9: return NewString(cx, "#document", 9, args.rval());
+    case 3: return NewString(cx, "#text", 5, args.rval());
+    case 4: return NewString(cx, "#cdata-section", 14, args.rval());
+    case 11: return NewString(cx, "#document-fragment", 18, args.rval());
+    case 8: return NewString(cx, "#comment", 8, args.rval());
+    case 7:
+    case 10: {
+      const char* s;
+      size_t len;
+      mrt_dom_name(tJs->host, self, &s, &len);
+      return NewString(cx, s, len, args.rval());
+    }
     case KIND_FRAGMENT:
     case KIND_SHADOW_ROOT: return NewString(cx, "#document-fragment", 18, args.rval());
     default: break;
@@ -1446,7 +1472,7 @@ static bool NodeName(JSContext* cx, JS::CallArgs& args, uint32_t self) {
   int32_t ns = mrt_dom_name(tJs->host, self, &s, &len);
   std::string name(s, len);
   if (mrt_dom_element_part(tJs->host, self, 2, &s, &len)) name.assign(s, len);
-  if (ns == NS_HTML) {
+  if (ns == NS_HTML && IsHTMLDocument(mrt_dom_node_document(tJs->host, self))) {
     for (char& c : name) {
       if (c >= 'a' && c <= 'z') c -= 32;
     }
@@ -1471,11 +1497,23 @@ NATIVE(Node_textContent) {
   return NewString(cx, s, len, args.rval());
 }
 static void SetTextContent(JSContext* cx, uint32_t aNode, const std::string& aValue);
-NATIVE(Node_set_textContent) {
+// CharacterData.data's setter: [LegacyNullToEmptyString] DOMString, so null is "" and undefined
+// "undefined" (textContent is DOMString?, where both are null).
+NATIVE(CharacterData_set_data) {
   THIS_NODE;
   AutoCEReaction ceReaction(cx);
   std::string text;
   if (!args.get(0).isNull() && !ArgUTF8(cx, args.get(0), text)) return false;
+  SetTextContent(cx, self, text);
+  args.rval().setUndefined();
+  return true;
+}
+NATIVE(Node_set_textContent) {
+  THIS_NODE;
+  AutoCEReaction ceReaction(cx);
+  std::string text;
+  // (DOMString?: undefined is null too)
+  if (!args.get(0).isNullOrUndefined() && !ArgUTF8(cx, args.get(0), text)) return false;
   SetTextContent(cx, self, text);
   args.rval().setUndefined();
   return true;
@@ -2235,7 +2273,8 @@ static int32_t InsertInternal(JSContext* cx, uint32_t parent, uint32_t child, ui
   if (oldParent) slotWatch.WatchChildren(oldParent, child);
   // inserting a node before itself inserts it before its next sibling
   uint32_t nodeToInsertBefore = before == child ? NextSibling(child) : before;
-  bool isFragment = mrt_dom_kind(tJs->host, child) == KIND_FRAGMENT;
+  // (a shadow root is a DocumentFragment: its children are inserted)
+  bool isFragment = mrt_dom_kind(tJs->host, child) == KIND_FRAGMENT || mrt_dom_kind(tJs->host, child) == KIND_SHADOW_ROOT;
   std::vector<uint32_t> fragChildren;
   if (isFragment) {
     for (uint32_t c = FirstChild(child); c; c = NextSibling(c)) fragChildren.push_back(c);
@@ -2740,11 +2779,11 @@ static void LowerASCII(std::string& s) {
 }
 // The name getAttribute and the other qualified-name methods look up: lowercased only for an HTML
 // element in an HTML document (Element::GetAttribute, SetAttribute, RemoveAttribute); an SVG
-// element's `viewBox` keeps its case. Every document here is an HTML document.
+// element's `viewBox` keeps its case, and so does any element's in an XML document.
 static void AttrNameForElement(uint32_t self, std::string& name) {
   const char* tag;
   size_t len;
-  if (mrt_dom_name(tJs->host, self, &tag, &len) == 3) LowerASCII(name);
+  if (mrt_dom_name(tJs->host, self, &tag, &len) == 3 && IsHTMLDocument(mrt_dom_node_document(tJs->host, self))) LowerASCII(name);
 }
 
 NATIVE(Element_getAttribute) {
@@ -3488,8 +3527,8 @@ NATIVE(Document_compatMode) {
   const char* mode = mrt_dom_document_mode(tJs->host, self ? self : 1) == 2 ? "BackCompat" : "CSS1Compat";
   return NewString(cx, mode, strlen(mode), args.rval());
 }
-// DocumentType.name: the doctype's name as the parser lowercased it. publicId and systemId are
-// empty: the parser shim does not keep them (HANDOFF, Deferred: parser gaps).
+// DocumentType.name (as the parser lowercased it, or as createDocumentType was given it),
+// publicId and systemId. ProcessingInstruction.target is its name too.
 NATIVE(DocumentType_name) {
   THIS_NODE;
   const char* s;
@@ -3497,10 +3536,22 @@ NATIVE(DocumentType_name) {
   mrt_dom_name(tJs->host, self, &s, &len);
   return NewString(cx, s, len, args.rval());
 }
-NATIVE(DocumentType_emptyId) {
-  JS::CallArgs args = JS::CallArgsFromVp(argc, vp);
-  args.rval().setString(JS_GetEmptyString(cx));
-  return true;
+static bool DoctypeId(JSContext* cx, unsigned argc, JS::Value* vp, int which) {
+  THIS_NODE;
+  const char* s;
+  size_t len;
+  mrt_dom_doctype_id(tJs->host, self, which, &s, &len);
+  return NewString(cx, s, len, args.rval());
+}
+NATIVE(DocumentType_publicId) { return DoctypeId(cx, argc, vp, 0); }
+NATIVE(DocumentType_systemId) { return DoctypeId(cx, argc, vp, 1); }
+
+// Document.contentType (DOM #concept-document-content-type).
+NATIVE(Document_contentType) {
+  THIS_NODE;
+  static const char* kTypes[] = {"text/html", "application/xml", "application/xhtml+xml", "image/svg+xml"};
+  const char* type = kTypes[(mrt_dom_node_flags(tJs->host, self) & DOC_CONTENT_TYPE) >> 1];
+  return NewString(cx, type, strlen(type), args.rval());
 }
 
 NATIVE(Document_getElementById) {
@@ -3568,7 +3619,13 @@ NATIVE(Document_createElement) {
   if (!ArgUTF8(cx, args.get(0), tag)) return false;
   // DOM #dom-document-createelement step 1
   if (!IsValidElementLocalName(tag)) return ThrowNamedDOMException(cx, "InvalidCharacterError", "String contains an invalid character");
-  LowerASCII(tag);
+  // steps 2 and 5: lowercased in an HTML document; in the HTML namespace in an HTML document or one
+  // whose content type is application/xhtml+xml, else in no namespace
+  if (IsHTMLDocument(self)) LowerASCII(tag);
+  else if ((mrt_dom_node_flags(tJs->host, self) & DOC_CONTENT_TYPE) != CT_XHTML) {
+    uint32_t id = mrt_dom_create_element_qualified(tJs->host, "", 0, "", SIZE_MAX, tag.data(), tag.size());
+    return Wrap(cx, OwnedBy(self, id), args.rval());
+  }
   return CreateHTMLElement(cx, tag, args.rval(), self);
 }
 
@@ -3630,6 +3687,101 @@ NATIVE(Document_createDocumentFragment) {
   THIS_NODE;
   return Wrap(cx, OwnedBy(self, mrt_dom_create_node(tJs->host, 5, nullptr, 0)), args.rval());
 }
+
+// The next code point of UTF-8 `s` at `i` (advanced past it); the bytes are valid UTF-8 (ArgUTF8).
+static uint32_t NextCodePoint(const std::string& s, size_t& i) {
+  unsigned char c = s[i++];
+  if (c < 0x80) return c;
+  int extra = c >= 0xf0 ? 3 : c >= 0xe0 ? 2 : 1;
+  uint32_t cp = c & (0x3f >> extra);
+  while (extra-- && i < s.size()) cp = (cp << 6) | (s[i++] & 0x3f);
+  return cp;
+}
+// XML 1.0's Name production (#NT-Name), which a ProcessingInstruction's target must match.
+static bool IsXMLName(const std::string& aName) {
+  auto isStart = [](uint32_t c) {
+    return c == ':' || (c >= 'A' && c <= 'Z') || c == '_' || (c >= 'a' && c <= 'z') || (c >= 0xC0 && c <= 0xD6) ||
+           (c >= 0xD8 && c <= 0xF6) || (c >= 0xF8 && c <= 0x2FF) || (c >= 0x370 && c <= 0x37D) || (c >= 0x37F && c <= 0x1FFF) ||
+           (c >= 0x200C && c <= 0x200D) || (c >= 0x2070 && c <= 0x218F) || (c >= 0x2C00 && c <= 0x2FEF) ||
+           (c >= 0x3001 && c <= 0xD7FF) || (c >= 0xF900 && c <= 0xFDCF) || (c >= 0xFDF0 && c <= 0xFFFD) || (c >= 0x10000 && c <= 0xEFFFF);
+  };
+  auto isChar = [&](uint32_t c) {
+    return isStart(c) || c == '-' || c == '.' || (c >= '0' && c <= '9') || c == 0xB7 || (c >= 0x300 && c <= 0x36F) ||
+           (c >= 0x203F && c <= 0x2040);
+  };
+  if (aName.empty()) return false;
+  size_t i = 0;
+  if (!isStart(NextCodePoint(aName, i))) return false;
+  while (i < aName.size()) {
+    if (!isChar(NextCodePoint(aName, i))) return false;
+  }
+  return true;
+}
+
+// Document.createCDATASection(data) (DOM #dom-document-createcdatasection): not in an HTML document.
+NATIVE(Document_createCDATASection) {
+  THIS_NODE;
+  if (!args.requireAtLeast(cx, "Document.createCDATASection", 1)) return false;
+  std::string data;
+  if (!ArgUTF8(cx, args.get(0), data)) return false;
+  if (IsHTMLDocument(self)) return ThrowNamedDOMException(cx, "NotSupportedError", "Operation is not supported");
+  if (data.find("]]>") != std::string::npos) {
+    return ThrowNamedDOMException(cx, "InvalidCharacterError", "String contains an invalid character");
+  }
+  return Wrap(cx, OwnedBy(self, mrt_dom_create_node(tJs->host, 8, data.data(), data.size())), args.rval());
+}
+
+// Document.createProcessingInstruction(target, data) (DOM #dom-document-createprocessinginstruction).
+NATIVE(Document_createProcessingInstruction) {
+  THIS_NODE;
+  if (!args.requireAtLeast(cx, "Document.createProcessingInstruction", 2)) return false;
+  std::string target, data;
+  if (!ArgUTF8(cx, args.get(0), target) || !ArgUTF8(cx, args.get(1), data)) return false;
+  if (!IsXMLName(target) || data.find("?>") != std::string::npos) {
+    return ThrowNamedDOMException(cx, "InvalidCharacterError", "String contains an invalid character");
+  }
+  return Wrap(cx, OwnedBy(self, mrt_dom_create_pi(tJs->host, target.data(), target.size(), data.data(), data.size())), args.rval());
+}
+
+static bool WrapWithProto(JSContext* cx, uint32_t id, JS::HandleObject proto, JS::MutableHandleValue rval);
+
+// The document of the current global's window (the associated Document of a constructor's realm).
+static uint32_t CurrentWindowDocument(JSContext* cx) {
+  if (MrtJs::FrameWindow* w = FrameWindowOf(JS::CurrentGlobalOrNull(cx))) return w->doc;
+  return 1;
+}
+
+// new Text(data), new Comment(data), new DocumentFragment(), new Document(): a node of the current
+// global's document (a new XML document for Document, DOM #dom-document-document), with
+// new.target's prototype when a subclass constructs it (GetDesiredProto).
+static bool NodeConstructor(JSContext* cx, unsigned argc, JS::Value* vp, int aType, const char* aName) {
+  JS::CallArgs args = JS::CallArgsFromVp(argc, vp);
+  if (!args.isConstructing()) return ThrowTypeError(cx, (std::string(aName) + " constructor: 'new' is required").c_str());
+  std::string data;
+  if ((aType == 3 || aType == 8) && !args.get(0).isUndefined() && !ArgUTF8(cx, args.get(0), data)) return false;
+  JS::RootedObject newTarget(cx, &args.newTarget().toObject());
+  JS::RootedValue protoVal(cx);
+  if (!JS_GetProperty(cx, newTarget, "prototype", &protoVal)) return false;
+  uint32_t doc = CurrentWindowDocument(cx);
+  uint32_t id = aType == 3 ? mrt_dom_create_text(tJs->host, data.data(), data.size())
+              : aType == 8 ? mrt_dom_create_node(tJs->host, 3, data.data(), data.size())
+              : aType == 11 ? mrt_dom_create_node(tJs->host, 5, nullptr, 0)
+                            : mrt_dom_create_document(tJs->host, DOC_XML | CT_XML | DOC_ABOUT_BLANK);
+  if (aType != 9) OwnedBy(doc, id);
+  int slot = ProtoSlotOf(id);
+  JS::RootedObject global(cx, JS::CurrentGlobalOrNull(cx));
+  if (protoVal.isObject() && &protoVal.toObject() != &JS::GetReservedSlot(global, slot).toObject()) {
+    JS::RootedObject proto(cx, &protoVal.toObject());
+    return WrapWithProto(cx, id, proto, args.rval());
+  }
+  return Wrap(cx, id, args.rval());
+}
+static bool Text_constructor(JSContext* cx, unsigned argc, JS::Value* vp) { return NodeConstructor(cx, argc, vp, 3, "Text"); }
+static bool Comment_constructor(JSContext* cx, unsigned argc, JS::Value* vp) { return NodeConstructor(cx, argc, vp, 8, "Comment"); }
+static bool DocumentFragment_constructor(JSContext* cx, unsigned argc, JS::Value* vp) {
+  return NodeConstructor(cx, argc, vp, 11, "DocumentFragment");
+}
+static bool Document_constructor(JSContext* cx, unsigned argc, JS::Value* vp) { return NodeConstructor(cx, argc, vp, 9, "Document"); }
 NATIVE(Node_cloneNode) {
   THIS_NODE;
   AutoCEReaction ceReaction(cx);
@@ -3670,6 +3822,9 @@ NATIVE(Document_adoptNode) {
   if (mrt_dom_kind(tJs->host, node) == KIND_DOCUMENT) {
     ThrowNamedDOMException(cx, "NotSupportedError", "Operation is not supported");
     return false;
+  }
+  if (mrt_dom_kind(tJs->host, node) == KIND_SHADOW_ROOT) {
+    return ThrowNamedDOMException(cx, "HierarchyRequestError", "Node cannot be inserted at the specified point in the hierarchy");
   }
   if (uint32_t parent = ParentNode(node)) RemoveChildInternal(cx, parent, node);
   if (uint32_t doc = NodeOf(args.thisv())) mrt_dom_adopt(tJs->host, node, doc);
@@ -4229,12 +4384,55 @@ NATIVE(CustomElementRegistry_upgrade) {
 
 // __mrtCreateHTMLDocument(title): DOMImplementation.createHTMLDocument's new document (prelude.js);
 // no title element when `title` is undefined.
+// __mrtCreateDocumentType(doc, name, publicId, systemId): DOMImplementation.createDocumentType's
+// doctype for document `doc` (prelude.js), after the valid doctype name check.
+NATIVE(Global_mrtCreateDocumentType) {
+  JS::CallArgs args = JS::CallArgsFromVp(argc, vp);
+  uint32_t doc = NodeOf(args.get(0));
+  std::string name, publicId, systemId;
+  if (!ArgUTF8(cx, args.get(1), name) || !ArgUTF8(cx, args.get(2), publicId) || !ArgUTF8(cx, args.get(3), systemId)) return false;
+  for (char c : name) {
+    if (IsHTMLWhitespaceByte(c) || c == 0 || c == '>') return ThrowNamedDOMException(cx, "InvalidCharacterError", "String contains an invalid character");
+  }
+  uint32_t id = mrt_dom_create_doctype(tJs->host, name.data(), name.size(), publicId.data(), publicId.size(), systemId.data(), systemId.size());
+  return Wrap(cx, OwnedBy(doc ? doc : 1, id), args.rval());
+}
+// __mrtNodeFlags(node): the node's arena flags (NodeFlag), -1 for a value that is not a node.
+NATIVE(Global_mrtNodeFlags) {
+  JS::CallArgs args = JS::CallArgsFromVp(argc, vp);
+  uint32_t node = NodeOf(args.get(0));
+  args.rval().setInt32(node ? mrt_dom_node_flags(tJs->host, node) : -1);
+  return true;
+}
+// The reflector of a new windowless document made for DOMImplementation `doc` (its associated
+// document): in the global of `doc`'s window, the realm of the DOMImplementation, whichever
+// window's method made it (Web IDL's current-realm outcome, webidl/current-realm.html).
+static bool WrapForImplementation(JSContext* cx, uint32_t id, uint32_t doc, JS::MutableHandleValue rval) {
+  JSObject* g = doc ? WindowGlobalForDoc(doc) : nullptr;
+  if (!g || g == JS::CurrentGlobalOrNull(cx)) return Wrap(cx, id, rval);
+  JS::RootedObject global(cx, g);
+  {
+    JSAutoRealm ar(cx, global);
+    if (!Wrap(cx, id, rval)) return false;
+  }
+  return JS_WrapValue(cx, rval);
+}
+// __mrtNewDocument(flags, doc): createDocument's new empty document, with these DOC_* flags, for
+// the DOMImplementation of document `doc`.
+NATIVE(Global_mrtNewDocument) {
+  JS::CallArgs args = JS::CallArgsFromVp(argc, vp);
+  uint32_t id = mrt_dom_create_document(tJs->host, args.get(0).isInt32() ? args.get(0).toInt32() : DOC_XML);
+  return WrapForImplementation(cx, id, NodeOf(args.get(1)), args.rval());
+}
+// __mrtCreateHTMLDocument(title, doc): createHTMLDocument's new document (no title when `title` is
+// undefined), for the DOMImplementation of document `doc` (none: the current window's).
 NATIVE(Global_mrtCreateHTMLDocument) {
   JS::CallArgs args = JS::CallArgsFromVp(argc, vp);
   std::string title;
   bool has_title = !args.get(0).isUndefined();
   if (has_title && !ArgUTF8(cx, args.get(0), title)) return false;
-  return Wrap(cx, mrt_dom_create_html_document(tJs->host, title.data(), title.size(), has_title), args.rval());
+  uint32_t id = mrt_dom_create_html_document(tJs->host, title.data(), title.size(), has_title);
+  return WrapForImplementation(cx, id, NodeOf(args.get(1)), args.rval());
 }
 
 // __mrtSheet(op, ...): constructed style sheets for bridge.js's CSSStyleSheet. op 0 (text): a new
@@ -4856,7 +5054,7 @@ static const JSPropertySpec kHTMLElementProps[] = {
     JS_PS_END};
 
 static const JSPropertySpec kCharacterDataProps[] = {
-    JS_PSGS("data", Node_textContent, Node_set_textContent, JSPROP_ENUMERATE),
+    JS_PSGS("data", Node_textContent, CharacterData_set_data, JSPROP_ENUMERATE),
     JS_PSG("length", CharacterData_length, JSPROP_ENUMERATE),
     JS_PSG("nextElementSibling", Element_nextElementSibling, JSPROP_ENUMERATE),
     JS_PSG("previousElementSibling", Element_previousElementSibling, JSPROP_ENUMERATE),
@@ -4868,11 +5066,15 @@ static const JSPropertySpec kDocumentProps[] = {
     JS_PSG("head", Document_head, JSPROP_ENUMERATE),
     JS_PSG("doctype", Document_doctype, JSPROP_ENUMERATE),
     JS_PSG("compatMode", Document_compatMode, JSPROP_ENUMERATE),
+    JS_PSG("contentType", Document_contentType, JSPROP_ENUMERATE),
     JS_PS_END};
 static const JSPropertySpec kDocumentTypeProps[] = {
     JS_PSG("name", DocumentType_name, JSPROP_ENUMERATE),
-    JS_PSG("publicId", DocumentType_emptyId, JSPROP_ENUMERATE),
-    JS_PSG("systemId", DocumentType_emptyId, JSPROP_ENUMERATE),
+    JS_PSG("publicId", DocumentType_publicId, JSPROP_ENUMERATE),
+    JS_PSG("systemId", DocumentType_systemId, JSPROP_ENUMERATE),
+    JS_PS_END};
+static const JSPropertySpec kProcessingInstructionProps[] = {
+    JS_PSG("target", DocumentType_name, JSPROP_ENUMERATE),
     JS_PS_END};
 static const JSFunctionSpec kDocumentFns[] = {
     JS_FN("getElementById", Document_getElementById, 1, JSPROP_ENUMERATE),
@@ -4881,6 +5083,8 @@ static const JSFunctionSpec kDocumentFns[] = {
     JS_FN("createTextNode", Document_createTextNode, 1, JSPROP_ENUMERATE),
     JS_FN("createComment", Document_createComment, 1, JSPROP_ENUMERATE),
     JS_FN("createDocumentFragment", Document_createDocumentFragment, 0, JSPROP_ENUMERATE),
+    JS_FN("createCDATASection", Document_createCDATASection, 1, JSPROP_ENUMERATE),
+    JS_FN("createProcessingInstruction", Document_createProcessingInstruction, 2, JSPROP_ENUMERATE),
     JS_FN("importNode", Document_importNode, 1, JSPROP_ENUMERATE),
     JS_FN("adoptNode", Document_adoptNode, 1, JSPROP_ENUMERATE),
     JS_FS_END};
@@ -5709,15 +5913,19 @@ static bool InitGlobal(JSContext* cx, JS::HandleObject global, uint32_t doc = 1)
       !DefineInterface(cx, global, "SVGElement", SLOT_SVG_ELEMENT, SLOT_ELEMENT, nullptr, nullptr, nullptr, nullptr,
                        SVGElement_constructor) ||
       !DefineInterface(cx, global, "CharacterData", SLOT_CHARACTER_DATA, SLOT_NODE, kCharacterDataProps, nullptr) ||
-      !DefineInterface(cx, global, "Text", SLOT_TEXT, SLOT_CHARACTER_DATA, kSlottableProps, nullptr) ||
-      !DefineInterface(cx, global, "Comment", SLOT_COMMENT, SLOT_CHARACTER_DATA, nullptr, nullptr) ||
+      !DefineInterface(cx, global, "Text", SLOT_TEXT, SLOT_CHARACTER_DATA, kSlottableProps, nullptr, nullptr, nullptr,
+                       Text_constructor) ||
+      !DefineInterface(cx, global, "Comment", SLOT_COMMENT, SLOT_CHARACTER_DATA, nullptr, nullptr, nullptr, nullptr,
+                       Comment_constructor) ||
       !DefineInterface(cx, global, "CDATASection", SLOT_CDATA_SECTION, SLOT_TEXT, nullptr, nullptr) ||
-      !DefineInterface(cx, global, "ProcessingInstruction", SLOT_PROCESSING_INSTRUCTION, SLOT_CHARACTER_DATA, nullptr, nullptr) ||
+      !DefineInterface(cx, global, "ProcessingInstruction", SLOT_PROCESSING_INSTRUCTION, SLOT_CHARACTER_DATA,
+                       kProcessingInstructionProps, nullptr) ||
       !DefineInterface(cx, global, "Document", SLOT_DOCUMENT, SLOT_NODE, kDocumentProps, kDocumentFns,
-                       kParentNodeProps, kParentNodeFns) ||
+                       kParentNodeProps, kParentNodeFns, Document_constructor) ||
+      !DefineInterface(cx, global, "XMLDocument", SLOT_XML_DOCUMENT, SLOT_DOCUMENT, nullptr, nullptr) ||
       !DefineInterface(cx, global, "DocumentType", SLOT_DOCUMENT_TYPE, SLOT_NODE, kDocumentTypeProps, nullptr) ||
       !DefineInterface(cx, global, "DocumentFragment", SLOT_DOCUMENT_FRAGMENT, SLOT_NODE, kParentNodeProps,
-                       kParentNodeFns) ||
+                       kParentNodeFns, nullptr, nullptr, DocumentFragment_constructor) ||
       !DefineInterface(cx, global, "ShadowRoot", SLOT_SHADOW_ROOT, SLOT_DOCUMENT_FRAGMENT, kShadowRootProps,
                        kShadowRootFns) ||
       !DefineInterface(cx, global, "MutationObserver", SLOT_MUTATION_OBSERVER, -1, nullptr, kMutationObserverFns,
@@ -5752,6 +5960,9 @@ static bool InitGlobal(JSContext* cx, JS::HandleObject global, uint32_t doc = 1)
       !JS_DefineFunction(cx, global, "__mrtCEReactions", Global_mrtCEReactions, 2, 0) ||
       !JS_DefineFunction(cx, global, "__mrtLink", Global_mrtLink, 2, 0) ||
       !JS_DefineFunction(cx, global, "__mrtCreateHTMLDocument", Global_mrtCreateHTMLDocument, 1, 0) ||
+      !JS_DefineFunction(cx, global, "__mrtCreateDocumentType", Global_mrtCreateDocumentType, 4, 0) ||
+      !JS_DefineFunction(cx, global, "__mrtNewDocument", Global_mrtNewDocument, 1, 0) ||
+      !JS_DefineFunction(cx, global, "__mrtNodeFlags", Global_mrtNodeFlags, 1, 0) ||
       !JS_DefineFunction(cx, global, "__mrtParseDocument", Global_mrtParseDocument, 1, 0) ||
       !JS_DefineFunction(cx, global, "__mrtSheet", Global_mrtSheet, 3, 0) ||
       !JS_DefineFunction(cx, global, "__mrtBorderBox", Global_mrtBorderBox, 1, 0) ||

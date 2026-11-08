@@ -402,9 +402,14 @@
     toString() { return pageURL.href; },
   };
   getter(global, "location", () => location, v => location.assign(v));
-  if (!isWorker) getter(Document.prototype, "location", () => location, v => location.assign(v));
-  if (!isWorker) getter(Document.prototype, "URL", () => pageURL.href);
-  if (!isWorker) getter(Document.prototype, "documentURI", () => pageURL.href);
+  // a document without a browsing context (createHTMLDocument's, DOMParser's) has no location
+  if (!isWorker) getter(Document.prototype, "location", function () { return this === global.document ? location : null; },
+    function (v) { if (this === global.document) location.assign(v); });
+  // a document createHTMLDocument, createDocument or new Document() made is at about:blank
+  // (DOC_ABOUT_BLANK, 32), one made from the page (DOMParser's, XHR's) at the page's URL
+  const documentURL = doc => (__mrtNodeFlags(doc) & 32 ? "about:blank" : pageURL.href);
+  if (!isWorker) getter(Document.prototype, "URL", function () { return documentURL(this); });
+  if (!isWorker) getter(Document.prototype, "documentURI", function () { return documentURL(this); });
   // Node.baseURI (WebIDL: on Node, not Document): the document's URL, as URL and documentURI here
   if (!isWorker) getter(Node.prototype, "baseURI", () => pageURL.href);
   if (!isWorker) getter(Document.prototype, "domain", () => pageURL.hostname);
@@ -1813,11 +1818,20 @@
   global.__mrt.defineEventHandlers(global, WINDOW_EVENT_HANDLERS.filter(n => !Object.prototype.hasOwnProperty.call(global, n)));
 
   const URL_ATTRS = ["src", "href", "action", "poster", "data"];
+  // A resolved URL's path, query and fragment with every non-ASCII code point percent-encoded as
+  // UTF-8, as the URL Standard's serializer gives them (the document's encoding is UTF-8 for every
+  // document here, so the query's too): "http://example.org/?ä" is "http://example.org/?%C3%A4"
+  const URL_PREFIX = /^[a-zA-Z][a-zA-Z0-9+.-]*:(?:\/\/[^\/?#]*)?/;
+  const encodeNonASCII = url => {
+    if (!/[^\u0000-\u007f]/.test(url)) return url;
+    const prefix = (URL_PREFIX.exec(url) || [""])[0];
+    return prefix + arrayFrom(url.slice(prefix.length).toWellFormed(), c => (c.codePointAt(0) > 0x7f ? encodeURIComponent(c) : c)).join("");
+  };
   if (!isWorker) for (const name of URL_ATTRS) {
     reflect(name, function () {
       const v = this.getAttribute(name);
       if (v === null) return "";
-      try { return resolve(v, pageURL.href); } catch (e) { return v; }
+      try { return encodeNonASCII(resolve(v, pageURL.href)); } catch (e) { return v; }
     }, function (v) { this.setAttribute(name, String(v)); });
   }
   const STRING_ATTRS = { type: "type", rel: "rel", charset: "charset", crossOrigin: "crossorigin", integrity: "integrity",
@@ -2333,11 +2347,16 @@
       if (html && isRaw(node)) out.push(node.textContent);
       else for (const c of (html && tag === "template" ? node.content : node).childNodes) serialize(c, out);
       out.push("</" + name + ">");
-    } else if (node.nodeType === 3) {
+    } else if (node.nodeType === 3 || node.nodeType === 4) {
+      // (a CDATASection is a Text node to the HTML serializer)
       const p = node.parentNode;
       out.push(p && p.nodeType === 1 && isHTML(p) && isRaw(p) ? node.data : escText(node.data));
     } else if (node.nodeType === 8) {
       out.push("<!--" + node.data + "-->");
+    } else if (node.nodeType === 7) {
+      out.push("<?" + node.target + " " + node.data + ">");
+    } else if (node.nodeType === 10) {
+      out.push("<!DOCTYPE " + node.name + ">");
     } else {
       for (const c of node.childNodes) serialize(c, out);
     }
@@ -2359,7 +2378,9 @@
       const name = ns === XHTML_NS ? node.localName : node.tagName;
       out.push("<" + name);
       const attrs = node.getAttributeNames();
-      if (ns !== parentNS && !attrs.includes("xmlns")) out.push(' xmlns="' + xmlAttr(ns || "") + '"');
+      // (a prefixed element declares its prefix: "<svg:svg xmlns:svg=...>")
+      const prefix = ns === XHTML_NS ? null : node.prefix, xmlnsName = prefix ? "xmlns:" + prefix : "xmlns";
+      if (ns !== parentNS && !attrs.includes(xmlnsName)) out.push(" " + xmlnsName + '="' + xmlAttr(ns || "") + '"');
       for (const a of attrs) out.push(" " + a + '="' + xmlAttr(node.getAttribute(a) ?? "") + '"');
       const children = ns === XHTML_NS && node.localName === "template" ? node.content.childNodes : node.childNodes;
       if (children.length === 0) {
@@ -2371,10 +2392,16 @@
       out.push("</" + name + ">");
     } else if (node.nodeType === 3) {
       out.push(xmlText(node.data));
+    } else if (node.nodeType === 4) {
+      out.push("<![CDATA[" + node.data + "]]>");
     } else if (node.nodeType === 8) {
       out.push("<!--" + node.data + "-->");
+    } else if (node.nodeType === 7) {
+      out.push("<?" + node.target + (node.data === "" ? "" : " " + node.data) + "?>");
     } else if (node.nodeType === 10) {
-      out.push("<!DOCTYPE " + node.name + ">");
+      const { publicId, systemId } = node;
+      out.push("<!DOCTYPE " + node.name + (publicId ? ' PUBLIC "' + publicId + '"' : "")
+        + (systemId ? (publicId ? "" : " SYSTEM") + ' "' + systemId + '"' : "") + ">");
     } else {
       for (const c of node.childNodes) serializeXML(c, out, parentNS);
     }
@@ -2538,9 +2565,10 @@
     return out;
   };
   const infoQName = info => info[1] === null ? info[2] : `${info[1]}:${info[2]}`;
-  // the stored name of an attribute: lowercased for an HTML element only, as getAttribute (an SVG
-  // element's viewBox)
-  const attrName = (el, name) => el.namespaceURI === "http://www.w3.org/1999/xhtml" ? String(name).replace(/[A-Z]/g, c => c.toLowerCase()) : String(name);
+  // the stored name of an attribute: lowercased for an HTML element in an HTML document only, as
+  // getAttribute (an SVG element's viewBox; any element of an XML document: DOC_XML, flag 1)
+  const inHTMLDocument = el => el.namespaceURI === "http://www.w3.org/1999/xhtml" && !(__mrtNodeFlags(el.ownerDocument) & 1);
+  const attrName = (el, name) => inHTMLDocument(el) ? String(name).replace(/[A-Z]/g, c => c.toLowerCase()) : String(name);
   // DOM #concept-element-attributes-get-by-name and -by-namespace
   const infoByName = (el, name) => { name = attrName(el, name); return attrInfos(el).find(i => infoQName(i) === name) ?? null; };
   const infoByNS = (el, ns, local) => {
@@ -2699,7 +2727,7 @@
     if (arguments.length < 1) throw new TypeError("Document.createAttribute: At least 1 argument required, but only 0 passed");
     name = String(name);
     if (!name || /[\0\t\n\f\r >\/=]/.test(name)) throw new DOMException("Invalid attribute name", "InvalidCharacterError");
-    if ((this.contentType || "text/html") === "text/html") name = name.replace(/[A-Z]/g, c => c.toLowerCase());
+    if (!(__mrtNodeFlags(this) & 1)) name = name.replace(/[A-Z]/g, c => c.toLowerCase());
     return newAttr(this, null, null, name, "");
   }, writable: true, enumerable: true, configurable: true });
   // Document::CreateAttributeNS: DOM #validate-and-extract (__mrtValidateAttrName, setAttributeNS's
@@ -2787,10 +2815,10 @@
   };
   const attrAt = (el, i) => { const info = __mrtAttrAt(el, i); return info ? attrFor(el, info) : null; };
   // DOM #concept-namednodemap supported property names: the qualified names in order, each once,
-  // and on an HTML element only those without ASCII capitals
+  // and on an HTML element in an HTML document only those without ASCII capitals
   const supportedNames = el => {
     const names = [...new Set(el.getAttributeNames())];
-    return el.namespaceURI === "http://www.w3.org/1999/xhtml" ? names.filter(n => !/[A-Z]/.test(n)) : names;
+    return inHTMLDocument(el) ? names.filter(n => !/[A-Z]/.test(n)) : names;
   };
   // Element::RemoveAttribute's node path (nsDOMAttributeMap::RemoveNamedItem): the Attr, detached
   const removeNamed = (el, info, what) => {
@@ -2968,8 +2996,11 @@
       try { const u = new URL(this.getAttribute("href") || "", pageURL.href); u[part] = v; this.setAttribute("href", u.href); } catch (e) {}
     });
   }
-  if (!isWorker) getter(Node.prototype, "nodeValue", function () { return this.nodeType === 3 || this.nodeType === 8 ? this.data : null; },
-    function (v) { if (this.nodeType === 3 || this.nodeType === 8) this.data = String(v); });
+  // nodeValue: a CharacterData node's data (Text, CDATASection, ProcessingInstruction, Comment), set
+  // with null as the empty string ([LegacyNullToEmptyString]); null and ignored for the others
+  const isCharacterDataType = t => t === 3 || t === 4 || t === 7 || t === 8;
+  if (!isWorker) getter(Node.prototype, "nodeValue", function () { return isCharacterDataType(this.nodeType) ? this.data : null; },
+    function (v) { if (isCharacterDataType(this.nodeType)) this.data = v === null ? "" : `${v}`; });
   // The CSSOM of style sheets (Gecko's StyleSheet, ServoCSSRuleList and css::Rule): a sheet's rules
   // are Stylo's, parsed, changed and serialized in the runtime (__mrtCssom, mrt_style::cssom), so the
   // rules a sheet starts with are parsed into cssRules, and a rule a script inserts is parsed at the
@@ -3414,7 +3445,8 @@
   // matches, webkitMatchesSelector, closest, getRootNode, attachShadow and shadowRoot are native
   // (glue/mrt_js.cpp)
   const nodesOf = args => args.map(n => (typeof n === "object" && n !== null ? n : document.createTextNode(String(n))));
-  if (!isWorker) for (const proto of [Element.prototype, CharacterData.prototype]) {
+  // ChildNode (DOM #interface-childnode): Element, CharacterData and DocumentType
+  if (!isWorker) for (const proto of [Element.prototype, CharacterData.prototype, DocumentType.prototype]) {
     define(proto, "before", ceReactions(function (...n) { const p = this.parentNode; if (p) for (const x of nodesOf(n)) p.insertBefore(x, this); }));
     define(proto, "after", ceReactions(function (...n) { const p = this.parentNode, next = this.nextSibling; if (p) for (const x of nodesOf(n)) p.insertBefore(x, next); }));
     define(proto, "replaceWith", ceReactions(function (...n) { const p = this.parentNode; if (p) { for (const x of nodesOf(n)) p.insertBefore(x, this); p.removeChild(this); } }));
@@ -3429,7 +3461,6 @@
     }));
   }
   if (!isWorker) define(Node.prototype, "replaceChild", ceReactions(function (n, old) { this.insertBefore(n, old); this.removeChild(old); return old; }));
-  if (!isWorker) define(Node.prototype, "normalize", function () {});
   if (!isWorker) define(Node.prototype, "isSameNode", function (o) { return this === o; });
   // Gecko: nsINode::IsEqualNode. Two nodes are equal when their types, names and namespaces, their
   // attributes as a set (the same count, each name with the same value), their character data or
@@ -3444,7 +3475,9 @@
       if (a.nodeType !== b.nodeType) return false;
       // an Attr: its namespace, local name and value (DOM #concept-node-equals; not its prefix)
       if (a.nodeType === 2) return a.namespaceURI === b.namespaceURI && a.localName === b.localName && a.value === b.value;
-      if (a.nodeName !== b.nodeName) return false;
+      // (an element by its namespace, prefix and local name, not its nodeName: an HTML element's is
+      // uppercased in an HTML document only)
+      if (a.nodeType === 7 && a.target !== b.target) return false;
       switch (a.nodeType) {
         case 1: {
           if (a.namespaceURI !== b.namespaceURI || a.prefix !== b.prefix || a.localName !== b.localName) return false;
@@ -4611,7 +4644,7 @@
   if (!isWorker) getter(Document.prototype, "defaultView", function () { return this === global.document ? global : null; });
   if (!isWorker) getter(Document.prototype, "characterSet", () => "UTF-8");
   if (!isWorker) getter(Document.prototype, "charset", () => "UTF-8");
-  if (!isWorker) getter(Document.prototype, "contentType", () => "text/html");
+  if (!isWorker) getter(Document.prototype, "inputEncoding", () => "UTF-8");
   // compatMode is native (GAPS D26); Gecko: Document::GetScrollingElement
   if (!isWorker) getter(Document.prototype, "scrollingElement", function () {
     return this.compatMode === "BackCompat" ? this.body : this.documentElement;

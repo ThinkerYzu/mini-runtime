@@ -29,6 +29,32 @@ pub enum Kind {
 
 /// Namespace numbers match the parser's (`MrtAttr::ns`).
 pub const NS_HTML: u8 = 3;
+/// A text node that is a `CDATASection` (DOM #interface-cdatasection), in `Node::flags`: it is a
+/// `Text` node to every DOM algorithm but its interface, name, type and serialization.
+pub const TEXT_CDATA: u8 = 1;
+/// A comment node that is a `ProcessingInstruction` (DOM #interface-processinginstruction), in
+/// `Node::flags`; its target is `Node::name`, its data the node's text, as a comment's.
+pub const COMMENT_PI: u8 = 1;
+/// A document's type and content type (DOM #concept-document-type, #concept-document-content-type),
+/// in its `Node::flags`: `DOC_XML` for an XML document, the content type in the bits of
+/// `DOC_CONTENT_TYPE` (one of the `CT_*`). 0 is an HTML document of type text/html, as every
+/// document the parser makes.
+pub const DOC_XML: u8 = 1;
+pub const DOC_CONTENT_TYPE: u8 = 0b1110;
+/// A document whose interface is `XMLDocument` (made by `createDocument`); `new Document()` makes
+/// an XML document whose interface is `Document`.
+pub const DOC_XML_INTERFACE: u8 = 16;
+/// A document whose URL is about:blank, as every document `createHTMLDocument`, `createDocument` and
+/// `new Document()` make (DOM #concept-document-url's default); other documents have their
+/// window's URL.
+pub const DOC_ABOUT_BLANK: u8 = 32;
+pub const CT_HTML: u8 = 0;
+pub const CT_XML: u8 = 2;
+pub const CT_XHTML: u8 = 4;
+pub const CT_SVG: u8 = 6;
+/// The content types of the `CT_*` numbers, by number / 2.
+pub const CONTENT_TYPES: [&str; 4] = ["text/html", "application/xml", "application/xhtml+xml", "image/svg+xml"];
+
 /// Attribute namespaces the HTML parser sets on foreign attributes (the shim's numbers).
 pub const NS_XMLNS: u8 = 1;
 pub const NS_XML: u8 = 2;
@@ -215,6 +241,9 @@ pub struct Dom {
     /// script runs and takes it (`take_script_position`). Not kept through hibernation: by then the
     /// page's scripts have run.
     pub script_positions: HashMap<NodeId, (u32, u32)>,
+    /// The public and system ids of each doctype that has one (`DocumentType.publicId`, `systemId`);
+    /// nearly every doctype is `<!DOCTYPE html>`, with neither, so `Node` keeps its 36 bytes.
+    pub doctype_ids: HashMap<NodeId, (Box<str>, Box<str>)>,
 }
 
 /// A change a script made to a sheet's rules through the CSSOM, kept as the script gave it: replayed
@@ -275,6 +304,11 @@ enum Owned {
     Element { namespace: String, prefix: Option<String>, tag: String, attrs: Vec<OwnedAttr>, children: Vec<Owned>, contents: Vec<Owned>, shadow: Option<(u8, Vec<Owned>)> },
     Text(String),
     Comment(String),
+    CData(String),
+    ProcessingInstruction { target: String, data: String },
+    Doctype { name: String, public_id: String, system_id: String },
+    /// A document: its `Node::flags` (type and content type), compatibility mode and children.
+    Document { flags: u8, mode: i32, children: Vec<Owned> },
     Fragment(Vec<Owned>),
 }
 
@@ -324,6 +358,7 @@ impl Dom {
             node_documents: HashMap::new(),
             document_modes: HashMap::new(),
             script_positions: HashMap::new(),
+            doctype_ids: HashMap::new(),
         }
     }
 
@@ -851,11 +886,64 @@ impl Dom {
         id
     }
 
+    /// `document.createCDATASection(text)`: a text node that is a CDATASection.
+    pub fn create_cdata_section(&mut self, text: &str) -> NodeId {
+        let id = self.create_text(text);
+        self.nodes[id as usize].flags = TEXT_CDATA;
+        id
+    }
+
+    /// `document.createProcessingInstruction(target, data)`: a comment node that is a
+    /// ProcessingInstruction, its target in `Node::name`.
+    pub fn create_processing_instruction(&mut self, target: &str, data: &str) -> NodeId {
+        let id = self.create_comment(data);
+        let name = self.names.intern(target);
+        let n = &mut self.nodes[id as usize];
+        n.flags = COMMENT_PI;
+        n.name = name;
+        id
+    }
+
+    /// `createDocumentType(name, publicId, systemId)`, and a parsed doctype: a doctype node with no
+    /// parent.
+    pub fn create_doctype(&mut self, name: &str, public_id: &str, system_id: &str) -> NodeId {
+        let mut doctype = empty_node(Kind::Doctype);
+        doctype.name = self.names.intern(name);
+        let id = self.add_node(doctype);
+        if !public_id.is_empty() || !system_id.is_empty() {
+            self.doctype_ids.insert(id, (public_id.into(), system_id.into()));
+        }
+        id
+    }
+
+    /// A doctype's public and system ids ("" for none).
+    pub fn doctype_ids(&self, id: NodeId) -> (&str, &str) {
+        self.doctype_ids.get(&id).map_or(("", ""), |(p, s)| (p, s))
+    }
+
+    /// A new empty document of this arena with these `DOC_*` flags (`new Document()`,
+    /// `createDocument`): no children, not connected, in no-quirks mode.
+    pub fn create_document(&mut self, flags: u8) -> NodeId {
+        let mut doc = empty_node(Kind::Document);
+        doc.flags = flags;
+        self.add_node(doc)
+    }
+
+    /// Whether `doc` is an HTML document (DOM #html-document), not an XML one.
+    pub fn is_html_document(&self, doc: NodeId) -> bool {
+        self.node(doc).flags & DOC_XML == 0
+    }
+
+    /// The content type of document `doc`.
+    pub fn content_type(&self, doc: NodeId) -> &'static str {
+        CONTENT_TYPES[((self.node(doc).flags & DOC_CONTENT_TYPE) >> 1) as usize]
+    }
+
     /// `document.implementation.createHTMLDocument(title)`: another document in this arena, with the
     /// skeleton Gecko's DOMImplementation::CreateHTMLDocument gives it (a doctype, html, head, a title
     /// if one is given, body). Its nodes are not connected: only node 1 is the page's document.
     pub fn create_html_document(&mut self, title: Option<&str>) -> NodeId {
-        let doc = self.add_node(empty_node(Kind::Document));
+        let doc = self.create_document(DOC_ABOUT_BLANK);
         let mut doctype = empty_node(Kind::Doctype);
         doctype.name = self.names.intern("html");
         let doctype = self.add_node(doctype);
@@ -889,9 +977,8 @@ impl Dom {
         self.document_modes.insert(doc, tmp.mode);
         for c in tmp.children(DOCUMENT).collect::<Vec<_>>() {
             let id = if tmp.node(c).kind == Kind::Doctype {
-                let mut doctype = empty_node(Kind::Doctype);
-                doctype.name = self.names.intern(tmp.names.get(tmp.node(c).name));
-                self.add_node(doctype)
+                let (public_id, system_id) = tmp.doctype_ids(c);
+                self.create_doctype(tmp.names.get(tmp.node(c).name), public_id, system_id)
             } else {
                 let owned = tmp.snapshot(c, true);
                 let id = self.build(&owned);
@@ -1017,6 +1104,9 @@ impl Dom {
         n.data = host;
         let root = self.add_node(n);
         self.shadow_roots.insert(host, root);
+        // the root's node document is its host's (DOM #dom-element-attachshadow)
+        let doc = self.node_document(host);
+        self.set_node_document(root, doc);
         root
     }
 
@@ -1373,8 +1463,17 @@ impl Dom {
                     _ => None,
                 },
             },
+            Kind::Text if n.flags & TEXT_CDATA != 0 => Owned::CData(self.text_of(id).to_string()),
             Kind::Text => Owned::Text(self.text_of(id).to_string()),
+            Kind::Comment if n.flags & COMMENT_PI != 0 => {
+                Owned::ProcessingInstruction { target: self.names.get(n.name).to_string(), data: self.text_of(id).to_string() }
+            }
             Kind::Comment => Owned::Comment(self.text_of(id).to_string()),
+            Kind::Doctype => {
+                let (public_id, system_id) = self.doctype_ids(id);
+                Owned::Doctype { name: self.names.get(n.name).to_string(), public_id: public_id.to_string(), system_id: system_id.to_string() }
+            }
+            Kind::Document => Owned::Document { flags: n.flags, mode: self.document_mode(id), children },
             _ => Owned::Fragment(children),
         }
     }
@@ -1426,6 +1525,20 @@ impl Dom {
             }
             Owned::Text(t) => self.create_text(t),
             Owned::Comment(t) => self.create_comment(t),
+            Owned::CData(t) => self.create_cdata_section(t),
+            Owned::ProcessingInstruction { target, data } => self.create_processing_instruction(target, data),
+            Owned::Doctype { name, public_id, system_id } => self.create_doctype(name, public_id, system_id),
+            Owned::Document { flags, mode, children } => {
+                let doc = self.create_document(*flags);
+                if *mode != 0 {
+                    self.document_modes.insert(doc, *mode);
+                }
+                for c in children {
+                    let cid = self.build(c);
+                    self.insert_child(doc, cid, NONE);
+                }
+                doc
+            }
             Owned::Fragment(children) => {
                 let id = self.create_fragment();
                 for c in children {
@@ -1718,6 +1831,15 @@ impl Dom {
                 u32s(&mut out, n);
             }
         }
+        // the doctypes' public and system ids (format 09)
+        let mut ids: Vec<_> = self.doctype_ids.iter().collect();
+        ids.sort_by_key(|&(&n, _)| n);
+        u32s(&mut out, ids.len() as u32);
+        for (&node, (public_id, system_id)) in ids {
+            u32s(&mut out, node);
+            string(&mut out, public_id);
+            string(&mut out, system_id);
+        }
         out
     }
 
@@ -1819,6 +1941,15 @@ impl Dom {
             }
         }
         let [namespaces, prefixes, targets, element_prefix_pairs] = tables;
+        let nids = r.u32()? as usize;
+        let mut doctype_ids = HashMap::with_capacity(nids.min(1 << 16));
+        for _ in 0..nids {
+            let node = r.u32()?;
+            if node as usize >= nn || nodes[node as usize].kind != Kind::Doctype {
+                return None;
+            }
+            doctype_ids.insert(node, (r.string()?.into_boxed_str(), r.string()?.into_boxed_str()));
+        }
         if element_prefix_pairs.len() % 2 != 0
             || element_prefix_pairs.chunks(2).any(|p| p[0] as usize >= nn || nodes[p[0] as usize].kind != Kind::Element || p[1] == 0 || p[1] as usize > prefixes.len())
         {
@@ -1882,7 +2013,7 @@ impl Dom {
         {
             return None;
         }
-        Some(Dom { nodes, attrs, text, names, namespaces, prefixes, element_prefixes, target_elements, template_contents, shadow_roots, mode: mode as i32, constructed_sheets, owner_sheets, adopted_sheets, node_documents, document_modes, script_positions: HashMap::new() })
+        Some(Dom { nodes, attrs, text, names, namespaces, prefixes, element_prefixes, target_elements, template_contents, shadow_roots, mode: mode as i32, constructed_sheets, owner_sheets, adopted_sheets, node_documents, document_modes, script_positions: HashMap::new(), doctype_ids })
     }
 
     // ---- inspection ----
@@ -1979,7 +2110,8 @@ impl Dom {
             sheets: self.constructed_sheets.iter().map(|s| s.text.capacity() + s.media.capacity() + 80 + ops_bytes(&s.ops)).sum::<usize>()
                 + self.owner_sheets.values().map(|s| 64 + s.base.as_ref().map_or(0, |b| b.capacity()) + ops_bytes(&s.ops)).sum::<usize>()
                 + self.adopted_sheets.values().map(|v| v.capacity() * 4 + 48).sum::<usize>()
-                + self.node_documents.capacity() * 9,
+                + self.node_documents.capacity() * 9
+                + self.doctype_ids.values().map(|(p, s)| p.len() + s.len() + 48).sum::<usize>(),
         }
     }
 }
@@ -1994,7 +2126,7 @@ fn ops_bytes(ops: &Vec<RuleOp>) -> usize {
 }
 
 /// The first bytes of a saved DOM (`Dom::to_bytes`): a name and a format version.
-const SAVE_MAGIC: &[u8; 8] = b"MRTDOM08";
+const SAVE_MAGIC: &[u8; 8] = b"MRTDOM09";
 
 struct Reader<'a> {
     b: &'a [u8],
@@ -2343,10 +2475,51 @@ mod tests {
         let back = Dom::from_bytes(&d.to_bytes()).expect("restores");
         assert_eq!((back.namespace_uri(back.node(x).ns), &*back.qualified_name(x)), ("http://example.org/", "e:Abc"));
         assert_eq!((&*back.qualified_name(h), back.element_prefix(none)), ("h:p", None));
-        // an element prefix past the table, and an element namespace past it, are refused
+        // an element prefix past the table, and an element namespace past it, are refused (the
+        // last element prefix pair's prefix, before the doctype id count)
         let mut bytes = d.to_bytes();
         let n = bytes.len();
-        bytes[n - 4..].copy_from_slice(&9u32.to_le_bytes());
+        bytes[n - 8..n - 4].copy_from_slice(&9u32.to_le_bytes());
+        assert!(Dom::from_bytes(&bytes).is_none());
+    }
+
+    #[test]
+    fn character_data_kinds_doctypes_and_documents() {
+        let mut d = Dom::parse("<!DOCTYPE html PUBLIC \"-//W3C//DTD HTML 4.01//EN\" \"http://www.w3.org/TR/html4/strict.dtd\"><p>x</p>");
+        let parsed = d.node(DOCUMENT).first_child;
+        assert_eq!(d.doctype_ids(parsed), ("-//W3C//DTD HTML 4.01//EN", "http://www.w3.org/TR/html4/strict.dtd"));
+        // a ProcessingInstruction is a comment node with its target, a CDATASection a text node
+        let pi = d.create_processing_instruction("xml-stylesheet", "href=a");
+        let cdata = d.create_cdata_section("a<b");
+        assert_eq!((d.node(pi).kind, d.node(pi).flags, d.tag(pi), d.text_of(pi)), (Kind::Comment, COMMENT_PI, "xml-stylesheet", "href=a"));
+        assert_eq!((d.node(cdata).kind, d.node(cdata).flags, d.text_content(cdata).as_str()), (Kind::Text, TEXT_CDATA, "a<b"));
+        // an XML document with a doctype, an element and both nodes; its copy keeps every kind
+        let doc = d.create_document(DOC_XML | CT_SVG | DOC_XML_INTERFACE | DOC_ABOUT_BLANK);
+        assert!(!d.is_html_document(doc) && d.is_html_document(DOCUMENT));
+        assert_eq!((d.content_type(doc), d.content_type(DOCUMENT)), ("image/svg+xml", "text/html"));
+        let doctype = d.create_doctype("svg", "", "sys");
+        let root = d.create_element_qualified("http://www.w3.org/2000/svg", None, "svg");
+        for (parent, child) in [(doc, doctype), (doc, root), (root, pi), (root, cdata)] {
+            d.insert_child(parent, child, NONE);
+        }
+        let copy = d.clone_node(doc, true);
+        assert_eq!((d.node(copy).kind, d.node(copy).flags), (Kind::Document, d.node(doc).flags));
+        let kids: Vec<_> = d.children(copy).collect();
+        assert_eq!((d.node(kids[0]).kind, d.tag(kids[0]), d.doctype_ids(kids[0])), (Kind::Doctype, "svg", ("", "sys")));
+        let inner: Vec<_> = d.children(kids[1]).collect();
+        assert_eq!((d.node(inner[0]).flags, d.tag(inner[0]), d.node(inner[1]).flags), (COMMENT_PI, "xml-stylesheet", TEXT_CDATA));
+        assert!(d.children(copy).chain(inner.iter().copied()).all(|n| d.node_document(n) == copy));
+        // a doctype alone clones as a doctype, not a fragment
+        let dt = d.clone_node(doctype, false);
+        assert_eq!((d.node(dt).kind, d.doctype_ids(dt)), (Kind::Doctype, ("", "sys")));
+        // MRTDOM09 keeps the ids, the marks and the document's flags
+        let back = Dom::from_bytes(&d.to_bytes()).expect("restores");
+        assert_eq!((back.doctype_ids(parsed).1, back.doctype_ids(doctype).1), ("http://www.w3.org/TR/html4/strict.dtd", "sys"));
+        assert_eq!((back.node(pi).flags, back.tag(pi), back.node(cdata).flags, back.content_type(doc)), (COMMENT_PI, "xml-stylesheet", TEXT_CDATA, "image/svg+xml"));
+        // ids saved for a node that is not a doctype are refused
+        let mut bytes = d.to_bytes();
+        let at = bytes.windows(4).rposition(|w| w == doctype.to_le_bytes()).unwrap();
+        bytes[at..at + 4].copy_from_slice(&root.to_le_bytes());
         assert!(Dom::from_bytes(&bytes).is_none());
     }
 
