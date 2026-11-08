@@ -2651,6 +2651,68 @@
   if (!isWorker) for (const proto of [Element.prototype, CharacterData.prototype]) {
     define(proto, "remove", function () { if (this.parentNode) this.parentNode.removeChild(this); });
   }
+  // CharacterData's editing methods (CharacterData.webidl; Gecko: CharacterData::SubstringData and
+  // SetTextInternal). Offsets and counts are UTF-16 units, as JS strings are; an offset past the
+  // length throws IndexSizeError and a count past the end is clamped.
+  //
+  // Each edit sets the data once through the native `data` setter, so it makes one characterData
+  // mutation record with the whole old value, as SetTextInternal does. Not done: Range boundary
+  // updates (the runtime has no Range), and a surrogate pair split by an edit becomes U+FFFD
+  // because the arena holds UTF-8 (GAPS B280).
+  if (!isWorker) {
+    const dataDesc = objectGetOwnPropertyDescriptor(CharacterData.prototype, "data");
+    const getData = dataDesc.get, setData = dataDesc.set;
+    const checkThis = (self, what) => {
+      if (!(self instanceof CharacterData)) throw new TypeError(`'${what}' called on an object that does not implement interface CharacterData.`);
+    };
+    const requireArgs = (n, have, what) => {
+      if (have < n) throw new TypeError(`${what}: At least ${n} argument${n > 1 ? "s" : ""} required, but only ${have} passed`);
+    };
+    const indexSizeError = () => new DOMException("Index or size is negative or greater than the allowed amount", "IndexSizeError");
+    // DOM "replace data": the checked, clamped replacement of count units at offset
+    const replaceData = (node, offset, count, data) => {
+      const old = getData.call(node);
+      if (offset > old.length) throw indexSizeError();
+      setData.call(node, old.slice(0, offset) + data + old.slice(count < old.length - offset ? offset + count : old.length));
+    };
+    const ops = {
+      substringData(offset, count) {
+        checkThis(this, "substringData");
+        requireArgs(2, arguments.length, "CharacterData.substringData");
+        offset >>>= 0; count >>>= 0;
+        const data = getData.call(this);
+        if (offset > data.length) throw indexSizeError();
+        return data.slice(offset, count < data.length - offset ? offset + count : data.length);
+      },
+      appendData(data) {
+        checkThis(this, "appendData");
+        requireArgs(1, arguments.length, "CharacterData.appendData");
+        data = `${data}`;
+        setData.call(this, getData.call(this) + data);
+      },
+      insertData(offset, data) {
+        checkThis(this, "insertData");
+        requireArgs(2, arguments.length, "CharacterData.insertData");
+        offset >>>= 0; data = `${data}`;
+        replaceData(this, offset, 0, data);
+      },
+      deleteData(offset, count) {
+        checkThis(this, "deleteData");
+        requireArgs(2, arguments.length, "CharacterData.deleteData");
+        offset >>>= 0; count >>>= 0;
+        replaceData(this, offset, count, "");
+      },
+      replaceData(offset, count, data) {
+        checkThis(this, "replaceData");
+        requireArgs(3, arguments.length, "CharacterData.replaceData");
+        offset >>>= 0; count >>>= 0; data = `${data}`;
+        replaceData(this, offset, count, data);
+      },
+    };
+    for (const name of reflectOwnKeys(ops)) {
+      defineOwn(CharacterData.prototype, name, { __proto__: null, value: ops[name], writable: true, configurable: true, enumerable: true });
+    }
+  }
   define(global, "CSS", { escape: s => String(s).replace(/[^a-zA-Z0-9_ -￿-]/g, c => "\\" + c) });
 
   // ---- URLs: one resolved against a base (bridge.js's URL class is built on these) ----

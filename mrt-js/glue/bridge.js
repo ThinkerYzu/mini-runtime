@@ -2751,12 +2751,11 @@
       }
       return fragment;
     };
-    // MergeWithNextTextNode (AppendDataInternal as one replacement of the data: the runtime's
-    // CharacterData has no appendData)
+    // MergeWithNextTextNode
     const mergeWithNextTextNode = text => {
       const next = text.nextSibling;
       if (!(next instanceof Text)) return;
-      text.data += next.data;
+      text.appendData(next.data);
       next.remove();
     };
     getter(HTMLElement.prototype, "innerText", function () {

@@ -234,6 +234,34 @@ const CASES: &[(&str, &str, &[&str])] = &[
         ],
     ),
     (
+        // CharacterData's editing methods (GAPS B115): UTF-16 offsets, clamped counts,
+        // IndexSizeError past the length, argument conversion and errors, one characterData
+        // record per edit with the old value
+        "character data editing",
+        r##"<p id=p>abc</p><script>
+        const t = document.getElementById("p").firstChild, c = document.createComment("xyz");
+        const records = [];
+        new MutationObserver(l => { for (const r of l) records.push(r.oldValue); }).observe(t, { characterData: true, characterDataOldValue: true });
+        t.appendData("def"); t.insertData(0, "_"); t.deleteData(1, 2); t.replaceData(2, 100, "\u{1F600}!"); t.appendData(null);
+        console.log(t.data, t.length, t.substringData(2, 2) === "\u{1F600}", t.substringData(1, 99), t.substringData(-4294967295, 1));
+        c.insertData(3, "!"); c.deleteData(0, 4294967296);
+        console.log(c.data, c.substringData(4, 1) === "");
+        const err = f => { try { f(); return "none"; } catch (e) { return e.name + (e.code ? e.code : ""); } };
+        console.log(err(() => t.substringData(99, 1)), err(() => t.insertData(99, "")), err(() => c.deleteData(5, 0)), err(() => t.substringData(1)),
+          err(() => CharacterData.prototype.appendData.call(document.body, "x")), err(() => t.replaceData(0, 1n, "")));
+        const d = Object.getOwnPropertyDescriptor(CharacterData.prototype, "replaceData");
+        console.log(d.enumerable, d.writable, d.configurable, ["substringData", "appendData", "insertData", "deleteData", "replaceData"].map(n => CharacterData.prototype[n].length).join());
+        queueMicrotask(() => console.log(records.join("|")));
+        </script>"##,
+        &[
+            "_c\u{1F600}!null 9 true c\u{1F600}!null c",
+            "xyz! true",
+            "IndexSizeError1 IndexSizeError1 IndexSizeError1 TypeError TypeError TypeError",
+            "true true true 2,1,2,2,3",
+            "abc|abcdef|_abcdef|_cdef|_c\u{1F600}!",
+        ],
+    ),
+    (
         "attributes",
         r#"<div id=d class="a b" data-x=1></div><script>
         const d = document.getElementById("d");
