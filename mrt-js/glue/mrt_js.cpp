@@ -3787,8 +3787,7 @@ NATIVE(CustomElementRegistry_define) {
     JS_ReportErrorUTF8(cx, "NotSupportedError: '%s' and '%s' have the same constructor", name.c_str(), other->mType.c_str());
     return false;
   }
-  // 5-7. `extends` (customized built-in elements) is not supported: one prototype for every HTML
-  // element (GAPS B11).
+  // 5-7. `extends` (customized built-in elements) is not supported (GAPS B276).
   if (args.get(2).isObject()) {
     JS::RootedObject options(cx, &args.get(2).toObject());
     JS::RootedValue extends(cx);

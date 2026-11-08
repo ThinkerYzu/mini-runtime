@@ -1828,6 +1828,152 @@
     reflect(prop, function () { const v = this.getAttribute(attr); return v === null ? (prop === "crossOrigin" ? null : "") : v; },
       function (v) { if (v === null && prop === "crossOrigin") this.removeAttribute(attr); else this.setAttribute(attr, String(v)); });
   }
+  // Numeric reflected attributes (GAPS B11), as Gecko's getters read the attribute its element's
+  // ParseAttribute stored: an integer (nsContentUtils::ParseHTMLInteger: whitespace, a sign, digits,
+  // anything after them ignored), a non-negative or positive one, a clamped one, a dimension (the
+  // leading integer of "7", "7px" or "50%"), or a double (the whole value). The setters write the
+  // converted number back (SetHTMLIntAttr, SetUnsignedIntAttr: above 2^31 - 1 the default,
+  // SetDoubleAttr), with the IndexSizeErrors of Gecko's limited setters.
+  if (!isWorker) {
+    const parseInteger = v => {
+      const m = v === null ? null : /^[\t\n\f\r ]*([-+]?)(\d+)/.exec(v);
+      if (!m) return null;
+      const n = Number(m[2]) * (m[1] === "-" ? -1 : 1);
+      return n > 2147483647 || n < -2147483648 ? null : n;
+    };
+    const parseDouble = v => {
+      if (v === null || !/^[\t\n\f\r ]*[-+]?(\d+(\.\d+)?|\.\d+)([eE][-+]?\d+)?[\t\n\f\r ]*$/.test(v)) return null;
+      const n = Number(v.trim());
+      return numberIsFinite(n) ? n : null;
+    };
+    const PARSE = {
+      int: v => parseInteger(v),
+      nonneg: v => { const n = parseInteger(v); return n !== null && n >= 0 ? n : null; },
+      positive: v => { const n = parseInteger(v); return n !== null && n > 0 ? n : null; },
+      dimension: v => { const m = v === null ? null : /^[\t\n\f\r ]*(\d+)/.exec(v); return m && Number(m[1]) <= 2147483647 ? Number(m[1]) : null; },
+    };
+    const indexSize = () => new DOMException("Index or size is negative or greater than the allowed amount", "IndexSizeError");
+    const attrOf = (el, name) => reflectApply(getAttribute, el, [name]);
+    const getAttribute = Element.prototype.getAttribute, setAttribute = Element.prototype.setAttribute;
+    const writeAttr = (el, name, v) => reflectApply(setAttribute, el, [name, `${v}`]);
+    const toInt32 = v => Number(v) | 0, toUint32 = v => Number(v) >>> 0;
+    const toDouble = (v, what) => { const n = Number(v); if (!numberIsFinite(n)) throw new TypeError(`${what} is not a finite floating-point value.`); return n; };
+    // long: parse, default; setter ToInt32
+    const longAttr = (C, prop, attr, parse, dflt, check) => getter(C.prototype, prop, function () {
+      const n = PARSE[parse](attrOf(this, attr)); return n === null ? dflt : n;
+    }, function (v) { const n = toInt32(v); if (check) check(this, n); writeAttr(this, attr, n); });
+    // unsigned long: parse, default; setter ToUint32, above 2^31 - 1 the default
+    const unsignedAttr = (C, prop, attr, parse, dflt, { clamp, onZero } = {}) => getter(C.prototype, prop, function () {
+      let n = PARSE[parse](attrOf(this, attr));
+      if (n === null) return dflt;
+      if (clamp) n = mathMin(mathMax(n, clamp[0]), clamp[1]);
+      return n;
+    }, function (v) {
+      let n = toUint32(v);
+      if (n === 0 && onZero === "throw") throw indexSize();
+      if (n === 0 && onZero === "default") n = dflt;
+      writeAttr(this, attr, n > 2147483647 ? dflt : n);
+    });
+    const H = name => global[name];
+    const limitedLength = (other, minFirst) => (el, n) => {
+      if (n < 0) throw indexSize();
+      const o = PARSE.nonneg(attrOf(el, other));
+      if (o !== null && (minFirst ? n > o : n < o)) throw indexSize();
+    };
+    for (const C of [H("HTMLInputElement"), H("HTMLTextAreaElement")]) {
+      if (!C) continue;
+      longAttr(C, "maxLength", "maxlength", "nonneg", -1, limitedLength("minlength", false));
+      longAttr(C, "minLength", "minlength", "nonneg", -1, limitedLength("maxlength", true));
+    }
+    if (H("HTMLInputElement")) {
+      const I = H("HTMLInputElement");
+      unsignedAttr(I, "size", "size", "positive", 20, { onZero: "throw" });
+      // HTMLInputElement::Width and Height: the image's size for an image input, else 0 (no layout
+      // here: an image input's attribute)
+      for (const name of ["width", "height"]) getter(I.prototype, name, function () {
+        if ((attrOf(this, "type") || "").toLowerCase() !== "image") return 0;
+        const n = PARSE.dimension(attrOf(this, name)); return n === null ? 0 : n;
+      }, function (v) { const n = toUint32(v); writeAttr(this, name, n > 2147483647 ? 0 : n); });
+    }
+    if (H("HTMLTextAreaElement")) {
+      // GetColsOrDefault and Rows: a value that is not a positive integer is the default
+      unsignedAttr(H("HTMLTextAreaElement"), "cols", "cols", "positive", 20, { onZero: "default" });
+      unsignedAttr(H("HTMLTextAreaElement"), "rows", "rows", "positive", 2, { onZero: "default" });
+    }
+    if (H("HTMLSelectElement")) unsignedAttr(H("HTMLSelectElement"), "size", "size", "positive", 0);
+    if (H("HTMLLIElement")) longAttr(H("HTMLLIElement"), "value", "value", "int", 0);
+    if (H("HTMLOListElement")) longAttr(H("HTMLOListElement"), "start", "start", "int", 1);
+    if (H("HTMLPreElement")) longAttr(H("HTMLPreElement"), "width", "width", "int", 0);
+    for (const name of ["HTMLVideoElement", "HTMLSourceElement"]) if (H(name)) for (const p of ["width", "height"]) unsignedAttr(H(name), p, p, "dimension", 0);
+    for (const name of ["HTMLObjectElement", "HTMLMarqueeElement"]) if (H(name)) for (const p of ["hspace", "vspace"]) unsignedAttr(H(name), p, p, "dimension", 0);
+    if (H("HTMLMarqueeElement")) {
+      const M = H("HTMLMarqueeElement");
+      unsignedAttr(M, "scrollAmount", "scrollamount", "nonneg", 6);
+      unsignedAttr(M, "scrollDelay", "scrolldelay", "nonneg", 85);
+      // Loop: 0 or below is -1; the setter takes only -1 and positive values
+      getter(M.prototype, "loop", function () { const n = PARSE.int(attrOf(this, "loop")); return n === null || n <= 0 ? -1 : n; },
+        function (v) { const n = toInt32(v); if (n === -1 || n > 0) writeAttr(this, "loop", n); });
+    }
+    if (H("HTMLTableCellElement")) {
+      // ParseClampedNonNegativeInt: colspan in [1, 1000], rowspan in [0, 65534], both 1 when invalid
+      unsignedAttr(H("HTMLTableCellElement"), "colSpan", "colspan", "nonneg", 1, { clamp: [1, 1000] });
+      unsignedAttr(H("HTMLTableCellElement"), "rowSpan", "rowspan", "nonneg", 1, { clamp: [0, 65534] });
+    }
+    if (H("HTMLTableColElement")) unsignedAttr(H("HTMLTableColElement"), "span", "span", "nonneg", 1, { clamp: [1, 1000] });
+    // HTMLMeterElement's and HTMLProgressElement's doubles, with their clamping
+    const doubleAttr = (C, prop, get, positive) => getter(C.prototype, prop, function () { return get(this); }, function (v) {
+      const n = toDouble(v, `${C.name}.${prop}`);
+      if (positive && n <= 0) return;
+      writeAttr(this, prop, n);
+    });
+    const num = (el, name) => parseDouble(attrOf(el, name));
+    if (H("HTMLMeterElement")) {
+      const M = H("HTMLMeterElement");
+      const min = el => num(el, "min") ?? 0;
+      const max = el => mathMax(num(el, "max") ?? 1, min(el));
+      const clamp = (el, v) => { const lo = min(el), hi = max(el); return v <= lo ? lo : mathMin(v, hi); };
+      const low = el => { const v = num(el, "low"); return v === null ? min(el) : clamp(el, v); };
+      doubleAttr(M, "min", min);
+      doubleAttr(M, "max", max);
+      doubleAttr(M, "value", el => clamp(el, num(el, "value") ?? 0));
+      doubleAttr(M, "low", low);
+      doubleAttr(M, "high", el => { const hi = max(el), v = num(el, "high"); return v === null ? hi : v >= hi ? hi : mathMax(v, low(el)); });
+      doubleAttr(M, "optimum", el => { const v = num(el, "optimum"); return v === null ? (min(el) + max(el)) / 2 : clamp(el, v); });
+    }
+    if (H("HTMLProgressElement")) {
+      const P = H("HTMLProgressElement");
+      const max = el => { const v = num(el, "max"); return v === null || v <= 0 ? 1 : v; };
+      doubleAttr(P, "max", max, true);
+      doubleAttr(P, "value", el => { const v = num(el, "value"); return v === null || v < 0 ? 0 : mathMin(v, max(el)); });
+    }
+    // HTMLInputElement.valueAsNumber for number, range and date inputs (time, datetime-local, month
+    // and week read NaN here: GAPS B277); InvalidStateError on setting one it does not
+    // apply to
+    if (H("HTMLInputElement")) {
+      const NUMERIC_TYPES = ["date", "month", "week", "time", "datetime-local", "number", "range"];
+      const inputType = el => (attrOf(el, "type") || "").toLowerCase();
+      getter(H("HTMLInputElement").prototype, "valueAsNumber", function () {
+        const type = inputType(this), v = this.value;
+        if (type === "number") return parseDouble(v) ?? NaN;
+        if (type === "range") {
+          const lo = parseDouble(attrOf(this, "min")) ?? 0, hi0 = parseDouble(attrOf(this, "max")) ?? 100, hi = hi0 < lo ? lo : hi0;
+          const n = parseDouble(v);
+          return n === null ? lo + (hi - lo) / 2 : mathMin(mathMax(n, lo), hi);
+        }
+        if (type === "date") { const m = /^(\d{4,})-(\d\d)-(\d\d)$/.exec(v); return m ? Date.UTC(+m[1], +m[2] - 1, +m[3]) : NaN; }
+        return NaN;
+      }, function (v) {
+        const type = inputType(this), n = Number(v);
+        if (!NUMERIC_TYPES.includes(type)) throw new DOMException("An attempt was made to use an object that is not, or is no longer, usable", "InvalidStateError");
+        if (n === Infinity || n === -Infinity) throw new TypeError("HTMLInputElement.valueAsNumber setter: Value being assigned is not a finite floating-point value.");
+        if (type === "number" || type === "range") this.value = numberIsNaN(n) ? "" : `${n}`;
+        else if (type === "date") this.value = numberIsNaN(n) ? "" : new Date(n).toISOString().slice(0, 10);
+      });
+    }
+    // HTMLLabelElement.htmlFor reflects for
+    if (H("HTMLLabelElement")) getter(H("HTMLLabelElement").prototype, "htmlFor", function () { return attrOf(this, "for") ?? ""; },
+      function (v) { writeAttr(this, "for", v); });
+  }
   // The image's legacy and newer attributes (HTMLImageElement.h): plain strings (GetHTMLAttr), URLs
   // (GetURIAttr: resolved, "" when absent), the enumerated ones (GetEnumAttr: the keyword in its
   // table's case, else the default) and hspace and vspace (GetDimensionAttrAsUnsignedInt: the
@@ -2427,7 +2573,7 @@
     this.removeAttribute(st.name);
     return attr;
   }));
-  // getElementsByTagNameNS: a filtered getElementsByTagName("*"), an array as that one is (B11)
+  // getElementsByTagNameNS: a filtered getElementsByTagName("*"), an array (the page's list is made live below, B11)
   const byTagNameNS = function getElementsByTagNameNS(ns, localName) {
     ns = ns === null || ns === undefined ? "" : String(ns);
     localName = String(localName);
@@ -3407,23 +3553,20 @@
   // interface (not arrays: Array.isArray is false, and Array.prototype's methods are not inherited;
   // BotGuard, B237, types element.childNodes and an array is not what Firefox gives), with the
   // indexed properties, length and item on the prototype, NodeList's forEach, entries, keys and
-  // values, and @@iterator over the indices. Each read still makes a new list of the nodes then (not
-  // live except class collections below, not [SameObject]: GAPS B11). Static lists keep elements
-  // in their own index properties and keep their length aside. Making and reading a list calls no built-in the page can replace (B259):
-  // the table's methods and Reflect.apply are the ones the window had at load, and the lists are
-  // copied by index, not with Array.prototype's methods or an iterator.
-  const listLengths = new WeakMap(), liveClassLists = new WeakMap();
+  // values, and @@iterator over the indices. Static lists (querySelectorAll, MutationRecord's,
+  // getClientRects) keep their elements in their own index properties and their length aside; live
+  // ones (liveList below, B11) are proxies that read their members when asked. Making and reading a
+  // list calls no built-in the page can replace (B259): the table's methods and Reflect.apply are the
+  // ones the window had at load, and the lists are copied by index, not with Array.prototype's
+  // methods or an iterator.
+  const listLengths = new WeakMap(), liveLists = new WeakMap();
   const weakMapCall = (name) => Function.prototype.call.bind(WeakMap.prototype[name]);
   const listLengthOf = weakMapCall("get"), listLengthSet = weakMapCall("set"), listLengthHas = weakMapCall("has");
   const listLength = (list, member, name) => {
-    const query = listLengthOf(liveClassLists, list);
-    if (query) return query().length;
+    const read = listLengthOf(liveLists, list);
+    if (read) return read().length;
     const n = listLengthOf(listLengths, list);
-    if (n === undefined) {
-      // (an array with a list's prototype, as MutationRecord's addedNodes from the C++ layer)
-      if (arrayIsArray(list)) return list.length;
-      throw new TypeError(`'${member}' called on an object that does not implement interface ${name}.`);
-    }
+    if (n === undefined) throw new TypeError(`'${member}' called on an object that does not implement interface ${name}.`);
     return n;
   };
   const listClass = (name, members = {}) => {
@@ -3456,11 +3599,9 @@
     // HTMLCollection::NamedItem: the first element whose id is the name, or an HTML element of the
     // named tags whose name attribute is
     namedItem(name) {
-      const n = listLength(this, "namedItem", "HTMLCollection");
-      name = String(name);
-      if (name === "") return null;
-      for (let i = 0; i < n; i++) { const el = this[i]; if (el.getAttribute("id") === name || el.getAttribute("name") === name) return el; }
-      return null;
+      listLength(this, "namedItem", "HTMLCollection");
+      if (arguments.length < 1) throw new TypeError("HTMLCollection.namedItem: At least 1 argument required, but only 0 passed");
+      return collectionNamed(itemsOf(this), String(name)) ?? null;
     },
   });
   const DOMRectList = listClass("DOMRectList");
@@ -3479,60 +3620,108 @@
   // an array, or a list of another interface (getElementsByTagName is built on querySelectorAll), as
   // a list of C
   const asList = (C, a) => (arrayIsArray(a) ? makeList(C, a) : listLengthHas(listLengths, a) && objectGetPrototypeOf(a) !== C.prototype ? makeList(C, listItems(a)) : a);
-  // B11 / 7c45a: class collections are live, including detached message fragments. Keep only
-  // the root/query closure; each observable read queries current membership without a page cache.
-  const classCollectionIndex = k => typeof k === "string" && String(Number(k) >>> 0) === k && Number(k) < 0xffffffff ? Number(k) : -1;
-  const liveClassCollection = query => {
-    query(); // validate the original DOM receiver before returning a collection
-    const target = objectCreate(HTMLCollection.prototype);
-    const named = (items, k) => {
-      if (typeof k !== "string" || k === "") return undefined;
-      for (let i = 0; i < items.length; i++) {
-        const el = items[i];
-        if (el.getAttribute("id") === k || el.getAttribute("name") === k) return el;
-      }
-      return undefined;
+  // Live lists (B11): a proxy over a list object of interface C whose members come from `query`
+  // (an array, or a static list) when they are asked for, as Gecko's nsContentList and the other
+  // live collections answer from the DOM as it is. `query` runs again only when the DOM changed
+  // (`__mrtRefresh(1)`, the host's generation, bumped by every insertion, removal, attribute and
+  // text change of any document), so a loop over childNodes reads each member in constant time;
+  // `cached: false` for a list whose membership also depends on state outside the DOM
+  // (selectedOptions: script-set selectedness). `named(items, key)` is the named getter of an
+  // HTMLCollection ([LegacyUnenumerableNamedProperties]: its names are not enumerable), undefined
+  // when nothing has the name; `names(items)` the supported names in order. Index properties are
+  // read-only and enumerable; other properties live on the proxy's target (expandos).
+  const domGeneration = typeof __mrtRefresh === "function" ? __mrtRefresh : () => NaN; // (none in a worker)
+  const listIndex = k => typeof k === "string" && String(Number(k) >>> 0) === k && Number(k) < 0xffffffff ? Number(k) : -1;
+  const getAttr = isWorker ? null : Element.prototype.getAttribute, HTML_NS_URI = "http://www.w3.org/1999/xhtml";
+  const nodeNamespace = isWorker ? null : (() => { for (let o = Element.prototype; o; o = objectGetPrototypeOf(o)) { const d = objectGetOwnPropertyDescriptor(o, "namespaceURI"); if (d) return d.get; } })();
+  const isHTMLNamespace = el => (nodeNamespace ? reflectApply(nodeNamespace, el, []) : el.namespaceURI) === HTML_NS_URI;
+  // HTMLCollection's named getter and names (HTMLCollection::NamedItem, GetSupportedNames): an
+  // element's id, or the name of an HTML element
+  const collectionNamed = (items, k) => {
+    if (typeof k !== "string" || k === "") return undefined;
+    for (let i = 0; i < items.length; i++) {
+      const el = items[i];
+      if (reflectApply(getAttr, el, ["id"]) === k || (isHTMLNamespace(el) && reflectApply(getAttr, el, ["name"]) === k)) return el;
+    }
+    return undefined;
+  };
+  const collectionNames = items => {
+    const keys = [];
+    const add = k => {
+      if (!k) return;
+      for (let j = 0; j < keys.length; j++) if (keys[j] === k) return;
+      keys[keys.length] = k;
     };
-    const supported = (t, k) => !reflectHas(t, k) && named(query(), k) !== undefined;
+    for (let i = 0; i < items.length; i++) {
+      add(reflectApply(getAttr, items[i], ["id"]));
+      if (isHTMLNamespace(items[i])) add(reflectApply(getAttr, items[i], ["name"]));
+    }
+    return keys;
+  };
+  // (a query's result as an array)
+  const itemsOf = a => {
+    if (arrayIsArray(a)) return a;
+    const read = listLengthOf(liveLists, a);
+    if (read) return read();
+    return listLengthHas(listLengths, a) ? listItems(a) : [];
+  };
+  const liveList = (C, query, { named = C === HTMLCollection || objectGetPrototypeOf(C.prototype) === HTMLCollection.prototype ? collectionNamed : null,
+                                names = collectionNames, cached = true } = {}) => {
+    let generation = cached ? domGeneration(1) : NaN, items = itemsOf(query()); // (the query checks its receiver now)
+    const read = () => {
+      if (!cached) return itemsOf(query());
+      const g = domGeneration(1);
+      if (g !== generation) { items = itemsOf(query()); generation = g; }
+      return items;
+    };
+    const target = objectCreate(C.prototype);
+    const supported = (t, k) => named !== null && !reflectHas(t, k) && named(read(), k) !== undefined;
     const descriptor = (value, enumerable) => objectAssign(objectCreate(null), { value, writable: false, enumerable, configurable: true });
     const proxy = new Proxy(target, {
       get(t, k, receiver) {
-        const i = classCollectionIndex(k);
-        if (i >= 0) return query()[i];
-        if (reflectHas(t, k)) return reflectGet(t, k, receiver);
-        return named(query(), k);
+        const i = listIndex(k);
+        if (i >= 0) return read()[i];
+        if (named === null || reflectHas(t, k)) return reflectGet(t, k, receiver);
+        return named(read(), k);
       },
-      has(t, k) { const i = classCollectionIndex(k); return i >= 0 ? i < query().length : reflectHas(t, k) || supported(t, k); },
-      set(t, k, v, receiver) { return classCollectionIndex(k) >= 0 || supported(t, k) ? false : reflectSet(t, k, v, receiver); },
-      defineProperty(t, k, d) { return classCollectionIndex(k) >= 0 || supported(t, k) ? false : reflectDefineProperty(t, k, d); },
-      deleteProperty(t, k) { const i = classCollectionIndex(k); return i >= 0 ? i >= query().length : supported(t, k) ? false : reflectDeleteProperty(t, k); },
+      has(t, k) { const i = listIndex(k); return i >= 0 ? i < read().length : reflectHas(t, k) || supported(t, k); },
+      set(t, k, v, receiver) { return listIndex(k) >= 0 || supported(t, k) ? false : reflectSet(t, k, v, receiver); },
+      defineProperty(t, k, d) { return listIndex(k) >= 0 || supported(t, k) ? false : reflectDefineProperty(t, k, d); },
+      deleteProperty(t, k) { const i = listIndex(k); return i >= 0 ? i >= read().length : supported(t, k) ? false : reflectDeleteProperty(t, k); },
       preventExtensions() { return false; },
       getOwnPropertyDescriptor(t, k) {
-        const i = classCollectionIndex(k), items = query();
-        if (i >= 0) return i < items.length ? descriptor(items[i], true) : undefined;
-        if (!reflectHas(t, k)) { const el = named(items, k); if (el) return descriptor(el, false); }
+        const i = listIndex(k);
+        if (i >= 0) { const a = read(); return i < a.length ? descriptor(a[i], true) : undefined; }
+        if (named !== null && !reflectHas(t, k)) { const v = named(read(), k); if (v !== undefined) return descriptor(v, false); }
         return reflectGetOwnPropertyDescriptor(t, k);
       },
       ownKeys(t) {
-        const items = query(), keys = [];
-        for (let i = 0; i < items.length; i++) keys[keys.length] = String(i);
-        for (let i = 0; i < items.length; i++) for (let attr = 0; attr < 2; attr++) {
-          const k = items[i].getAttribute(attr === 0 ? "id" : "name");
-          if (!k || classCollectionIndex(k) >= 0 || reflectHas(t, k)) continue;
-          let seen = false;
-          for (let j = 0; j < keys.length; j++) if (keys[j] === k) { seen = true; break; }
-          if (!seen) keys[keys.length] = k;
+        const a = read(), keys = [];
+        for (let i = 0; i < a.length; i++) keys[keys.length] = String(i);
+        if (named !== null) {
+          const n = names(a);
+          for (let i = 0; i < n.length; i++) if (listIndex(n[i]) < 0 && !reflectHas(t, n[i])) keys[keys.length] = n[i];
         }
         const own = reflectOwnKeys(t);
         for (let i = 0; i < own.length; i++) keys[keys.length] = own[i];
         return keys;
       },
     });
-    listLengthSet(liveClassLists, proxy, query);
+    listLengthSet(liveLists, proxy, read);
     return proxy;
+  };
+  // [SameObject]: the one list of `node` for `key`, made by `make` on the first read
+  const sameObjects = new WeakMap();
+  const sameObject = (node, key, make) => {
+    let lists = listLengthOf(sameObjects, node);
+    if (!lists) listLengthSet(sameObjects, node, lists = objectCreate(null));
+    return lists[key] || (lists[key] = make());
   };
   const StyleSheetList = listClass("StyleSheetList");
   const ownerOf = (proto, name) => { for (let o = proto; o; o = objectGetPrototypeOf(o)) if (objectGetOwnPropertyDescriptor(o, name)) return o; return null; };
+  // [SameObject] live lists of a node, over the getters the C++ layer and prelude.js gave (each
+  // returns the members at the time). document.styleSheets is read again each time: a sheet's load
+  // is not a DOM change of every kind it depends on.
   if (!isWorker) for (const [proto, name, C] of [[Node.prototype, "childNodes", NodeList], [Element.prototype, "children", HTMLCollection],
                                   [Document.prototype, "children", HTMLCollection], [DocumentFragment.prototype, "children", HTMLCollection],
                                   [Document.prototype, "forms", HTMLCollection], [Document.prototype, "images", HTMLCollection],
@@ -3541,20 +3730,64 @@
                                   [Document.prototype, "styleSheets", StyleSheetList]]) {
     const o = ownerOf(proto, name);
     const d = o && objectGetOwnPropertyDescriptor(o, name);
-    if (d && d.get) defineOwn(proto, name, { configurable: true, enumerable: true, get() { return asList(C, reflectApply(d.get, this, [])); } });
+    const options = C === StyleSheetList ? { cached: false } : undefined;
+    if (d && d.get) defineOwn(proto, name, { configurable: true, enumerable: true, get() {
+      const self = this;
+      reflectApply(d.get, self, []); // (the receiver's check, before it is a WeakMap key)
+      return sameObject(self, name, () => liveList(C, () => reflectApply(d.get, self, []), options));
+    } });
   }
+  // MutationRecord's addedNodes and removedNodes: static NodeLists, one per record ([SameObject]).
+  // The C++ layer keeps one array each (with NodeList's prototype, but still an array); the
+  // list is made from it on the first read.
+  if (!isWorker && typeof global.MutationRecord === "function") {
+    const recordLists = new WeakMap();
+    for (const name of ["addedNodes", "removedNodes"]) {
+      const o = ownerOf(global.MutationRecord.prototype, name);
+      const d = o && objectGetOwnPropertyDescriptor(o, name);
+      if (!d || !d.get) continue;
+      defineOwn(o, name, { configurable: true, enumerable: true, get() {
+        const nodes = reflectApply(d.get, this, []);
+        if (!arrayIsArray(nodes)) return nodes;
+        let list = listLengthOf(recordLists, nodes);
+        if (!list) listLengthSet(recordLists, nodes, list = makeList(NodeList, nodes));
+        return list;
+      } });
+    }
+  }
+  // getElementsByTagName, getElementsByTagNameNS, getElementsByClassName and getElementsByName are
+  // live; their arguments are converted once, at the call. The same call on the same root gives the
+  // same list while the page holds it (the DOM allows that; Gecko's content-list caches do it): a
+  // weak reference per root and arguments, the dead ones dropped when a root has many.
+  // querySelectorAll is static.
+  const weakRefDeref = Function.prototype.call.bind(WeakRef.prototype.deref);
+  const cachedLists = new WeakMap();
+  const cachedList = (root, key, make) => {
+    let cache = listLengthOf(cachedLists, root);
+    if (!cache) listLengthSet(cachedLists, root, cache = { refs: objectCreate(null), count: 0 });
+    const ref = cache.refs[key];
+    let list = ref && weakRefDeref(ref);
+    if (list) return list;
+    if (!ref && ++cache.count > 64) {
+      const keys = objectKeys(cache.refs);
+      for (let i = 0; i < keys.length; i++) if (!weakRefDeref(cache.refs[keys[i]])) { delete cache.refs[keys[i]]; cache.count--; }
+    }
+    cache.refs[key] = new WeakRef(list = make());
+    return list;
+  };
   if (!isWorker) for (const proto of [Element.prototype, Document.prototype, DocumentFragment.prototype]) {
-    for (const [name, C] of [["querySelectorAll", NodeList], ["getElementsByTagName", HTMLCollection], ["getElementsByTagNameNS", HTMLCollection],
-                             ["getElementsByClassName", HTMLCollection], ["getElementsByName", NodeList]]) {
+    const iface = proto === Element.prototype ? "Element" : proto === Document.prototype ? "Document" : "DocumentFragment";
+    for (const [name, C, argc] of [["querySelectorAll", NodeList, 0], ["getElementsByTagName", HTMLCollection, 1], ["getElementsByTagNameNS", HTMLCollection, 2],
+                                   ["getElementsByClassName", HTMLCollection, 1], ["getElementsByName", NodeList, 1]]) {
       const o = ownerOf(proto, name);
       const f = o && o[name];
-      if (typeof f === "function") define(proto, name, function (...args) {
-        if (name === "getElementsByClassName") {
-          if (!args.length) throw new TypeError("getElementsByClassName: At least 1 argument required");
-          const root = this, names = `${args[0]}`;
-          return liveClassCollection(() => reflectApply(f, root, [names]));
-        }
-        return asList(C, reflectApply(f, this, args));
+      if (typeof f !== "function") continue;
+      if (name === "querySelectorAll") { define(proto, name, function (...args) { return asList(C, reflectApply(f, this, args)); }); continue; }
+      define(proto, name, function (...args) {
+        if (args.length < argc) throw new TypeError(`${iface}.${name}: At least ${argc} argument${argc > 1 ? "s" : ""} required, but only ${args.length} passed`);
+        const root = this;
+        const converted = name === "getElementsByTagNameNS" ? [args[0] === null || args[0] === undefined ? null : `${args[0]}`, `${args[1]}`] : [`${args[0]}`];
+        return cachedList(root, `${name}\0${converted[0]}\0${converted[1]}`, () => liveList(C, () => reflectApply(f, root, converted)));
       });
     }
   }
@@ -3562,9 +3795,13 @@
   // document.anchors (the <a> elements with a name), HTMLFormElement.elements (Gecko's
   // HTMLFormControlsCollection: the listed elements the form owns, in tree order, without image
   // inputs) and the labelable elements' labels (nsGenericHTMLElement::Labels: the labels whose
-  // control is the element; null on a hidden input), snapshots as the other lists (B11)
+  // control is the element; null on a hidden input), live and [SameObject] as the other lists (B11)
   if (!isWorker) {
-    getter(Document.prototype, "anchors", function () { return makeList(HTMLCollection, arrayFrom(Document.prototype.querySelectorAll.call(this, "a[name]"))); });
+    const qsaDocument = Document.prototype.querySelectorAll;
+    getter(Document.prototype, "anchors", function () {
+      const doc = this;
+      return sameObject(doc, "anchors", () => liveList(HTMLCollection, () => reflectApply(qsaDocument, doc, ["a[name]"])));
+    });
     const HTMLFormControlsCollection = function () { throw new TypeError("Illegal constructor."); };
     defineOwn(HTMLFormControlsCollection, "name", { value: "HTMLFormControlsCollection" });
     HTMLFormControlsCollection.prototype = objectCreate(HTMLCollection.prototype, {
@@ -3591,20 +3828,45 @@
       for (let i = 0; i < n; i++) if (isRadio(this[i]) && this[i].value === v) { this[i].checked = true; return; }
     });
     define(global, "RadioNodeList", RadioNodeList);
-    defineOwn(HTMLFormControlsCollection.prototype, "namedItem", { value: { namedItem(name) {
-      const n = listLength(this, "namedItem", "HTMLFormControlsCollection");
-      name = String(name);
-      if (name === "") return null;
+    // the controls whose id or name is `name`
+    const controlsNamed = (items, name) => {
       const found = [];
-      for (let i = 0; i < n; i++) { const el = this[i]; if (el.getAttribute("id") === name || el.getAttribute("name") === name) found.push(el); }
-      return found.length === 0 ? null : found.length === 1 ? found[0] : makeList(RadioNodeList, found);
+      for (let i = 0; i < items.length; i++) {
+        const el = items[i];
+        if (reflectApply(getAttr, el, ["id"]) === name || reflectApply(getAttr, el, ["name"]) === name) found[found.length] = el;
+      }
+      return found;
+    };
+    // HTMLFormControlsCollection::NamedGetter and NamedItem: the one control, or a live RadioNodeList
+    // of them (the collection filtered by the name; one per name, as Gecko keeps them) when there
+    // are several
+    const formRadioLists = new WeakMap();
+    const formControlNamed = (list, items, name) => {
+      if (typeof name !== "string" || name === "") return undefined;
+      const found = controlsNamed(items, name);
+      if (found.length < 2) return found[0];
+      const lists = listLengthOf(formRadioLists, list);
+      return lists[name] || (lists[name] = liveList(RadioNodeList, () => controlsNamed(itemsOf(list), name)));
+    };
+    defineOwn(HTMLFormControlsCollection.prototype, "namedItem", { value: { namedItem(name) {
+      listLength(this, "namedItem", "HTMLFormControlsCollection");
+      if (arguments.length < 1) throw new TypeError("HTMLFormControlsCollection.namedItem: At least 1 argument required, but only 0 passed");
+      return formControlNamed(this, itemsOf(this), String(name)) ?? null;
     } }.namedItem, writable: true, enumerable: true, configurable: true });
     const LISTED = "button, fieldset, input, object, output, select, textarea";
+    const formControls = form => {
+      const root = form.isConnected ? form.ownerDocument : (() => { let r = form; while (r.parentNode) r = r.parentNode; return r; })();
+      return arrayFrom(root.querySelectorAll(LISTED)).filter(c =>
+        !(c.localName === "input" && (c.getAttribute("type") || "").toLowerCase() === "image") && formOwner(c) === form);
+    };
     getter(HTMLFormElement.prototype, "elements", function () {
-      const root = this.isConnected ? this.ownerDocument : (() => { let r = this; while (r.parentNode) r = r.parentNode; return r; })();
-      const controls = arrayFrom(root.querySelectorAll(LISTED)).filter(c =>
-        !(c.localName === "input" && (c.getAttribute("type") || "").toLowerCase() === "image") && formOwner(c) === this);
-      return makeList(HTMLFormControlsCollection, controls);
+      const form = this;
+      if (!(form instanceof HTMLFormElement)) throw new TypeError("'get elements' called on an object that does not implement interface HTMLFormElement.");
+      return sameObject(form, "elements", () => {
+        const list = liveList(HTMLFormControlsCollection, () => formControls(form), { named: (items, name) => formControlNamed(list, items, name) });
+        listLengthSet(formRadioLists, list, objectCreate(null));
+        return list;
+      });
     });
     const LABELABLE = ["button", "input", "meter", "output", "progress", "select", "textarea"];
     // the control a label labels (HTMLLabelElement::GetLabeledElement): its for's element when it
@@ -3623,9 +3885,11 @@
       if (!C || Object.prototype.hasOwnProperty.call(C.prototype, "labels")) continue;
       getter(C.prototype, "labels", function () {
         if (this.localName === "input" && (this.getAttribute("type") || "").toLowerCase() === "hidden") return null;
-        const root = this.getRootNode();
-        const labels = root.querySelectorAll ? arrayFrom(root.querySelectorAll("label")).filter(l => labeledControl(l) === this) : [];
-        return makeList(NodeList, labels);
+        const control = this;
+        return sameObject(control, "labels", () => liveList(NodeList, () => {
+          const root = control.getRootNode();
+          return root.querySelectorAll ? arrayFrom(root.querySelectorAll("label")).filter(l => labeledControl(l) === control) : [];
+        }));
       });
     }
   }
@@ -3634,7 +3898,7 @@
   // The object is the C++ layer's proxy that emulates undefined (__mrtEmulateUndefined) over a JS
   // Proxy that does the rest: the indexed getter over getElementsByTagName("*") (Collection()), the
   // named getter (NamedGetter: ids on any element, `name` on the IsAllNamedElement tags; two matches
-  // give an HTMLCollection, an array as the others, GAPS B11), named properties unenumerable and
+  // give a live HTMLCollection), named properties unenumerable and
   // hidden by the prototype's, and the legacy caller (Item). Expandos live on the Proxy's target.
   if (!isWorker) {
     const allStates = new WeakMap();
@@ -3654,7 +3918,8 @@
       if (name === "") return undefined;
       const found = arrayFrom(allElements(doc)).filter(el =>
         el.getAttribute("id") === name || (isAllNamed(el) && el.getAttribute("name") === name));
-      return found.length > 1 ? asList(HTMLCollection, found) : found[0];
+      return found.length > 1 ? liveList(HTMLCollection, () => arrayFrom(allElements(doc)).filter(el =>
+        el.getAttribute("id") === name || (isAllNamed(el) && el.getAttribute("name") === name))) : found[0];
     };
     // Item(nameOrIndex): null when not passed (undefined counts as not passed, an optional argument)
     const allItem = (doc, nameOrIndex) => {
@@ -3871,7 +4136,7 @@
     } }.reportError, writable: true, enumerable: true, configurable: true });
   }
   // ---- tables: HTMLTableElement, HTMLTableSectionElement, HTMLTableRowElement and HTMLTableCellElement
-  // (dom/html/HTMLTable*Element.cpp), over the DOM; the collections are arrays (GAPS B11) ----
+  // (dom/html/HTMLTable*Element.cpp), over the DOM; the collections are live and [SameObject] (B11) ----
   const isHTMLEl = (n, ...tags) => n && n.nodeType === 1 && n.namespaceURI === "http://www.w3.org/1999/xhtml" && tags.includes(n.localName);
   const childrenTagged = (el, ...tags) => arrayFrom(el.childNodes).filter(c => isHTMLEl(c, ...tags));
   const firstChildTagged = (el, tag) => childrenTagged(el, tag)[0] || null;
@@ -3904,8 +4169,10 @@
     getter(T, "caption", function () { return firstChildTagged(this, "caption"); }, function (v) { setSection(this, "caption", v, t => t.firstChild); });
     getter(T, "tHead", function () { return firstChildTagged(this, "thead"); }, function (v) { setSection(this, "thead", v, firstNotCaptionOrColgroup); });
     getter(T, "tFoot", function () { return firstChildTagged(this, "tfoot"); }, function (v) { setSection(this, "tfoot", v, () => null); });
-    getter(T, "tBodies", function () { return asList(HTMLCollection, childrenTagged(this, "tbody")); });
-    getter(T, "rows", function () { return asList(HTMLCollection, tableRows(this)); });
+    // [SameObject] live collections (B11)
+    const liveOf = (el, key, query) => sameObject(el, key, () => liveList(HTMLCollection, () => query(el)));
+    getter(T, "tBodies", function () { return liveOf(this, "tBodies", t => childrenTagged(t, "tbody")); });
+    getter(T, "rows", function () { return liveOf(this, "rows", tableRows); });
     const create = (tag, where) => function () {
       let el = firstChildTagged(this, tag);
       if (!el) { el = this.ownerDocument.createElement(tag); this.insertBefore(el, where(this)); }
@@ -3948,7 +4215,7 @@
       if (index < -1 || index >= rows.length) throw indexSizeError();
       rows[index].remove();
     });
-    getter(S, "rows", function () { return asList(HTMLCollection, childrenTagged(this, "tr")); });
+    getter(S, "rows", function () { return liveOf(this, "rows", s => childrenTagged(s, "tr")); });
     define(S, "insertRow", function (index = -1) {
       index = Number(index) | 0;
       const rows = childrenTagged(this, "tr");
@@ -3964,7 +4231,7 @@
       if (index < -1 || index >= rows.length) throw indexSizeError();
       rows[index].remove();
     });
-    getter(R, "cells", function () { return asList(HTMLCollection, childrenTagged(this, "td", "th")); });
+    getter(R, "cells", function () { return liveOf(this, "cells", r => childrenTagged(r, "td", "th")); });
     // rowIndex: the row's place in its table's rows; -1 outside a table (HTMLTableRowElement::RowIndex)
     getter(R, "rowIndex", function () {
       let p = this.parentNode;
@@ -4846,7 +5113,7 @@
   // no option has). The selectedness is worked out on each read, not kept as Gecko keeps it on each
   // insertion: the option picked by default is remembered at a read or an add() and kept while it
   // is still an enabled option, but an option inserted after script chose none stays unselected.
-  // options and selectedOptions are snapshot lists, as the other collections are (GAPS B11).
+  // options and selectedOptions are live [SameObject] collections (B11).
   const isHTMLTag = (n, tag) => n.nodeType === 1 && n.namespaceURI === "http://www.w3.org/1999/xhtml" && n.localName === tag;
   const isOptionListBoundary = n => ["select", "hr", "option", "datalist"].some(t => isHTMLTag(n, t));
   const nearestSelect = option => {
@@ -4965,9 +5232,13 @@
     const S = HTMLSelectElement.prototype;
     const removeNode = Element.prototype.remove;
     getter(S, "options", function () {
-      const list = makeList(HTMLOptionsCollection, selectOptions(this));
-      optionsOwners.set(list, this);
-      return list;
+      const select = this;
+      if (!(select instanceof HTMLSelectElement)) throw new TypeError("'get options' called on an object that does not implement interface HTMLSelectElement.");
+      return sameObject(select, "options", () => {
+        const list = liveList(HTMLOptionsCollection, () => selectOptions(select));
+        optionsOwners.set(list, select);
+        return list;
+      });
     });
     getter(S, "length", function () { return selectOptions(this).length; }, ceReactions(function (v) {
       const length = Number(v) >>> 0, options = selectOptions(this);
@@ -4985,9 +5256,14 @@
       v = v === null ? "" : String(v);
       setSelectedIndex(this, selectOptions(this).findIndex(o => o.value === v));
     });
+    // (live over the selectedness too, which script sets outside the DOM: read each time)
     getter(S, "selectedOptions", function () {
-      const options = selectOptions(this), selected = selectedness(this, options);
-      return asList(HTMLCollection, options.filter((_, i) => selected[i]));
+      const select = this;
+      if (!(select instanceof HTMLSelectElement)) throw new TypeError("'get selectedOptions' called on an object that does not implement interface HTMLSelectElement.");
+      return sameObject(select, "selectedOptions", () => liveList(HTMLCollection, () => {
+        const options = selectOptions(select), selected = selectedness(select, options);
+        return options.filter((_, i) => selected[i]);
+      }, { cached: false }));
     });
     define(S, "item", function (index) { return selectOptions(this)[Number(index) >>> 0] ?? null; });
     define(S, "namedItem", function (name) {
@@ -5013,8 +5289,11 @@
       const option = index < 0 ? null : this.item(index);
       if (option) option.remove();
     }));
+    const qsaElement = Element.prototype.querySelectorAll;
     getter(HTMLDataListElement.prototype, "options", function () {
-      return asList(HTMLCollection, arrayFrom(Element.prototype.querySelectorAll.call(this, "option")));
+      const list = this;
+      if (!(list instanceof HTMLDataListElement)) throw new TypeError("'get options' called on an object that does not implement interface HTMLDataListElement.");
+      return sameObject(list, "options", () => liveList(HTMLCollection, () => reflectApply(qsaElement, list, ["option"])));
     });
     // the legacy factory function Option (HTMLOptionElement::Option); its selectedness is the
     // `selected` argument, kept here as if script had set it

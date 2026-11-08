@@ -4,8 +4,8 @@
 <!-- NodeList, HTMLCollection, DOMRectList and the other lists as interface objects, not arrays (B237, task
      35b90: BotGuard types element.childNodes). Logged: Array.isArray, the interface, the members on each
      prototype, Array methods absent, indexed properties and their descriptors, item, namedItem, forEach,
-     iteration, own keys; form.elements, labels and document.anchors. Liveness and [SameObject] are not
-     built (GAPS B11): each list is read once here. -->
+     iteration, own keys; form.elements, labels and document.anchors. Each list is read once here;
+     liveness and [SameObject] are live-lists.html (B11). -->
 <div id="d"><p id="p1" class="c">a</p><p id="p2" name="nm" class="c">b</p>text<!--c--></div>
 <form id="f"><input id="i1" name="q"><input type="image" id="img"><label for="i1">L1</label><label>L2 <input id="i2"></label><select id="s"><option>o</option></select><fieldset id="fs"></fieldset></form>
 <input form="f" id="outside"><a name="anc">x</a><a href="#y">y</a>

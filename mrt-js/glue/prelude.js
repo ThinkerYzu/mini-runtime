@@ -2424,7 +2424,8 @@
   // (GAPS B18), so an element's qualified name is its localName: the parser's <yt:player> has the
   // localName 'yt:player'. A plain identifier goes through the selector engine's type selector, which
   // compares names the same way; any other name ('yt:player', which is not a valid selector, YouTube's
-  // iframe API scans for it) filters every element by name. A static list, not a live one (GAPS B11).
+  // iframe API scans for it) filters every element by name. A static list here; bridge.js makes the
+  // page's live (B11).
   //
   // These lists and getElementsByClassName's call no method the page can replace (GAPS B259): the
   // names are read character by character, the elements by index, and querySelectorAll is the one

@@ -1,0 +1,154 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>live-lists</title>
+<!-- Live and [SameObject] collections, static MutationRecord lists and numeric reflected attributes
+     (GAPS B11, task 55387). Each list is read, the DOM changed, and the same list read again; identity
+     is compared across reads. querySelectorAll must stay static. -->
+<div id="d"><p id="p1" class="c">a</p><p id="p2" name="nm" class="c">b</p>text<!--c--></div>
+<form id="f"><input id="i1" name="q"><input type="radio" name="r" value="1" id="r1"><input type="radio" name="r" value="2" id="r2"><label for="i1">L1</label><select id="s"><option>o1</option><option>o2</option></select></form>
+<table id="t"><tbody><tr><td>1</td></tr></tbody></table>
+<datalist id="dl"><option>x</option></datalist>
+<a name="anc">x</a><a href="#y">y</a><img id="im1">
+<svg id="svg"><g id="g1" name="gname"></g></svg>
+<script>
+window.__log = [];
+const log = s => window.__log.push(s);
+const $ = id => document.getElementById(id);
+const d = $("d"), f = $("f"), s = $("s"), t = $("t");
+
+// [SameObject] (and Gecko's cached getElementsBy* lists)
+const same = {
+  childNodes: () => d.childNodes, children: () => d.children, docChildren: () => document.children,
+  fragChildren: (() => { const fr = document.createDocumentFragment(); return () => fr.children; })(),
+  forms: () => document.forms, images: () => document.images, links: () => document.links, scripts: () => document.scripts,
+  embeds: () => document.embeds, plugins: () => document.plugins, anchors: () => document.anchors, styleSheets: () => document.styleSheets,
+  elements: () => f.elements, options: () => s.options, selectedOptions: () => s.selectedOptions, tBodies: () => t.tBodies,
+  rows: () => t.rows, sectionRows: () => t.tBodies[0].rows, cells: () => t.rows[0].cells, labels: () => $("i1").labels,
+  datalist: () => $("dl").options, byTag: () => d.getElementsByTagName("p"), byTagNS: () => d.getElementsByTagNameNS("*", "p"),
+  byClass: () => d.getElementsByClassName("c"), byName: () => document.getElementsByName("nm"), radio: () => f.elements.namedItem("r"),
+  qsa: () => d.querySelectorAll("p"),
+};
+log(`same: ${Object.entries(same).map(([k, g]) => `${k}=${g() === g()}`).join(" ")}`);
+
+// liveness
+const kids = d.childNodes, ch = d.children, byTag = d.getElementsByTagName("p"), byTagNS = d.getElementsByTagNameNS("http://www.w3.org/1999/xhtml", "p");
+const byName = document.getElementsByName("nm"), qsa = d.querySelectorAll("p"), byClass = d.getElementsByClassName("c");
+const lengths = () => [kids.length, ch.length, byTag.length, byTagNS.length, byName.length, qsa.length, byClass.length].join(",");
+log(`before: ${lengths()}`);
+const p3 = document.createElement("p"); p3.id = "p3"; p3.setAttribute("name", "nm"); p3.className = "c"; d.appendChild(p3);
+log(`append: ${lengths()} last ${kids[kids.length - 1] === p3} ${ch[2] === p3} ${ch.p3 === p3} ${byTag.item(2) === p3} ${byName[1] === p3}`);
+p3.className = ""; p3.removeAttribute("name");
+log(`attrs: ${lengths()}`);
+d.firstChild.remove();
+log(`remove: ${lengths()} first ${ch[0].id} keys ${Object.keys(ch).join(",")} names ${Object.getOwnPropertyNames(ch).join(",")}`);
+log(`in: ${"0" in ch} ${"5" in ch} ${"p2" in ch} ${"nm" in ch} ${"p1" in ch} desc ${JSON.stringify(Object.getOwnPropertyDescriptor(ch, "p2") && { e: Object.getOwnPropertyDescriptor(ch, "p2").enumerable, w: Object.getOwnPropertyDescriptor(ch, "p2").writable })}`);
+const exp = d.childNodes; exp.foo = 1;
+log(`expando: ${d.childNodes.foo}`);
+let threw = "no"; try { "use strict"; (function () { "use strict"; kids[0] = null; })(); } catch (e) { threw = e.name; }
+log(`index set: ${threw} ${kids[0] !== null}`);
+let n = 0; while (kids.length && n < 10) { d.removeChild(kids[0]); n++; }
+log(`drain: ${n} ${kids.length} ${ch.length} ${qsa.length}`);
+const frag = document.createElement("div"); frag.innerHTML = "<b></b><i></i>";
+const fk = frag.childNodes; frag.appendChild(document.createElement("u"));
+log(`detached: ${fk.length} ${[...fk].map(x => x.localName).join(",")}`);
+let it = []; for (const c of frag.children) { it.push(c.localName); if (c.localName === "b") frag.appendChild(document.createElement("s")); }
+log(`iterate grows: ${it.join(",")}`);
+const all = document.getElementsByTagName("*"), allLen = all.length; document.body.appendChild(document.createElement("span"));
+log(`all: ${all.length - allLen} ${document.getElementsByTagName("SPAN").length} ${document.getElementsByTagName("*") === all}`);
+
+// HTMLCollection named properties: id on any element, name only on an HTML element
+const svgKids = $("svg").children;
+log(`svg named: ${svgKids.g1 === $("g1")} ${svgKids.gname} ${svgKids.namedItem("gname")} ${Object.getOwnPropertyNames(svgKids).join(",")}`);
+
+// documents' lists
+const forms = document.forms, images = document.images, links = document.links, anchors = document.anchors, scripts = document.scripts;
+const before = [forms.length, images.length, links.length, anchors.length, scripts.length].join(",");
+const f2 = document.createElement("form"); f2.id = "f2"; document.body.appendChild(f2);
+const im = document.createElement("img"); document.body.appendChild(im);
+const a2 = document.createElement("a"); a2.href = "#z"; a2.name = "anc2"; document.body.appendChild(a2);
+document.body.appendChild(document.createElement("script"));
+log(`doc lists: ${before} -> ${[forms.length, images.length, links.length, anchors.length, scripts.length].join(",")} ${forms.f2 === f2} ${anchors.anc2 === a2}`);
+const sheets = document.styleSheets, sheetsBefore = sheets.length;
+const st = document.createElement("style"); st.textContent = "p{}"; document.head.appendChild(st);
+log(`styleSheets: ${sheetsBefore} -> ${sheets.length}`);
+
+// forms
+const els = f.elements, radios = els.namedItem("r");
+log(`elements: ${els.length} ${els.q === $("i1")} ${radios instanceof RadioNodeList} ${radios.length} ${els.r === radios} value '${radios.value}'`);
+$("r2").checked = true;
+const r3 = document.createElement("input"); r3.type = "radio"; r3.name = "r"; r3.value = "3"; f.appendChild(r3);
+log(`radio live: ${els.length} ${radios.length} value '${radios.value}' ${els.namedItem("r") === radios}`);
+radios.value = "3";
+log(`radio set: ${r3.checked} ${$("r2").checked}`);
+const outside = document.createElement("input"); outside.setAttribute("form", "f"); document.body.appendChild(outside);
+log(`form attr: ${els.length} ${els[els.length - 1] === outside}`);
+
+// select
+const opts = s.options, sel = s.selectedOptions;
+log(`options: ${opts.length} ${sel.length} ${sel[0].text}`);
+s.add(new Option("o3", "v3"));
+opts[2].selected = true;
+log(`options live: ${opts.length} ${sel.length} ${sel[0].text} ${opts.selectedIndex}`);
+s.multiple = true; opts[0].selected = true;
+log(`multiple: ${sel.length} ${[...sel].map(o => o.text).join(",")}`);
+const dlo = $("dl").options; $("dl").appendChild(new Option("y"));
+log(`datalist: ${dlo.length}`);
+
+// tables
+const rows = t.rows, tb = t.tBodies, cells = rows[0].cells;
+t.insertRow(); rows[0].insertCell(); t.createTBody();
+log(`table: ${rows.length} ${tb.length} ${cells.length}`);
+
+// labels
+const labels = $("i1").labels;
+const l2 = document.createElement("label"); l2.htmlFor = "i1"; f.appendChild(l2);
+log(`labels: ${labels.length} ${labels[1] === l2}`);
+
+// static lists
+log(`qsa static: ${d.querySelectorAll("*").length} ${qsa.length} ${Object.keys(qsa).join(",")}`);
+
+// MutationRecord lists
+const mo = new MutationObserver(() => {});
+const host = document.createElement("div"); document.body.appendChild(host);
+mo.observe(host, { childList: true });
+host.appendChild(document.createElement("em")); host.appendChild(document.createElement("em"));
+host.firstChild.remove();
+const recs = mo.takeRecords();
+const r0 = recs[0];
+log(`records: ${recs.length} ${Array.isArray(r0.addedNodes)} ${r0.addedNodes instanceof NodeList} ${Object.prototype.toString.call(r0.addedNodes)} ${r0.addedNodes === r0.addedNodes} ${r0.addedNodes.length} ${r0.removedNodes.length} ${recs[2].removedNodes.length} ${Object.keys(r0.addedNodes).join(",")} ${typeof r0.addedNodes.forEach}`);
+
+// numeric reflected attributes (Gecko's dom/webidl long, unsigned long, double)
+const numeric = { canvas: ["width", "height"], img: ["width", "height", "hspace", "vspace"], input: ["height", "maxLength", "minLength", "size", "width", "valueAsNumber"],
+  li: ["value"], marquee: ["hspace", "loop", "scrollAmount", "scrollDelay", "vspace"], video: ["width", "height", "currentTime", "defaultPlaybackRate", "playbackRate", "volume"],
+  meter: ["value", "min", "max", "low", "high", "optimum"], object: ["hspace", "vspace"], ol: ["start"], pre: ["width"], progress: ["value", "max"],
+  select: ["size", "length", "selectedIndex"], source: ["width", "height"], td: ["colSpan", "rowSpan"], col: ["span"], textarea: ["cols", "maxLength", "minLength", "rows"],
+  div: ["tabIndex"], a: ["tabIndex"] };
+for (const [tag, props] of Object.entries(numeric)) {
+  const el = document.createElement(tag);
+  const plain = props.map(p => `${p}:${typeof el[p]}:${el[p]}`);
+  for (const p of props) if (!["valueAsNumber", "currentTime", "defaultPlaybackRate", "playbackRate", "volume", "length", "selectedIndex"].includes(p)) el.setAttribute(p.toLowerCase(), "7");
+  const set = props.map(p => `${el[p]}`);
+  for (const p of props) if (!["valueAsNumber", "currentTime", "defaultPlaybackRate", "playbackRate", "volume", "length", "selectedIndex"].includes(p)) el.setAttribute(p.toLowerCase(), "junk");
+  const junk = props.map(p => `${el[p]}`);
+  log(`numeric ${tag}: ${plain.join(" ")} | 7: ${set.join(",")} | junk: ${junk.join(",")}`);
+}
+// setters, clamps and limits
+const tryIt = f => { try { return String(f()); } catch (e) { return e.name; } };
+const inp = document.createElement("input"), ta = document.createElement("textarea"), td = document.createElement("td");
+const me = document.createElement("meter"), pr = document.createElement("progress"), mq = document.createElement("marquee");
+log(`setters: ${tryIt(() => inp.maxLength = -1)} ${tryIt(() => { inp.minLength = 5; inp.maxLength = 3; })} ${inp.getAttribute("maxlength")} ${tryIt(() => inp.size = 0)} ${tryIt(() => { inp.size = 3000000000; return inp.getAttribute("size"); })}`);
+ta.cols = 0; ta.rows = 0; td.colSpan = 5000; td.rowSpan = 70000;
+log(`clamps: ${ta.getAttribute("cols")} ${ta.getAttribute("rows")} ${td.colSpan} ${td.getAttribute("colspan")} ${td.rowSpan} ${td.setAttribute("colspan", "0") ?? td.colSpan} ${td.setAttribute("colspan", " +12abc") ?? td.colSpan} ${td.setAttribute("rowspan", "-3") ?? td.rowSpan}`);
+me.setAttribute("min", "5"); me.setAttribute("max", "2"); me.setAttribute("value", "9"); me.setAttribute("low", "1"); me.setAttribute("high", "x");
+log(`meter: ${me.min} ${me.max} ${me.value} ${me.low} ${me.high} ${me.optimum} ${tryIt(() => me.value = NaN)} ${me.value = 1.5, me.getAttribute("value")}`);
+pr.max = -1; pr.setAttribute("value", "3");
+log(`progress: ${pr.getAttribute("max")} ${pr.max} ${pr.value} ${(pr.max = 2.5, pr.value)}`);
+mq.loop = 0; const l1 = mq.getAttribute("loop"); mq.loop = 3; mq.setAttribute("loop", "-5");
+log(`marquee: ${l1} ${mq.loop} ${(mq.setAttribute("scrollamount", "-1"), mq.scrollAmount)} ${(mq.setAttribute("hspace", "12px"), mq.hspace)}`);
+const num = document.createElement("input"); num.type = "number"; num.value = "2.5"; const rng = document.createElement("input"); rng.type = "range";
+const dt = document.createElement("input"); dt.type = "date"; dt.value = "2026-11-08";
+log(`valueAsNumber: ${num.valueAsNumber} ${rng.valueAsNumber} ${dt.valueAsNumber} ${tryIt(() => inp.valueAsNumber = 1)} ${(num.valueAsNumber = 7, num.value)} ${(dt.valueAsNumber = 0, dt.value)}`);
+const lab = document.createElement("label"); lab.htmlFor = "zz";
+log(`htmlFor: ${lab.getAttribute("for")} ${lab.htmlFor}`);
+log("done");
+</script>

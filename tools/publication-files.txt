@@ -104,6 +104,7 @@ bench/bridge-cases/link-sheets-b.css
 bench/bridge-cases/link-sheets-late.css
 bench/bridge-cases/link-sheets-print.css
 bench/bridge-cases/link-sheets.html
+bench/bridge-cases/live-lists.html
 bench/bridge-cases/location-child.html
 bench/bridge-cases/location.html
 bench/bridge-cases/media-a.mp4
