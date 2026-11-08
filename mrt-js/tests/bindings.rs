@@ -208,6 +208,32 @@ const CASES: &[(&str, &str, &[&str])] = &[
         ],
     ),
     (
+        // createElementNS keeps any namespace (none too) and the prefix (GAPS B18): tagName,
+        // prefix, the interface, getElementsByTagName by qualified name, '|div' and cloneNode
+        // (bridge.js's parts are in bench/bridge-cases/element-namespaces.html)
+        "element namespaces and prefixes",
+        r##"<div id=d></div><script>
+        const d = document.getElementById("d");
+        const x = document.createElementNS("http://example.org/", "e:Abc");
+        const h = document.createElementNS("http://www.w3.org/1999/xhtml", "h:Abc");
+        const n = document.createElementNS(null, "div");
+        const s = document.createElementNS("http://www.w3.org/2000/svg", "svg:rect");
+        console.log(x.namespaceURI, x.prefix, x.localName, x.tagName, x.nodeName, h.tagName, h.prefix, n.namespaceURI, n.prefix, s.tagName, s.localName);
+        console.log(Object.getPrototypeOf(x) === Element.prototype, Object.getPrototypeOf(n) === Element.prototype, h instanceof HTMLUnknownElement, s instanceof SVGElement);
+        d.append(x, h, n, s);
+        console.log(document.getElementsByTagName("e:Abc").length, document.getElementsByTagName("Abc").length, document.getElementsByTagName("h:Abc").length,
+          document.getElementsByTagName("H:ABC").length, document.getElementsByTagName("div").length, d.querySelectorAll("|div").length, d.querySelector("|div") === n);
+        const c = x.cloneNode(true);
+        console.log(c.tagName, c.namespaceURI, c.prefix, document.importNode(h).tagName);
+        </script>"##,
+        &[
+            "http://example.org/ e Abc e:Abc e:Abc H:ABC h null null svg:rect rect",
+            "true true true true",
+            "1 0 0 0 2 1 true",
+            "e:Abc http://example.org/ e H:ABC",
+        ],
+    ),
+    (
         "attributes",
         r#"<div id=d class="a b" data-x=1></div><script>
         const d = document.getElementById("d");

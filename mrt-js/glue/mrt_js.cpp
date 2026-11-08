@@ -106,6 +106,7 @@ enum ShadowRootFlags { SR_CLOSED = 1, SR_CLONABLE = 2, SR_SERIALIZABLE = 4, SR_D
                        SR_DECLARATIVE = 32 };
 static const int32_t NS_HTML = 3;
 static const int32_t NS_SVG = 6;
+static const int32_t NS_MATHML = 5;
 
 // ---- custom elements: the data (dom/base/CustomElementRegistry.h) ----
 
@@ -719,8 +720,9 @@ static bool ArgUTF8(JSContext* cx, JS::HandleValue v, std::string& out) {
 // The prototype slot of an element's interface, by its tag as Gecko's NS_NewHTMLElement picks the
 // class (nsHTMLTagList.inc): HTMLElement for the tags without one of their own and for custom
 // element names, HTMLUnknownElement for any other unknown tag. SVG namespace reflectors inherit
-// SVGElement (SVGElement.webidl), enabling namespace checks during Vue mounting. SVG-specific
-// interfaces and the existing MathML fallback remain unimplemented (GAPS B18).
+// SVGElement (SVGElement.webidl), enabling namespace checks during Vue mounting; an element in no
+// namespace or another one is an Element. SVG-specific interfaces and MathMLElement (MathML
+// elements get HTMLElement) remain unimplemented (GAPS B18).
 static int ElementProtoSlot(uint32_t id) {
   static const std::unordered_map<std::string, int> tags = [] {
     std::unordered_map<std::string, int> m;
@@ -737,7 +739,9 @@ static int ElementProtoSlot(uint32_t id) {
   size_t len;
   const int32_t ns = mrt_dom_name(tJs->host, id, &s, &len);
   if (ns == NS_SVG) return SLOT_SVG_ELEMENT;
-  if (ns != NS_HTML) return SLOT_HTML_ELEMENT;
+  if (ns == NS_MATHML) return SLOT_HTML_ELEMENT;
+  // an element in any other namespace (or none) is an Element (NS_NewElement's generic element)
+  if (ns != NS_HTML) return SLOT_ELEMENT;
   auto it = tags.find(std::string(s, len));
   int iface = it != tags.end() ? it->second : mrt_dom_is_custom_element_name(s, len) ? -1 : unknown;
   return iface < 0 ? SLOT_HTML_ELEMENT : SLOT_HTML_INTERFACES + iface;
@@ -1426,7 +1430,8 @@ NATIVE(Node_nodeType) {
   return true;
 }
 
-// nodeName and tagName: the tag uppercased for HTML elements (Element::NodeName).
+// nodeName and tagName: the qualified name, uppercased for HTML elements (Element::NodeName; every
+// document is an HTML document for the bindings).
 static bool NodeName(JSContext* cx, JS::CallArgs& args, uint32_t self) {
   switch (mrt_dom_kind(tJs->host, self)) {
     case KIND_DOCUMENT: return NewString(cx, "#document", 9, args.rval());
@@ -1440,6 +1445,7 @@ static bool NodeName(JSContext* cx, JS::CallArgs& args, uint32_t self) {
   size_t len;
   int32_t ns = mrt_dom_name(tJs->host, self, &s, &len);
   std::string name(s, len);
+  if (mrt_dom_element_part(tJs->host, self, 2, &s, &len)) name.assign(s, len);
   if (ns == NS_HTML) {
     for (char& c : name) {
       if (c >= 'a' && c <= 'z') c -= 32;
@@ -2694,20 +2700,23 @@ NATIVE(Element_localName) {
   std::string name = LocalName(self);
   return NewString(cx, name.data(), name.size(), args.rval());
 }
-// namespaceURI, from the arena node's namespace (the parser's numbers: nsNameSpaceManager.h in the
-// shim). createElementNS keeps the parser's namespaces only (GAPS B18).
-NATIVE(Element_namespaceURI) {
-  THIS_NODE;
-  const char* name;
+// namespaceURI and prefix: the element's, or null for none
+static bool ElementNamePart(JSContext* cx, JS::CallArgs& args, uint32_t self, int32_t part) {
+  const char* s;
   size_t len;
-  int32_t ns = mrt_dom_name(tJs->host, self, &name, &len);
-  const char* uri = ns == 3 ? "http://www.w3.org/1999/xhtml" : ns == 6 ? "http://www.w3.org/2000/svg"
-                  : ns == 5 ? "http://www.w3.org/1998/Math/MathML" : nullptr;
-  if (!uri) {
+  if (!mrt_dom_element_part(tJs->host, self, part, &s, &len)) {
     args.rval().setNull();
     return true;
   }
-  return NewString(cx, uri, strlen(uri), args.rval());
+  return NewString(cx, s, len, args.rval());
+}
+NATIVE(Element_namespaceURI) {
+  THIS_NODE;
+  return ElementNamePart(cx, args, self, 0);
+}
+NATIVE(Element_prefix) {
+  THIS_NODE;
+  return ElementNamePart(cx, args, self, 1);
 }
 
 static bool GetAttr(JSContext* cx, JS::CallArgs& args, uint32_t self, const std::string& name, bool null_if_missing) {
@@ -3542,10 +3551,9 @@ NATIVE(Document_createElement) {
 }
 
 // Document::CreateElementNS: the qualified name checked as nsContentUtils::GetNodeInfoFromQName
-// (ParseQualifiedNameRelaxed, then IsValidNodeName), the case kept; an HTML element goes through
-// the custom element steps as createElement does. The arena keeps the parser's namespaces only and
-// no prefix: an element in another namespace has none, and a prefixed name keeps its local name
-// (GAPS B18).
+// (ParseQualifiedNameRelaxed, then IsValidNodeName), the case kept; the element keeps the namespace
+// (null for an empty one) and the prefix. An HTML element goes through the custom element steps as
+// createElement does, and gets its prefix after them (DOM #concept-create-element, step 6.1).
 NATIVE(Document_createElementNS) {
   THIS_NODE;
   AutoCEReaction ceReaction(cx);
@@ -3565,24 +3573,23 @@ NATIVE(Document_createElementNS) {
   } else if (!IsValidElementLocalName(qname)) {
     return ThrowNamedDOMException(cx, "InvalidCharacterError", "String contains an invalid character");
   }
-  // the parser's namespace numbers (nsNameSpaceManager.h in the shim)
-  int32_t ns = nsURI.empty() ? 0
-             : nsURI == "http://www.w3.org/2000/xmlns/" ? 1
-             : nsURI == "http://www.w3.org/XML/1998/namespace" ? 2
-             : nsURI == "http://www.w3.org/1999/xhtml" ? NS_HTML
-             : nsURI == "http://www.w3.org/1999/xlink" ? 4
-             : nsURI == "http://www.w3.org/1998/Math/MathML" ? 5
-             : nsURI == "http://www.w3.org/2000/svg" ? 6 : -1;
-  // IsValidNodeName (an unknown namespace is registered in Gecko; here it has none)
-  bool valid = !hasPrefix ? ((local == "xmlns") == (ns == 1))
+  // IsValidNodeName
+  const bool xmlns = nsURI == "http://www.w3.org/2000/xmlns/";
+  bool valid = !hasPrefix ? ((local == "xmlns") == xmlns)
              : nsURI.empty() ? false
-             : ns == 1 ? (prefix == "xmlns" && local != "xmlns")
-             : prefix != "xmlns" && (ns == 2 || prefix != "xml");
+             : xmlns ? (prefix == "xmlns" && local != "xmlns")
+             : prefix != "xmlns" && (nsURI == "http://www.w3.org/XML/1998/namespace" || prefix != "xml");
   if (!valid) {
     return ThrowNamedDOMException(cx, "NamespaceError", "An attempt was made to create or change an object in a way which is incorrect with regard to namespaces");
   }
-  if (ns == NS_HTML) return CreateHTMLElement(cx, local, args.rval());
-  return Wrap(cx, OwnedBy(self, mrt_dom_create_element_ns(tJs->host, ns < 0 ? 0 : ns, local.data(), local.size())), args.rval());
+  if (nsURI == "http://www.w3.org/1999/xhtml") {
+    if (!CreateHTMLElement(cx, local, args.rval(), self)) return false;
+    if (hasPrefix) mrt_dom_set_element_prefix(tJs->host, NodeOf(args.rval()), prefix.data(), prefix.size());
+    return true;
+  }
+  uint32_t id = mrt_dom_create_element_qualified(tJs->host, nsURI.data(), nsURI.size(), prefix.data(), hasPrefix ? prefix.size() : SIZE_MAX,
+                                                 local.data(), local.size());
+  return Wrap(cx, OwnedBy(self, id), args.rval());
 }
 NATIVE(Document_createTextNode) {
   THIS_NODE;
@@ -4792,6 +4799,7 @@ static const JSPropertySpec kElementProps[] = {
     JS_PSG("tagName", Element_tagName, JSPROP_ENUMERATE),
     JS_PSG("localName", Element_localName, JSPROP_ENUMERATE),
     JS_PSG("namespaceURI", Element_namespaceURI, JSPROP_ENUMERATE),
+    JS_PSG("prefix", Element_prefix, JSPROP_ENUMERATE),
     JS_PSGS("id", Element_id, Element_set_id, JSPROP_ENUMERATE),
     JS_PSGS("className", Element_className, Element_set_className, JSPROP_ENUMERATE),
     JS_PSG("nextElementSibling", Element_nextElementSibling, JSPROP_ENUMERATE),

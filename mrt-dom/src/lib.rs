@@ -176,8 +176,12 @@ pub struct Dom {
     pub names: Names,
     /// The namespaces of attributes beyond the fixed ones, as `names` ids (see `NS_FIRST_DYNAMIC`).
     pub namespaces: Vec<u32>,
-    /// Attribute prefixes, as `names` ids (`Attr::prefix` 1 is the first).
+    /// Attribute and element prefixes, as `names` ids (`Attr::prefix` 1 is the first).
     pub prefixes: Vec<u32>,
+    /// The prefix number (as `Attr::prefix`, never 0) of each element that has a prefix: only
+    /// `createElementNS` with a qualified name gives one (the HTML parser never does), so nearly no
+    /// element has an entry, and `Node` keeps its 36 bytes (Gecko keeps it in the element's NodeInfo).
+    pub element_prefixes: HashMap<NodeId, u16>,
     /// Each document's target element (HTML #target-element, Gecko's Document::mTargetElement),
     /// which `:target` matches: set by the fragment navigations script runs (`set_target_element`).
     pub target_elements: HashMap<NodeId, NodeId>,
@@ -268,7 +272,7 @@ enum Owned {
     /// HTMLTemplateElement clones them).
     /// `shadow`: a clonable shadow root's options and children, copied with its host whether the
     /// copy is deep or not (the DOM's "clone a node", step 7).
-    Element { ns: u8, tag: String, attrs: Vec<OwnedAttr>, children: Vec<Owned>, contents: Vec<Owned>, shadow: Option<(u8, Vec<Owned>)> },
+    Element { namespace: String, prefix: Option<String>, tag: String, attrs: Vec<OwnedAttr>, children: Vec<Owned>, contents: Vec<Owned>, shadow: Option<(u8, Vec<Owned>)> },
     Text(String),
     Comment(String),
     Fragment(Vec<Owned>),
@@ -309,6 +313,7 @@ impl Dom {
             names: Names::default(),
             namespaces: Vec::new(),
             prefixes: Vec::new(),
+            element_prefixes: HashMap::new(),
             target_elements: HashMap::new(),
             template_contents: HashMap::new(),
             shadow_roots: HashMap::new(),
@@ -576,6 +581,19 @@ impl Dom {
         (a.prefix != 0).then(|| self.names.get(self.prefixes[a.prefix as usize - 1]))
     }
 
+    /// An element's namespace prefix (DOM #concept-element-namespace-prefix), if it has one.
+    pub fn element_prefix(&self, id: NodeId) -> Option<&str> {
+        self.element_prefixes.get(&id).map(|&p| self.names.get(self.prefixes[p as usize - 1]))
+    }
+
+    /// An element's qualified name: its prefix, a colon and its local name, or the local name alone.
+    pub fn qualified_name(&self, id: NodeId) -> std::borrow::Cow<'_, str> {
+        match self.element_prefix(id) {
+            Some(p) => format!("{p}:{}", self.tag(id)).into(),
+            None => self.tag(id).into(),
+        }
+    }
+
     /// The `Attr::prefix` number of `prefix` (0 for none), numbering it if it is new. The numbers run
     /// out at 65535 distinct prefixes, after which the attribute keeps no prefix.
     pub fn prefix_number(&mut self, prefix: Option<&str>) -> u16 {
@@ -748,8 +766,8 @@ impl Dom {
         self.create_element_ns(NS_HTML, tag)
     }
 
-    /// `document.createElementNS(namespace, qualifiedName)`: an element in namespace `ns` (the
-    /// parser's numbers) with local name `local`; the prefix is not kept.
+    /// An element in namespace `ns` (a fixed number or one from `namespace_number`) with local name
+    /// `local` and no prefix.
     pub fn create_element_ns(&mut self, ns: u8, local: &str) -> NodeId {
         let mut n = empty_node(Kind::Element);
         n.ns = ns;
@@ -761,6 +779,26 @@ impl Dom {
             self.add_template_contents(id);
         }
         id
+    }
+
+    /// `document.createElementNS(namespace, qualifiedName)` once the name is validated and split
+    /// (DOM #validate-and-extract): an element in namespace `namespace` ("" for none) with `prefix`
+    /// and local name `local`. When the arena's namespace numbers are used up (see
+    /// `namespace_number`) the element is in no namespace.
+    pub fn create_element_qualified(&mut self, namespace: &str, prefix: Option<&str>, local: &str) -> NodeId {
+        let ns = self.namespace_number(namespace).unwrap_or(0);
+        let id = self.create_element_ns(ns, local);
+        self.set_element_prefix(id, prefix);
+        id
+    }
+
+    /// Give element `id` the prefix `prefix` (none for `None`; none either once the prefix numbers
+    /// are used up, see `prefix_number`).
+    pub fn set_element_prefix(&mut self, id: NodeId, prefix: Option<&str>) {
+        match self.prefix_number(prefix) {
+            0 => self.element_prefixes.remove(&id),
+            p => self.element_prefixes.insert(id, p),
+        };
     }
 
     /// A `<template>`'s contents node, made with the element as the DOM spec has it (the parser's sink
@@ -1310,7 +1348,8 @@ impl Dom {
         let children = if deep { self.children(id).map(|c| self.snapshot(c, true)).collect() } else { Vec::new() };
         match n.kind {
             Kind::Element => Owned::Element {
-                ns: n.ns,
+                namespace: self.namespace_uri(n.ns).to_string(),
+                prefix: self.element_prefix(id).map(str::to_string),
                 tag: self.tag(id).to_string(),
                 attrs: self
                     .attrs_of(id)
@@ -1342,11 +1381,13 @@ impl Dom {
 
     fn build(&mut self, o: &Owned) -> NodeId {
         match o {
-            Owned::Element { ns, tag, attrs, children, contents, shadow } => {
+            Owned::Element { namespace, prefix, tag, attrs, children, contents, shadow } => {
                 let id = self.create_element(tag);
-                self.nodes[id as usize].ns = *ns;
+                let ns = self.namespace_number(namespace).unwrap_or(0);
+                self.nodes[id as usize].ns = ns;
+                self.set_element_prefix(id, prefix.as_deref());
                 self.init_ce_state(id);
-                if *ns != NS_HTML {
+                if ns != NS_HTML {
                     // only an HTML <template> has contents (create_element assumed HTML)
                     self.template_contents.remove(&id);
                 }
@@ -1664,7 +1705,14 @@ impl Dom {
         for (&doc, &el) in sorted {
             targets.extend([doc, el]);
         }
-        for table in [&self.namespaces, &self.prefixes, &targets] {
+        // the element prefixes (format 08), as node and prefix number pairs
+        let mut element_prefixes: Vec<u32> = Vec::new();
+        let mut sorted: Vec<_> = self.element_prefixes.iter().collect();
+        sorted.sort();
+        for (&el, &p) in sorted {
+            element_prefixes.extend([el, p as u32]);
+        }
+        for table in [&self.namespaces, &self.prefixes, &targets, &element_prefixes] {
             u32s(&mut out, table.len() as u32);
             for &n in table {
                 u32s(&mut out, n);
@@ -1763,14 +1811,20 @@ impl Dom {
             };
             owner_sheets.insert(node, OwnerSheet { ops: r.rule_ops()?, base, disabled });
         }
-        let mut tables = [Vec::new(), Vec::new(), Vec::new()];
+        let mut tables = [Vec::new(), Vec::new(), Vec::new(), Vec::new()];
         for table in &mut tables {
             let n = r.u32()? as usize;
             for _ in 0..n {
                 table.push(r.u32()?);
             }
         }
-        let [namespaces, prefixes, targets] = tables;
+        let [namespaces, prefixes, targets, element_prefix_pairs] = tables;
+        if element_prefix_pairs.len() % 2 != 0
+            || element_prefix_pairs.chunks(2).any(|p| p[0] as usize >= nn || nodes[p[0] as usize].kind != Kind::Element || p[1] == 0 || p[1] as usize > prefixes.len())
+        {
+            return None;
+        }
+        let element_prefixes: HashMap<NodeId, u16> = element_prefix_pairs.chunks(2).map(|p| (p[0], p[1] as u16)).collect();
         if targets.len() % 2 != 0 || targets.iter().any(|&n| n as usize >= nn) {
             return None;
         }
@@ -1787,8 +1841,9 @@ impl Dom {
         let in_nodes = |id: u32| (id as usize) < nn;
         for n in &nodes {
             let links_ok = [n.parent, n.first_child, n.last_child, n.next_sibling, n.prev_sibling].iter().all(|&l| in_nodes(l));
+            let ns_ok = |ns: u8| (ns as usize) < FIXED_NAMESPACES.len() || (ns >= NS_FIRST_DYNAMIC && ((ns - NS_FIRST_DYNAMIC) as usize) < namespaces.len());
             let data_ok = match n.kind {
-                Kind::Element => (n.data as usize + n.len as usize) <= na && (n.name as usize) < nnames.max(1),
+                Kind::Element => (n.data as usize + n.len as usize) <= na && (n.name as usize) < nnames.max(1) && ns_ok(n.ns),
                 Kind::Text | Kind::Comment => (n.data as usize + n.len as usize) <= nt && std::str::from_utf8(&text[n.data as usize..(n.data + n.len) as usize]).is_ok(),
                 Kind::Doctype => (n.name as usize) < nnames.max(1),
                 Kind::ShadowRoot => in_nodes(n.data),
@@ -1827,7 +1882,7 @@ impl Dom {
         {
             return None;
         }
-        Some(Dom { nodes, attrs, text, names, namespaces, prefixes, target_elements, template_contents, shadow_roots, mode: mode as i32, constructed_sheets, owner_sheets, adopted_sheets, node_documents, document_modes, script_positions: HashMap::new() })
+        Some(Dom { nodes, attrs, text, names, namespaces, prefixes, element_prefixes, target_elements, template_contents, shadow_roots, mode: mode as i32, constructed_sheets, owner_sheets, adopted_sheets, node_documents, document_modes, script_positions: HashMap::new() })
     }
 
     // ---- inspection ----
@@ -1939,7 +1994,7 @@ fn ops_bytes(ops: &Vec<RuleOp>) -> usize {
 }
 
 /// The first bytes of a saved DOM (`Dom::to_bytes`): a name and a format version.
-const SAVE_MAGIC: &[u8; 8] = b"MRTDOM07";
+const SAVE_MAGIC: &[u8; 8] = b"MRTDOM08";
 
 struct Reader<'a> {
     b: &'a [u8],
@@ -2261,6 +2316,38 @@ mod tests {
         assert_eq!(back.target_element(DOCUMENT), p);
         assert_eq!(d.remove_attribute_ns(p, "http://example.org/", "x").as_deref(), Some("e:x"));
         assert_eq!(d.attribute_names(p), ["x"]);
+    }
+
+    #[test]
+    fn element_namespaces_and_prefixes() {
+        let mut d = Dom::parse("<!doctype html><body><svg></svg></body>");
+        let b = body(&d);
+        let svg = d.node(b).first_child;
+        assert_eq!((d.namespace_uri(d.node(svg).ns), d.element_prefix(svg)), ("http://www.w3.org/2000/svg", None));
+        let x = d.create_element_qualified("http://example.org/", Some("e"), "Abc");
+        let none = d.create_element_qualified("", None, "div");
+        let h = d.create_element_qualified("http://www.w3.org/1999/xhtml", Some("h"), "p");
+        assert_eq!(d.namespace_uri(d.node(x).ns), "http://example.org/");
+        assert_eq!((d.element_prefix(x), d.tag(x), &*d.qualified_name(x)), (Some("e"), "Abc", "e:Abc"));
+        assert_eq!((d.node(none).ns, d.element_prefix(none)), (0, None));
+        assert_eq!((d.node(h).ns, &*d.qualified_name(h)), (NS_HTML, "h:p"));
+        // the element and an attribute share the namespace number and the prefix table
+        assert!(d.set_attribute_ns(x, "http://example.org/", Some("e"), "y", "1"));
+        assert_eq!((d.namespaces.len(), d.prefixes.len()), (1, 2));
+        d.insert_child(b, x, NONE);
+        let copy = d.clone_node(x, true);
+        assert_eq!((&*d.qualified_name(copy), d.node(copy).ns), ("e:Abc", d.node(x).ns));
+        let mut other = Dom::new();
+        let moved = other.build(&d.snapshot(x, true));
+        assert_eq!((other.namespace_uri(other.node(moved).ns), &*other.qualified_name(moved)), ("http://example.org/", "e:Abc"));
+        let back = Dom::from_bytes(&d.to_bytes()).expect("restores");
+        assert_eq!((back.namespace_uri(back.node(x).ns), &*back.qualified_name(x)), ("http://example.org/", "e:Abc"));
+        assert_eq!((&*back.qualified_name(h), back.element_prefix(none)), ("h:p", None));
+        // an element prefix past the table, and an element namespace past it, are refused
+        let mut bytes = d.to_bytes();
+        let n = bytes.len();
+        bytes[n - 4..].copy_from_slice(&9u32.to_le_bytes());
+        assert!(Dom::from_bytes(&bytes).is_none());
     }
 
     #[test]

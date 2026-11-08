@@ -83,6 +83,10 @@ void mrt_dom_text_content(void* host, uint32_t id, const char** out, size_t* len
 void mrt_dom_set_text_content(void* host, uint32_t id, const char* s, size_t len);
 uint32_t mrt_dom_create_element(void* host, const char* tag, size_t len);
 uint32_t mrt_dom_create_element_ns(void* host, int32_t ns, const char* tag, size_t len);
+uint32_t mrt_dom_create_element_qualified(void* host, const char* ns, size_t ns_len, const char* prefix, size_t prefix_len,
+                                          const char* local, size_t local_len);
+void mrt_dom_set_element_prefix(void* host, uint32_t id, const char* prefix, size_t len);
+int32_t mrt_dom_element_part(void* host, uint32_t id, int32_t part, const char** out, size_t* len);
 uint32_t mrt_dom_create_text(void* host, const char* s, size_t len);
 // 0 ok, 1 HierarchyRequestError, 2 NotFoundError
 int32_t mrt_dom_insert(void* host, uint32_t parent, uint32_t child, uint32_t before);

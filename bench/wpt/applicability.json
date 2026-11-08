@@ -61,6 +61,12 @@
    "subtest": "Error.prototype.stack setter ignores Error.prototype itself",
    "scope": "other-standard",
    "reason": "Behavior of Error.prototype.stack's setter on Error.prototype itself (SetterThatIgnoresPrototypeProperties) is TC39 proposal-error-stack-accessor (https://tc39.es/proposal-error-stack-accessor/), implemented by the JavaScript engine (SpiderMonkey), not by Web IDL; Gecko's metadata expects FAIL too. Web IDL's own part (DOMException has [[ErrorData]], no own or prototype stack) is covered by the file's other subtests."
+  },
+  {
+   "test": "/dom/lists/DOMTokenList-coverage-for-attributes.html",
+   "subtest": "a.relList in http://www.w3.org/2000/svg namespace should be DOMTokenList.",
+   "scope": "other-standard",
+   "reason": "SVGAElement's relList attribute is defined by SVG 2 (https://svgwg.org/svg2-draft/linking.html#InterfaceSVGAElement), not by the DOM Standard; the runtime has no per-element SVG interfaces (gap B281). DOMTokenList itself and the HTML elements' lists are covered by the file's other subtests."
   }
  ],
  "needs_by_include": {

@@ -1,13 +1,13 @@
 {
  "run_info": {
   "product": "mini-runtime realsite (NO_FIREFOX=1)",
-  "revision": "8d51d92",
+  "revision": "0e975b6",
   "wpt_root": "/home/thinker/progm/firefox-hibernate/testing/web-platform/tests",
   "paths": [
    "dom",
    "webidl"
   ],
-  "date": "2026-11-08T12:30:07-0800"
+  "date": "2026-11-08T12:55:47-0800"
  },
  "results": [
   {
@@ -26,7 +26,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.62
+   "duration": 0.67
   },
   {
    "test": "/dom/abort/abort-signal-any.any.html",
@@ -315,7 +315,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 1.62
+   "duration": 0.62
   },
   {
    "test": "/dom/collections/HTMLCollection-empty-name.html",
@@ -429,7 +429,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 1.62
+   "duration": 0.62
   },
   {
    "test": "/dom/collections/HTMLCollection-own-props.html",
@@ -520,7 +520,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.62
+   "duration": 0.67
   },
   {
    "test": "/dom/collections/HTMLCollection-supported-property-names.html",
@@ -1288,7 +1288,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.62
   },
   {
    "test": "/dom/events/Event-dispatch-bubbles-true.html",
@@ -1703,7 +1703,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.62
   },
   {
    "test": "/dom/events/Event-dispatch-order.html",
@@ -1716,7 +1716,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.62
   },
   {
    "test": "/dom/events/Event-dispatch-other-document.html",
@@ -1742,7 +1742,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.56
+   "duration": 0.67
   },
   {
    "test": "/dom/events/Event-dispatch-redispatch.html",
@@ -1821,12 +1821,12 @@
     {
      "name": "When clicking child <INPUT type=checkbox></INPUT> of parent <A></A>, only child should be activated.",
      "status": "FAIL",
-     "message": "assert_array_equals: expected property 0 to be Element node <input class=\"click activates container test6\" type=\"chec... but got \"http://localhost:38715/dom/events/Event-dispatch-single-activation-behavior.html#test6_link\" (expected array [Element node <input class=\"click activates container test6\" type=\"chec...] got [\"http://localhost:38715/dom/events/Event-dispatch-single-activation-behavior.html#test6_link\"])"
+     "message": "assert_array_equals: expected property 0 to be Element node <input class=\"click activates container test6\" type=\"chec... but got \"http://localhost:33621/dom/events/Event-dispatch-single-activation-behavior.html#test6_link\" (expected array [Element node <input class=\"click activates container test6\" type=\"chec...] got [\"http://localhost:33621/dom/events/Event-dispatch-single-activation-behavior.html#test6_link\"])"
     },
     {
      "name": "When clicking child <INPUT type=checkbox></INPUT> of parent <AREA></AREA>, only child should be activated.",
      "status": "FAIL",
-     "message": "assert_array_equals: expected property 0 to be Element node <input class=\"click activates container test7\" type=\"chec... but got \"http://localhost:38715/dom/events/Event-dispatch-single-activation-behavior.html#test7_link\" (expected array [Element node <input class=\"click activates container test7\" type=\"chec...] got [\"http://localhost:38715/dom/events/Event-dispatch-single-activation-behavior.html#test7_link\"])"
+     "message": "assert_array_equals: expected property 0 to be Element node <input class=\"click activates container test7\" type=\"chec... but got \"http://localhost:33621/dom/events/Event-dispatch-single-activation-behavior.html#test7_link\" (expected array [Element node <input class=\"click activates container test7\" type=\"chec...] got [\"http://localhost:33621/dom/events/Event-dispatch-single-activation-behavior.html#test7_link\"])"
     },
     {
      "name": "When clicking child <INPUT type=checkbox></INPUT> of parent <DETAILS><SUMMARY></SUMMARY></DETAILS>, only child should be activated.",
@@ -1876,12 +1876,12 @@
     {
      "name": "When clicking child <INPUT type=radio></INPUT> of parent <A></A>, only child should be activated.",
      "status": "FAIL",
-     "message": "assert_array_equals: expected property 0 to be Element node <input class=\"click activates container test17\" type=\"rad... but got \"http://localhost:38715/dom/events/Event-dispatch-single-activation-behavior.html#test17_link\" (expected array [Element node <input class=\"click activates container test17\" type=\"rad...] got [\"http://localhost:38715/dom/events/Event-dispatch-single-activation-behavior.html#test17_link\"])"
+     "message": "assert_array_equals: expected property 0 to be Element node <input class=\"click activates container test17\" type=\"rad... but got \"http://localhost:33621/dom/events/Event-dispatch-single-activation-behavior.html#test17_link\" (expected array [Element node <input class=\"click activates container test17\" type=\"rad...] got [\"http://localhost:33621/dom/events/Event-dispatch-single-activation-behavior.html#test17_link\"])"
     },
     {
      "name": "When clicking child <INPUT type=radio></INPUT> of parent <AREA></AREA>, only child should be activated.",
      "status": "FAIL",
-     "message": "assert_array_equals: expected property 0 to be Element node <input class=\"click activates container test18\" type=\"rad... but got \"http://localhost:38715/dom/events/Event-dispatch-single-activation-behavior.html#test18_link\" (expected array [Element node <input class=\"click activates container test18\" type=\"rad...] got [\"http://localhost:38715/dom/events/Event-dispatch-single-activation-behavior.html#test18_link\"])"
+     "message": "assert_array_equals: expected property 0 to be Element node <input class=\"click activates container test18\" type=\"rad... but got \"http://localhost:33621/dom/events/Event-dispatch-single-activation-behavior.html#test18_link\" (expected array [Element node <input class=\"click activates container test18\" type=\"rad...] got [\"http://localhost:33621/dom/events/Event-dispatch-single-activation-behavior.html#test18_link\"])"
     },
     {
      "name": "When clicking child <INPUT type=radio></INPUT> of parent <DETAILS><SUMMARY></SUMMARY></DETAILS>, only child should be activated.",
@@ -2041,12 +2041,12 @@
     {
      "name": "When clicking child <FORM><INPUT type=reset></INPUT></FORM> of parent <A></A>, only child should be activated.",
      "status": "FAIL",
-     "message": "assert_array_equals: expected property 0 to be Element node <form onreset=\"activated(this)\" class=\"activates test50\">... but got \"http://localhost:38715/dom/events/Event-dispatch-single-activation-behavior.html#test50_link\" (expected array [Element node <form onreset=\"activated(this)\" class=\"activates test50\">...] got [\"http://localhost:38715/dom/events/Event-dispatch-single-activation-behavior.html#test50_link\"])"
+     "message": "assert_array_equals: expected property 0 to be Element node <form onreset=\"activated(this)\" class=\"activates test50\">... but got \"http://localhost:33621/dom/events/Event-dispatch-single-activation-behavior.html#test50_link\" (expected array [Element node <form onreset=\"activated(this)\" class=\"activates test50\">...] got [\"http://localhost:33621/dom/events/Event-dispatch-single-activation-behavior.html#test50_link\"])"
     },
     {
      "name": "When clicking child <FORM><INPUT type=reset></INPUT></FORM> of parent <AREA></AREA>, only child should be activated.",
      "status": "FAIL",
-     "message": "assert_array_equals: expected property 0 to be Element node <form onreset=\"activated(this)\" class=\"activates test51\">... but got \"http://localhost:38715/dom/events/Event-dispatch-single-activation-behavior.html#test51_link\" (expected array [Element node <form onreset=\"activated(this)\" class=\"activates test51\">...] got [\"http://localhost:38715/dom/events/Event-dispatch-single-activation-behavior.html#test51_link\"])"
+     "message": "assert_array_equals: expected property 0 to be Element node <form onreset=\"activated(this)\" class=\"activates test51\">... but got \"http://localhost:33621/dom/events/Event-dispatch-single-activation-behavior.html#test51_link\" (expected array [Element node <form onreset=\"activated(this)\" class=\"activates test51\">...] got [\"http://localhost:33621/dom/events/Event-dispatch-single-activation-behavior.html#test51_link\"])"
     },
     {
      "name": "When clicking child <FORM><INPUT type=reset></INPUT></FORM> of parent <DETAILS><SUMMARY></SUMMARY></DETAILS>, only child should be activated.",
@@ -2151,12 +2151,12 @@
     {
      "name": "When clicking child <FORM><BUTTON type=reset></BUTTON></FORM> of parent <A></A>, only child should be activated.",
      "status": "FAIL",
-     "message": "assert_array_equals: expected property 0 to be Element node <form onreset=\"activated(this)\" class=\"activates test72\">... but got \"http://localhost:38715/dom/events/Event-dispatch-single-activation-behavior.html#test72_link\" (expected array [Element node <form onreset=\"activated(this)\" class=\"activates test72\">...] got [\"http://localhost:38715/dom/events/Event-dispatch-single-activation-behavior.html#test72_link\"])"
+     "message": "assert_array_equals: expected property 0 to be Element node <form onreset=\"activated(this)\" class=\"activates test72\">... but got \"http://localhost:33621/dom/events/Event-dispatch-single-activation-behavior.html#test72_link\" (expected array [Element node <form onreset=\"activated(this)\" class=\"activates test72\">...] got [\"http://localhost:33621/dom/events/Event-dispatch-single-activation-behavior.html#test72_link\"])"
     },
     {
      "name": "When clicking child <FORM><BUTTON type=reset></BUTTON></FORM> of parent <AREA></AREA>, only child should be activated.",
      "status": "FAIL",
-     "message": "assert_array_equals: expected property 0 to be Element node <form onreset=\"activated(this)\" class=\"activates test73\">... but got \"http://localhost:38715/dom/events/Event-dispatch-single-activation-behavior.html#test73_link\" (expected array [Element node <form onreset=\"activated(this)\" class=\"activates test73\">...] got [\"http://localhost:38715/dom/events/Event-dispatch-single-activation-behavior.html#test73_link\"])"
+     "message": "assert_array_equals: expected property 0 to be Element node <form onreset=\"activated(this)\" class=\"activates test73\">... but got \"http://localhost:33621/dom/events/Event-dispatch-single-activation-behavior.html#test73_link\" (expected array [Element node <form onreset=\"activated(this)\" class=\"activates test73\">...] got [\"http://localhost:33621/dom/events/Event-dispatch-single-activation-behavior.html#test73_link\"])"
     },
     {
      "name": "When clicking child <FORM><BUTTON type=reset></BUTTON></FORM> of parent <DETAILS><SUMMARY></SUMMARY></DETAILS>, only child should be activated.",
@@ -2321,12 +2321,12 @@
     {
      "name": "When clicking child <DETAILS><SUMMARY></SUMMARY></DETAILS> of parent <A></A>, only child should be activated.",
      "status": "FAIL",
-     "message": "assert_array_equals: expected property 0 to be Element node <details ontoggle=\"activated(this)\" class=\"activates test... but got \"http://localhost:38715/dom/events/Event-dispatch-single-activation-behavior.html#test106_link\" (expected array [Element node <details ontoggle=\"activated(this)\" class=\"activates test...] got [\"http://localhost:38715/dom/events/Event-dispatch-single-activation-behavior.html#test106_link\"])"
+     "message": "assert_array_equals: expected property 0 to be Element node <details ontoggle=\"activated(this)\" class=\"activates test... but got \"http://localhost:33621/dom/events/Event-dispatch-single-activation-behavior.html#test106_link\" (expected array [Element node <details ontoggle=\"activated(this)\" class=\"activates test...] got [\"http://localhost:33621/dom/events/Event-dispatch-single-activation-behavior.html#test106_link\"])"
     },
     {
      "name": "When clicking child <DETAILS><SUMMARY></SUMMARY></DETAILS> of parent <AREA></AREA>, only child should be activated.",
      "status": "FAIL",
-     "message": "assert_array_equals: expected property 0 to be Element node <details ontoggle=\"activated(this)\" class=\"activates test... but got \"http://localhost:38715/dom/events/Event-dispatch-single-activation-behavior.html#test107_link\" (expected array [Element node <details ontoggle=\"activated(this)\" class=\"activates test...] got [\"http://localhost:38715/dom/events/Event-dispatch-single-activation-behavior.html#test107_link\"])"
+     "message": "assert_array_equals: expected property 0 to be Element node <details ontoggle=\"activated(this)\" class=\"activates test... but got \"http://localhost:33621/dom/events/Event-dispatch-single-activation-behavior.html#test107_link\" (expected array [Element node <details ontoggle=\"activated(this)\" class=\"activates test...] got [\"http://localhost:33621/dom/events/Event-dispatch-single-activation-behavior.html#test107_link\"])"
     },
     {
      "name": "When clicking child <DETAILS><SUMMARY></SUMMARY></DETAILS> of parent <LABEL><INPUT type=checkbox></INPUT><SPAN></SPAN></LABEL>, only child should be activated.",
@@ -2376,12 +2376,12 @@
     {
      "name": "When clicking child <LABEL><INPUT type=checkbox></INPUT><SPAN></SPAN></LABEL> of parent <A></A>, only child should be activated.",
      "status": "FAIL",
-     "message": "assert_array_equals: expected property 0 to be Element node <input type=\"checkbox\" onclick=\"this.checked ? activated(... but got \"http://localhost:38715/dom/events/Event-dispatch-single-activation-behavior.html#test117_link\" (expected array [Element node <input type=\"checkbox\" onclick=\"this.checked ? activated(...] got [\"http://localhost:38715/dom/events/Event-dispatch-single-activation-behavior.html#test117_link\"])"
+     "message": "assert_array_equals: expected property 0 to be Element node <input type=\"checkbox\" onclick=\"this.checked ? activated(... but got \"http://localhost:33621/dom/events/Event-dispatch-single-activation-behavior.html#test117_link\" (expected array [Element node <input type=\"checkbox\" onclick=\"this.checked ? activated(...] got [\"http://localhost:33621/dom/events/Event-dispatch-single-activation-behavior.html#test117_link\"])"
     },
     {
      "name": "When clicking child <LABEL><INPUT type=checkbox></INPUT><SPAN></SPAN></LABEL> of parent <AREA></AREA>, only child should be activated.",
      "status": "FAIL",
-     "message": "assert_array_equals: expected property 0 to be Element node <input type=\"checkbox\" onclick=\"this.checked ? activated(... but got \"http://localhost:38715/dom/events/Event-dispatch-single-activation-behavior.html#test118_link\" (expected array [Element node <input type=\"checkbox\" onclick=\"this.checked ? activated(...] got [\"http://localhost:38715/dom/events/Event-dispatch-single-activation-behavior.html#test118_link\"])"
+     "message": "assert_array_equals: expected property 0 to be Element node <input type=\"checkbox\" onclick=\"this.checked ? activated(... but got \"http://localhost:33621/dom/events/Event-dispatch-single-activation-behavior.html#test118_link\" (expected array [Element node <input type=\"checkbox\" onclick=\"this.checked ? activated(...] got [\"http://localhost:33621/dom/events/Event-dispatch-single-activation-behavior.html#test118_link\"])"
     },
     {
      "name": "When clicking child <LABEL><INPUT type=checkbox></INPUT><SPAN></SPAN></LABEL> of parent <DETAILS><SUMMARY></SUMMARY></DETAILS>, only child should be activated.",
@@ -2431,12 +2431,12 @@
     {
      "name": "When clicking child <LABEL><BUTTON type=button></BUTTON></LABEL> of parent <A></A>, only child should be activated.",
      "status": "FAIL",
-     "message": "assert_array_equals: lengths differ, expected array [] length 0, got [\"http://localhost:38715/dom/events/Event-dispatch-single-activation-behavior.html#test128_link\"] length 1"
+     "message": "assert_array_equals: lengths differ, expected array [] length 0, got [\"http://localhost:33621/dom/events/Event-dispatch-single-activation-behavior.html#test128_link\"] length 1"
     },
     {
      "name": "When clicking child <LABEL><BUTTON type=button></BUTTON></LABEL> of parent <AREA></AREA>, only child should be activated.",
      "status": "FAIL",
-     "message": "assert_array_equals: lengths differ, expected array [] length 0, got [\"http://localhost:38715/dom/events/Event-dispatch-single-activation-behavior.html#test129_link\"] length 1"
+     "message": "assert_array_equals: lengths differ, expected array [] length 0, got [\"http://localhost:33621/dom/events/Event-dispatch-single-activation-behavior.html#test129_link\"] length 1"
     },
     {
      "name": "When clicking child <LABEL><BUTTON type=button></BUTTON></LABEL> of parent <DETAILS><SUMMARY></SUMMARY></DETAILS>, only child should be activated.",
@@ -2464,7 +2464,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.62
   },
   {
    "test": "/dom/events/Event-dispatch-target-removed.html",
@@ -2477,7 +2477,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.62
+   "duration": 0.61
   },
   {
    "test": "/dom/events/Event-dispatch-throwing-multiple-globals.html",
@@ -2670,7 +2670,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.62
   },
   {
    "test": "/dom/events/Event-returnValue.html",
@@ -2713,7 +2713,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.62
   },
   {
    "test": "/dom/events/Event-stopImmediatePropagation.html",
@@ -2739,7 +2739,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.57
+   "duration": 0.62
   },
   {
    "test": "/dom/events/Event-subclasses-constructors.html",
@@ -2992,7 +2992,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.62
   },
   {
    "test": "/dom/events/Event-timestamp-cross-realm-getter.html",
@@ -3005,7 +3005,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.66
+   "duration": 0.71
   },
   {
    "test": "/dom/events/Event-timestamp-high-resolution.html",
@@ -3107,7 +3107,7 @@
    ],
    "status": "TIMEOUT",
    "message": null,
-   "duration": 0.72
+   "duration": 0.77
   },
   {
    "test": "/dom/events/EventListener-handleEvent-cross-realm.html",
@@ -3140,7 +3140,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.72
+   "duration": 0.77
   },
   {
    "test": "/dom/events/EventListener-handleEvent.html",
@@ -3178,7 +3178,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.62
   },
   {
    "test": "/dom/events/EventListener-incumbent-global-1.sub.html",
@@ -3204,7 +3204,7 @@
    ],
    "status": "TIMEOUT",
    "message": null,
-   "duration": 0.71
+   "duration": 0.77
   },
   {
    "test": "/dom/events/EventListener-invoke-legacy.html",
@@ -3242,7 +3242,7 @@
    ],
    "status": "TIMEOUT",
    "message": null,
-   "duration": 0.66
+   "duration": 0.62
   },
   {
    "test": "/dom/events/EventListenerOptions-capture.html",
@@ -3283,7 +3283,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.62
   },
   {
    "test": "/dom/events/EventTarget-add-remove-listener.any.html",
@@ -3296,7 +3296,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.62
+   "duration": 0.61
   },
   {
    "test": "/dom/events/EventTarget-addEventListener.any.html",
@@ -3309,7 +3309,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.62
   },
   {
    "test": "/dom/events/EventTarget-constructible.any.html",
@@ -3350,7 +3350,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.56
+   "duration": 0.61
   },
   {
    "test": "/dom/events/EventTarget-dispatchEvent.html",
@@ -3483,7 +3483,7 @@
    ],
    "status": "ERROR",
    "message": "Timeout while running cleanup for test named \"If the event's dispatch flag is set, an InvalidStateError must be thrown.\".",
-   "duration": 0.66
+   "duration": 0.67
   },
   {
    "test": "/dom/events/EventTarget-removeEventListener.any.html",
@@ -3496,7 +3496,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.62
   },
   {
    "test": "/dom/events/EventTarget-this-of-listener.html",
@@ -3557,7 +3557,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.62
   },
   {
    "test": "/dom/events/click-on-absolute-pseudo.html",
@@ -3583,7 +3583,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.62
   },
   {
    "test": "/dom/events/event-global-extra.window.html",
@@ -3634,7 +3634,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.71
+   "duration": 0.72
   },
   {
    "test": "/dom/events/event-global-is-still-set-when-reporting-exception-onerror.html",
@@ -3708,7 +3708,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.62
   },
   {
    "test": "/dom/events/event-handler-attribute-replace-preserves-passive.html",
@@ -3739,7 +3739,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.56
+   "duration": 0.62
   },
   {
    "test": "/dom/events/focus-event-document-move.html",
@@ -3752,7 +3752,7 @@
    ],
    "status": "TIMEOUT",
    "message": null,
-   "duration": 0.61
+   "duration": 0.62
   },
   {
    "test": "/dom/events/handler-count.html?document",
@@ -3770,7 +3770,7 @@
    ],
    "status": "ERROR",
    "message": "Unhandled rejection: action_sequence() is not implemented by testdriver-vendor.js",
-   "duration": 0.62
+   "duration": 0.67
   },
   {
    "test": "/dom/events/handler-count.html?element",
@@ -3788,7 +3788,7 @@
    ],
    "status": "ERROR",
    "message": "Unhandled rejection: action_sequence() is not implemented by testdriver-vendor.js",
-   "duration": 0.61
+   "duration": 0.62
   },
   {
    "test": "/dom/events/handler-count.html?window",
@@ -3819,7 +3819,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.62
   },
   {
    "test": "/dom/events/legacy-pre-activation-behavior.window.html",
@@ -3832,7 +3832,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.62
   },
   {
    "test": "/dom/events/mouse-event-retarget.html",
@@ -3845,7 +3845,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.62
   },
   {
    "test": "/dom/events/no-focus-events-at-clicking-editable-content-in-link.html",
@@ -3883,7 +3883,7 @@
    "subtests": [],
    "status": "TIMEOUT",
    "message": null,
-   "duration": 0.61
+   "duration": 0.62
   },
   {
    "test": "/dom/events/non-cancelable-when-passive/non-passive-mousewheel-event-listener-on-div.html",
@@ -3911,21 +3911,21 @@
    "subtests": [],
    "status": "TIMEOUT",
    "message": null,
-   "duration": 0.61
+   "duration": 0.62
   },
   {
    "test": "/dom/events/non-cancelable-when-passive/non-passive-touchmove-event-listener-on-body.html",
    "subtests": [],
    "status": "TIMEOUT",
    "message": null,
-   "duration": 0.61
+   "duration": 0.62
   },
   {
    "test": "/dom/events/non-cancelable-when-passive/non-passive-touchmove-event-listener-on-div.html",
    "subtests": [],
    "status": "TIMEOUT",
    "message": null,
-   "duration": 0.61
+   "duration": 0.62
   },
   {
    "test": "/dom/events/non-cancelable-when-passive/non-passive-touchmove-event-listener-on-document.html",
@@ -3939,35 +3939,35 @@
    "subtests": [],
    "status": "TIMEOUT",
    "message": null,
-   "duration": 0.61
+   "duration": 0.62
   },
   {
    "test": "/dom/events/non-cancelable-when-passive/non-passive-touchmove-event-listener-on-window.html",
    "subtests": [],
    "status": "TIMEOUT",
    "message": null,
-   "duration": 0.61
+   "duration": 0.62
   },
   {
    "test": "/dom/events/non-cancelable-when-passive/non-passive-touchstart-event-listener-on-body.html",
    "subtests": [],
    "status": "TIMEOUT",
    "message": null,
-   "duration": 0.62
+   "duration": 0.61
   },
   {
    "test": "/dom/events/non-cancelable-when-passive/non-passive-touchstart-event-listener-on-div.html",
    "subtests": [],
    "status": "TIMEOUT",
    "message": null,
-   "duration": 0.61
+   "duration": 0.62
   },
   {
    "test": "/dom/events/non-cancelable-when-passive/non-passive-touchstart-event-listener-on-document.html",
    "subtests": [],
    "status": "TIMEOUT",
    "message": null,
-   "duration": 0.61
+   "duration": 0.62
   },
   {
    "test": "/dom/events/non-cancelable-when-passive/non-passive-touchstart-event-listener-on-root.html",
@@ -3988,7 +3988,7 @@
    "subtests": [],
    "status": "TIMEOUT",
    "message": null,
-   "duration": 0.61
+   "duration": 0.62
   },
   {
    "test": "/dom/events/non-cancelable-when-passive/non-passive-wheel-event-listener-on-div.html",
@@ -4009,14 +4009,14 @@
    "subtests": [],
    "status": "TIMEOUT",
    "message": null,
-   "duration": 0.61
+   "duration": 0.62
   },
   {
    "test": "/dom/events/non-cancelable-when-passive/non-passive-wheel-event-listener-on-window.html",
    "subtests": [],
    "status": "TIMEOUT",
    "message": null,
-   "duration": 0.61
+   "duration": 0.62
   },
   {
    "test": "/dom/events/non-cancelable-when-passive/passive-mousewheel-event-listener-on-body.html",
@@ -4037,7 +4037,7 @@
    "subtests": [],
    "status": "TIMEOUT",
    "message": null,
-   "duration": 0.61
+   "duration": 0.62
   },
   {
    "test": "/dom/events/non-cancelable-when-passive/passive-mousewheel-event-listener-on-root.html",
@@ -4051,14 +4051,14 @@
    "subtests": [],
    "status": "TIMEOUT",
    "message": null,
-   "duration": 0.61
+   "duration": 0.62
   },
   {
    "test": "/dom/events/non-cancelable-when-passive/passive-touchmove-event-listener-on-body.html",
    "subtests": [],
    "status": "TIMEOUT",
    "message": null,
-   "duration": 0.61
+   "duration": 0.62
   },
   {
    "test": "/dom/events/non-cancelable-when-passive/passive-touchmove-event-listener-on-div.html",
@@ -4072,21 +4072,21 @@
    "subtests": [],
    "status": "TIMEOUT",
    "message": null,
-   "duration": 0.62
+   "duration": 0.61
   },
   {
    "test": "/dom/events/non-cancelable-when-passive/passive-touchmove-event-listener-on-root.html",
    "subtests": [],
    "status": "TIMEOUT",
    "message": null,
-   "duration": 0.61
+   "duration": 0.62
   },
   {
    "test": "/dom/events/non-cancelable-when-passive/passive-touchmove-event-listener-on-window.html",
    "subtests": [],
    "status": "TIMEOUT",
    "message": null,
-   "duration": 0.62
+   "duration": 0.61
   },
   {
    "test": "/dom/events/non-cancelable-when-passive/passive-touchstart-event-listener-on-body.html",
@@ -4100,7 +4100,7 @@
    "subtests": [],
    "status": "TIMEOUT",
    "message": null,
-   "duration": 0.61
+   "duration": 0.62
   },
   {
    "test": "/dom/events/non-cancelable-when-passive/passive-touchstart-event-listener-on-document.html",
@@ -4135,28 +4135,28 @@
    "subtests": [],
    "status": "TIMEOUT",
    "message": null,
-   "duration": 0.61
+   "duration": 0.62
   },
   {
    "test": "/dom/events/non-cancelable-when-passive/passive-wheel-event-listener-on-document.html",
    "subtests": [],
    "status": "TIMEOUT",
    "message": null,
-   "duration": 0.62
+   "duration": 0.61
   },
   {
    "test": "/dom/events/non-cancelable-when-passive/passive-wheel-event-listener-on-root.html",
    "subtests": [],
    "status": "TIMEOUT",
    "message": null,
-   "duration": 0.61
+   "duration": 0.62
   },
   {
    "test": "/dom/events/non-cancelable-when-passive/passive-wheel-event-listener-on-window.html",
    "subtests": [],
    "status": "TIMEOUT",
    "message": null,
-   "duration": 0.61
+   "duration": 0.62
   },
   {
    "test": "/dom/events/non-cancelable-when-passive/synthetic-events-cancelable.html",
@@ -4732,7 +4732,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.62
   },
   {
    "test": "/dom/events/pointer-event-document-move.html",
@@ -4758,7 +4758,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.62
   },
   {
    "test": "/dom/events/relatedTarget.window.html",
@@ -4796,7 +4796,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.62
+   "duration": 0.61
   },
   {
    "test": "/dom/events/remove-all-listeners.html",
@@ -4827,7 +4827,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.72
+   "duration": 0.76
   },
   {
    "test": "/dom/events/scrolling/input-text-scroll-event-when-using-arrow-keys.html",
@@ -4852,7 +4852,7 @@
    ],
    "status": "TIMEOUT",
    "message": null,
-   "duration": 0.72
+   "duration": 0.77
   },
   {
    "test": "/dom/events/scrolling/scroll-cross-origin-iframes.html",
@@ -4893,7 +4893,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.62
+   "duration": 0.66
   },
   {
    "test": "/dom/events/scrolling/scroll-event-fired-to-iframe.html",
@@ -4962,7 +4962,7 @@
    "subtests": [],
    "status": "TIMEOUT",
    "message": null,
-   "duration": 0.61
+   "duration": 0.62
   },
   {
    "test": "/dom/events/scrolling/scrollend-event-fired-for-programmatic-scroll.html?include=root-scrollBy-auto",
@@ -4976,14 +4976,14 @@
    "subtests": [],
    "status": "TIMEOUT",
    "message": null,
-   "duration": 0.62
+   "duration": 0.61
   },
   {
    "test": "/dom/events/scrolling/scrollend-event-fired-for-programmatic-scroll.html?include=root-scrollTo-auto",
    "subtests": [],
    "status": "TIMEOUT",
    "message": null,
-   "duration": 0.61
+   "duration": 0.62
   },
   {
    "test": "/dom/events/scrolling/scrollend-event-fired-for-programmatic-scroll.html?include=root-scrollTo-smooth",
@@ -4997,14 +4997,14 @@
    "subtests": [],
    "status": "TIMEOUT",
    "message": null,
-   "duration": 0.61
+   "duration": 0.62
   },
   {
    "test": "/dom/events/scrolling/scrollend-event-fired-for-programmatic-scroll.html?include=subframe-scrollBy-smooth",
    "subtests": [],
    "status": "TIMEOUT",
    "message": null,
-   "duration": 0.61
+   "duration": 0.62
   },
   {
    "test": "/dom/events/scrolling/scrollend-event-fired-for-programmatic-scroll.html?include=subframe-scrollTo-auto",
@@ -5018,14 +5018,14 @@
    "subtests": [],
    "status": "TIMEOUT",
    "message": null,
-   "duration": 0.61
+   "duration": 0.62
   },
   {
    "test": "/dom/events/scrolling/scrollend-event-fired-for-scroll-attr-change.html?include=root-scrollLeft-auto",
    "subtests": [],
    "status": "TIMEOUT",
    "message": null,
-   "duration": 0.61
+   "duration": 0.62
   },
   {
    "test": "/dom/events/scrolling/scrollend-event-fired-for-scroll-attr-change.html?include=root-scrollLeft-smooth",
@@ -5039,7 +5039,7 @@
    "subtests": [],
    "status": "TIMEOUT",
    "message": null,
-   "duration": 0.61
+   "duration": 0.62
   },
   {
    "test": "/dom/events/scrolling/scrollend-event-fired-for-scroll-attr-change.html?include=root-scrollTop-smooth",
@@ -5081,7 +5081,7 @@
    "subtests": [],
    "status": "CRASH",
    "message": "no result (exit 0); ",
-   "duration": 0.66
+   "duration": 0.67
   },
   {
    "test": "/dom/events/scrolling/scrollend-event-fired-for-scrollIntoView.html?include=root-inline-end-block-end-behavior-auto",
@@ -5102,7 +5102,7 @@
    "subtests": [],
    "status": "CRASH",
    "message": "no result (exit 0); ",
-   "duration": 0.67
+   "duration": 0.61
   },
   {
    "test": "/dom/events/scrolling/scrollend-event-fired-for-scrollIntoView.html?include=subframe-inline-start-block-start-behavior-smooth",
@@ -5116,35 +5116,35 @@
    "subtests": [],
    "status": "TIMEOUT",
    "message": null,
-   "duration": 0.62
+   "duration": 0.61
   },
   {
    "test": "/dom/events/scrolling/scrollend-event-fired-to-element-with-overscroll-behavior.html",
    "subtests": [],
    "status": "TIMEOUT",
    "message": null,
-   "duration": 0.62
+   "duration": 0.61
   },
   {
    "test": "/dom/events/scrolling/scrollend-event-fired-to-window.html",
    "subtests": [],
    "status": "TIMEOUT",
    "message": null,
-   "duration": 0.61
+   "duration": 0.62
   },
   {
    "test": "/dom/events/scrolling/scrollend-event-fires-for-repeat-key-ending-after-scroll-container-end-is-reached.html",
    "subtests": [],
    "status": "CRASH",
    "message": "no result (exit 0); ",
-   "duration": 0.62
+   "duration": 0.56
   },
   {
    "test": "/dom/events/scrolling/scrollend-event-fires-on-visual-viewport.html",
    "subtests": [],
    "status": "ERROR",
    "message": "Unhandled rejection: can't access property \"width\", viewport is undefined",
-   "duration": 0.61
+   "duration": 0.62
   },
   {
    "test": "/dom/events/scrolling/scrollend-event-fires-to-iframe-window.html",
@@ -5165,14 +5165,14 @@
    "subtests": [],
    "status": "TIMEOUT",
    "message": null,
-   "duration": 0.62
+   "duration": 0.61
   },
   {
    "test": "/dom/events/scrolling/scrollend-event-not-fired-after-removing-scroller.tentative.html",
    "subtests": [],
    "status": "TIMEOUT",
    "message": null,
-   "duration": 0.61
+   "duration": 0.62
   },
   {
    "test": "/dom/events/scrolling/scrollend-event-not-fired-on-no-scroll.html",
@@ -5200,7 +5200,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.62
+   "duration": 0.61
   },
   {
    "test": "/dom/events/scrolling/scrollend-fires-to-text-input.html",
@@ -5233,7 +5233,7 @@
    ],
    "status": "TIMEOUT",
    "message": null,
-   "duration": 0.61
+   "duration": 0.62
   },
   {
    "test": "/dom/events/scrolling/scrollend-with-snap-on-fractional-offset.html",
@@ -5266,21 +5266,21 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.62
   },
   {
    "test": "/dom/events/scrolling/wheel-event-transactions-basic.html?include=scroll-over-scrollable-child",
    "subtests": [],
    "status": "TIMEOUT",
    "message": null,
-   "duration": 0.62
+   "duration": 0.61
   },
   {
    "test": "/dom/events/scrolling/wheel-event-transactions-basic.html?include=target-basic",
    "subtests": [],
    "status": "TIMEOUT",
    "message": null,
-   "duration": 0.62
+   "duration": 0.61
   },
   {
    "test": "/dom/events/scrolling/wheel-event-transactions-basic.html?include=transaction-not-bound-to-scroll-frame",
@@ -5327,7 +5327,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.62
   },
   {
    "test": "/dom/events/scrolling/wheel-event-transactions-target-move.html",
@@ -5360,21 +5360,21 @@
    "subtests": [],
    "status": "TIMEOUT",
    "message": null,
-   "duration": 0.61
+   "duration": 0.62
   },
   {
    "test": "/dom/events/scrolling/wheel-event-transactions-target-resize.html?include=passive-true",
    "subtests": [],
    "status": "TIMEOUT",
    "message": null,
-   "duration": 0.61
+   "duration": 0.62
   },
   {
    "test": "/dom/events/shadow-relatedTarget.html",
    "subtests": [],
    "status": "TIMEOUT",
    "message": null,
-   "duration": 0.61
+   "duration": 0.56
   },
   {
    "test": "/dom/events/webkit-animation-end-event.html",
@@ -5447,7 +5447,7 @@
    ],
    "status": "TIMEOUT",
    "message": null,
-   "duration": 0.61
+   "duration": 0.62
   },
   {
    "test": "/dom/events/webkit-animation-iteration-event.html",
@@ -5520,7 +5520,7 @@
    ],
    "status": "TIMEOUT",
    "message": null,
-   "duration": 0.62
+   "duration": 0.61
   },
   {
    "test": "/dom/events/webkit-animation-start-event.html",
@@ -5593,7 +5593,7 @@
    ],
    "status": "TIMEOUT",
    "message": null,
-   "duration": 0.66
+   "duration": 0.62
   },
   {
    "test": "/dom/events/webkit-transition-end-event.html",
@@ -5679,7 +5679,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.62
+   "duration": 0.61
   },
   {
    "test": "/dom/events/window-event-restored-after-throwing-onerror.html",
@@ -5692,7 +5692,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.62
+   "duration": 0.61
   },
   {
    "test": "/dom/historical-mutation-events.html",
@@ -6158,7 +6158,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.62
+   "duration": 0.61
   },
   {
    "test": "/dom/idlharness.window.html?exclude=Node",
@@ -7560,8 +7560,8 @@
     },
     {
      "name": "Element interface: attribute prefix",
-     "status": "FAIL",
-     "message": "assert_equals: getter must have the name 'get prefix' expected \"get prefix\" but got \"\""
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "Element interface: attribute localName",
@@ -9594,7 +9594,7 @@
     {
      "name": "Node interface: operation lookupPrefix(DOMString?)",
      "status": "FAIL",
-     "message": "assert_throws_js: calling operation with this = {} didn't throw TypeError function \"function() {\n            fn.apply(obj, args);\n        }\" did not throw"
+     "message": "assert_throws_js: calling operation with this = null didn't throw TypeError function \"function() {\n            fn.apply(obj, args);\n        }\" did not throw"
     },
     {
      "name": "Node interface: operation lookupNamespaceURI(DOMString?)",
@@ -9647,7 +9647,7 @@
    ],
    "status": "ERROR",
    "message": "Timeout while running cleanup for test named \"Should be able to delete Event.\".",
-   "duration": 0.62
+   "duration": 0.61
   },
   {
    "test": "/dom/lists/DOMTokenList-Iterable.html",
@@ -9685,7 +9685,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.56
   },
   {
    "test": "/dom/lists/DOMTokenList-coverage-for-attributes.html",
@@ -9796,37 +9796,37 @@
      "message": null
     },
     {
-     "name": "a.classList in null namespace should be DOMTokenList.",
+     "name": "a.classList in http://example.com/ namespace should be DOMTokenList.",
      "status": "PASS",
      "message": null
     },
     {
-     "name": "area.classList in null namespace should be DOMTokenList.",
+     "name": "area.classList in http://example.com/ namespace should be DOMTokenList.",
      "status": "PASS",
      "message": null
     },
     {
-     "name": "link.classList in null namespace should be DOMTokenList.",
+     "name": "link.classList in http://example.com/ namespace should be DOMTokenList.",
      "status": "PASS",
      "message": null
     },
     {
-     "name": "iframe.classList in null namespace should be DOMTokenList.",
+     "name": "iframe.classList in http://example.com/ namespace should be DOMTokenList.",
      "status": "PASS",
      "message": null
     },
     {
-     "name": "output.classList in null namespace should be DOMTokenList.",
+     "name": "output.classList in http://example.com/ namespace should be DOMTokenList.",
      "status": "PASS",
      "message": null
     },
     {
-     "name": "td.classList in null namespace should be DOMTokenList.",
+     "name": "td.classList in http://example.com/ namespace should be DOMTokenList.",
      "status": "PASS",
      "message": null
     },
     {
-     "name": "th.classList in null namespace should be DOMTokenList.",
+     "name": "th.classList in http://example.com/ namespace should be DOMTokenList.",
      "status": "PASS",
      "message": null
     },
@@ -9971,37 +9971,37 @@
      "message": null
     },
     {
-     "name": "a.relList in null namespace should be undefined.",
+     "name": "a.relList in http://example.com/ namespace should be undefined.",
      "status": "PASS",
      "message": null
     },
     {
-     "name": "area.relList in null namespace should be undefined.",
+     "name": "area.relList in http://example.com/ namespace should be undefined.",
      "status": "PASS",
      "message": null
     },
     {
-     "name": "link.relList in null namespace should be undefined.",
+     "name": "link.relList in http://example.com/ namespace should be undefined.",
      "status": "PASS",
      "message": null
     },
     {
-     "name": "iframe.relList in null namespace should be undefined.",
+     "name": "iframe.relList in http://example.com/ namespace should be undefined.",
      "status": "PASS",
      "message": null
     },
     {
-     "name": "output.relList in null namespace should be undefined.",
+     "name": "output.relList in http://example.com/ namespace should be undefined.",
      "status": "PASS",
      "message": null
     },
     {
-     "name": "td.relList in null namespace should be undefined.",
+     "name": "td.relList in http://example.com/ namespace should be undefined.",
      "status": "PASS",
      "message": null
     },
     {
-     "name": "th.relList in null namespace should be undefined.",
+     "name": "th.relList in http://example.com/ namespace should be undefined.",
      "status": "PASS",
      "message": null
     },
@@ -10146,37 +10146,37 @@
      "message": null
     },
     {
-     "name": "a.htmlFor in null namespace should be undefined.",
+     "name": "a.htmlFor in http://example.com/ namespace should be undefined.",
      "status": "PASS",
      "message": null
     },
     {
-     "name": "area.htmlFor in null namespace should be undefined.",
+     "name": "area.htmlFor in http://example.com/ namespace should be undefined.",
      "status": "PASS",
      "message": null
     },
     {
-     "name": "link.htmlFor in null namespace should be undefined.",
+     "name": "link.htmlFor in http://example.com/ namespace should be undefined.",
      "status": "PASS",
      "message": null
     },
     {
-     "name": "iframe.htmlFor in null namespace should be undefined.",
+     "name": "iframe.htmlFor in http://example.com/ namespace should be undefined.",
      "status": "PASS",
      "message": null
     },
     {
-     "name": "output.htmlFor in null namespace should be undefined.",
+     "name": "output.htmlFor in http://example.com/ namespace should be undefined.",
      "status": "PASS",
      "message": null
     },
     {
-     "name": "td.htmlFor in null namespace should be undefined.",
+     "name": "td.htmlFor in http://example.com/ namespace should be undefined.",
      "status": "PASS",
      "message": null
     },
     {
-     "name": "th.htmlFor in null namespace should be undefined.",
+     "name": "th.htmlFor in http://example.com/ namespace should be undefined.",
      "status": "PASS",
      "message": null
     },
@@ -10321,37 +10321,37 @@
      "message": null
     },
     {
-     "name": "a.sandbox in null namespace should be undefined.",
+     "name": "a.sandbox in http://example.com/ namespace should be undefined.",
      "status": "PASS",
      "message": null
     },
     {
-     "name": "area.sandbox in null namespace should be undefined.",
+     "name": "area.sandbox in http://example.com/ namespace should be undefined.",
      "status": "PASS",
      "message": null
     },
     {
-     "name": "link.sandbox in null namespace should be undefined.",
+     "name": "link.sandbox in http://example.com/ namespace should be undefined.",
      "status": "PASS",
      "message": null
     },
     {
-     "name": "iframe.sandbox in null namespace should be undefined.",
+     "name": "iframe.sandbox in http://example.com/ namespace should be undefined.",
      "status": "PASS",
      "message": null
     },
     {
-     "name": "output.sandbox in null namespace should be undefined.",
+     "name": "output.sandbox in http://example.com/ namespace should be undefined.",
      "status": "PASS",
      "message": null
     },
     {
-     "name": "td.sandbox in null namespace should be undefined.",
+     "name": "td.sandbox in http://example.com/ namespace should be undefined.",
      "status": "PASS",
      "message": null
     },
     {
-     "name": "th.sandbox in null namespace should be undefined.",
+     "name": "th.sandbox in http://example.com/ namespace should be undefined.",
      "status": "PASS",
      "message": null
     },
@@ -10496,37 +10496,37 @@
      "message": null
     },
     {
-     "name": "a.sizes in null namespace should be undefined.",
+     "name": "a.sizes in http://example.com/ namespace should be undefined.",
      "status": "PASS",
      "message": null
     },
     {
-     "name": "area.sizes in null namespace should be undefined.",
+     "name": "area.sizes in http://example.com/ namespace should be undefined.",
      "status": "PASS",
      "message": null
     },
     {
-     "name": "link.sizes in null namespace should be undefined.",
+     "name": "link.sizes in http://example.com/ namespace should be undefined.",
      "status": "PASS",
      "message": null
     },
     {
-     "name": "iframe.sizes in null namespace should be undefined.",
+     "name": "iframe.sizes in http://example.com/ namespace should be undefined.",
      "status": "PASS",
      "message": null
     },
     {
-     "name": "output.sizes in null namespace should be undefined.",
+     "name": "output.sizes in http://example.com/ namespace should be undefined.",
      "status": "PASS",
      "message": null
     },
     {
-     "name": "td.sizes in null namespace should be undefined.",
+     "name": "td.sizes in http://example.com/ namespace should be undefined.",
      "status": "PASS",
      "message": null
     },
     {
-     "name": "th.sizes in null namespace should be undefined.",
+     "name": "th.sizes in http://example.com/ namespace should be undefined.",
      "status": "PASS",
      "message": null
     },
@@ -10566,8 +10566,8 @@
      "message": null
     }
    ],
-   "status": "ERROR",
-   "message": "35 duplicate test names: \"a.classList in null namespace should be DOMTokenList.\", \"area.classList in null namespace should be DOMTokenList.\", \"link.classList in null namespace should be DOMTokenList.\", \"iframe.classList in null namespace should be DOMTokenList.\", \"output.classList in null namespace should be DOMTokenList.\", \"td.classList in null namespace should be DOMTokenList.\", \"th.classList in null namespace should be DOMTokenList.\", \"a.relList in null namespace should be undefined.\", \"area.relList in null namespace should be undefined.\", \"link.relList in null namespace should be undefined.\", \"iframe.relList in null namespace should be undefined.\", \"output.relList in null namespace should be undefined.\", \"td.relList in null namespace should be undefined.\", \"th.relList in null namespace should be undefined.\", \"a.htmlFor in null namespace should be undefined.\", \"area.htmlFor in null namespace should be undefined.\", \"link.htmlFor in null namespace should be undefined.\", \"iframe.htmlFor in null namespace should be undefined.\", \"output.htmlFor in null namespace should be undefined.\", \"td.htmlFor in null namespace should be undefined.\", \"th.htmlFor in null namespace should be undefined.\", \"a.sandbox in null namespace should be undefined.\", \"area.sandbox in null namespace should be undefined.\", \"link.sandbox in null namespace should be undefined.\", \"iframe.sandbox in null namespace should be undefined.\", \"output.sandbox in null namespace should be undefined.\", \"td.sandbox in null namespace should be undefined.\", \"th.sandbox in null namespace should be undefined.\", \"a.sizes in null namespace should be undefined.\", \"area.sizes in null namespace should be undefined.\", \"link.sizes in null namespace should be undefined.\", \"iframe.sizes in null namespace should be undefined.\", \"output.sizes in null namespace should be undefined.\", \"td.sizes in null namespace should be undefined.\", \"th.sizes in null namespace should be undefined.\"",
+   "status": "OK",
+   "message": null,
    "duration": 0.61
   },
   {
@@ -10619,7 +10619,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.62
   },
   {
    "test": "/dom/lists/DOMTokenList-value.html",
@@ -10685,7 +10685,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.62
+   "duration": 0.61
   },
   {
    "test": "/dom/nodes/CharacterData-appendData.html",
@@ -10763,7 +10763,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.62
   },
   {
    "test": "/dom/nodes/CharacterData-data.html",
@@ -10949,7 +10949,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.62
+   "duration": 0.61
   },
   {
    "test": "/dom/nodes/CharacterData-insertData.html",
@@ -11232,7 +11232,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.62
+   "duration": 0.61
   },
   {
    "test": "/dom/nodes/CharacterData-substringData.html",
@@ -11380,7 +11380,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.62
+   "duration": 0.61
   },
   {
    "test": "/dom/nodes/CharacterData-surrogates.html",
@@ -12155,7 +12155,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.72
+   "duration": 0.71
   },
   {
    "test": "/dom/nodes/Comment-in-doctype.xhtml",
@@ -12168,7 +12168,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.56
   },
   {
    "test": "/dom/nodes/DOMImplementation-createDocument.html",
@@ -12670,7 +12670,7 @@
     {
      "name": "createHTMLDocument(): metadata",
      "status": "FAIL",
-     "message": "assert_equals: expected \"about:blank\" but got \"http://localhost:38715/dom/nodes/DOMImplementation-createHTMLDocument.html\""
+     "message": "assert_equals: expected \"about:blank\" but got \"http://localhost:33621/dom/nodes/DOMImplementation-createHTMLDocument.html\""
     },
     {
      "name": "createHTMLDocument(): characterSet aliases",
@@ -12685,7 +12685,7 @@
     {
      "name": "createHTMLDocument(): document location getter is null",
      "status": "FAIL",
-     "message": "assert_equals: expected null but got object \"http://localhost:38715/dom/nodes/DOMImplementation-createHTMLDocument.html\""
+     "message": "assert_equals: expected null but got object \"http://localhost:33621/dom/nodes/DOMImplementation-createHTMLDocument.html\""
     }
    ],
    "status": "OK",
@@ -13383,7 +13383,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.62
+   "duration": 0.61
   },
   {
    "test": "/dom/nodes/Document-URL.html",
@@ -13391,12 +13391,12 @@
     {
      "name": "Document.URL with redirect",
      "status": "FAIL",
-     "message": "assert_equals: expected \"http://localhost:38715/common/blank.html\" but got \"http://localhost:38715/common/redirect.py?location=/common/blank.html\""
+     "message": "assert_equals: expected \"http://localhost:33621/common/blank.html\" but got \"http://localhost:33621/common/redirect.py?location=/common/blank.html\""
     }
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.71
+   "duration": 0.72
   },
   {
    "test": "/dom/nodes/Document-adoptNode.html",
@@ -13424,7 +13424,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.56
   },
   {
    "test": "/dom/nodes/Document-characterSet-normalization-1.html",
@@ -16710,7 +16710,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 7.03
+   "duration": 6.92
   },
   {
    "test": "/dom/nodes/Document-constructor-svg.svg",
@@ -16750,7 +16750,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.62
+   "duration": 0.61
   },
   {
    "test": "/dom/nodes/Document-contentType/contentType/contenttype_bmp.html",
@@ -16763,7 +16763,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.71
+   "duration": 0.72
   },
   {
    "test": "/dom/nodes/Document-contentType/contentType/contenttype_css.html",
@@ -16789,7 +16789,7 @@
    ],
    "status": "TIMEOUT",
    "message": null,
-   "duration": 0.71
+   "duration": 0.72
   },
   {
    "test": "/dom/nodes/Document-contentType/contentType/contenttype_gif.html",
@@ -16828,7 +16828,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.71
+   "duration": 0.72
   },
   {
    "test": "/dom/nodes/Document-contentType/contentType/contenttype_jpg.html",
@@ -16906,7 +16906,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.71
+   "duration": 0.72
   },
   {
    "test": "/dom/nodes/Document-contentType/contentType/createDocument.html",
@@ -16932,7 +16932,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.62
   },
   {
    "test": "/dom/nodes/Document-contentType/contentType/xhr_responseType_document.html",
@@ -16995,7 +16995,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.62
   },
   {
    "test": "/dom/nodes/Document-createCDATASection.html",
@@ -17309,7 +17309,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 2.77
+   "duration": 2.72
   },
   {
    "test": "/dom/nodes/Document-createElement.html",
@@ -18052,7 +18052,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.77
+   "duration": 0.76
   },
   {
    "test": "/dom/nodes/Document-createElementNS.html",
@@ -18869,8 +18869,8 @@
     },
     {
      "name": "createElementNS test in HTML document: \"http://example.com/\",\"foo\",null",
-     "status": "FAIL",
-     "message": "assert_equals: element.namespaceURI expected (string) \"http://example.com/\" but got (object) null"
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "createElementNS test in XML document: \"http://example.com/\",\"foo\",null",
@@ -18914,8 +18914,8 @@
     },
     {
      "name": "createElementNS test in HTML document: \"http://example.com/\",\"fo<o\",null",
-     "status": "FAIL",
-     "message": "assert_equals: element.namespaceURI expected (string) \"http://example.com/\" but got (object) null"
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "createElementNS test in XML document: \"http://example.com/\",\"fo<o\",null",
@@ -18959,8 +18959,8 @@
     },
     {
      "name": "createElementNS test in HTML document: \"http://example.com/\",\"f1oo\",null",
-     "status": "FAIL",
-     "message": "assert_equals: element.namespaceURI expected (string) \"http://example.com/\" but got (object) null"
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "createElementNS test in XML document: \"http://example.com/\",\"f1oo\",null",
@@ -18974,8 +18974,8 @@
     },
     {
      "name": "createElementNS test in HTML document: \"http://example.com/\",\"foo1\",null",
-     "status": "FAIL",
-     "message": "assert_equals: element.namespaceURI expected (string) \"http://example.com/\" but got (object) null"
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "createElementNS test in XML document: \"http://example.com/\",\"foo1\",null",
@@ -19004,8 +19004,8 @@
     },
     {
      "name": "createElementNS test in HTML document: \"http://example.com/\",\"f:oo\",null",
-     "status": "FAIL",
-     "message": "assert_equals: element.prefix expected (string) \"f\" but got (object) null"
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "createElementNS test in XML document: \"http://example.com/\",\"f:oo\",null",
@@ -19019,8 +19019,8 @@
     },
     {
      "name": "createElementNS test in HTML document: \"http://example.com/\",\"f:o:o\",null",
-     "status": "FAIL",
-     "message": "assert_equals: element.prefix expected \"f\" but got \"o\""
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "createElementNS test in XML document: \"http://example.com/\",\"f:o:o\",null",
@@ -19049,8 +19049,8 @@
     },
     {
      "name": "createElementNS test in HTML document: \"http://example.com/\",\"f::oo\",null",
-     "status": "FAIL",
-     "message": "assert_equals: element.prefix expected (string) \"f\" but got (object) null"
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "createElementNS test in XML document: \"http://example.com/\",\"f::oo\",null",
@@ -19079,8 +19079,8 @@
     },
     {
      "name": "createElementNS test in HTML document: \"http://example.com/\",\"0:a\",null",
-     "status": "FAIL",
-     "message": "assert_equals: element.prefix expected (string) \"0\" but got (object) null"
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "createElementNS test in XML document: \"http://example.com/\",\"0:a\",null",
@@ -19094,8 +19094,8 @@
     },
     {
      "name": "createElementNS test in HTML document: \"http://example.com/\",\"a:_\",null",
-     "status": "FAIL",
-     "message": "assert_equals: element.prefix expected (string) \"a\" but got (object) null"
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "createElementNS test in XML document: \"http://example.com/\",\"a:_\",null",
@@ -19109,8 +19109,8 @@
     },
     {
      "name": "createElementNS test in HTML document: \"http://example.com/\",\"a:\u0bc6\",null",
-     "status": "FAIL",
-     "message": "assert_equals: element.prefix expected (string) \"a\" but got (object) null"
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "createElementNS test in XML document: \"http://example.com/\",\"a:\u0bc6\",null",
@@ -19124,8 +19124,8 @@
     },
     {
      "name": "createElementNS test in HTML document: \"http://example.com/\",\"a:\u037e\",null",
-     "status": "FAIL",
-     "message": "assert_equals: element.prefix expected (string) \"a\" but got (object) null"
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "createElementNS test in XML document: \"http://example.com/\",\"a:\u037e\",null",
@@ -19139,8 +19139,8 @@
     },
     {
      "name": "createElementNS test in HTML document: \"http://example.com/\",\"a:\u0300\",null",
-     "status": "FAIL",
-     "message": "assert_equals: element.prefix expected (string) \"a\" but got (object) null"
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "createElementNS test in XML document: \"http://example.com/\",\"a:\u0300\",null",
@@ -19154,8 +19154,8 @@
     },
     {
      "name": "createElementNS test in HTML document: \"http://example.com/\",\"\u0bc6:a\",null",
-     "status": "FAIL",
-     "message": "assert_equals: element.prefix expected (string) \"\u0bc6\" but got (object) null"
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "createElementNS test in XML document: \"http://example.com/\",\"\u0bc6:a\",null",
@@ -19169,8 +19169,8 @@
     },
     {
      "name": "createElementNS test in HTML document: \"http://example.com/\",\"\u0300:a\",null",
-     "status": "FAIL",
-     "message": "assert_equals: element.prefix expected (string) \"\u0300\" but got (object) null"
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "createElementNS test in XML document: \"http://example.com/\",\"\u0300:a\",null",
@@ -19184,8 +19184,8 @@
     },
     {
      "name": "createElementNS test in HTML document: \"http://example.com/\",\"\u037e:a\",null",
-     "status": "FAIL",
-     "message": "assert_equals: element.prefix expected (string) \"\u037e\" but got (object) null"
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "createElementNS test in XML document: \"http://example.com/\",\"\u037e:a\",null",
@@ -19199,8 +19199,8 @@
     },
     {
      "name": "createElementNS test in HTML document: \"http://example.com/\",\"a:a\u0bc6\",null",
-     "status": "FAIL",
-     "message": "assert_equals: element.prefix expected (string) \"a\" but got (object) null"
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "createElementNS test in XML document: \"http://example.com/\",\"a:a\u0bc6\",null",
@@ -19214,8 +19214,8 @@
     },
     {
      "name": "createElementNS test in HTML document: \"http://example.com/\",\"a\u0bc6:a\",null",
-     "status": "FAIL",
-     "message": "assert_equals: element.prefix expected (string) \"a\u0bc6\" but got (object) null"
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "createElementNS test in XML document: \"http://example.com/\",\"a\u0bc6:a\",null",
@@ -19259,8 +19259,8 @@
     },
     {
      "name": "createElementNS test in HTML document: \"http://example.com/\",\"test:xmlns\",null",
-     "status": "FAIL",
-     "message": "assert_equals: element.prefix expected (string) \"test\" but got (object) null"
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "createElementNS test in XML document: \"http://example.com/\",\"test:xmlns\",null",
@@ -19289,8 +19289,8 @@
     },
     {
      "name": "createElementNS test in HTML document: \"http://example.com/\",\"_:_\",null",
-     "status": "FAIL",
-     "message": "assert_equals: element.prefix expected (string) \"_\" but got (object) null"
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "createElementNS test in XML document: \"http://example.com/\",\"_:_\",null",
@@ -19304,8 +19304,8 @@
     },
     {
      "name": "createElementNS test in HTML document: \"http://example.com/\",\"_:h0\",null",
-     "status": "FAIL",
-     "message": "assert_equals: element.prefix expected (string) \"_\" but got (object) null"
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "createElementNS test in XML document: \"http://example.com/\",\"_:h0\",null",
@@ -19319,8 +19319,8 @@
     },
     {
      "name": "createElementNS test in HTML document: \"http://example.com/\",\"_:test\",null",
-     "status": "FAIL",
-     "message": "assert_equals: element.prefix expected (string) \"_\" but got (object) null"
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "createElementNS test in XML document: \"http://example.com/\",\"_:test\",null",
@@ -19334,8 +19334,8 @@
     },
     {
      "name": "createElementNS test in HTML document: \"http://example.com/\",\"l_:_\",null",
-     "status": "FAIL",
-     "message": "assert_equals: element.prefix expected (string) \"l_\" but got (object) null"
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "createElementNS test in XML document: \"http://example.com/\",\"l_:_\",null",
@@ -19349,8 +19349,8 @@
     },
     {
      "name": "createElementNS test in HTML document: \"http://example.com/\",\"ns:_0\",null",
-     "status": "FAIL",
-     "message": "assert_equals: element.prefix expected (string) \"ns\" but got (object) null"
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "createElementNS test in XML document: \"http://example.com/\",\"ns:_0\",null",
@@ -19364,8 +19364,8 @@
     },
     {
      "name": "createElementNS test in HTML document: \"http://example.com/\",\"ns:a0\",null",
-     "status": "FAIL",
-     "message": "assert_equals: element.prefix expected (string) \"ns\" but got (object) null"
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "createElementNS test in XML document: \"http://example.com/\",\"ns:a0\",null",
@@ -19379,8 +19379,8 @@
     },
     {
      "name": "createElementNS test in HTML document: \"http://example.com/\",\"ns0:test\",null",
-     "status": "FAIL",
-     "message": "assert_equals: element.prefix expected (string) \"ns0\" but got (object) null"
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "createElementNS test in XML document: \"http://example.com/\",\"ns0:test\",null",
@@ -19394,8 +19394,8 @@
     },
     {
      "name": "createElementNS test in HTML document: \"http://example.com/\",\"a.b:c\",null",
-     "status": "FAIL",
-     "message": "assert_equals: element.prefix expected (string) \"a.b\" but got (object) null"
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "createElementNS test in XML document: \"http://example.com/\",\"a.b:c\",null",
@@ -19409,8 +19409,8 @@
     },
     {
      "name": "createElementNS test in HTML document: \"http://example.com/\",\"a-b:c\",null",
-     "status": "FAIL",
-     "message": "assert_equals: element.prefix expected (string) \"a-b\" but got (object) null"
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "createElementNS test in XML document: \"http://example.com/\",\"a-b:c\",null",
@@ -19424,8 +19424,8 @@
     },
     {
      "name": "createElementNS test in HTML document: \"http://example.com/\",\"xml\",null",
-     "status": "FAIL",
-     "message": "assert_equals: element.namespaceURI expected (string) \"http://example.com/\" but got (object) null"
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "createElementNS test in XML document: \"http://example.com/\",\"xml\",null",
@@ -19439,8 +19439,8 @@
     },
     {
      "name": "createElementNS test in HTML document: \"http://example.com/\",\"XMLNS\",null",
-     "status": "FAIL",
-     "message": "assert_equals: element.namespaceURI expected (string) \"http://example.com/\" but got (object) null"
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "createElementNS test in XML document: \"http://example.com/\",\"XMLNS\",null",
@@ -19454,8 +19454,8 @@
     },
     {
      "name": "createElementNS test in HTML document: \"http://example.com/\",\"xmlfoo\",null",
-     "status": "FAIL",
-     "message": "assert_equals: element.namespaceURI expected (string) \"http://example.com/\" but got (object) null"
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "createElementNS test in XML document: \"http://example.com/\",\"xmlfoo\",null",
@@ -19484,8 +19484,8 @@
     },
     {
      "name": "createElementNS test in HTML document: \"http://example.com/\",\"XML:foo\",null",
-     "status": "FAIL",
-     "message": "assert_equals: element.prefix expected (string) \"XML\" but got (object) null"
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "createElementNS test in XML document: \"http://example.com/\",\"XML:foo\",null",
@@ -19514,8 +19514,8 @@
     },
     {
      "name": "createElementNS test in HTML document: \"http://example.com/\",\"XMLNS:foo\",null",
-     "status": "FAIL",
-     "message": "assert_equals: element.prefix expected (string) \"XMLNS\" but got (object) null"
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "createElementNS test in XML document: \"http://example.com/\",\"XMLNS:foo\",null",
@@ -19529,8 +19529,8 @@
     },
     {
      "name": "createElementNS test in HTML document: \"http://example.com/\",\"xmlfoo:bar\",null",
-     "status": "FAIL",
-     "message": "assert_equals: element.prefix expected (string) \"xmlfoo\" but got (object) null"
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "createElementNS test in XML document: \"http://example.com/\",\"xmlfoo:bar\",null",
@@ -19544,8 +19544,8 @@
     },
     {
      "name": "createElementNS test in HTML document: \"http://example.com/\",\"prefix::local\",null",
-     "status": "FAIL",
-     "message": "assert_equals: element.prefix expected (string) \"prefix\" but got (object) null"
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "createElementNS test in XML document: \"http://example.com/\",\"prefix::local\",null",
@@ -19964,8 +19964,8 @@
     },
     {
      "name": "createElementNS test in HTML document: \"/\",\"foo\",null",
-     "status": "FAIL",
-     "message": "assert_equals: element.namespaceURI expected (string) \"/\" but got (object) null"
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "createElementNS test in XML document: \"/\",\"foo\",null",
@@ -19994,8 +19994,8 @@
     },
     {
      "name": "createElementNS test in HTML document: \"/\",\"f1oo\",null",
-     "status": "FAIL",
-     "message": "assert_equals: element.namespaceURI expected (string) \"/\" but got (object) null"
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "createElementNS test in XML document: \"/\",\"f1oo\",null",
@@ -20009,8 +20009,8 @@
     },
     {
      "name": "createElementNS test in HTML document: \"/\",\"foo1\",null",
-     "status": "FAIL",
-     "message": "assert_equals: element.namespaceURI expected (string) \"/\" but got (object) null"
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "createElementNS test in XML document: \"/\",\"foo1\",null",
@@ -20039,8 +20039,8 @@
     },
     {
      "name": "createElementNS test in HTML document: \"/\",\"f:oo\",null",
-     "status": "FAIL",
-     "message": "assert_equals: element.prefix expected (string) \"f\" but got (object) null"
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "createElementNS test in XML document: \"/\",\"f:oo\",null",
@@ -20069,8 +20069,8 @@
     },
     {
      "name": "createElementNS test in HTML document: \"/\",\"xml\",null",
-     "status": "FAIL",
-     "message": "assert_equals: element.namespaceURI expected (string) \"/\" but got (object) null"
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "createElementNS test in XML document: \"/\",\"xml\",null",
@@ -20099,8 +20099,8 @@
     },
     {
      "name": "createElementNS test in HTML document: \"/\",\"xmlfoo\",null",
-     "status": "FAIL",
-     "message": "assert_equals: element.namespaceURI expected (string) \"/\" but got (object) null"
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "createElementNS test in XML document: \"/\",\"xmlfoo\",null",
@@ -20144,8 +20144,8 @@
     },
     {
      "name": "createElementNS test in HTML document: \"/\",\"xmlfoo:bar\",null",
-     "status": "FAIL",
-     "message": "assert_equals: element.prefix expected (string) \"xmlfoo\" but got (object) null"
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "createElementNS test in XML document: \"/\",\"xmlfoo:bar\",null",
@@ -20159,8 +20159,8 @@
     },
     {
      "name": "createElementNS test in HTML document: \"http://www.w3.org/XML/1998/namespace\",\"foo\",null",
-     "status": "FAIL",
-     "message": "assert_equals: element.namespaceURI expected (string) \"http://www.w3.org/XML/1998/namespace\" but got (object) null"
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "createElementNS test in XML document: \"http://www.w3.org/XML/1998/namespace\",\"foo\",null",
@@ -20189,8 +20189,8 @@
     },
     {
      "name": "createElementNS test in HTML document: \"http://www.w3.org/XML/1998/namespace\",\"f1oo\",null",
-     "status": "FAIL",
-     "message": "assert_equals: element.namespaceURI expected (string) \"http://www.w3.org/XML/1998/namespace\" but got (object) null"
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "createElementNS test in XML document: \"http://www.w3.org/XML/1998/namespace\",\"f1oo\",null",
@@ -20204,8 +20204,8 @@
     },
     {
      "name": "createElementNS test in HTML document: \"http://www.w3.org/XML/1998/namespace\",\"foo1\",null",
-     "status": "FAIL",
-     "message": "assert_equals: element.namespaceURI expected (string) \"http://www.w3.org/XML/1998/namespace\" but got (object) null"
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "createElementNS test in XML document: \"http://www.w3.org/XML/1998/namespace\",\"foo1\",null",
@@ -20234,8 +20234,8 @@
     },
     {
      "name": "createElementNS test in HTML document: \"http://www.w3.org/XML/1998/namespace\",\"f:oo\",null",
-     "status": "FAIL",
-     "message": "assert_equals: element.prefix expected (string) \"f\" but got (object) null"
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "createElementNS test in XML document: \"http://www.w3.org/XML/1998/namespace\",\"f:oo\",null",
@@ -20264,8 +20264,8 @@
     },
     {
      "name": "createElementNS test in HTML document: \"http://www.w3.org/XML/1998/namespace\",\"xml\",null",
-     "status": "FAIL",
-     "message": "assert_equals: element.namespaceURI expected (string) \"http://www.w3.org/XML/1998/namespace\" but got (object) null"
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "createElementNS test in XML document: \"http://www.w3.org/XML/1998/namespace\",\"xml\",null",
@@ -20294,8 +20294,8 @@
     },
     {
      "name": "createElementNS test in HTML document: \"http://www.w3.org/XML/1998/namespace\",\"xmlfoo\",null",
-     "status": "FAIL",
-     "message": "assert_equals: element.namespaceURI expected (string) \"http://www.w3.org/XML/1998/namespace\" but got (object) null"
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "createElementNS test in XML document: \"http://www.w3.org/XML/1998/namespace\",\"xmlfoo\",null",
@@ -20309,8 +20309,8 @@
     },
     {
      "name": "createElementNS test in HTML document: \"http://www.w3.org/XML/1998/namespace\",\"xml:foo\",null",
-     "status": "FAIL",
-     "message": "assert_equals: element.prefix expected (string) \"xml\" but got (object) null"
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "createElementNS test in XML document: \"http://www.w3.org/XML/1998/namespace\",\"xml:foo\",null",
@@ -20339,8 +20339,8 @@
     },
     {
      "name": "createElementNS test in HTML document: \"http://www.w3.org/XML/1998/namespace\",\"xmlfoo:bar\",null",
-     "status": "FAIL",
-     "message": "assert_equals: element.prefix expected (string) \"xmlfoo\" but got (object) null"
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "createElementNS test in XML document: \"http://www.w3.org/XML/1998/namespace\",\"xmlfoo:bar\",null",
@@ -20504,8 +20504,8 @@
     },
     {
      "name": "createElementNS test in HTML document: \"http://www.w3.org/2000/xmlns/\",\"xmlns\",null",
-     "status": "FAIL",
-     "message": "assert_equals: element.namespaceURI expected (string) \"http://www.w3.org/2000/xmlns/\" but got (object) null"
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "createElementNS test in XML document: \"http://www.w3.org/2000/xmlns/\",\"xmlns\",null",
@@ -20549,8 +20549,8 @@
     },
     {
      "name": "createElementNS test in HTML document: \"http://www.w3.org/2000/xmlns/\",\"xmlns:foo\",null",
-     "status": "FAIL",
-     "message": "assert_equals: element.prefix expected (string) \"xmlns\" but got (object) null"
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "createElementNS test in XML document: \"http://www.w3.org/2000/xmlns/\",\"xmlns:foo\",null",
@@ -20594,8 +20594,8 @@
     },
     {
      "name": "createElementNS test in HTML document: \"foo:\",\"foo\",null",
-     "status": "FAIL",
-     "message": "assert_equals: element.namespaceURI expected (string) \"foo:\" but got (object) null"
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "createElementNS test in XML document: \"foo:\",\"foo\",null",
@@ -20624,8 +20624,8 @@
     },
     {
      "name": "createElementNS test in HTML document: \"foo:\",\"f1oo\",null",
-     "status": "FAIL",
-     "message": "assert_equals: element.namespaceURI expected (string) \"foo:\" but got (object) null"
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "createElementNS test in XML document: \"foo:\",\"f1oo\",null",
@@ -20639,8 +20639,8 @@
     },
     {
      "name": "createElementNS test in HTML document: \"foo:\",\"foo1\",null",
-     "status": "FAIL",
-     "message": "assert_equals: element.namespaceURI expected (string) \"foo:\" but got (object) null"
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "createElementNS test in XML document: \"foo:\",\"foo1\",null",
@@ -20669,8 +20669,8 @@
     },
     {
      "name": "createElementNS test in HTML document: \"foo:\",\"f:oo\",null",
-     "status": "FAIL",
-     "message": "assert_equals: element.prefix expected (string) \"f\" but got (object) null"
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "createElementNS test in XML document: \"foo:\",\"f:oo\",null",
@@ -20699,8 +20699,8 @@
     },
     {
      "name": "createElementNS test in HTML document: \"foo:\",\"xml\",null",
-     "status": "FAIL",
-     "message": "assert_equals: element.namespaceURI expected (string) \"foo:\" but got (object) null"
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "createElementNS test in XML document: \"foo:\",\"xml\",null",
@@ -20729,8 +20729,8 @@
     },
     {
      "name": "createElementNS test in HTML document: \"foo:\",\"xmlfoo\",null",
-     "status": "FAIL",
-     "message": "assert_equals: element.namespaceURI expected (string) \"foo:\" but got (object) null"
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "createElementNS test in XML document: \"foo:\",\"xmlfoo\",null",
@@ -20774,8 +20774,8 @@
     },
     {
      "name": "createElementNS test in HTML document: \"foo:\",\"xmlfoo:bar\",null",
-     "status": "FAIL",
-     "message": "assert_equals: element.prefix expected (string) \"xmlfoo\" but got (object) null"
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "createElementNS test in XML document: \"foo:\",\"xmlfoo:bar\",null",
@@ -20834,8 +20834,8 @@
     },
     {
      "name": "createElementNS test in HTML document: \"http://example.com/\",null,null",
-     "status": "FAIL",
-     "message": "assert_equals: element.namespaceURI expected (string) \"http://example.com/\" but got (object) null"
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "createElementNS test in XML document: \"http://example.com/\",null,null",
@@ -20864,8 +20864,8 @@
     },
     {
      "name": "createElementNS test in HTML document: \"/\",null,null",
-     "status": "FAIL",
-     "message": "assert_equals: element.namespaceURI expected (string) \"/\" but got (object) null"
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "createElementNS test in XML document: \"/\",null,null",
@@ -20894,8 +20894,8 @@
     },
     {
      "name": "createElementNS test in HTML document: \"http://www.w3.org/XML/1998/namespace\",null,null",
-     "status": "FAIL",
-     "message": "assert_equals: element.namespaceURI expected (string) \"http://www.w3.org/XML/1998/namespace\" but got (object) null"
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "createElementNS test in XML document: \"http://www.w3.org/XML/1998/namespace\",null,null",
@@ -20954,8 +20954,8 @@
     },
     {
      "name": "createElementNS test in HTML document: \"foo:\",null,null",
-     "status": "FAIL",
-     "message": "assert_equals: element.namespaceURI expected (string) \"foo:\" but got (object) null"
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "createElementNS test in XML document: \"foo:\",null,null",
@@ -20989,18 +20989,18 @@
     },
     {
      "name": "Lower-case HTML element with a prefix",
-     "status": "FAIL",
-     "message": "assert_equals: expected (string) \"html\" but got (object) null"
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "Lower-case non-HTML element without a prefix",
-     "status": "FAIL",
-     "message": "assert_equals: expected (string) \"test\" but got (object) null"
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "Lower-case non-HTML element with a prefix",
-     "status": "FAIL",
-     "message": "assert_equals: expected (string) \"test\" but got (object) null"
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "Upper-case HTML element without a prefix",
@@ -21009,33 +21009,33 @@
     },
     {
      "name": "Upper-case HTML element with a prefix",
-     "status": "FAIL",
-     "message": "assert_equals: expected (string) \"html\" but got (object) null"
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "Upper-case non-HTML element without a prefix",
-     "status": "FAIL",
-     "message": "assert_equals: expected (string) \"test\" but got (object) null"
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "Upper-case non-HTML element with a prefix",
-     "status": "FAIL",
-     "message": "assert_equals: expected (string) \"test\" but got (object) null"
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "null namespace",
-     "status": "FAIL",
-     "message": "assert_false: Should not be an HTMLElement expected false got true"
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "undefined namespace",
-     "status": "FAIL",
-     "message": "assert_false: Should not be an HTMLElement expected false got true"
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "empty string namespace",
-     "status": "FAIL",
-     "message": "assert_false: Should not be an HTMLElement expected false got true"
+     "status": "PASS",
+     "message": null
     }
    ],
    "status": "OK",
@@ -21063,7 +21063,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.62
   },
   {
    "test": "/dom/nodes/Document-createEvent.https.html",
@@ -22466,7 +22466,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.67
+   "duration": 0.66
   },
   {
    "test": "/dom/nodes/Document-createProcessingInstruction-xhtml.xhtml",
@@ -22640,7 +22640,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.62
   },
   {
    "test": "/dom/nodes/Document-createTreeWalker.html",
@@ -22866,13 +22866,13 @@
     },
     {
      "name": "Element in non-HTML namespace, prefix, lowercase name",
-     "status": "FAIL",
-     "message": "assert_array_equals: lengths differ, expected array [] length 0, got object \"[object HTMLCollection]\" length 1"
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "Element in non-HTML namespace, prefix, uppercase name",
-     "status": "FAIL",
-     "message": "assert_array_equals: lengths differ, expected array [] length 0, got object \"[object HTMLCollection]\" length 1"
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "Element in HTML namespace, no prefix, non-ascii characters in name",
@@ -22886,13 +22886,13 @@
     },
     {
      "name": "Element in HTML namespace, prefix, non-ascii characters in name",
-     "status": "FAIL",
-     "message": "assert_array_equals: All uppercase input lengths differ, expected array [Element node <a\u00c7></a\u00c7>] length 1, got object \"[object HTMLCollection]\" length 0"
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "Element in non-HTML namespace, prefix, non-ascii characters in name",
-     "status": "FAIL",
-     "message": "assert_array_equals: All uppercase input lengths differ, expected array [Element node <A\u00c7></A\u00c7>] length 1, got object \"[object HTMLCollection]\" length 0"
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "getElementsByTagName('*')",
@@ -22929,18 +22929,18 @@
     },
     {
      "name": "body element in test namespace, no prefix",
-     "status": "FAIL",
-     "message": "assert_array_equals: lengths differ, expected array [Element node <body></body>] length 1, got object \"[object HTMLCollection]\" length 0"
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "body element in test namespace, prefix",
-     "status": "FAIL",
-     "message": "assert_array_equals: lengths differ, expected array [Element node <body></body>] length 1, got object \"[object HTMLCollection]\" length 0"
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "BODY element in test namespace, no prefix",
-     "status": "FAIL",
-     "message": "assert_array_equals: lengths differ, expected array [Element node <BODY></BODY>] length 1, got object \"[object HTMLCollection]\" length 0"
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "abc element in html namespace",
@@ -22959,8 +22959,8 @@
     },
     {
      "name": "BODY element in test namespace, prefix",
-     "status": "FAIL",
-     "message": "assert_array_equals: lengths differ, expected array [Element node <BODY></BODY>] length 1, got object \"[object HTMLCollection]\" length 0"
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "getElementsByTagNameNS('http://www.w3.org/1999/xhtml', '*')",
@@ -22979,13 +22979,13 @@
     },
     {
      "name": "getElementsByTagNameNS() should be a live collection",
-     "status": "FAIL",
-     "message": "assert_equals: expected 1 but got 0"
+     "status": "PASS",
+     "message": null
     }
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.62
+   "duration": 0.61
   },
   {
    "test": "/dom/nodes/Document-implementation.html",
@@ -23054,7 +23054,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.62
   },
   {
    "test": "/dom/nodes/DocumentFragment-getElementById.html",
@@ -23126,7 +23126,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.62
   },
   {
    "test": "/dom/nodes/DocumentType-remove.html",
@@ -23187,7 +23187,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.62
+   "duration": 0.56
   },
   {
    "test": "/dom/nodes/Element-childElementCount-dynamic-remove-svg.svg",
@@ -23201,7 +23201,7 @@
    "subtests": [],
    "status": "TIMEOUT",
    "message": null,
-   "duration": 0.62
+   "duration": 0.61
   },
   {
    "test": "/dom/nodes/Element-childElementCount-dynamic-remove.html",
@@ -23214,7 +23214,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.62
   },
   {
    "test": "/dom/nodes/Element-childElementCount-nochild-svg.svg",
@@ -23241,7 +23241,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.62
+   "duration": 0.61
   },
   {
    "test": "/dom/nodes/Element-childElementCount-svg.svg",
@@ -23268,7 +23268,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.62
   },
   {
    "test": "/dom/nodes/Element-children.html",
@@ -30547,7 +30547,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.62
+   "duration": 0.61
   },
   {
    "test": "/dom/nodes/Element-firstElementChild-entity-xhtml.xhtml",
@@ -30561,14 +30561,14 @@
    "subtests": [],
    "status": "CRASH",
    "message": "no result (exit 0); ",
-   "duration": 0.56
+   "duration": 0.57
   },
   {
    "test": "/dom/nodes/Element-firstElementChild-namespace-svg.svg",
    "subtests": [],
    "status": "CRASH",
    "message": "no result (exit 0); ",
-   "duration": 0.56
+   "duration": 0.61
   },
   {
    "test": "/dom/nodes/Element-firstElementChild-namespace-xhtml.xhtml",
@@ -30588,7 +30588,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.62
+   "duration": 0.61
   },
   {
    "test": "/dom/nodes/Element-firstElementChild-svg.svg",
@@ -30615,7 +30615,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.62
   },
   {
    "test": "/dom/nodes/Element-getElementsByClassName.html",
@@ -30708,13 +30708,13 @@
     },
     {
      "name": "Element in non-HTML namespace, prefix, lowercase name",
-     "status": "FAIL",
-     "message": "assert_array_equals: lengths differ, expected array [] length 0, got object \"[object HTMLCollection]\" length 1"
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "Element in non-HTML namespace, prefix, uppercase name",
-     "status": "FAIL",
-     "message": "assert_array_equals: lengths differ, expected array [] length 0, got object \"[object HTMLCollection]\" length 1"
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "Element in HTML namespace, no prefix, non-ascii characters in name",
@@ -30728,13 +30728,13 @@
     },
     {
      "name": "Element in HTML namespace, prefix, non-ascii characters in name",
-     "status": "FAIL",
-     "message": "assert_array_equals: All uppercase input lengths differ, expected array [Element node <a\u00c7></a\u00c7>] length 1, got object \"[object HTMLCollection]\" length 0"
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "Element in non-HTML namespace, prefix, non-ascii characters in name",
-     "status": "FAIL",
-     "message": "assert_array_equals: All uppercase input lengths differ, expected array [Element node <A\u00c7></A\u00c7>] length 1, got object \"[object HTMLCollection]\" length 0"
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "getElementsByTagName('*')",
@@ -30754,7 +30754,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.62
+   "duration": 0.61
   },
   {
    "test": "/dom/nodes/Element-getElementsByTagNameNS.html",
@@ -30776,18 +30776,18 @@
     },
     {
      "name": "body element in test namespace, no prefix",
-     "status": "FAIL",
-     "message": "assert_array_equals: lengths differ, expected array [Element node <body></body>] length 1, got object \"[object HTMLCollection]\" length 0"
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "body element in test namespace, prefix",
-     "status": "FAIL",
-     "message": "assert_array_equals: lengths differ, expected array [Element node <body></body>] length 1, got object \"[object HTMLCollection]\" length 0"
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "BODY element in test namespace, no prefix",
-     "status": "FAIL",
-     "message": "assert_array_equals: lengths differ, expected array [Element node <BODY></BODY>] length 1, got object \"[object HTMLCollection]\" length 0"
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "abc element in html namespace",
@@ -30806,8 +30806,8 @@
     },
     {
      "name": "BODY element in test namespace, prefix",
-     "status": "FAIL",
-     "message": "assert_array_equals: lengths differ, expected array [Element node <BODY></BODY>] length 1, got object \"[object HTMLCollection]\" length 0"
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "getElementsByTagNameNS('http://www.w3.org/1999/xhtml', '*')",
@@ -30826,8 +30826,8 @@
     },
     {
      "name": "getElementsByTagNameNS() should be a live collection",
-     "status": "FAIL",
-     "message": "assert_equals: expected 1 but got 0"
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "Matching the context object (wildcard namespace)",
@@ -30842,7 +30842,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.62
   },
   {
    "test": "/dom/nodes/Element-hasAttribute.html",
@@ -30878,7 +30878,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.56
   },
   {
    "test": "/dom/nodes/Element-insertAdjacentElement.html",
@@ -30916,7 +30916,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.62
   },
   {
    "test": "/dom/nodes/Element-insertAdjacentText.html",
@@ -30981,7 +30981,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.62
+   "duration": 0.61
   },
   {
    "test": "/dom/nodes/Element-matches-namespaced-elements.html",
@@ -31019,7 +31019,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.62
+   "duration": 0.61
   },
   {
    "test": "/dom/nodes/Element-matches.html",
@@ -34372,7 +34372,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.81
+   "duration": 0.77
   },
   {
    "test": "/dom/nodes/Element-nextElementSibling-svg.svg",
@@ -34399,7 +34399,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.62
+   "duration": 0.61
   },
   {
    "test": "/dom/nodes/Element-previousElementSibling-svg.svg",
@@ -34413,7 +34413,7 @@
    "subtests": [],
    "status": "TIMEOUT",
    "message": null,
-   "duration": 0.61
+   "duration": 0.57
   },
   {
    "test": "/dom/nodes/Element-previousElementSibling.html",
@@ -34426,7 +34426,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.62
   },
   {
    "test": "/dom/nodes/Element-remove.html",
@@ -34454,7 +34454,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.62
   },
   {
    "test": "/dom/nodes/Element-removeAttribute.html",
@@ -34472,7 +34472,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.62
   },
   {
    "test": "/dom/nodes/Element-removeAttributeNS.html",
@@ -34516,21 +34516,21 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.62
+   "duration": 0.61
   },
   {
    "test": "/dom/nodes/Element-siblingElement-null-svg.svg",
    "subtests": [],
    "status": "CRASH",
    "message": "no result (exit 0); ",
-   "duration": 0.57
+   "duration": 0.56
   },
   {
    "test": "/dom/nodes/Element-siblingElement-null-xhtml.xhtml",
    "subtests": [],
    "status": "TIMEOUT",
    "message": null,
-   "duration": 0.61
+   "duration": 0.62
   },
   {
    "test": "/dom/nodes/Element-siblingElement-null.html",
@@ -34543,20 +34543,20 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.62
   },
   {
    "test": "/dom/nodes/Element-tagName.html",
    "subtests": [
     {
      "name": "tagName should upper-case for HTML elements in HTML documents.",
-     "status": "FAIL",
-     "message": "assert_equals: expected \"X:B\" but got \"B\""
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "tagName should not upper-case for SVG elements in HTML documents.",
-     "status": "FAIL",
-     "message": "assert_equals: expected \"s:svg\" but got \"svg\""
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "tagName should not upper-case for other non-HTML namespaces",
@@ -37934,7 +37934,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.82
+   "duration": 0.77
   },
   {
    "test": "/dom/nodes/MutationObserver-attributes.html",
@@ -38152,7 +38152,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.62
+   "duration": 0.61
   },
   {
    "test": "/dom/nodes/MutationObserver-callback-arguments.html",
@@ -38165,7 +38165,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.62
+   "duration": 0.61
   },
   {
    "test": "/dom/nodes/MutationObserver-characterData.html",
@@ -38486,7 +38486,7 @@
    ],
    "status": "TIMEOUT",
    "message": null,
-   "duration": 0.61
+   "duration": 0.62
   },
   {
    "test": "/dom/nodes/MutationObserver-cross-realm-callback-report-exception.html",
@@ -38499,7 +38499,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.77
+   "duration": 0.82
   },
   {
    "test": "/dom/nodes/MutationObserver-disconnect.html",
@@ -38517,7 +38517,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.62
   },
   {
    "test": "/dom/nodes/MutationObserver-document.html",
@@ -38656,7 +38656,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.62
+   "duration": 0.61
   },
   {
    "test": "/dom/nodes/MutationObserver-takeRecords.html",
@@ -38679,7 +38679,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.62
   },
   {
    "test": "/dom/nodes/MutationObserver-textContent.html",
@@ -38707,7 +38707,7 @@
    ],
    "status": "ERROR",
    "message": "Unhandled rejection: xml.createCDATASection is not a function",
-   "duration": 0.61
+   "duration": 0.62
   },
   {
    "test": "/dom/nodes/Node-appendChild-cereactions-vs-script.window.html",
@@ -38720,7 +38720,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.62
   },
   {
    "test": "/dom/nodes/Node-appendChild.html",
@@ -38849,7 +38849,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.62
+   "duration": 0.61
   },
   {
    "test": "/dom/nodes/Node-childNodes-cache.html",
@@ -38862,7 +38862,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.62
   },
   {
    "test": "/dom/nodes/Node-childNodes.html",
@@ -38913,7 +38913,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.62
+   "duration": 0.61
   },
   {
    "test": "/dom/nodes/Node-cloneNode-document-allow-declarative-shadow-roots.window.html",
@@ -38990,7 +38990,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.62
   },
   {
    "test": "/dom/nodes/Node-cloneNode.html",
@@ -39680,7 +39680,7 @@
    "subtests": [],
    "status": "ERROR",
    "message": "TypeError: Illegal constructor.",
-   "duration": 0.61
+   "duration": 0.62
   },
   {
    "test": "/dom/nodes/Node-constants.html",
@@ -39728,14 +39728,14 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.62
+   "duration": 0.61
   },
   {
    "test": "/dom/nodes/Node-contains.html",
    "subtests": [],
    "status": "ERROR",
    "message": "TypeError: Illegal constructor.",
-   "duration": 0.62
+   "duration": 0.61
   },
   {
    "test": "/dom/nodes/Node-insertBefore.html",
@@ -39943,7 +39943,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.62
+   "duration": 0.61
   },
   {
    "test": "/dom/nodes/Node-isConnected-shadow-dom.html",
@@ -39961,7 +39961,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.57
   },
   {
    "test": "/dom/nodes/Node-isConnected.html",
@@ -39979,7 +39979,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.87
+   "duration": 0.82
   },
   {
    "test": "/dom/nodes/Node-isEqualNode-xhtml.xhtml",
@@ -39998,13 +39998,13 @@
     },
     {
      "name": "elements should be compared on namespace, namespace prefix, local name, and number of attributes",
-     "status": "FAIL",
-     "message": "assert_false: different namespace expected false got true"
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "elements should be compared on attribute namespace, local name, and value",
-     "status": "FAIL",
-     "message": "assert_true: attribute with same properties expected true got false"
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "processing instructions should be compared on target and data",
@@ -40092,7 +40092,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.62
   },
   {
    "test": "/dom/nodes/Node-lookupNamespaceURI.html",
@@ -40214,8 +40214,8 @@
     },
     {
      "name": "Element has namespace URI matching prefix",
-     "status": "FAIL",
-     "message": "assert_equals: expected (string) \"fooNamespace\" but got (object) null"
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "Empty namespace is not default, prefix null",
@@ -40254,8 +40254,8 @@
     },
     {
      "name": "Element has bar namespace",
-     "status": "FAIL",
-     "message": "assert_equals: expected (string) \"barURI\" but got (object) null"
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "Empty namespace is not default on fooElem, prefix null",
@@ -40289,13 +40289,13 @@
     },
     {
      "name": "Comment should inherit namespace URI matching prefix",
-     "status": "FAIL",
-     "message": "assert_equals: expected (string) \"fooNamespace\" but got (object) null"
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "Comment should inherit bar namespace",
-     "status": "FAIL",
-     "message": "assert_equals: expected (string) \"barURI\" but got (object) null"
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "For comment, empty namespace is not default, prefix null",
@@ -40329,13 +40329,13 @@
     },
     {
      "name": "Child element should inherit baz namespace",
-     "status": "FAIL",
-     "message": "assert_equals: expected \"childNamespace\" but got \"bazURI\""
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "Child element should have null namespace",
-     "status": "FAIL",
-     "message": "assert_equals: expected \"childNamespace\" but got \"bazURI\""
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "Child element should have XMLNS namespace",
@@ -40344,8 +40344,8 @@
     },
     {
      "name": "Child element has namespace URI matching prefix",
-     "status": "FAIL",
-     "message": "assert_equals: expected (string) \"fooNamespace\" but got (object) null"
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "Empty namespace is not default for child, prefix null",
@@ -40374,23 +40374,23 @@
     },
     {
      "name": "baz namespace is default for child",
-     "status": "FAIL",
-     "message": "assert_equals: expected false but got true"
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "childNamespace is default for child",
-     "status": "FAIL",
-     "message": "assert_equals: expected true but got false"
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "Document should have xhtml namespace, prefix null",
-     "status": "FAIL",
-     "message": "assert_equals: expected (string) \"http://www.w3.org/1999/xhtml\" but got (object) null"
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "Document should have xhtml namespace, prefix \"\"",
-     "status": "FAIL",
-     "message": "assert_equals: expected (string) \"http://www.w3.org/1999/xhtml\" but got (object) null"
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "Document has no namespace URI matching prefix",
@@ -40399,18 +40399,18 @@
     },
     {
      "name": "Document has bar namespace",
-     "status": "FAIL",
-     "message": "assert_equals: expected (string) \"barURI\" but got (object) null"
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "For document, empty namespace is not default, prefix null",
-     "status": "FAIL",
-     "message": "assert_equals: expected false but got true"
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "For document, empty namespace is not default, prefix \"\"",
-     "status": "FAIL",
-     "message": "assert_equals: expected false but got true"
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "For document, fooNamespace is not default",
@@ -40434,13 +40434,13 @@
     },
     {
      "name": "For document, xhtml namespace is default",
-     "status": "FAIL",
-     "message": "assert_equals: expected true but got false"
+     "status": "PASS",
+     "message": null
     }
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.62
   },
   {
    "test": "/dom/nodes/Node-lookupPrefix.xhtml",
@@ -40503,7 +40503,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.62
   },
   {
    "test": "/dom/nodes/Node-mutation-adoptNode.html",
@@ -40564,15 +40564,15 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.62
+   "duration": 0.61
   },
   {
    "test": "/dom/nodes/Node-nodeName.html",
    "subtests": [
     {
      "name": "For Element nodes, nodeName should return the same as tagName.",
-     "status": "FAIL",
-     "message": "assert_equals: expected \"X:B\" but got \"B\""
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "For Text nodes, nodeName should return \"#text\".",
@@ -40673,7 +40673,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.62
   },
   {
    "test": "/dom/nodes/Node-parentElement.html",
@@ -40929,7 +40929,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.72
+   "duration": 0.71
   },
   {
    "test": "/dom/nodes/Node-replaceChild.html",
@@ -41178,7 +41178,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 3.07
+   "duration": 3.27
   },
   {
    "test": "/dom/nodes/NodeList-static-length-getter-tampered-2.html",
@@ -41191,7 +41191,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 3.02
+   "duration": 3.07
   },
   {
    "test": "/dom/nodes/NodeList-static-length-getter-tampered-3.html",
@@ -41204,7 +41204,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 3.02
+   "duration": 3.17
   },
   {
    "test": "/dom/nodes/NodeList-static-length-getter-tampered-indexOf-1.html",
@@ -41230,7 +41230,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 5.67
+   "duration": 5.77
   },
   {
    "test": "/dom/nodes/NodeList-static-length-getter-tampered-indexOf-3.html",
@@ -41243,7 +41243,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 5.67
+   "duration": 5.82
   },
   {
    "test": "/dom/nodes/ParentNode-append.html",
@@ -41376,7 +41376,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.62
   },
   {
    "test": "/dom/nodes/ParentNode-children.html",
@@ -41389,7 +41389,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.62
   },
   {
    "test": "/dom/nodes/ParentNode-prepend.html",
@@ -44939,8 +44939,8 @@
     },
     {
      "name": "Document.querySelectorAll: Namespace selector, matching div elements in no namespace only: #no-namespace |div",
-     "status": "FAIL",
-     "message": "assert_equals: The method should return the expected number of matches. expected 1 but got 2"
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "Document.querySelector: Namespace selector, matching div elements in no namespace only: #no-namespace |div",
@@ -44949,8 +44949,8 @@
     },
     {
      "name": "Document.querySelectorAll: Namespace selector, matching any elements in no namespace only: #no-namespace |*",
-     "status": "FAIL",
-     "message": "assert_equals: The method should return the expected number of matches. expected 1 but got 2"
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "Document.querySelector: Namespace selector, matching any elements in no namespace only: #no-namespace |*",
@@ -46929,8 +46929,8 @@
     },
     {
      "name": "Detached Element.querySelectorAll: Namespace selector, matching div elements in no namespace only: #no-namespace |div",
-     "status": "FAIL",
-     "message": "assert_equals: The method should return the expected number of matches. expected 1 but got 2"
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "Detached Element.querySelector: Namespace selector, matching div elements in no namespace only: #no-namespace |div",
@@ -46939,8 +46939,8 @@
     },
     {
      "name": "Detached Element.querySelectorAll: Namespace selector, matching any elements in no namespace only: #no-namespace |*",
-     "status": "FAIL",
-     "message": "assert_equals: The method should return the expected number of matches. expected 1 but got 2"
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "Detached Element.querySelector: Namespace selector, matching any elements in no namespace only: #no-namespace |*",
@@ -48909,8 +48909,8 @@
     },
     {
      "name": "Fragment.querySelectorAll: Namespace selector, matching div elements in no namespace only: #no-namespace |div",
-     "status": "FAIL",
-     "message": "assert_equals: The method should return the expected number of matches. expected 1 but got 2"
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "Fragment.querySelector: Namespace selector, matching div elements in no namespace only: #no-namespace |div",
@@ -48919,8 +48919,8 @@
     },
     {
      "name": "Fragment.querySelectorAll: Namespace selector, matching any elements in no namespace only: #no-namespace |*",
-     "status": "FAIL",
-     "message": "assert_equals: The method should return the expected number of matches. expected 1 but got 2"
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "Fragment.querySelector: Namespace selector, matching any elements in no namespace only: #no-namespace |*",
@@ -50889,8 +50889,8 @@
     },
     {
      "name": "In-document Element.querySelectorAll: Namespace selector, matching div elements in no namespace only: #no-namespace |div",
-     "status": "FAIL",
-     "message": "assert_equals: The method should return the expected number of matches. expected 1 but got 2"
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "In-document Element.querySelector: Namespace selector, matching div elements in no namespace only: #no-namespace |div",
@@ -50899,8 +50899,8 @@
     },
     {
      "name": "In-document Element.querySelectorAll: Namespace selector, matching any elements in no namespace only: #no-namespace |*",
-     "status": "FAIL",
-     "message": "assert_equals: The method should return the expected number of matches. expected 1 but got 2"
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "In-document Element.querySelector: Namespace selector, matching any elements in no namespace only: #no-namespace |*",
@@ -51823,7 +51823,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.56
+   "duration": 0.57
   },
   {
    "test": "/dom/nodes/ParentNode-querySelectors-space-and-dash-attribute-value.html",
@@ -51841,7 +51841,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.56
   },
   {
    "test": "/dom/nodes/ParentNode-replaceChildren.html",
@@ -52001,7 +52001,7 @@
    "subtests": [],
    "status": "TIMEOUT",
    "message": null,
-   "duration": 0.56
+   "duration": 0.61
   },
   {
    "test": "/dom/nodes/ProcessingInstruction-in-doctype.xhtml",
@@ -52014,7 +52014,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.56
   },
   {
    "test": "/dom/nodes/ProcessingInstruction-literal-1.xhtml",
@@ -52128,7 +52128,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.72
+   "duration": 0.66
   },
   {
    "test": "/dom/nodes/Text-splitText.html",
@@ -52179,7 +52179,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.56
+   "duration": 0.62
   },
   {
    "test": "/dom/nodes/adoption.window.html",
@@ -52217,7 +52217,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.56
+   "duration": 0.62
   },
   {
    "test": "/dom/nodes/append-on-Document.html",
@@ -52290,7 +52290,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.56
+   "duration": 0.61
   },
   {
    "test": "/dom/nodes/attributes.html",
@@ -52633,7 +52633,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.67
   },
   {
    "test": "/dom/nodes/case.html",
@@ -52765,8 +52765,8 @@
     },
     {
      "name": "createElementNS http://www.w3.org/1999/xhtml,abc,abc",
-     "status": "FAIL",
-     "message": "assert_equals: prefix expected (string) \"abc\" but got (object) null"
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "setAttributeNS http://www.w3.org/1999/xhtml,abc,abc",
@@ -52780,8 +52780,8 @@
     },
     {
      "name": "createElementNS http://www.w3.org/1999/xhtml,abc,Abc",
-     "status": "FAIL",
-     "message": "assert_equals: prefix expected (string) \"abc\" but got (object) null"
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "setAttributeNS http://www.w3.org/1999/xhtml,abc,Abc",
@@ -52795,8 +52795,8 @@
     },
     {
      "name": "createElementNS http://www.w3.org/1999/xhtml,abc,ABC",
-     "status": "FAIL",
-     "message": "assert_equals: prefix expected (string) \"abc\" but got (object) null"
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "setAttributeNS http://www.w3.org/1999/xhtml,abc,ABC",
@@ -52810,8 +52810,8 @@
     },
     {
      "name": "createElementNS http://www.w3.org/1999/xhtml,abc,\u00e4",
-     "status": "FAIL",
-     "message": "assert_equals: prefix expected (string) \"abc\" but got (object) null"
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "setAttributeNS http://www.w3.org/1999/xhtml,abc,\u00e4",
@@ -52825,8 +52825,8 @@
     },
     {
      "name": "createElementNS http://www.w3.org/1999/xhtml,abc,\u00c4",
-     "status": "FAIL",
-     "message": "assert_equals: prefix expected (string) \"abc\" but got (object) null"
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "setAttributeNS http://www.w3.org/1999/xhtml,abc,\u00c4",
@@ -52840,8 +52840,8 @@
     },
     {
      "name": "createElementNS http://www.w3.org/1999/xhtml,Abc,abc",
-     "status": "FAIL",
-     "message": "assert_equals: prefix expected (string) \"Abc\" but got (object) null"
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "setAttributeNS http://www.w3.org/1999/xhtml,Abc,abc",
@@ -52855,8 +52855,8 @@
     },
     {
      "name": "createElementNS http://www.w3.org/1999/xhtml,Abc,Abc",
-     "status": "FAIL",
-     "message": "assert_equals: prefix expected (string) \"Abc\" but got (object) null"
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "setAttributeNS http://www.w3.org/1999/xhtml,Abc,Abc",
@@ -52870,8 +52870,8 @@
     },
     {
      "name": "createElementNS http://www.w3.org/1999/xhtml,Abc,ABC",
-     "status": "FAIL",
-     "message": "assert_equals: prefix expected (string) \"Abc\" but got (object) null"
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "setAttributeNS http://www.w3.org/1999/xhtml,Abc,ABC",
@@ -52885,8 +52885,8 @@
     },
     {
      "name": "createElementNS http://www.w3.org/1999/xhtml,Abc,\u00e4",
-     "status": "FAIL",
-     "message": "assert_equals: prefix expected (string) \"Abc\" but got (object) null"
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "setAttributeNS http://www.w3.org/1999/xhtml,Abc,\u00e4",
@@ -52900,8 +52900,8 @@
     },
     {
      "name": "createElementNS http://www.w3.org/1999/xhtml,Abc,\u00c4",
-     "status": "FAIL",
-     "message": "assert_equals: prefix expected (string) \"Abc\" but got (object) null"
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "setAttributeNS http://www.w3.org/1999/xhtml,Abc,\u00c4",
@@ -52915,8 +52915,8 @@
     },
     {
      "name": "createElementNS http://www.w3.org/1999/xhtml,ABC,abc",
-     "status": "FAIL",
-     "message": "assert_equals: prefix expected (string) \"ABC\" but got (object) null"
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "setAttributeNS http://www.w3.org/1999/xhtml,ABC,abc",
@@ -52930,8 +52930,8 @@
     },
     {
      "name": "createElementNS http://www.w3.org/1999/xhtml,ABC,Abc",
-     "status": "FAIL",
-     "message": "assert_equals: prefix expected (string) \"ABC\" but got (object) null"
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "setAttributeNS http://www.w3.org/1999/xhtml,ABC,Abc",
@@ -52945,8 +52945,8 @@
     },
     {
      "name": "createElementNS http://www.w3.org/1999/xhtml,ABC,ABC",
-     "status": "FAIL",
-     "message": "assert_equals: prefix expected (string) \"ABC\" but got (object) null"
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "setAttributeNS http://www.w3.org/1999/xhtml,ABC,ABC",
@@ -52960,8 +52960,8 @@
     },
     {
      "name": "createElementNS http://www.w3.org/1999/xhtml,ABC,\u00e4",
-     "status": "FAIL",
-     "message": "assert_equals: prefix expected (string) \"ABC\" but got (object) null"
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "setAttributeNS http://www.w3.org/1999/xhtml,ABC,\u00e4",
@@ -52975,8 +52975,8 @@
     },
     {
      "name": "createElementNS http://www.w3.org/1999/xhtml,ABC,\u00c4",
-     "status": "FAIL",
-     "message": "assert_equals: prefix expected (string) \"ABC\" but got (object) null"
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "setAttributeNS http://www.w3.org/1999/xhtml,ABC,\u00c4",
@@ -52990,8 +52990,8 @@
     },
     {
      "name": "createElementNS http://www.w3.org/1999/xhtml,\u00e4,abc",
-     "status": "FAIL",
-     "message": "assert_equals: prefix expected (string) \"\u00e4\" but got (object) null"
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "setAttributeNS http://www.w3.org/1999/xhtml,\u00e4,abc",
@@ -53005,8 +53005,8 @@
     },
     {
      "name": "createElementNS http://www.w3.org/1999/xhtml,\u00e4,Abc",
-     "status": "FAIL",
-     "message": "assert_equals: prefix expected (string) \"\u00e4\" but got (object) null"
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "setAttributeNS http://www.w3.org/1999/xhtml,\u00e4,Abc",
@@ -53020,8 +53020,8 @@
     },
     {
      "name": "createElementNS http://www.w3.org/1999/xhtml,\u00e4,ABC",
-     "status": "FAIL",
-     "message": "assert_equals: prefix expected (string) \"\u00e4\" but got (object) null"
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "setAttributeNS http://www.w3.org/1999/xhtml,\u00e4,ABC",
@@ -53035,8 +53035,8 @@
     },
     {
      "name": "createElementNS http://www.w3.org/1999/xhtml,\u00e4,\u00e4",
-     "status": "FAIL",
-     "message": "assert_equals: prefix expected (string) \"\u00e4\" but got (object) null"
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "setAttributeNS http://www.w3.org/1999/xhtml,\u00e4,\u00e4",
@@ -53050,8 +53050,8 @@
     },
     {
      "name": "createElementNS http://www.w3.org/1999/xhtml,\u00e4,\u00c4",
-     "status": "FAIL",
-     "message": "assert_equals: prefix expected (string) \"\u00e4\" but got (object) null"
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "setAttributeNS http://www.w3.org/1999/xhtml,\u00e4,\u00c4",
@@ -53065,8 +53065,8 @@
     },
     {
      "name": "createElementNS http://www.w3.org/1999/xhtml,\u00c4,abc",
-     "status": "FAIL",
-     "message": "assert_equals: prefix expected (string) \"\u00c4\" but got (object) null"
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "setAttributeNS http://www.w3.org/1999/xhtml,\u00c4,abc",
@@ -53080,8 +53080,8 @@
     },
     {
      "name": "createElementNS http://www.w3.org/1999/xhtml,\u00c4,Abc",
-     "status": "FAIL",
-     "message": "assert_equals: prefix expected (string) \"\u00c4\" but got (object) null"
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "setAttributeNS http://www.w3.org/1999/xhtml,\u00c4,Abc",
@@ -53095,8 +53095,8 @@
     },
     {
      "name": "createElementNS http://www.w3.org/1999/xhtml,\u00c4,ABC",
-     "status": "FAIL",
-     "message": "assert_equals: prefix expected (string) \"\u00c4\" but got (object) null"
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "setAttributeNS http://www.w3.org/1999/xhtml,\u00c4,ABC",
@@ -53110,8 +53110,8 @@
     },
     {
      "name": "createElementNS http://www.w3.org/1999/xhtml,\u00c4,\u00e4",
-     "status": "FAIL",
-     "message": "assert_equals: prefix expected (string) \"\u00c4\" but got (object) null"
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "setAttributeNS http://www.w3.org/1999/xhtml,\u00c4,\u00e4",
@@ -53125,8 +53125,8 @@
     },
     {
      "name": "createElementNS http://www.w3.org/1999/xhtml,\u00c4,\u00c4",
-     "status": "FAIL",
-     "message": "assert_equals: prefix expected (string) \"\u00c4\" but got (object) null"
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "setAttributeNS http://www.w3.org/1999/xhtml,\u00c4,\u00c4",
@@ -53140,8 +53140,8 @@
     },
     {
      "name": "createElementNS http://www.w3.org/2000/svg,abc,abc",
-     "status": "FAIL",
-     "message": "assert_equals: prefix expected (string) \"abc\" but got (object) null"
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "setAttributeNS http://www.w3.org/2000/svg,abc,abc",
@@ -53155,8 +53155,8 @@
     },
     {
      "name": "createElementNS http://www.w3.org/2000/svg,abc,Abc",
-     "status": "FAIL",
-     "message": "assert_equals: prefix expected (string) \"abc\" but got (object) null"
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "setAttributeNS http://www.w3.org/2000/svg,abc,Abc",
@@ -53170,8 +53170,8 @@
     },
     {
      "name": "createElementNS http://www.w3.org/2000/svg,abc,ABC",
-     "status": "FAIL",
-     "message": "assert_equals: prefix expected (string) \"abc\" but got (object) null"
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "setAttributeNS http://www.w3.org/2000/svg,abc,ABC",
@@ -53185,8 +53185,8 @@
     },
     {
      "name": "createElementNS http://www.w3.org/2000/svg,abc,\u00e4",
-     "status": "FAIL",
-     "message": "assert_equals: prefix expected (string) \"abc\" but got (object) null"
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "setAttributeNS http://www.w3.org/2000/svg,abc,\u00e4",
@@ -53200,8 +53200,8 @@
     },
     {
      "name": "createElementNS http://www.w3.org/2000/svg,abc,\u00c4",
-     "status": "FAIL",
-     "message": "assert_equals: prefix expected (string) \"abc\" but got (object) null"
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "setAttributeNS http://www.w3.org/2000/svg,abc,\u00c4",
@@ -53215,8 +53215,8 @@
     },
     {
      "name": "createElementNS http://www.w3.org/2000/svg,Abc,abc",
-     "status": "FAIL",
-     "message": "assert_equals: prefix expected (string) \"Abc\" but got (object) null"
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "setAttributeNS http://www.w3.org/2000/svg,Abc,abc",
@@ -53230,8 +53230,8 @@
     },
     {
      "name": "createElementNS http://www.w3.org/2000/svg,Abc,Abc",
-     "status": "FAIL",
-     "message": "assert_equals: prefix expected (string) \"Abc\" but got (object) null"
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "setAttributeNS http://www.w3.org/2000/svg,Abc,Abc",
@@ -53245,8 +53245,8 @@
     },
     {
      "name": "createElementNS http://www.w3.org/2000/svg,Abc,ABC",
-     "status": "FAIL",
-     "message": "assert_equals: prefix expected (string) \"Abc\" but got (object) null"
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "setAttributeNS http://www.w3.org/2000/svg,Abc,ABC",
@@ -53260,8 +53260,8 @@
     },
     {
      "name": "createElementNS http://www.w3.org/2000/svg,Abc,\u00e4",
-     "status": "FAIL",
-     "message": "assert_equals: prefix expected (string) \"Abc\" but got (object) null"
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "setAttributeNS http://www.w3.org/2000/svg,Abc,\u00e4",
@@ -53275,8 +53275,8 @@
     },
     {
      "name": "createElementNS http://www.w3.org/2000/svg,Abc,\u00c4",
-     "status": "FAIL",
-     "message": "assert_equals: prefix expected (string) \"Abc\" but got (object) null"
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "setAttributeNS http://www.w3.org/2000/svg,Abc,\u00c4",
@@ -53290,8 +53290,8 @@
     },
     {
      "name": "createElementNS http://www.w3.org/2000/svg,ABC,abc",
-     "status": "FAIL",
-     "message": "assert_equals: prefix expected (string) \"ABC\" but got (object) null"
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "setAttributeNS http://www.w3.org/2000/svg,ABC,abc",
@@ -53305,8 +53305,8 @@
     },
     {
      "name": "createElementNS http://www.w3.org/2000/svg,ABC,Abc",
-     "status": "FAIL",
-     "message": "assert_equals: prefix expected (string) \"ABC\" but got (object) null"
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "setAttributeNS http://www.w3.org/2000/svg,ABC,Abc",
@@ -53320,8 +53320,8 @@
     },
     {
      "name": "createElementNS http://www.w3.org/2000/svg,ABC,ABC",
-     "status": "FAIL",
-     "message": "assert_equals: prefix expected (string) \"ABC\" but got (object) null"
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "setAttributeNS http://www.w3.org/2000/svg,ABC,ABC",
@@ -53335,8 +53335,8 @@
     },
     {
      "name": "createElementNS http://www.w3.org/2000/svg,ABC,\u00e4",
-     "status": "FAIL",
-     "message": "assert_equals: prefix expected (string) \"ABC\" but got (object) null"
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "setAttributeNS http://www.w3.org/2000/svg,ABC,\u00e4",
@@ -53350,8 +53350,8 @@
     },
     {
      "name": "createElementNS http://www.w3.org/2000/svg,ABC,\u00c4",
-     "status": "FAIL",
-     "message": "assert_equals: prefix expected (string) \"ABC\" but got (object) null"
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "setAttributeNS http://www.w3.org/2000/svg,ABC,\u00c4",
@@ -53365,8 +53365,8 @@
     },
     {
      "name": "createElementNS http://www.w3.org/2000/svg,\u00e4,abc",
-     "status": "FAIL",
-     "message": "assert_equals: prefix expected (string) \"\u00e4\" but got (object) null"
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "setAttributeNS http://www.w3.org/2000/svg,\u00e4,abc",
@@ -53380,8 +53380,8 @@
     },
     {
      "name": "createElementNS http://www.w3.org/2000/svg,\u00e4,Abc",
-     "status": "FAIL",
-     "message": "assert_equals: prefix expected (string) \"\u00e4\" but got (object) null"
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "setAttributeNS http://www.w3.org/2000/svg,\u00e4,Abc",
@@ -53395,8 +53395,8 @@
     },
     {
      "name": "createElementNS http://www.w3.org/2000/svg,\u00e4,ABC",
-     "status": "FAIL",
-     "message": "assert_equals: prefix expected (string) \"\u00e4\" but got (object) null"
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "setAttributeNS http://www.w3.org/2000/svg,\u00e4,ABC",
@@ -53410,8 +53410,8 @@
     },
     {
      "name": "createElementNS http://www.w3.org/2000/svg,\u00e4,\u00e4",
-     "status": "FAIL",
-     "message": "assert_equals: prefix expected (string) \"\u00e4\" but got (object) null"
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "setAttributeNS http://www.w3.org/2000/svg,\u00e4,\u00e4",
@@ -53425,8 +53425,8 @@
     },
     {
      "name": "createElementNS http://www.w3.org/2000/svg,\u00e4,\u00c4",
-     "status": "FAIL",
-     "message": "assert_equals: prefix expected (string) \"\u00e4\" but got (object) null"
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "setAttributeNS http://www.w3.org/2000/svg,\u00e4,\u00c4",
@@ -53440,8 +53440,8 @@
     },
     {
      "name": "createElementNS http://www.w3.org/2000/svg,\u00c4,abc",
-     "status": "FAIL",
-     "message": "assert_equals: prefix expected (string) \"\u00c4\" but got (object) null"
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "setAttributeNS http://www.w3.org/2000/svg,\u00c4,abc",
@@ -53455,8 +53455,8 @@
     },
     {
      "name": "createElementNS http://www.w3.org/2000/svg,\u00c4,Abc",
-     "status": "FAIL",
-     "message": "assert_equals: prefix expected (string) \"\u00c4\" but got (object) null"
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "setAttributeNS http://www.w3.org/2000/svg,\u00c4,Abc",
@@ -53470,8 +53470,8 @@
     },
     {
      "name": "createElementNS http://www.w3.org/2000/svg,\u00c4,ABC",
-     "status": "FAIL",
-     "message": "assert_equals: prefix expected (string) \"\u00c4\" but got (object) null"
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "setAttributeNS http://www.w3.org/2000/svg,\u00c4,ABC",
@@ -53485,8 +53485,8 @@
     },
     {
      "name": "createElementNS http://www.w3.org/2000/svg,\u00c4,\u00e4",
-     "status": "FAIL",
-     "message": "assert_equals: prefix expected (string) \"\u00c4\" but got (object) null"
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "setAttributeNS http://www.w3.org/2000/svg,\u00c4,\u00e4",
@@ -53500,8 +53500,8 @@
     },
     {
      "name": "createElementNS http://www.w3.org/2000/svg,\u00c4,\u00c4",
-     "status": "FAIL",
-     "message": "assert_equals: prefix expected (string) \"\u00c4\" but got (object) null"
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "setAttributeNS http://www.w3.org/2000/svg,\u00c4,\u00c4",
@@ -53515,8 +53515,8 @@
     },
     {
      "name": "createElementNS http://FOO,abc,abc",
-     "status": "FAIL",
-     "message": "assert_equals: prefix expected (string) \"abc\" but got (object) null"
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "setAttributeNS http://FOO,abc,abc",
@@ -53530,8 +53530,8 @@
     },
     {
      "name": "createElementNS http://FOO,abc,Abc",
-     "status": "FAIL",
-     "message": "assert_equals: prefix expected (string) \"abc\" but got (object) null"
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "setAttributeNS http://FOO,abc,Abc",
@@ -53545,8 +53545,8 @@
     },
     {
      "name": "createElementNS http://FOO,abc,ABC",
-     "status": "FAIL",
-     "message": "assert_equals: prefix expected (string) \"abc\" but got (object) null"
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "setAttributeNS http://FOO,abc,ABC",
@@ -53560,8 +53560,8 @@
     },
     {
      "name": "createElementNS http://FOO,abc,\u00e4",
-     "status": "FAIL",
-     "message": "assert_equals: prefix expected (string) \"abc\" but got (object) null"
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "setAttributeNS http://FOO,abc,\u00e4",
@@ -53575,8 +53575,8 @@
     },
     {
      "name": "createElementNS http://FOO,abc,\u00c4",
-     "status": "FAIL",
-     "message": "assert_equals: prefix expected (string) \"abc\" but got (object) null"
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "setAttributeNS http://FOO,abc,\u00c4",
@@ -53590,8 +53590,8 @@
     },
     {
      "name": "createElementNS http://FOO,Abc,abc",
-     "status": "FAIL",
-     "message": "assert_equals: prefix expected (string) \"Abc\" but got (object) null"
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "setAttributeNS http://FOO,Abc,abc",
@@ -53605,8 +53605,8 @@
     },
     {
      "name": "createElementNS http://FOO,Abc,Abc",
-     "status": "FAIL",
-     "message": "assert_equals: prefix expected (string) \"Abc\" but got (object) null"
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "setAttributeNS http://FOO,Abc,Abc",
@@ -53620,8 +53620,8 @@
     },
     {
      "name": "createElementNS http://FOO,Abc,ABC",
-     "status": "FAIL",
-     "message": "assert_equals: prefix expected (string) \"Abc\" but got (object) null"
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "setAttributeNS http://FOO,Abc,ABC",
@@ -53635,8 +53635,8 @@
     },
     {
      "name": "createElementNS http://FOO,Abc,\u00e4",
-     "status": "FAIL",
-     "message": "assert_equals: prefix expected (string) \"Abc\" but got (object) null"
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "setAttributeNS http://FOO,Abc,\u00e4",
@@ -53650,8 +53650,8 @@
     },
     {
      "name": "createElementNS http://FOO,Abc,\u00c4",
-     "status": "FAIL",
-     "message": "assert_equals: prefix expected (string) \"Abc\" but got (object) null"
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "setAttributeNS http://FOO,Abc,\u00c4",
@@ -53665,8 +53665,8 @@
     },
     {
      "name": "createElementNS http://FOO,ABC,abc",
-     "status": "FAIL",
-     "message": "assert_equals: prefix expected (string) \"ABC\" but got (object) null"
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "setAttributeNS http://FOO,ABC,abc",
@@ -53680,8 +53680,8 @@
     },
     {
      "name": "createElementNS http://FOO,ABC,Abc",
-     "status": "FAIL",
-     "message": "assert_equals: prefix expected (string) \"ABC\" but got (object) null"
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "setAttributeNS http://FOO,ABC,Abc",
@@ -53695,8 +53695,8 @@
     },
     {
      "name": "createElementNS http://FOO,ABC,ABC",
-     "status": "FAIL",
-     "message": "assert_equals: prefix expected (string) \"ABC\" but got (object) null"
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "setAttributeNS http://FOO,ABC,ABC",
@@ -53710,8 +53710,8 @@
     },
     {
      "name": "createElementNS http://FOO,ABC,\u00e4",
-     "status": "FAIL",
-     "message": "assert_equals: prefix expected (string) \"ABC\" but got (object) null"
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "setAttributeNS http://FOO,ABC,\u00e4",
@@ -53725,8 +53725,8 @@
     },
     {
      "name": "createElementNS http://FOO,ABC,\u00c4",
-     "status": "FAIL",
-     "message": "assert_equals: prefix expected (string) \"ABC\" but got (object) null"
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "setAttributeNS http://FOO,ABC,\u00c4",
@@ -53740,8 +53740,8 @@
     },
     {
      "name": "createElementNS http://FOO,\u00e4,abc",
-     "status": "FAIL",
-     "message": "assert_equals: prefix expected (string) \"\u00e4\" but got (object) null"
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "setAttributeNS http://FOO,\u00e4,abc",
@@ -53755,8 +53755,8 @@
     },
     {
      "name": "createElementNS http://FOO,\u00e4,Abc",
-     "status": "FAIL",
-     "message": "assert_equals: prefix expected (string) \"\u00e4\" but got (object) null"
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "setAttributeNS http://FOO,\u00e4,Abc",
@@ -53770,8 +53770,8 @@
     },
     {
      "name": "createElementNS http://FOO,\u00e4,ABC",
-     "status": "FAIL",
-     "message": "assert_equals: prefix expected (string) \"\u00e4\" but got (object) null"
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "setAttributeNS http://FOO,\u00e4,ABC",
@@ -53785,8 +53785,8 @@
     },
     {
      "name": "createElementNS http://FOO,\u00e4,\u00e4",
-     "status": "FAIL",
-     "message": "assert_equals: prefix expected (string) \"\u00e4\" but got (object) null"
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "setAttributeNS http://FOO,\u00e4,\u00e4",
@@ -53800,8 +53800,8 @@
     },
     {
      "name": "createElementNS http://FOO,\u00e4,\u00c4",
-     "status": "FAIL",
-     "message": "assert_equals: prefix expected (string) \"\u00e4\" but got (object) null"
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "setAttributeNS http://FOO,\u00e4,\u00c4",
@@ -53815,8 +53815,8 @@
     },
     {
      "name": "createElementNS http://FOO,\u00c4,abc",
-     "status": "FAIL",
-     "message": "assert_equals: prefix expected (string) \"\u00c4\" but got (object) null"
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "setAttributeNS http://FOO,\u00c4,abc",
@@ -53830,8 +53830,8 @@
     },
     {
      "name": "createElementNS http://FOO,\u00c4,Abc",
-     "status": "FAIL",
-     "message": "assert_equals: prefix expected (string) \"\u00c4\" but got (object) null"
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "setAttributeNS http://FOO,\u00c4,Abc",
@@ -53845,8 +53845,8 @@
     },
     {
      "name": "createElementNS http://FOO,\u00c4,ABC",
-     "status": "FAIL",
-     "message": "assert_equals: prefix expected (string) \"\u00c4\" but got (object) null"
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "setAttributeNS http://FOO,\u00c4,ABC",
@@ -53860,8 +53860,8 @@
     },
     {
      "name": "createElementNS http://FOO,\u00c4,\u00e4",
-     "status": "FAIL",
-     "message": "assert_equals: prefix expected (string) \"\u00c4\" but got (object) null"
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "setAttributeNS http://FOO,\u00c4,\u00e4",
@@ -53875,8 +53875,8 @@
     },
     {
      "name": "createElementNS http://FOO,\u00c4,\u00c4",
-     "status": "FAIL",
-     "message": "assert_equals: prefix expected (string) \"\u00c4\" but got (object) null"
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "setAttributeNS http://FOO,\u00c4,\u00c4",
@@ -54079,7 +54079,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.56
+   "duration": 0.61
   },
   {
    "test": "/dom/nodes/getElementsByClassName-02.htm",
@@ -54092,7 +54092,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.56
+   "duration": 0.61
   },
   {
    "test": "/dom/nodes/getElementsByClassName-03.htm",
@@ -54131,7 +54131,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.56
+   "duration": 0.61
   },
   {
    "test": "/dom/nodes/getElementsByClassName-06.htm",
@@ -54144,7 +54144,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.57
+   "duration": 0.61
   },
   {
    "test": "/dom/nodes/getElementsByClassName-07.htm",
@@ -54183,7 +54183,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.56
+   "duration": 0.61
   },
   {
    "test": "/dom/nodes/getElementsByClassName-12.htm",
@@ -54196,7 +54196,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.62
+   "duration": 0.56
   },
   {
    "test": "/dom/nodes/getElementsByClassName-13.htm",
@@ -54209,7 +54209,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.56
   },
   {
    "test": "/dom/nodes/getElementsByClassName-14.htm",
@@ -54227,7 +54227,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.56
+   "duration": 0.57
   },
   {
    "test": "/dom/nodes/getElementsByClassName-15.htm",
@@ -54240,7 +54240,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.57
+   "duration": 0.56
   },
   {
    "test": "/dom/nodes/getElementsByClassName-16.htm",
@@ -54279,7 +54279,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.56
   },
   {
    "test": "/dom/nodes/getElementsByClassName-19.htm",
@@ -54305,7 +54305,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.56
   },
   {
    "test": "/dom/nodes/getElementsByClassName-21.htm",
@@ -54318,7 +54318,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.56
   },
   {
    "test": "/dom/nodes/getElementsByClassName-22.htm",
@@ -54331,7 +54331,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.62
+   "duration": 0.61
   },
   {
    "test": "/dom/nodes/getElementsByClassName-23.htm",
@@ -54344,7 +54344,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.56
   },
   {
    "test": "/dom/nodes/getElementsByClassName-24.htm",
@@ -54357,7 +54357,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.56
   },
   {
    "test": "/dom/nodes/getElementsByClassName-25.htm",
@@ -54396,7 +54396,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.56
   },
   {
    "test": "/dom/nodes/getElementsByClassName-28.htm",
@@ -54422,7 +54422,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.56
   },
   {
    "test": "/dom/nodes/getElementsByClassName-30.htm",
@@ -54435,7 +54435,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.67
+   "duration": 0.71
   },
   {
    "test": "/dom/nodes/getElementsByClassName-31.htm",
@@ -54448,7 +54448,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.67
+   "duration": 0.71
   },
   {
    "test": "/dom/nodes/getElementsByClassName-32.html",
@@ -54715,7 +54715,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.62
+   "duration": 0.61
   },
   {
    "test": "/dom/nodes/insertion-removing-steps/Node-append-form-and-script-from-fragment.html",
@@ -54754,7 +54754,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.62
+   "duration": 0.56
   },
   {
    "test": "/dom/nodes/insertion-removing-steps/Node-appendChild-script-and-default-style-meta-from-fragment.html",
@@ -54867,7 +54867,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.56
   },
   {
    "test": "/dom/nodes/insertion-removing-steps/Node-appendChild-script-with-mutation-observer-takeRecords.html",
@@ -54906,7 +54906,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.56
+   "duration": 0.61
   },
   {
    "test": "/dom/nodes/insertion-removing-steps/Node-appendChild-three-scripts-from-fragment.html",
@@ -54919,7 +54919,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.62
   },
   {
    "test": "/dom/nodes/insertion-removing-steps/Node-appendChild-three-scripts.html",
@@ -54991,7 +54991,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.62
+   "duration": 0.61
   },
   {
    "test": "/dom/nodes/insertion-removing-steps/later-script-removed-by-earlier-script.html",
@@ -55203,7 +55203,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.62
+   "duration": 0.61
   },
   {
    "test": "/dom/nodes/moveBefore/continue-css-animation-left.html",
@@ -55268,7 +55268,7 @@
    ],
    "status": "TIMEOUT",
    "message": null,
-   "duration": 0.62
+   "duration": 0.61
   },
   {
    "test": "/dom/nodes/moveBefore/continue-css-transition-transform.html",
@@ -55281,7 +55281,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.67
+   "duration": 0.61
   },
   {
    "test": "/dom/nodes/moveBefore/css-animation-commit-styles.html",
@@ -55307,7 +55307,7 @@
    ],
    "status": "TIMEOUT",
    "message": null,
-   "duration": 0.71
+   "duration": 0.67
   },
   {
    "test": "/dom/nodes/moveBefore/css-transition-cross-shadow.html",
@@ -55320,7 +55320,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.66
+   "duration": 0.61
   },
   {
    "test": "/dom/nodes/moveBefore/css-transition-to-disconnected-document.html",
@@ -55333,7 +55333,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.62
+   "duration": 0.61
   },
   {
    "test": "/dom/nodes/moveBefore/css-transition-trigger.html",
@@ -55346,7 +55346,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.62
+   "duration": 0.61
   },
   {
    "test": "/dom/nodes/moveBefore/custom-element-move-reactions.html",
@@ -55397,7 +55397,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.62
   },
   {
    "test": "/dom/nodes/moveBefore/fieldset-child-date-input-blur-event.html",
@@ -55443,7 +55443,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.67
+   "duration": 0.66
   },
   {
    "test": "/dom/nodes/moveBefore/focus-preserve.html",
@@ -55471,7 +55471,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.66
+   "duration": 0.67
   },
   {
    "test": "/dom/nodes/moveBefore/focus-within.html",
@@ -55504,7 +55504,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.67
+   "duration": 0.66
   },
   {
    "test": "/dom/nodes/moveBefore/fullscreen-preserve.html",
@@ -55535,7 +55535,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.66
   },
   {
    "test": "/dom/nodes/moveBefore/iframe-document-preserve.window.html",
@@ -55591,7 +55591,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.62
   },
   {
    "test": "/dom/nodes/moveBefore/live-range-updates.html",
@@ -55614,7 +55614,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.62
   },
   {
    "test": "/dom/nodes/moveBefore/modal-dialog.html",
@@ -55640,7 +55640,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.62
+   "duration": 0.61
   },
   {
    "test": "/dom/nodes/moveBefore/moveBefore-from-light-to-shadow.html",
@@ -55743,7 +55743,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.67
+   "duration": 0.66
   },
   {
    "test": "/dom/nodes/moveBefore/moveBefore-selector-matching.html",
@@ -55756,7 +55756,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.62
   },
   {
    "test": "/dom/nodes/moveBefore/moveBefore-shadow-inside.html",
@@ -55769,7 +55769,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.62
   },
   {
    "test": "/dom/nodes/moveBefore/moveBefore-shadow-root.html",
@@ -55782,7 +55782,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.62
+   "duration": 0.56
   },
   {
    "test": "/dom/nodes/moveBefore/moveBefore-size-query.html",
@@ -55795,7 +55795,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.62
   },
   {
    "test": "/dom/nodes/moveBefore/mutation-observer.html",
@@ -55839,7 +55839,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.62
+   "duration": 0.56
   },
   {
    "test": "/dom/nodes/moveBefore/pointer-events.html",
@@ -55865,7 +55865,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.62
+   "duration": 0.61
   },
   {
    "test": "/dom/nodes/moveBefore/preserve-render-blocking-script.html",
@@ -55878,7 +55878,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.62
+   "duration": 0.61
   },
   {
    "test": "/dom/nodes/moveBefore/preserve-render-blocking-style.html",
@@ -55891,7 +55891,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.62
+   "duration": 0.61
   },
   {
    "test": "/dom/nodes/moveBefore/relevant-mutations.html",
@@ -55927,7 +55927,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.56
   },
   {
    "test": "/dom/nodes/moveBefore/select-option-optgroup.html",
@@ -55983,7 +55983,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.62
   },
   {
    "test": "/dom/nodes/moveBefore/slotchange-events.html",
@@ -56024,7 +56024,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.67
+   "duration": 0.62
   },
   {
    "test": "/dom/nodes/moveBefore/throws-exception.html",
@@ -56037,7 +56037,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.72
+   "duration": 0.67
   },
   {
    "test": "/dom/nodes/name-validation.html",
@@ -56077,7 +56077,7 @@
    "subtests": [],
    "status": "TIMEOUT",
    "message": null,
-   "duration": 0.61
+   "duration": 0.56
   },
   {
    "test": "/dom/nodes/query-target-in-load-event.html",
@@ -56129,7 +56129,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.62
+   "duration": 0.61
   },
   {
    "test": "/dom/nodes/remove-unscopable.html",
@@ -56167,7 +56167,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.62
   },
   {
    "test": "/dom/nodes/rootNode.html",
@@ -56200,7 +56200,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.62
+   "duration": 0.61
   },
   {
    "test": "/dom/nodes/svg-template-querySelector.html",
@@ -56223,7 +56223,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.62
+   "duration": 0.56
   },
   {
    "test": "/dom/observable/tentative/crashtests/observable-gc.any.html",
@@ -56284,7 +56284,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.62
+   "duration": 0.61
   },
   {
    "test": "/dom/observable/tentative/idlharness.html",
@@ -56472,7 +56472,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.72
+   "duration": 0.67
   },
   {
    "test": "/dom/observable/tentative/observable-catch.any.html",
@@ -56781,7 +56781,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.87
+   "duration": 0.81
   },
   {
    "test": "/dom/observable/tentative/observable-drop.any.html",
@@ -56824,7 +56824,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.62
   },
   {
    "test": "/dom/observable/tentative/observable-event-target.any.html",
@@ -56961,7 +56961,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.62
+   "duration": 0.61
   },
   {
    "test": "/dom/observable/tentative/observable-finally.any.html",
@@ -57019,7 +57019,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.62
+   "duration": 0.61
   },
   {
    "test": "/dom/observable/tentative/observable-find.any.html",
@@ -57057,7 +57057,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.62
+   "duration": 0.61
   },
   {
    "test": "/dom/observable/tentative/observable-first.any.html",
@@ -57133,7 +57133,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.62
+   "duration": 0.61
   },
   {
    "test": "/dom/observable/tentative/observable-forEach.any.html",
@@ -57171,7 +57171,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.62
   },
   {
    "test": "/dom/observable/tentative/observable-forEach.window.html",
@@ -57189,7 +57189,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.77
+   "duration": 0.72
   },
   {
    "test": "/dom/observable/tentative/observable-from.any.html",
@@ -57510,7 +57510,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.62
+   "duration": 0.61
   },
   {
    "test": "/dom/observable/tentative/observable-last.any.html",
@@ -57594,7 +57594,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.71
+   "duration": 0.72
   },
   {
    "test": "/dom/observable/tentative/observable-reduce.any.html",
@@ -57685,7 +57685,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.62
   },
   {
    "test": "/dom/observable/tentative/observable-switchMap.any.html",
@@ -57723,7 +57723,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.62
+   "duration": 0.61
   },
   {
    "test": "/dom/observable/tentative/observable-take.any.html",
@@ -57761,7 +57761,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.62
+   "duration": 0.61
   },
   {
    "test": "/dom/observable/tentative/observable-takeUntil.any.html",
@@ -57829,7 +57829,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.62
+   "duration": 0.61
   },
   {
    "test": "/dom/observable/tentative/observable-takeUntil.window.html",
@@ -57885,7 +57885,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.62
+   "duration": 0.61
   },
   {
    "test": "/dom/ranges/Range-adopt-test.html",
@@ -57926,7 +57926,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.62
+   "duration": 0.56
   },
   {
    "test": "/dom/ranges/Range-cloneContents.html",
@@ -57940,14 +57940,14 @@
    "subtests": [],
    "status": "ERROR",
    "message": "TypeError: Illegal constructor.",
-   "duration": 0.62
+   "duration": 0.61
   },
   {
    "test": "/dom/ranges/Range-collapse.html",
    "subtests": [],
    "status": "ERROR",
    "message": "TypeError: Illegal constructor.",
-   "duration": 0.61
+   "duration": 0.62
   },
   {
    "test": "/dom/ranges/Range-commonAncestorContainer-2.html",
@@ -57999,7 +57999,7 @@
    "subtests": [],
    "status": "ERROR",
    "message": "TypeError: Illegal constructor.",
-   "duration": 0.61
+   "duration": 0.62
   },
   {
    "test": "/dom/ranges/Range-comparePoint-2.html",
@@ -58100,7 +58100,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.62
+   "duration": 0.61
   },
   {
    "test": "/dom/ranges/Range-in-shadow-after-the-shadow-removed.html?mode=open",
@@ -58118,7 +58118,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.62
+   "duration": 0.61
   },
   {
    "test": "/dom/ranges/Range-insertNode.html",
@@ -58164,7 +58164,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.57
   },
   {
    "test": "/dom/ranges/Range-intersectsNode.html",
@@ -58185,7 +58185,7 @@
    "subtests": [],
    "status": "ERROR",
    "message": "TypeError: Illegal constructor.",
-   "duration": 0.62
+   "duration": 0.61
   },
   {
    "test": "/dom/ranges/Range-mutations-appendData.html",
@@ -58199,21 +58199,21 @@
    "subtests": [],
    "status": "ERROR",
    "message": "TypeError: Illegal constructor.",
-   "duration": 0.62
+   "duration": 0.61
   },
   {
    "test": "/dom/ranges/Range-mutations-deleteData.html",
    "subtests": [],
    "status": "ERROR",
    "message": "TypeError: Illegal constructor.",
-   "duration": 0.62
+   "duration": 0.61
   },
   {
    "test": "/dom/ranges/Range-mutations-insertBefore.html",
    "subtests": [],
    "status": "ERROR",
    "message": "TypeError: Illegal constructor.",
-   "duration": 0.66
+   "duration": 0.61
   },
   {
    "test": "/dom/ranges/Range-mutations-insertData.html",
@@ -58234,7 +58234,7 @@
    "subtests": [],
    "status": "ERROR",
    "message": "TypeError: Illegal constructor.",
-   "duration": 0.61
+   "duration": 0.62
   },
   {
    "test": "/dom/ranges/Range-mutations-replaceData.html",
@@ -58248,21 +58248,21 @@
    "subtests": [],
    "status": "ERROR",
    "message": "TypeError: Illegal constructor.",
-   "duration": 0.62
+   "duration": 0.61
   },
   {
    "test": "/dom/ranges/Range-selectNode.html",
    "subtests": [],
    "status": "ERROR",
    "message": "TypeError: Illegal constructor.",
-   "duration": 0.62
+   "duration": 0.61
   },
   {
    "test": "/dom/ranges/Range-set.html",
    "subtests": [],
    "status": "ERROR",
    "message": "TypeError: Illegal constructor.",
-   "duration": 0.61
+   "duration": 0.62
   },
   {
    "test": "/dom/ranges/Range-stringifier.html",
@@ -58309,7 +58309,7 @@
    "subtests": [],
    "status": "TIMEOUT",
    "message": null,
-   "duration": 0.61
+   "duration": 0.57
   },
   {
    "test": "/dom/ranges/tentative/OpaqueRange-auto-disconnect.html",
@@ -58425,7 +58425,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.62
   },
   {
    "test": "/dom/ranges/tentative/OpaqueRange-disconnect.html",
@@ -58458,7 +58458,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.62
+   "duration": 0.61
   },
   {
    "test": "/dom/ranges/tentative/OpaqueRange-display-none.html",
@@ -58672,7 +58672,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.66
+   "duration": 0.67
   },
   {
    "test": "/dom/ranges/tentative/OpaqueRange-geometry-multiline-and-mutations.html",
@@ -58755,7 +58755,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.67
+   "duration": 0.66
   },
   {
    "test": "/dom/ranges/tentative/OpaqueRange-highlight.html",
@@ -58803,7 +58803,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.62
   },
   {
    "test": "/dom/ranges/tentative/OpaqueRange-highlightsFromPoint.html",
@@ -58866,7 +58866,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.62
+   "duration": 0.61
   },
   {
    "test": "/dom/ranges/tentative/OpaqueRange-interactive-basic.html",
@@ -59012,7 +59012,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.67
+   "duration": 0.66
   },
   {
    "test": "/dom/ranges/tentative/OpaqueRange-offset.html",
@@ -59223,7 +59223,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.66
+   "duration": 0.67
   },
   {
    "test": "/dom/ranges/tentative/OpaqueRange-range-updates.html",
@@ -59251,7 +59251,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.62
+   "duration": 0.57
   },
   {
    "test": "/dom/ranges/tentative/OpaqueRange-supported-elements.html",
@@ -59373,14 +59373,14 @@
    "subtests": [],
    "status": "ERROR",
    "message": "TypeError: Illegal constructor.",
-   "duration": 0.62
+   "duration": 0.61
   },
   {
    "test": "/dom/traversal/NodeIterator.html",
    "subtests": [],
    "status": "ERROR",
    "message": "TypeError: Illegal constructor.",
-   "duration": 0.62
+   "duration": 0.56
   },
   {
    "test": "/dom/traversal/TreeWalker-acceptNode-filter-cross-realm-null-browsing-context.html",
@@ -59426,7 +59426,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.72
+   "duration": 0.67
   },
   {
    "test": "/dom/traversal/TreeWalker-acceptNode-filter.html",
@@ -59494,7 +59494,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.62
+   "duration": 0.61
   },
   {
    "test": "/dom/traversal/TreeWalker-basic.html",
@@ -59532,7 +59532,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.62
+   "duration": 0.61
   },
   {
    "test": "/dom/traversal/TreeWalker-currentNode.html",
@@ -59560,7 +59560,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.62
   },
   {
    "test": "/dom/traversal/TreeWalker-nextNode-detached-currentNode.window.html",
@@ -59627,7 +59627,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.77
+   "duration": 0.71
   },
   {
    "test": "/dom/traversal/TreeWalker-traversal-reject.html",
@@ -59665,7 +59665,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.62
+   "duration": 0.61
   },
   {
    "test": "/dom/traversal/TreeWalker-traversal-skip-most.html",
@@ -59683,7 +59683,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.62
+   "duration": 0.61
   },
   {
    "test": "/dom/traversal/TreeWalker-traversal-skip.html",
@@ -59721,7 +59721,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.62
+   "duration": 0.61
   },
   {
    "test": "/dom/traversal/TreeWalker-walking-outside-a-tree.html",
@@ -59741,7 +59741,7 @@
    "subtests": [],
    "status": "ERROR",
    "message": "TypeError: Illegal constructor.",
-   "duration": 0.62
+   "duration": 0.61
   },
   {
    "test": "/dom/window-extends-event-target.html",
@@ -59777,7 +59777,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.62
   },
   {
    "test": "/webidl/current-realm.html",
@@ -59968,7 +59968,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.62
   },
   {
    "test": "/webidl/ecmascript-binding/allow-shared.https.html",
@@ -59981,7 +59981,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.56
   },
   {
    "test": "/webidl/ecmascript-binding/attributes-accessors-unique-function-objects.html",
@@ -59994,7 +59994,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.62
+   "duration": 0.61
   },
   {
    "test": "/webidl/ecmascript-binding/builtin-function-properties.any.html",
@@ -60017,7 +60017,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.62
   },
   {
    "test": "/webidl/ecmascript-binding/class-string-interface.any.html",
@@ -60116,7 +60116,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.62
+   "duration": 0.61
   },
   {
    "test": "/webidl/ecmascript-binding/constructors.html",
@@ -60222,7 +60222,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.62
+   "duration": 0.61
   },
   {
    "test": "/webidl/ecmascript-binding/default-toJSON-cross-realm.html",
@@ -60526,7 +60526,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.62
+   "duration": 0.61
   },
   {
    "test": "/webidl/ecmascript-binding/es-exceptions/DOMException-constructor-behavior.any.html",
@@ -60764,7 +60764,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.62
   },
   {
    "test": "/webidl/ecmascript-binding/es-exceptions/DOMException-custom-bindings.any.html",
@@ -60847,7 +60847,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.62
+   "duration": 0.61
   },
   {
    "test": "/webidl/ecmascript-binding/es-exceptions/DOMException-is-error.any.html",
@@ -60860,7 +60860,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.62
+   "duration": 0.61
   },
   {
    "test": "/webidl/ecmascript-binding/es-exceptions/DOMException-stack-accessor.any.html",
@@ -60913,7 +60913,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.62
   },
   {
    "test": "/webidl/ecmascript-binding/es-exceptions/exceptions.html",
@@ -60981,7 +60981,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.72
+   "duration": 0.71
   },
   {
    "test": "/webidl/ecmascript-binding/global-immutable-prototype.any.html",
@@ -60999,7 +60999,7 @@
    ],
    "status": "TIMEOUT",
    "message": null,
-   "duration": 0.62
+   "duration": 0.61
   },
   {
    "test": "/webidl/ecmascript-binding/global-object-implicit-this-value-cross-realm.html",
@@ -61090,7 +61090,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.62
+   "duration": 0.61
   },
   {
    "test": "/webidl/ecmascript-binding/has-instance.html",
@@ -61159,7 +61159,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.57
   },
   {
    "test": "/webidl/ecmascript-binding/interface-prototype-constructor-set-receiver.html",
@@ -61177,7 +61177,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.62
+   "duration": 0.61
   },
   {
    "test": "/webidl/ecmascript-binding/interface-prototype-object.html",
@@ -61236,7 +61236,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.62
   },
   {
    "test": "/webidl/ecmascript-binding/iterator-prototype-object.html",
@@ -61264,7 +61264,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.62
+   "duration": 0.61
   },
   {
    "test": "/webidl/ecmascript-binding/legacy-callback-interface-object.html",
@@ -61312,7 +61312,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.56
   },
   {
    "test": "/webidl/ecmascript-binding/legacy-factor-function-subclass.window.html",
@@ -61325,7 +61325,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.62
+   "duration": 0.61
   },
   {
    "test": "/webidl/ecmascript-binding/legacy-factory-function-builtin-properties.window.html",
@@ -61389,7 +61389,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.62
+   "duration": 0.61
   },
   {
    "test": "/webidl/ecmascript-binding/legacy-platform-object/OwnPropertyKeys.html",
@@ -61422,7 +61422,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.57
+   "duration": 0.61
   },
   {
    "test": "/webidl/ecmascript-binding/legacy-platform-object/Set.html",
@@ -61485,7 +61485,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.56
   },
   {
    "test": "/webidl/ecmascript-binding/no-regexp-special-casing.any.html",
@@ -61526,7 +61526,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.56
+   "duration": 0.61
   },
   {
    "test": "/webidl/ecmascript-binding/observable-array-ownkeys.window.html",
@@ -61539,7 +61539,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.62
+   "duration": 0.61
   },
   {
    "test": "/webidl/ecmascript-binding/put-forwards.html",
@@ -61656,8 +61656,8 @@
    "test": "/webidl/ecmascript-binding/sequence-conversion.html",
    "subtests": [],
    "status": "CRASH",
-   "message": "no result (exit 0); console: uncaught exception in a script: inline TypeError: can't access property \"followers\", st is undefined runAbortSteps@bridge.js:8782:23 | bridge.js:1688:9 TypeError: WeakSet value 11 must be an object or an unregistered symbol | bridge.js:3245:10 TypeError: events[Symbol.iterator]().next().value is not iterable",
-   "duration": 1.67
+   "message": "no result (exit 0); console: uncaught exception in a script: inline TypeError: can't access property \"followers\", st is undefined runAbortSteps@bridge.js:8791:23 | bridge.js:1688:9 TypeError: WeakSet value 11 must be an object or an unregistered symbol | bridge.js:3243:10 TypeError: events[Symbol.iterator]().next().value is not iterable",
+   "duration": 1.62
   },
   {
    "test": "/webidl/ecmascript-binding/setter-argument.html",

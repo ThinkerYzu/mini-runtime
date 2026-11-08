@@ -2049,6 +2049,58 @@ extern "C" fn mrt_dom_create_element_ns(h: *mut c_void, ns: i32, tag: *const c_c
     h.dom.create_element_ns(ns as u8, unsafe { text(tag, len) })
 }
 
+/// `createElementNS` once its name is validated and split (DOM #validate-and-extract): an element in
+/// namespace `ns` ("" for none), with prefix `prefix` (none when `prefix_len` is `usize::MAX`) and
+/// local name `local`.
+#[unsafe(no_mangle)]
+extern "C" fn mrt_dom_create_element_qualified(
+    h: *mut c_void,
+    ns: *const c_char,
+    ns_len: usize,
+    prefix: *const c_char,
+    prefix_len: usize,
+    local: *const c_char,
+    local_len: usize,
+) -> u32 {
+    let h = unsafe { host(h) };
+    let prefix = (prefix_len != usize::MAX).then(|| unsafe { text(prefix, prefix_len) });
+    h.dom.create_element_qualified(unsafe { text(ns, ns_len) }, prefix, unsafe { text(local, local_len) })
+}
+
+/// Give element `id` the prefix `prefix` (`createElementNS` of an HTML element, made by the custom
+/// element steps first).
+#[unsafe(no_mangle)]
+extern "C" fn mrt_dom_set_element_prefix(h: *mut c_void, id: u32, prefix: *const c_char, len: usize) {
+    let h = unsafe { host(h) };
+    if valid(h, id) && h.dom.node(id).kind == Kind::Element {
+        h.dom.set_element_prefix(id, Some(unsafe { text(prefix, len) }));
+    }
+}
+
+/// A name of element `id`: `part` 0 its namespace URI, 1 its prefix, 2 its qualified name. 1 and
+/// the string, or 0 when the part is null (no namespace, no prefix) or `id` is not an element.
+#[unsafe(no_mangle)]
+extern "C" fn mrt_dom_element_part(h: *mut c_void, id: u32, part: i32, out: *mut *const c_char, len: *mut usize) -> i32 {
+    let h = unsafe { host(h) };
+    if !valid(h, id) || h.dom.node(id).kind != Kind::Element {
+        return 0;
+    }
+    let s = match part {
+        0 => h.dom.namespace_uri(h.dom.node(id).ns).to_string(),
+        1 => match h.dom.element_prefix(id) {
+            Some(p) => p.to_string(),
+            None => return 0,
+        },
+        2 => h.dom.qualified_name(id).into_owned(),
+        _ => return 0,
+    };
+    if part == 0 && s.is_empty() {
+        return 0;
+    }
+    h.give(s, out, len);
+    1
+}
+
 #[unsafe(no_mangle)]
 extern "C" fn mrt_dom_create_text(h: *mut c_void, s: *const c_char, len: usize) -> u32 {
     let h = unsafe { host(h) };

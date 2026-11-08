@@ -2166,11 +2166,6 @@
     method(EP, "ariaNotify", function (announcement) {
       if (arguments.length < 1) throw new TypeError("Element.ariaNotify: At least 1 argument required, but only 0 passed");
     }, 1);
-    if (!Object.prototype.hasOwnProperty.call(EP, "prefix")) getter(EP, "prefix", function () {
-      if (this.namespaceURI === "http://www.w3.org/1999/xhtml") return null;
-      const q = this.tagName, i = q.indexOf(":");
-      return i > 0 ? q.slice(0, i) : null;
-    });
     const tokenList = global.__mrtTokenListAttribute;
     delete global.__mrtTokenListAttribute;
     tokenList(EP, "part", "part");
@@ -2321,20 +2316,23 @@
   const escText = t => t.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/ /g, "&nbsp;");
   const escAttr = t => t.replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/ /g, "&nbsp;");
   let skipNoscript = false;
-  // An element's tag is its local name, case kept (an SVG clipPath; the arena keeps no prefix); the
-  // void, raw text and template rules are for HTML elements only (the HTML fragment serialization)
+  // An element's tag is its local name, case kept (an SVG clipPath), for an HTML, SVG or MathML
+  // element, its qualified name for any other (HTML #serialising-html-fragments); the void, raw
+  // text and template rules are for HTML elements only
   const isHTML = node => node.namespaceURI === "http://www.w3.org/1999/xhtml";
+  const LOCAL_NAME_NS = new Set(["http://www.w3.org/1999/xhtml", "http://www.w3.org/2000/svg", "http://www.w3.org/1998/Math/MathML"]);
   function serialize(node, out) {
     if (node.nodeType === 1) {
       const tag = node.localName, html = isHTML(node);
       if (skipNoscript && html && tag === "noscript") return;
-      out.push("<" + tag);
+      const name = LOCAL_NAME_NS.has(node.namespaceURI) ? tag : node.prefix === null ? tag : node.prefix + ":" + tag;
+      out.push("<" + name);
       for (const name of node.getAttributeNames()) out.push(" " + name + '="' + escAttr(node.getAttribute(name) ?? "") + '"');
       out.push(">");
       if (html && VOID.has(tag)) return;
       if (html && isRaw(node)) out.push(node.textContent);
       else for (const c of (html && tag === "template" ? node.content : node).childNodes) serialize(c, out);
-      out.push("</" + tag + ">");
+      out.push("</" + name + ">");
     } else if (node.nodeType === 3) {
       const p = node.parentNode;
       out.push(p && p.nodeType === 1 && isHTML(p) && isRaw(p) ? node.data : escText(node.data));
@@ -3272,8 +3270,8 @@
   if (!isWorker) define(Node.prototype, "isSameNode", function (o) { return this === o; });
   // Gecko: nsINode::IsEqualNode. Two nodes are equal when their types, names and namespaces, their
   // attributes as a set (the same count, each name with the same value), their character data or
-  // doctype ids, and their children in order are equal. Attribute namespaces are not kept apart
-  // (GAPS B18): the qualified name stands for them. X's react-helmet-async keeps its head tags by
+  // doctype ids, and their children in order are equal; elements by namespace, prefix and local
+  // name, and attributes by namespace and local name (nsINode::IsEqualNode). X's react-helmet-async keeps its head tags by
   // this test (GAPS B112).
   if (!isWorker) define(Node.prototype, "isEqualNode", function (other) {
     if (other === null || other === undefined) return false;
@@ -3283,10 +3281,13 @@
       if (a.nodeType !== b.nodeType || a.nodeName !== b.nodeName) return false;
       switch (a.nodeType) {
         case 1: {
-          if (a.namespaceURI !== b.namespaceURI || a.localName !== b.localName) return false;
-          const names = a.getAttributeNames();
-          if (names.length !== b.getAttributeNames().length) return false;
-          for (const n of names) if (!b.hasAttribute(n) || a.getAttribute(n) !== b.getAttribute(n)) return false;
+          if (a.namespaceURI !== b.namespaceURI || a.prefix !== b.prefix || a.localName !== b.localName) return false;
+          const attrs = a.attributes;
+          if (attrs.length !== b.attributes.length) return false;
+          for (let i = 0; i < attrs.length; i++) {
+            const at = attrs[i];
+            if (b.getAttributeNS(at.namespaceURI, at.localName) !== at.value) return false;
+          }
           break;
         }
         case 3: case 4: case 7: case 8:
@@ -3336,60 +3337,68 @@
     DOCUMENT_POSITION_IMPLEMENTATION_SPECIFIC: 32 })) {
     for (const o of [Node, Node.prototype]) defineOwn(o, name, { value, writable: false, enumerable: true, configurable: false });
   }
-  // Gecko's nsINode::LookupPrefix, LookupNamespaceURI and IsDefaultNamespace. The node's namespace
-  // element (GetNameSpaceElement) is an element itself, a document's root element, an attribute's
-  // owner, character data's parent element, nothing for a fragment; from it the inclusive ancestor
-  // elements are searched for attributes in the XMLNS namespace only (nsIContent::
-  // LookupNamespaceURIInternal), with the prefixes xml and xmlns fixed. Attributes keep only their
-  // qualified names here (B18); in an HTML document the XMLNS namespace comes only from the parser's
-  // foreign attribute adjustment, which gives it to "xmlns" and "xmlns:xlink" on SVG and MathML
-  // elements (setAttribute("xmlns:p", ...) makes an attribute of no namespace), so those two names on
-  // a non-HTML element are the declarations. BotGuard (B237) mixes typeof
-  // element.lookupNamespaceURI into its key.
-  const isXmlnsDeclaration = (el, name) => (name === "xmlns" || name === "xmlns:xlink") && el.namespaceURI !== "http://www.w3.org/1999/xhtml";
+  // DOM #locate-a-namespace and #locate-a-namespace-prefix, for lookupNamespaceURI, lookupPrefix and
+  // isDefaultNamespace. The search starts at the node's element (Gecko's GetNameSpaceElement): an
+  // element itself, a document's root element, an attribute's owner, character data's parent
+  // element, nothing for a fragment or a doctype. From it the inclusive ancestor elements are
+  // searched, each for its own namespace and prefix first, then for its declarations (attributes in
+  // the XMLNS namespace). Gecko looks at the declarations only (nsIContent::
+  // LookupNamespaceURIInternal, the WPT expectations of Node-lookupNamespaceURI.html); the DOM
+  // Standard decides here (task 3ac91). BotGuard (B237) mixes typeof element.lookupNamespaceURI into
+  // its key.
+  const XMLNS_NS = "http://www.w3.org/2000/xmlns/";
   const namespaceElement = node => {
     switch (node.nodeType) {
       case 1: return node;
       case 9: return node.documentElement;
       case 2: return node.ownerElement;
-      case 11: return null;
+      case 10: case 11: return null;
       default: { const p = node.parentNode; return p && p.nodeType === 1 ? p : null; }
     }
   };
   const ancestorElements = function* (el) { for (; el; el = el.parentNode && el.parentNode.nodeType === 1 ? el.parentNode : null) yield el; };
-  // the namespace an ancestor declares for `prefix` ("" for the default namespace), or null
-  const declaredNamespace = (el, prefix) => {
+  // the namespace `prefix` (null for the default namespace) stands for at element `el`, or null
+  const locateNamespace = (el, prefix) => {
+    if (prefix === "xml") return "http://www.w3.org/XML/1998/namespace";
+    if (prefix === "xmlns") return XMLNS_NS;
     for (const e of ancestorElements(el)) {
-      const attr = prefix ? "xmlns:" + prefix : "xmlns";
-      if (isXmlnsDeclaration(e, attr) && e.hasAttribute(attr)) return e.getAttribute(attr);
+      if (e.namespaceURI !== null && e.prefix === prefix) return e.namespaceURI;
+      const attrs = e.attributes;
+      for (let i = 0; i < attrs.length; i++) {
+        const at = attrs[i];
+        if (at.namespaceURI === XMLNS_NS && (prefix === null ? at.prefix === null && at.localName === "xmlns" : at.prefix === "xmlns" && at.localName === prefix)) {
+          return at.value === "" ? null : at.value;
+        }
+      }
     }
     return null;
   };
   const lookupNamespaceURI = function (prefix) {
     if (arguments.length < 1) throw new TypeError("Node.lookupNamespaceURI: At least 1 argument required, but only 0 passed");
-    prefix = prefix == null ? "" : String(prefix);
+    prefix = prefix == null || prefix === "" ? null : String(prefix);
     const el = namespaceElement(this);
-    if (!el) return null;
-    if (prefix === "xml") return "http://www.w3.org/XML/1998/namespace";
-    if (prefix === "xmlns") return "http://www.w3.org/2000/xmlns/";
-    return declaredNamespace(el, prefix);
+    return el ? locateNamespace(el, prefix) : null;
   };
   const lookupPrefix = function (namespace) {
     if (arguments.length < 1) throw new TypeError("Node.lookupPrefix: At least 1 argument required, but only 0 passed");
-    namespace = namespace == null ? "" : String(namespace);
+    if (namespace == null || namespace === "") return null;
+    namespace = String(namespace);
     const el = namespaceElement(this);
-    if (!el) return null;
     for (const e of ancestorElements(el)) {
-      for (const name of e.getAttributeNames()) {
-        if (isXmlnsDeclaration(e, name) && e.getAttribute(name) === namespace) return name === "xmlns" ? null : name.slice(6);
+      if (e.namespaceURI === namespace && e.prefix !== null) return e.prefix;
+      const attrs = e.attributes;
+      for (let i = 0; i < attrs.length; i++) {
+        const at = attrs[i];
+        if (at.prefix === "xmlns" && at.value === namespace) return at.localName;
       }
     }
     return null;
   };
   const isDefaultNamespace = function (namespace) {
     if (arguments.length < 1) throw new TypeError("Node.isDefaultNamespace: At least 1 argument required, but only 0 passed");
-    // nsINode::IsDefaultNamespace: a null and an empty string are both the empty string
-    return (namespace == null ? "" : String(namespace)) === (lookupNamespaceURI.call(this, null) ?? "");
+    namespace = namespace == null || namespace === "" ? null : String(namespace);
+    const el = namespaceElement(this);
+    return (el ? locateNamespace(el, null) : null) === namespace;
   };
   if (!isWorker) {
     defineOwn(Node.prototype, "lookupPrefix", { value: { lookupPrefix(namespace) { return lookupPrefix.apply(this, arguments); } }.lookupPrefix, writable: true, enumerable: true, configurable: true });

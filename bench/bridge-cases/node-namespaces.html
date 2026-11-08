@@ -6,7 +6,10 @@
      members it reads by name) into its key. Logged: the members' types and descriptors, the results for
      each kind of node (element, document, text, comment, fragment, attribute, doctype), for parser-made
      SVG and MathML declarations (xmlns, xmlns:xlink) and for attributes set by script, and the errors
-     without an argument. -->
+     without an argument. Since task be533 (B18) the runtime follows DOM #locate-a-namespace, which
+     also reads each element's own namespace and prefix; Gecko reads the xmlns attributes only (its
+     WPT expectations for Node-lookupNamespaceURI.html), so the lines of nodes in or under an element
+     with a namespace differ from Firefox: the DOM Standard decides for task 3ac91. -->
 <div id="root">
   <svg id="svg"><g id="g"><text id="t">x</text></g><a id="a" xlink:href="#x"></a></svg>
   <math id="math"><mi id="mi">x</mi></math>
@@ -40,14 +43,16 @@ for (const [name, node] of Object.entries(nodes)) {
   log(`${name} prefix: ${["http://www.w3.org/1999/xlink", "http://www.w3.org/2000/svg", "http://www.w3.org/1999/xhtml", "", null].map(n => show(node.lookupPrefix(n))).join(" ")}`);
   log(`${name} default: ${["http://www.w3.org/2000/svg", "http://www.w3.org/1998/Math/MathML", "http://www.w3.org/1999/xhtml", "", null].map(n => show(node.isDefaultNamespace(n))).join(" ")}`);
 }
-// attributes set by script are in no namespace: they declare nothing (a script-set "xmlns" on an
-// SVG element is left out: the runtime keeps no attribute namespaces, B18, and takes it for the
-// parser's)
+// attributes set by setAttribute are in no namespace: they declare nothing, an "xmlns" on an SVG
+// element too; setAttributeNS in the XMLNS namespace declares
 const el = document.createElementNS("http://www.w3.org/2000/svg", "g");
 el.setAttribute("xmlns:foo", "urn:foo");
+el.setAttribute("xmlns", "urn:not");
+el.setAttributeNS("http://www.w3.org/2000/xmlns/", "xmlns:bar", "urn:bar");
 const child = document.createElementNS("http://www.w3.org/2000/svg", "rect"); el.appendChild(child);
 call("script xmlns:foo", () => child.lookupNamespaceURI("foo"));
 call("script prefix", () => child.lookupPrefix("urn:foo"));
+call("script xmlns", () => [child.lookupNamespaceURI(null), child.lookupNamespaceURI("bar"), child.lookupPrefix("urn:bar"), child.lookupPrefix("urn:not")].join());
 const div = document.createElement("div"); div.setAttribute("xmlns", "urn:x");
 call("html xmlns", () => div.lookupNamespaceURI(null));
 // the arguments

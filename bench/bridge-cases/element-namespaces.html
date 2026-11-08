@@ -1,0 +1,48 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>element-namespaces</title>
+<!-- GAPS B18 (task be533): createElementNS keeps any namespace, none too, and the prefix. The
+     names (namespaceURI, prefix, localName, tagName), the interface, getElementsByTagName by
+     qualified name and getElementsByTagNameNS, the '|div' selector, innerHTML of elements in other
+     namespaces, cloneNode, importNode, isEqualNode and the namespace lookups. Logged lines are
+     compared with Firefox; the lookups follow DOM #locate-a-namespace, which also reads the
+     element's own namespace and prefix, where Gecko reads the xmlns attributes only, so the
+     "lookup" lines differ. -->
+<div id="d"></div>
+<script>
+window.__log = [];
+const log = s => window.__log.push(s);
+const kind = f => { try { const v = f(); return v === undefined ? "ok" : String(v); } catch (e) { return `threw ${e.name}`; } };
+const d = document.getElementById("d");
+// the interface, by prototype (Object.prototype.toString of DOM objects is B141); MathML elements
+// are HTMLElements here, MathMLElement in Firefox, and SVG ones SVGElements with no per-tag
+// interface (B18's remainder), so those two are left out
+const iface = e => e.namespaceURI === "http://www.w3.org/1998/Math/MathML" || e.namespaceURI === "http://www.w3.org/2000/svg" ? "-"
+  : Object.getPrototypeOf(e) === Element.prototype ? "Element" : e instanceof HTMLUnknownElement ? "HTMLUnknownElement" : e instanceof HTMLDivElement ? "HTMLDivElement" : "other";
+const make = (ns, q) => kind(() => { const e = document.createElementNS(ns, q); return `${e.namespaceURI}|${e.prefix}|${e.localName}|${e.tagName}|${iface(e)}`; });
+for (const [ns, q] of [["http://example.org/", "e:Abc"], ["http://example.org/", "Abc"], [null, "div"], ["", "p"], ["http://www.w3.org/1999/xhtml", "h:Abc"],
+  ["http://www.w3.org/1999/xhtml", "h:div"], ["http://www.w3.org/2000/svg", "svg:rect"], ["http://www.w3.org/1998/Math/MathML", "m:mi"],
+  ["http://www.w3.org/XML/1998/namespace", "xml:x"], ["http://www.w3.org/2000/xmlns/", "xmlns:x"], [null, "a:b"], ["urn:x", "xmlns:b"], ["urn:x", "xml:b"]]) {
+  log(`create ${ns} ${q}: ${make(ns, q)}`);
+}
+const x = document.createElementNS("http://example.org/", "e:Abc");
+const h = document.createElementNS("http://www.w3.org/1999/xhtml", "h:Abc");
+const n = document.createElementNS(null, "div");
+const s = document.createElementNS("http://www.w3.org/2000/svg", "svg:rect");
+log(`instanceof: ${x instanceof HTMLElement} ${n instanceof HTMLElement} ${h instanceof HTMLElement} ${s instanceof SVGElement}`);
+d.append(x, h, n, s);
+x.append(document.createElementNS("http://example.org/", "e:child"));
+const count = name => document.getElementsByTagName(name).length;
+log(`byTagName: ${["e:Abc", "Abc", "h:Abc", "H:ABC", "h:abc", "div", "e:child", "child", "rect", "svg:rect"].map(count).join(" ")}`);
+const countNS = (ns, l) => document.getElementsByTagNameNS(ns, l).length;
+log(`byTagNameNS: ${countNS("http://example.org/", "Abc")} ${countNS("http://example.org/", "*")} ${countNS("", "div")} ${countNS(null, "*")} ${countNS("*", "Abc")}`);
+log(`selectors: ${d.querySelectorAll("|div").length} ${d.querySelector("|div") === n} ${d.querySelectorAll("|*").length} ${d.querySelectorAll("Abc").length} ${d.querySelectorAll("rect").length}`);
+log(`innerHTML: ${d.innerHTML}`);
+const c = x.cloneNode(true), i = document.importNode(h, true);
+log(`clone: ${c.tagName} ${c.namespaceURI} ${c.firstChild.tagName} ${i.tagName} ${i.prefix} ${c.isEqualNode(x)} ${x.isEqualNode(document.createElementNS("http://example.org/", "f:Abc"))}`);
+log(`clone svg: ${s.cloneNode().tagName} ${s.cloneNode().isEqualNode(s)}`);
+x.setAttributeNS("http://www.w3.org/2000/xmlns/", "xmlns:q", "urn:q");
+log(`declarations: ${x.lookupNamespaceURI("q")} ${x.firstChild.lookupNamespaceURI("q")} ${x.lookupPrefix("urn:q")} ${x.firstChild.lookupPrefix("urn:q")}`);
+log(`lookup own: ${x.lookupNamespaceURI("e")} ${x.lookupPrefix("http://example.org/")} ${n.lookupNamespaceURI(null)} ${d.lookupNamespaceURI(null)} ${d.isDefaultNamespace("http://www.w3.org/1999/xhtml")}`);
+log("done");
+</script>

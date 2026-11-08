@@ -1316,8 +1316,7 @@
   //
   // The document is a new one of this arena (as createHTMLDocument's, B23) with its children
   // replaced, so it is still an HTML document for the bindings: an XHTML element's tagName is
-  // uppercased. A namespace other than XHTML, SVG and MathML is not kept, nor an element's prefix
-  // (B18); a CDATA section is a text node, and processing instructions and the doctype are left out
+  // uppercased. A CDATA section is a text node, and processing instructions and the doctype are left out
   // (B27). A document that is not well-formed is Gecko's error document: a <parsererror> root
   // whose text says what is wrong and where, with the line in a <sourcetext> child.
   function parseXML(src) {
@@ -2566,11 +2565,12 @@
   //
   // DOM's "list of elements with qualified name" (Gecko's NS_GetContentList, nsContentList::Match):
   // '*' is every element; otherwise an HTML element (every document here is an HTML one) matches the
-  // ASCII-lowercased name and any other element the name as given. The arena keeps no prefixes
-  // (GAPS B18), so an element's qualified name is its localName: the parser's <yt:player> has the
-  // localName 'yt:player'. A plain identifier goes through the selector engine's type selector, which
-  // compares names the same way; any other name ('yt:player', which is not a valid selector, YouTube's
-  // iframe API scans for it) filters every element by name. A static list here; bridge.js makes the
+  // ASCII-lowercased name and any other element the name as given, both against the element's
+  // qualified name: the HTML parser never gives a prefix, so its <yt:player> has the localName
+  // 'yt:player'; createElementNS(ns, 'yt:player') has the prefix 'yt' and the localName 'player'.
+  // A plain identifier goes through the selector engine's type selector, which compares local names
+  // the same way, less the elements that have a prefix; any other name ('yt:player', which is not a
+  // valid selector, YouTube's iframe API scans for it) filters every element by name. A static list here; bridge.js makes the
   // page's live (B11).
   //
   // These lists and getElementsByClassName's call no method the page can replace (GAPS B259): the
@@ -2589,15 +2589,25 @@
     }
     return true;
   };
+  const elementGetter = name => isWorker ? null : reflectGetOwnPropertyDescriptor(Element.prototype, name).get;
+  const prefixOf = elementGetter("prefix"), localNameOf = elementGetter("localName"), namespaceOf = elementGetter("namespaceURI");
   function byTagName(root, qsa, name) {
     name = `${name}`;
-    if (name === "*" || isPlainTagName(name)) return reflectApply(qsa, root, [name]);
+    if (name === "*") return reflectApply(qsa, root, [name]);
+    if (isPlainTagName(name)) {
+      const all = reflectApply(qsa, root, [name]), out = [];
+      for (let i = 0; i < all.length; i++) {
+        if (reflectApply(prefixOf, all[i], []) === null) out[out.length] = all[i];
+      }
+      return out;
+    }
     let lower = "";
     for (let i = 0; i < name.length; i++) lower += ASCII_LOWER[name[i]] || name[i];
     const all = reflectApply(qsa, root, ["*"]), out = [];
     for (let i = 0; i < all.length; i++) {
-      const el = all[i];
-      if (el.localName === (el.namespaceURI === HTML_NS ? lower : name)) out[out.length] = el;
+      const el = all[i], prefix = reflectApply(prefixOf, el, []), local = reflectApply(localNameOf, el, []);
+      const qualified = prefix === null ? local : `${prefix}:${local}`;
+      if (qualified === (reflectApply(namespaceOf, el, []) === HTML_NS ? lower : name)) out[out.length] = el;
     }
     return out;
   }

@@ -155,9 +155,10 @@ pub struct Tree {
     name_atoms: Vec<LocalName>,
     /// DOM selector calls read attributes directly and never allocate style side tables.
     selector_only: bool,
-    /// Atom for each namespace number the parser uses (0 none, 1 xmlns, 2 xml, 3 html, 4 xlink,
-    /// 5 mathml, 6 svg).
-    ns_atoms: [Namespace; 7],
+    /// Atom for each namespace number, by number: the fixed ones the parser uses (0 none, 1 xmlns,
+    /// 2 xml, 3 html, 4 xlink, 5 mathml, 6 svg), empty ones up to `NS_FIRST_DYNAMIC`, then the
+    /// DOM's `namespaces` (an element `createElementNS` put in another namespace).
+    ns_atoms: Vec<Namespace>,
     pub guard: SharedRwLock,
     pub snapshots: SnapshotMap,
     pub url_data: UrlExtraData,
@@ -421,8 +422,9 @@ impl Tree {
     }
 
     fn bare(doc: NodeId, dom: Dom, guard: SharedRwLock, selector_only: bool) -> Tree {
-        let ns_atoms = ["", "http://www.w3.org/2000/xmlns/", "http://www.w3.org/XML/1998/namespace", "http://www.w3.org/1999/xhtml", "http://www.w3.org/1999/xlink", "http://www.w3.org/1998/Math/MathML", "http://www.w3.org/2000/svg"]
-            .map(Namespace::from);
+        let mut ns_atoms: Vec<Namespace> = mrt_dom::FIXED_NAMESPACES.iter().map(|&u| Namespace::from(u)).collect();
+        ns_atoms.resize(mrt_dom::NS_FIRST_DYNAMIC as usize, Namespace::default());
+        ns_atoms.extend(dom.namespaces.iter().map(|&n| Namespace::from(dom.names.get(n))));
         let url_data = UrlExtraData(ServoArc::new(url::Url::parse("data:text/css;charset=utf-8;base64,").unwrap()));
         Tree {
             dom,
@@ -448,6 +450,10 @@ impl Tree {
     fn sync_names(&mut self) {
         for i in self.name_atoms.len() as u32..self.dom.names.len() as u32 {
             self.name_atoms.push(LocalName::from(self.dom.names.get(i)));
+        }
+        // and of the namespaces (that table only grows too)
+        for i in self.ns_atoms.len() - mrt_dom::NS_FIRST_DYNAMIC as usize..self.dom.namespaces.len() {
+            self.ns_atoms.push(Namespace::from(self.dom.names.get(self.dom.namespaces[i])));
         }
     }
 

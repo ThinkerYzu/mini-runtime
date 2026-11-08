@@ -39,6 +39,7 @@ bench/bridge-cases/document-all.html
 bench/bridge-cases/document-input.html
 bench/bridge-cases/dom-parser-xml.html
 bench/bridge-cases/editing.html
+bench/bridge-cases/element-namespaces.html
 bench/bridge-cases/fetch-bytes.html
 bench/bridge-cases/fetch-coep-cl.html
 bench/bridge-cases/fetch-coep-cl.html.headers
