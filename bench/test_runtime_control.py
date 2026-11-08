@@ -534,6 +534,46 @@ class Service(unittest.TestCase):
         self.server.server_close()
         self.tmp.cleanup()
 
+    def test_live_class_collections(self):
+        self.start()
+        info = self.ok("runtime.open", {"url": self.base + "second.html"})
+        source = r"""
+        const logs = [];
+        const console = {log: (...args) => logs.push(args.map(String).join(' '))};
+
+        const root = document.createElement('div');
+        root.innerHTML = '<span id="a" class="live-hit x"></span><span id="b" name="alias" class="live-hit x"></span>';
+        let conversions = 0;
+        const live = root.getElementsByClassName({toString(){conversions++;return 'live-hit x';}});
+        const fixed = root.querySelectorAll('.live-hit');
+        const doc = document.getElementsByClassName('live-hit');
+        console.log(live instanceof HTMLCollection, Array.isArray(live), live.length, conversions, doc.length);
+        console.log(live[0].id, live.item(1).id, live.namedItem('alias').id, live.alias?.id, Object.keys(live).join(','));
+        root.firstChild.className = 'live-hit';
+        console.log(live.length, live[0].id, live.a === undefined, live.item(1) === null, '1' in live);
+        root.firstChild.className = 'live-hit x';
+        let removed = 0;
+        while (live.length && removed < 6) { live[0].remove(); removed++; }
+        console.log('remove', removed, live.length, root.children.length, fixed.length, live[0] === undefined);
+        const c = document.createElement('span'); c.id = 'fresh'; c.className = 'live-hit x'; root.appendChild(c);
+        document.body.appendChild(root);
+        console.log('append',live.length,live.fresh === c,doc.length,Object.getOwnPropertyDescriptor(live,'0').value === c);
+        const iterator = live[Symbol.iterator]();
+        console.log('iterate',iterator.next().value === c);
+        const d = document.createElement('span'); d.className = 'live-hit x'; root.appendChild(d);
+        console.log('iterate append',iterator.next().value === d,iterator.next().done,doc.length);
+        root.remove();
+        console.log('detach',live.length,doc.length,conversions);
+
+        return JSON.stringify(logs);
+        """
+        result = self.run_js(info, source, "live-class-collections")
+        self.assertEqual(result["result"]["result"]["value"], [
+            "true false 2 1 0", "a b b b 0,1", "1 b true true false",
+            "remove 2 0 0 2 true", "append 1 true 1 true", "iterate true",
+            "iterate append true true 2", "detach 2 0 1",
+        ])
+
     def test_cross_compartment_node_arguments(self):
         self.start()
         info = self.ok("runtime.open", {"url": self.base + "second.html"})

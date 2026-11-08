@@ -3408,14 +3408,16 @@
   // BotGuard, B237, types element.childNodes and an array is not what Firefox gives), with the
   // indexed properties, length and item on the prototype, NodeList's forEach, entries, keys and
   // values, and @@iterator over the indices. Each read still makes a new list of the nodes then (not
-  // live, not [SameObject]: GAPS B11). The elements live in the object's own index properties; its
-  // length is kept aside. Making and reading a list calls no built-in the page can replace (B259):
+  // live except class collections below, not [SameObject]: GAPS B11). Static lists keep elements
+  // in their own index properties and keep their length aside. Making and reading a list calls no built-in the page can replace (B259):
   // the table's methods and Reflect.apply are the ones the window had at load, and the lists are
   // copied by index, not with Array.prototype's methods or an iterator.
-  const listLengths = new WeakMap();
+  const listLengths = new WeakMap(), liveClassLists = new WeakMap();
   const weakMapCall = (name) => Function.prototype.call.bind(WeakMap.prototype[name]);
   const listLengthOf = weakMapCall("get"), listLengthSet = weakMapCall("set"), listLengthHas = weakMapCall("has");
   const listLength = (list, member, name) => {
+    const query = listLengthOf(liveClassLists, list);
+    if (query) return query().length;
     const n = listLengthOf(listLengths, list);
     if (n === undefined) {
       // (an array with a list's prototype, as MutationRecord's addedNodes from the C++ layer)
@@ -3477,6 +3479,58 @@
   // an array, or a list of another interface (getElementsByTagName is built on querySelectorAll), as
   // a list of C
   const asList = (C, a) => (arrayIsArray(a) ? makeList(C, a) : listLengthHas(listLengths, a) && objectGetPrototypeOf(a) !== C.prototype ? makeList(C, listItems(a)) : a);
+  // B11 / 7c45a: class collections are live, including detached message fragments. Keep only
+  // the root/query closure; each observable read queries current membership without a page cache.
+  const classCollectionIndex = k => typeof k === "string" && String(Number(k) >>> 0) === k && Number(k) < 0xffffffff ? Number(k) : -1;
+  const liveClassCollection = query => {
+    query(); // validate the original DOM receiver before returning a collection
+    const target = objectCreate(HTMLCollection.prototype);
+    const named = (items, k) => {
+      if (typeof k !== "string" || k === "") return undefined;
+      for (let i = 0; i < items.length; i++) {
+        const el = items[i];
+        if (el.getAttribute("id") === k || el.getAttribute("name") === k) return el;
+      }
+      return undefined;
+    };
+    const supported = (t, k) => !reflectHas(t, k) && named(query(), k) !== undefined;
+    const descriptor = (value, enumerable) => objectAssign(objectCreate(null), { value, writable: false, enumerable, configurable: true });
+    const proxy = new Proxy(target, {
+      get(t, k, receiver) {
+        const i = classCollectionIndex(k);
+        if (i >= 0) return query()[i];
+        if (reflectHas(t, k)) return reflectGet(t, k, receiver);
+        return named(query(), k);
+      },
+      has(t, k) { const i = classCollectionIndex(k); return i >= 0 ? i < query().length : reflectHas(t, k) || supported(t, k); },
+      set(t, k, v, receiver) { return classCollectionIndex(k) >= 0 || supported(t, k) ? false : reflectSet(t, k, v, receiver); },
+      defineProperty(t, k, d) { return classCollectionIndex(k) >= 0 || supported(t, k) ? false : reflectDefineProperty(t, k, d); },
+      deleteProperty(t, k) { const i = classCollectionIndex(k); return i >= 0 ? i >= query().length : supported(t, k) ? false : reflectDeleteProperty(t, k); },
+      preventExtensions() { return false; },
+      getOwnPropertyDescriptor(t, k) {
+        const i = classCollectionIndex(k), items = query();
+        if (i >= 0) return i < items.length ? descriptor(items[i], true) : undefined;
+        if (!reflectHas(t, k)) { const el = named(items, k); if (el) return descriptor(el, false); }
+        return reflectGetOwnPropertyDescriptor(t, k);
+      },
+      ownKeys(t) {
+        const items = query(), keys = [];
+        for (let i = 0; i < items.length; i++) keys[keys.length] = String(i);
+        for (let i = 0; i < items.length; i++) for (let attr = 0; attr < 2; attr++) {
+          const k = items[i].getAttribute(attr === 0 ? "id" : "name");
+          if (!k || classCollectionIndex(k) >= 0 || reflectHas(t, k)) continue;
+          let seen = false;
+          for (let j = 0; j < keys.length; j++) if (keys[j] === k) { seen = true; break; }
+          if (!seen) keys[keys.length] = k;
+        }
+        const own = reflectOwnKeys(t);
+        for (let i = 0; i < own.length; i++) keys[keys.length] = own[i];
+        return keys;
+      },
+    });
+    listLengthSet(liveClassLists, proxy, query);
+    return proxy;
+  };
   const StyleSheetList = listClass("StyleSheetList");
   const ownerOf = (proto, name) => { for (let o = proto; o; o = objectGetPrototypeOf(o)) if (objectGetOwnPropertyDescriptor(o, name)) return o; return null; };
   if (!isWorker) for (const [proto, name, C] of [[Node.prototype, "childNodes", NodeList], [Element.prototype, "children", HTMLCollection],
@@ -3494,7 +3548,14 @@
                              ["getElementsByClassName", HTMLCollection], ["getElementsByName", NodeList]]) {
       const o = ownerOf(proto, name);
       const f = o && o[name];
-      if (typeof f === "function") define(proto, name, function (...args) { return asList(C, reflectApply(f, this, args)); });
+      if (typeof f === "function") define(proto, name, function (...args) {
+        if (name === "getElementsByClassName") {
+          if (!args.length) throw new TypeError("getElementsByClassName: At least 1 argument required");
+          const root = this, names = `${args[0]}`;
+          return liveClassCollection(() => reflectApply(f, root, [names]));
+        }
+        return asList(C, reflectApply(f, this, args));
+      });
     }
   }
 
