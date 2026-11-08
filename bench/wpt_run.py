@@ -23,6 +23,7 @@ import json
 import os
 from pathlib import Path
 import re
+import signal
 import subprocess
 import sys
 import tempfile
@@ -215,12 +216,19 @@ def run_one(test, port, work):
                EXTRA_SITES=json.dumps({case: url}), MINI_OUT=str(out), MINI_DIR=str(logs),
                REALSITE_ARGS="--console", WALL_LIMIT=str(TIMEOUT))
     t0 = time.time()
+    # Its own process group, so a timeout also ends the realsite and mrt-api it started.
+    proc = subprocess.Popen([sys.executable, "-S", str(HERE / "mini_realsites.py")], env=env,
+                            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
     try:
-        proc = subprocess.run([sys.executable, "-S", str(HERE / "mini_realsites.py")], env=env,
-                              capture_output=True, text=True, timeout=TIMEOUT + 30)
-        rc = proc.returncode
+        rc = proc.wait(timeout=TIMEOUT + 30)
     except subprocess.TimeoutExpired:
         rc = "timeout"
+    finally:
+        try:
+            os.killpg(proc.pid, signal.SIGKILL)
+        except ProcessLookupError:
+            pass
+        proc.wait()
     entry = {"test": test, "subtests": [], "status": "TIMEOUT" if rc == "timeout" else "CRASH", "message": None,
              "duration": round(time.time() - t0, 2)}
     logfile = logs / (case + ".log")
