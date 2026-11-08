@@ -790,6 +790,12 @@ static bool Wrap(JSContext* cx, uint32_t id, JS::MutableHandleValue rval) {
 static uint32_t NodeOf(JS::HandleValue v) {
   if (!v.isObject()) return 0;
   JSObject* obj = &v.toObject();
+  // A node from another compartment is an engine wrapper around its reflector. Unwrap only
+  // permitted CCWs, never user-created Proxies or denied security wrappers (B274, 385a3).
+  if (js::IsCrossCompartmentWrapper(obj)) {
+    obj = js::CheckedUnwrapStatic(obj);
+    if (!obj) return 0;
+  }
   if (JS::GetClass(obj) != &kReflectorClass) return 0;
   return uint32_t(JS::GetReservedSlot(obj, 0).toInt32());
 }

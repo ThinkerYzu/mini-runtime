@@ -534,6 +534,40 @@ class Service(unittest.TestCase):
         self.server.server_close()
         self.tmp.cleanup()
 
+    def test_cross_compartment_node_arguments(self):
+        self.start()
+        info = self.ok("runtime.open", {"url": self.base + "second.html"})
+        source = r"""
+        const child = __mrtWindows(14, '<!doctype html><html><body><p id=k>fixture</p></body></html>',
+                                   'https://node-fixture.test', true, false, 300, 150);
+        const node = child.document.getElementById('k');
+        const getter = Object.getOwnPropertyDescriptor(Node.prototype, 'childNodes').get;
+        const out = {};
+        try {
+          try { out.children = Reflect.apply(getter, node, []).length; } catch(e) { out.children = 'rejected'; }
+          try {
+            document.body.appendChild(node);
+            out.adopted = node.parentNode === document.body && node.ownerDocument === document;
+            out.clone = Node.prototype.cloneNode.call(node, true).textContent;
+            out.identity = Node.prototype.isSameNode.call(node, document.getElementById('k'));
+          } catch(e) { out.argument = 'rejected'; }
+          out.invalid = [];
+          for (const fake of [{}, Object.create(Node.prototype), new Proxy(node, {}),
+                              child.eval('new Proxy(document.body, {})')]) {
+            let receiver = false, argument = false;
+            try { Reflect.apply(getter, fake, []); } catch(e) { receiver = true; }
+            try { document.body.appendChild(fake); } catch(e) { argument = true; }
+            out.invalid.push([receiver, argument]);
+          }
+          return JSON.stringify(out);
+        } finally { __mrtWindows(15, child); }
+        """
+        result = self.run_js(info, source, "cross-compartment-nodes")
+        self.assertEqual(result["result"]["result"]["value"], {
+            "children": 1, "adopted": True, "clone": "fixture", "identity": True,
+            "invalid": [[True, True]] * 4,
+        })
+
     def test_access_policy(self):
         self.start()
         # (the renderer's token is not a control token)
