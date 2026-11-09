@@ -1143,9 +1143,14 @@
       for (let n = target; n && typeof n._eventTargetParent === "function" && (n = n._eventTargetParent()); ) path.push(n);
     }
     s._path = path;
+    // A host the target was retargeted to is at the target too: eventPhase 2 there in both passes,
+    // and its non-capture listeners run even for a non-bubbling event (Gecko's Event::EventPhase is
+    // AT_TARGET when currentTarget is target; HandleEventTargetChain runs an item with a new target
+    // whether or not the event bubbles).
     for (let i = path.length - 1; i > 0 && !s._stop; i--) {
-      s.eventPhase = 1;
-      s.target = retarget(target, path[i]);
+      const adjusted = retarget(target, path[i]);
+      s.eventPhase = adjusted === path[i] ? 2 : 1;
+      s.target = adjusted;
       invoke(path[i], event, s, true);
     }
     // At the target, its capture listeners first, then the others (Gecko's
@@ -1157,9 +1162,12 @@
       invoke(target, event, s, true);
       if (!s._stop) invoke(target, event, s, false);
     }
-    for (let i = 1; i < path.length && s.bubbles && !s._stop; i++) {
-      s.eventPhase = 3;
-      s.target = retarget(target, path[i]);
+    for (let i = 1; i < path.length && !s._stop; i++) {
+      const adjusted = retarget(target, path[i]);
+      const atTarget = adjusted === path[i];
+      if (!atTarget && !s.bubbles) continue;
+      s.eventPhase = atTarget ? 2 : 3;
+      s.target = adjusted;
       invoke(path[i], event, s, false);
     }
     const last = s._legacyTarget || retarget(target, path[path.length - 1]);

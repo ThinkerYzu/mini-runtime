@@ -112,5 +112,65 @@
     host.addEventListener("e12", f("host"));
     host.addEventListener("e12", f("hostCap"), true);
   }, { bubbles: true, composed: true }));
+  // the same without bubbles: the host is still at the target, so its other listeners run (B107)
+  log("shadow no bubbles", run(sb, "e13", f => {
+    sb.addEventListener("e13", f("node"));
+    root.addEventListener("e13", f("root"));
+    root.addEventListener("e13", f("rootCap"), true);
+    host.addEventListener("e13", f("host"));
+    host.addEventListener("e13", f("hostCap"), true);
+    document.body.addEventListener("e13", f("body"));
+    document.body.addEventListener("e13", f("bodyCap"), true);
+  }, { bubbles: false, composed: true }));
+  // not composed: the path ends at the shadow root
+  log("shadow not composed", run(sb, "e14", f => {
+    sb.addEventListener("e14", f("node"));
+    root.addEventListener("e14", f("root"));
+    host.addEventListener("e14", f("host"));
+    host.addEventListener("e14", f("hostCap"), true);
+  }, { bubbles: true, composed: false }));
+  // nested shadow trees, the inner one closed: each host is at the target, the hosts between not
+  const outerHost = document.createElement("section");
+  document.body.appendChild(outerHost);
+  const outerRoot = outerHost.attachShadow({ mode: "open" });
+  outerRoot.innerHTML = "<div id=wrap><span id=innerHost></span></div>";
+  const wrap = outerRoot.getElementById("wrap"), innerHost = outerRoot.getElementById("innerHost");
+  const innerRoot = innerHost.attachShadow({ mode: "closed" });
+  innerRoot.innerHTML = "<u>y</u>";
+  const deep = innerRoot.firstChild;
+  for (const bubbles of [true, false]) {
+    const type = "e15" + bubbles;
+    log("nested " + bubbles, run(deep, type, f => {
+      for (const [n, name] of [[deep, "deep"], [innerRoot, "innerRoot"], [innerHost, "innerHost"],
+        [wrap, "wrap"], [outerRoot, "outerRoot"], [outerHost, "outerHost"], [document, "document"]]) {
+        n.addEventListener(type, f(name));
+        n.addEventListener(type, f(name + "Cap"), true);
+      }
+    }, { bubbles, composed: true }));
+  }
+  // a slotted node: its slot and the shadow root are not at the target, the host is its parent
+  const slotHost = document.createElement("article");
+  slotHost.innerHTML = "<em>z</em>";
+  document.body.appendChild(slotHost);
+  const slotRoot = slotHost.attachShadow({ mode: "open" });
+  slotRoot.innerHTML = "<slot></slot>";
+  const slotted = slotHost.firstChild, slot = slotRoot.firstChild;
+  log("slotted", run(slotted, "e16", f => {
+    slotted.addEventListener("e16", f("node"));
+    slot.addEventListener("e16", f("slot"));
+    slot.addEventListener("e16", f("slotCap"), true);
+    slotRoot.addEventListener("e16", f("root"));
+    slotHost.addEventListener("e16", f("host"));
+    slotHost.addEventListener("e16", f("hostCap"), true);
+  }, { bubbles: true, composed: true }));
+  // the target as each listener sees it, and after the dispatch
+  {
+    const seen = [];
+    const ev = new Event("e17", { bubbles: false, composed: true });
+    host.addEventListener("e17", e => seen.push("host " + e.eventPhase + " " + (e.target === host)));
+    sb.addEventListener("e17", e => seen.push("node " + e.eventPhase + " " + (e.target === sb)));
+    sb.dispatchEvent(ev);
+    log("shadow targets", seen.join(","), ev.eventPhase, ev.target);
+  }
   log("done");
 </script></body></html>
