@@ -179,6 +179,132 @@
    "subtest": "Check that removing a node and then adopting its parent into a different window/document doesn't crash.",
    "scope": "other-standard",
    "reason": "The other document is a popup's: window.open() is HTML (https://html.spec.whatwg.org/#dom-open) and returns null in the standalone runner, which has no second top-level window; the test also reads elements as window properties (B66 8a4c9). Adoption into another window's document is covered by adoption.window.html and Node-moveBefore.html."
+  },
+  {
+   "test": "/dom/idlharness.window.html?exclude=Node",
+   "subtest": "Document interface: attribute fullscreenEnabled",
+   "scope": "other-standard",
+   "reason": "Document's and DocumentOrShadowRoot's fullscreenEnabled, fullscreen, fullscreenElement, exitFullscreen(), onfullscreenchange and onfullscreenerror are defined by the Fullscreen API Standard (https://fullscreen.spec.whatwg.org/#api, partial interface Document and partial interface mixin DocumentOrShadowRoot), which dom/idlharness.window.js loads as an IDL ('fullscreen'), not by the DOM Standard; the runtime has no fullscreen. The DOM Standard's members of these interfaces are covered by the file's other subtests."
+  },
+  {
+   "test": "/dom/idlharness.window.html?exclude=Node",
+   "subtest": "Document interface: attribute fullscreen",
+   "scope": "other-standard",
+   "reason": "Document's and DocumentOrShadowRoot's fullscreenEnabled, fullscreen, fullscreenElement, exitFullscreen(), onfullscreenchange and onfullscreenerror are defined by the Fullscreen API Standard (https://fullscreen.spec.whatwg.org/#api, partial interface Document and partial interface mixin DocumentOrShadowRoot), which dom/idlharness.window.js loads as an IDL ('fullscreen'), not by the DOM Standard; the runtime has no fullscreen. The DOM Standard's members of these interfaces are covered by the file's other subtests."
+  },
+  {
+   "test": "/dom/idlharness.window.html?exclude=Node",
+   "subtest": "Document interface: operation exitFullscreen()",
+   "scope": "other-standard",
+   "reason": "Document's and DocumentOrShadowRoot's fullscreenEnabled, fullscreen, fullscreenElement, exitFullscreen(), onfullscreenchange and onfullscreenerror are defined by the Fullscreen API Standard (https://fullscreen.spec.whatwg.org/#api, partial interface Document and partial interface mixin DocumentOrShadowRoot), which dom/idlharness.window.js loads as an IDL ('fullscreen'), not by the DOM Standard; the runtime has no fullscreen. The DOM Standard's members of these interfaces are covered by the file's other subtests."
+  },
+  {
+   "test": "/dom/idlharness.window.html?exclude=Node",
+   "subtest": "Document interface: attribute onfullscreenchange",
+   "scope": "other-standard",
+   "reason": "Document's and DocumentOrShadowRoot's fullscreenEnabled, fullscreen, fullscreenElement, exitFullscreen(), onfullscreenchange and onfullscreenerror are defined by the Fullscreen API Standard (https://fullscreen.spec.whatwg.org/#api, partial interface Document and partial interface mixin DocumentOrShadowRoot), which dom/idlharness.window.js loads as an IDL ('fullscreen'), not by the DOM Standard; the runtime has no fullscreen. The DOM Standard's members of these interfaces are covered by the file's other subtests."
+  },
+  {
+   "test": "/dom/idlharness.window.html?exclude=Node",
+   "subtest": "Document interface: attribute onfullscreenerror",
+   "scope": "other-standard",
+   "reason": "Document's and DocumentOrShadowRoot's fullscreenEnabled, fullscreen, fullscreenElement, exitFullscreen(), onfullscreenchange and onfullscreenerror are defined by the Fullscreen API Standard (https://fullscreen.spec.whatwg.org/#api, partial interface Document and partial interface mixin DocumentOrShadowRoot), which dom/idlharness.window.js loads as an IDL ('fullscreen'), not by the DOM Standard; the runtime has no fullscreen. The DOM Standard's members of these interfaces are covered by the file's other subtests."
+  },
+  {
+   "test": "/dom/idlharness.window.html?exclude=Node",
+   "subtest": "Document interface: attribute fullscreenElement",
+   "scope": "other-standard",
+   "reason": "Document's and DocumentOrShadowRoot's fullscreenEnabled, fullscreen, fullscreenElement, exitFullscreen(), onfullscreenchange and onfullscreenerror are defined by the Fullscreen API Standard (https://fullscreen.spec.whatwg.org/#api, partial interface Document and partial interface mixin DocumentOrShadowRoot), which dom/idlharness.window.js loads as an IDL ('fullscreen'), not by the DOM Standard; the runtime has no fullscreen. The DOM Standard's members of these interfaces are covered by the file's other subtests."
+  },
+  {
+   "test": "/dom/idlharness.window.html?exclude=Node",
+   "subtest": "Document interface: new Document() must inherit property \"fullscreenEnabled\" with the proper type",
+   "scope": "other-standard",
+   "reason": "Document's and DocumentOrShadowRoot's fullscreenEnabled, fullscreen, fullscreenElement, exitFullscreen(), onfullscreenchange and onfullscreenerror are defined by the Fullscreen API Standard (https://fullscreen.spec.whatwg.org/#api, partial interface Document and partial interface mixin DocumentOrShadowRoot), which dom/idlharness.window.js loads as an IDL ('fullscreen'), not by the DOM Standard; the runtime has no fullscreen. The DOM Standard's members of these interfaces are covered by the file's other subtests."
+  },
+  {
+   "test": "/dom/idlharness.window.html?exclude=Node",
+   "subtest": "Document interface: new Document() must inherit property \"fullscreen\" with the proper type",
+   "scope": "other-standard",
+   "reason": "Document's and DocumentOrShadowRoot's fullscreenEnabled, fullscreen, fullscreenElement, exitFullscreen(), onfullscreenchange and onfullscreenerror are defined by the Fullscreen API Standard (https://fullscreen.spec.whatwg.org/#api, partial interface Document and partial interface mixin DocumentOrShadowRoot), which dom/idlharness.window.js loads as an IDL ('fullscreen'), not by the DOM Standard; the runtime has no fullscreen. The DOM Standard's members of these interfaces are covered by the file's other subtests."
+  },
+  {
+   "test": "/dom/idlharness.window.html?exclude=Node",
+   "subtest": "Document interface: new Document() must inherit property \"exitFullscreen()\" with the proper type",
+   "scope": "other-standard",
+   "reason": "Document's and DocumentOrShadowRoot's fullscreenEnabled, fullscreen, fullscreenElement, exitFullscreen(), onfullscreenchange and onfullscreenerror are defined by the Fullscreen API Standard (https://fullscreen.spec.whatwg.org/#api, partial interface Document and partial interface mixin DocumentOrShadowRoot), which dom/idlharness.window.js loads as an IDL ('fullscreen'), not by the DOM Standard; the runtime has no fullscreen. The DOM Standard's members of these interfaces are covered by the file's other subtests."
+  },
+  {
+   "test": "/dom/idlharness.window.html?exclude=Node",
+   "subtest": "Document interface: new Document() must inherit property \"onfullscreenchange\" with the proper type",
+   "scope": "other-standard",
+   "reason": "Document's and DocumentOrShadowRoot's fullscreenEnabled, fullscreen, fullscreenElement, exitFullscreen(), onfullscreenchange and onfullscreenerror are defined by the Fullscreen API Standard (https://fullscreen.spec.whatwg.org/#api, partial interface Document and partial interface mixin DocumentOrShadowRoot), which dom/idlharness.window.js loads as an IDL ('fullscreen'), not by the DOM Standard; the runtime has no fullscreen. The DOM Standard's members of these interfaces are covered by the file's other subtests."
+  },
+  {
+   "test": "/dom/idlharness.window.html?exclude=Node",
+   "subtest": "Document interface: new Document() must inherit property \"onfullscreenerror\" with the proper type",
+   "scope": "other-standard",
+   "reason": "Document's and DocumentOrShadowRoot's fullscreenEnabled, fullscreen, fullscreenElement, exitFullscreen(), onfullscreenchange and onfullscreenerror are defined by the Fullscreen API Standard (https://fullscreen.spec.whatwg.org/#api, partial interface Document and partial interface mixin DocumentOrShadowRoot), which dom/idlharness.window.js loads as an IDL ('fullscreen'), not by the DOM Standard; the runtime has no fullscreen. The DOM Standard's members of these interfaces are covered by the file's other subtests."
+  },
+  {
+   "test": "/dom/idlharness.window.html?exclude=Node",
+   "subtest": "Document interface: new Document() must inherit property \"fullscreenElement\" with the proper type",
+   "scope": "other-standard",
+   "reason": "Document's and DocumentOrShadowRoot's fullscreenEnabled, fullscreen, fullscreenElement, exitFullscreen(), onfullscreenchange and onfullscreenerror are defined by the Fullscreen API Standard (https://fullscreen.spec.whatwg.org/#api, partial interface Document and partial interface mixin DocumentOrShadowRoot), which dom/idlharness.window.js loads as an IDL ('fullscreen'), not by the DOM Standard; the runtime has no fullscreen. The DOM Standard's members of these interfaces are covered by the file's other subtests."
+  },
+  {
+   "test": "/dom/idlharness.window.html?exclude=Node",
+   "subtest": "Document interface: xmlDoc must inherit property \"fullscreenEnabled\" with the proper type",
+   "scope": "other-standard",
+   "reason": "Document's and DocumentOrShadowRoot's fullscreenEnabled, fullscreen, fullscreenElement, exitFullscreen(), onfullscreenchange and onfullscreenerror are defined by the Fullscreen API Standard (https://fullscreen.spec.whatwg.org/#api, partial interface Document and partial interface mixin DocumentOrShadowRoot), which dom/idlharness.window.js loads as an IDL ('fullscreen'), not by the DOM Standard; the runtime has no fullscreen. The DOM Standard's members of these interfaces are covered by the file's other subtests."
+  },
+  {
+   "test": "/dom/idlharness.window.html?exclude=Node",
+   "subtest": "Document interface: xmlDoc must inherit property \"fullscreen\" with the proper type",
+   "scope": "other-standard",
+   "reason": "Document's and DocumentOrShadowRoot's fullscreenEnabled, fullscreen, fullscreenElement, exitFullscreen(), onfullscreenchange and onfullscreenerror are defined by the Fullscreen API Standard (https://fullscreen.spec.whatwg.org/#api, partial interface Document and partial interface mixin DocumentOrShadowRoot), which dom/idlharness.window.js loads as an IDL ('fullscreen'), not by the DOM Standard; the runtime has no fullscreen. The DOM Standard's members of these interfaces are covered by the file's other subtests."
+  },
+  {
+   "test": "/dom/idlharness.window.html?exclude=Node",
+   "subtest": "Document interface: xmlDoc must inherit property \"exitFullscreen()\" with the proper type",
+   "scope": "other-standard",
+   "reason": "Document's and DocumentOrShadowRoot's fullscreenEnabled, fullscreen, fullscreenElement, exitFullscreen(), onfullscreenchange and onfullscreenerror are defined by the Fullscreen API Standard (https://fullscreen.spec.whatwg.org/#api, partial interface Document and partial interface mixin DocumentOrShadowRoot), which dom/idlharness.window.js loads as an IDL ('fullscreen'), not by the DOM Standard; the runtime has no fullscreen. The DOM Standard's members of these interfaces are covered by the file's other subtests."
+  },
+  {
+   "test": "/dom/idlharness.window.html?exclude=Node",
+   "subtest": "Document interface: xmlDoc must inherit property \"onfullscreenchange\" with the proper type",
+   "scope": "other-standard",
+   "reason": "Document's and DocumentOrShadowRoot's fullscreenEnabled, fullscreen, fullscreenElement, exitFullscreen(), onfullscreenchange and onfullscreenerror are defined by the Fullscreen API Standard (https://fullscreen.spec.whatwg.org/#api, partial interface Document and partial interface mixin DocumentOrShadowRoot), which dom/idlharness.window.js loads as an IDL ('fullscreen'), not by the DOM Standard; the runtime has no fullscreen. The DOM Standard's members of these interfaces are covered by the file's other subtests."
+  },
+  {
+   "test": "/dom/idlharness.window.html?exclude=Node",
+   "subtest": "Document interface: xmlDoc must inherit property \"onfullscreenerror\" with the proper type",
+   "scope": "other-standard",
+   "reason": "Document's and DocumentOrShadowRoot's fullscreenEnabled, fullscreen, fullscreenElement, exitFullscreen(), onfullscreenchange and onfullscreenerror are defined by the Fullscreen API Standard (https://fullscreen.spec.whatwg.org/#api, partial interface Document and partial interface mixin DocumentOrShadowRoot), which dom/idlharness.window.js loads as an IDL ('fullscreen'), not by the DOM Standard; the runtime has no fullscreen. The DOM Standard's members of these interfaces are covered by the file's other subtests."
+  },
+  {
+   "test": "/dom/idlharness.window.html?exclude=Node",
+   "subtest": "Document interface: xmlDoc must inherit property \"fullscreenElement\" with the proper type",
+   "scope": "other-standard",
+   "reason": "Document's and DocumentOrShadowRoot's fullscreenEnabled, fullscreen, fullscreenElement, exitFullscreen(), onfullscreenchange and onfullscreenerror are defined by the Fullscreen API Standard (https://fullscreen.spec.whatwg.org/#api, partial interface Document and partial interface mixin DocumentOrShadowRoot), which dom/idlharness.window.js loads as an IDL ('fullscreen'), not by the DOM Standard; the runtime has no fullscreen. The DOM Standard's members of these interfaces are covered by the file's other subtests."
+  },
+  {
+   "test": "/dom/idlharness.window.html?exclude=Node",
+   "subtest": "ShadowRoot interface: attribute fullscreenElement",
+   "scope": "other-standard",
+   "reason": "Document's and DocumentOrShadowRoot's fullscreenEnabled, fullscreen, fullscreenElement, exitFullscreen(), onfullscreenchange and onfullscreenerror are defined by the Fullscreen API Standard (https://fullscreen.spec.whatwg.org/#api, partial interface Document and partial interface mixin DocumentOrShadowRoot), which dom/idlharness.window.js loads as an IDL ('fullscreen'), not by the DOM Standard; the runtime has no fullscreen. The DOM Standard's members of these interfaces are covered by the file's other subtests."
+  },
+  {
+   "test": "/webidl/ecmascript-binding/setter-argument.html",
+   "subtest": "[LegacyLenientSetter] setter should treat no arguments as undefined",
+   "scope": "other-standard",
+   "reason": "The [LegacyLenientSetter] attribute it uses, Document.fullscreenEnabled, is the Fullscreen API Standard's (https://fullscreen.spec.whatwg.org/#dom-document-fullscreenenabled); the runtime has no fullscreen. Web IDL's setter-argument rules are covered by the file's other subtests."
+  },
+  {
+   "test": "/webidl/ecmascript-binding/setter-argument.html",
+   "subtest": "[LegacyLenientSetter] setter called with undefined should behave in the same way as no arguments",
+   "scope": "other-standard",
+   "reason": "The [LegacyLenientSetter] attribute it uses, Document.fullscreenEnabled, is the Fullscreen API Standard's (https://fullscreen.spec.whatwg.org/#dom-document-fullscreenenabled); the runtime has no fullscreen. Web IDL's setter-argument rules are covered by the file's other subtests."
   }
  ],
  "needs_by_include": {

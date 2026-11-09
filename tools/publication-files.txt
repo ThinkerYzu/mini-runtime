@@ -1360,3 +1360,6 @@ bench/wpt/results.json
 bench/wpt/summary.md
 bench/wpt_classify.py
 bench/wpt_run.py
+bench/bridge-cases/webidl-shapes.html
+mrt-js/glue/dom_arity.js
+mrt-js/tools/gen_dom_arity.py

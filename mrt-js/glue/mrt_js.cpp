@@ -3213,7 +3213,8 @@ NATIVE(Node_hasChildNodes) {
 }
 NATIVE(Node_contains) {
   THIS_NODE;
-  uint32_t other = NodeOf(args.get(0));
+  uint32_t other;
+  if (!ArgNode(cx, args, 0, &other, true)) return false;
   while (other && other != self) other = mrt_dom_link(tJs->host, other, 0);
   args.rval().setBoolean(other != 0);
   return true;
@@ -6251,22 +6252,113 @@ static bool EventTarget_constructor(JSContext* cx, unsigned argc, JS::Value* vp)
   return true;
 }
 
+// ---- the receiver and argument checks of the C++ layer's node members (Web IDL
+// #dfn-create-operation-function steps 2 and 5, #dfn-attribute-getter) ----
+//
+// A member Firefox writes in C++ checks that `this` implements the interface whose prototype holds
+// it, then that it got its required arguments. Many of the natives here are shared by several
+// interfaces (ParentNode's querySelector is on Document, DocumentFragment and Element; ShadowRoot's
+// getElementById is Document's), and their own ThisNode checks only that `this` is a node. So the
+// members of a node interface below Node are made as MemberTrampoline functions, one per interface
+// prototype as Web IDL makes them: each holds its native, its interface's slot and its operation's
+// required argument count (the spec's nargs, which is the IDL length: prelude.js's shapeInterface
+// gives the same lengths from DOM_ARITY), checks both, then calls the native. A getter or setter
+// checks only `this` (a setter called with no argument converts undefined).
+enum { TRAMPOLINE_NATIVE, TRAMPOLINE_CHECK };
+static const char* SlotInterface(int slot, int* aParent);
+
+// Whether node `id` implements the interface of prototype slot `slot`
+static bool NodeImplementsSlot(uint32_t id, int slot) {
+  for (int s = ProtoSlotOf(id), parent; s >= 0; s = parent) {
+    if (s == slot) return true;
+    SlotInterface(s, &parent);
+  }
+  return false;
+}
+
+static bool MemberTrampoline(JSContext* cx, unsigned argc, JS::Value* vp) {
+  JS::CallArgs args = JS::CallArgsFromVp(argc, vp);
+  JSObject* callee = &args.callee();
+  int32_t check = js::GetFunctionNativeReserved(callee, TRAMPOLINE_CHECK).toInt32();
+  int slot = check & 0xffff, required = check >> 16;
+  // (Node's own members: the native's ThisNode checks `this`)
+  if (slot != SLOT_NODE) {
+    uint32_t id = NodeOf(args.thisv());
+    if (!id || !NodeImplementsSlot(id, slot)) return ThrowNotImplementing(cx, args);
+  }
+  if (args.length() < unsigned(required)) {
+    JS::RootedString fid(cx, JS_GetMaybePartialFunctionId(JS_GetObjectFunction(callee)));
+    JS::UniqueChars member = fid ? JS_EncodeStringToUTF8(cx, fid) : nullptr;
+    int parent;
+    return ThrowTypeError(cx, "%s.%s: At least %d argument%s required, but only %u passed", SlotInterface(slot, &parent),
+                          member ? member.get() : "", required, required == 1 ? "" : "s", args.length());
+  }
+  JSNative native = reinterpret_cast<JSNative>(js::GetFunctionNativeReserved(callee, TRAMPOLINE_NATIVE).toPrivate());
+  return native(cx, argc, vp);
+}
+
+static JSObject* NewTrampoline(JSContext* cx, JSNative native, unsigned nargs, const char* name, int slot, int required) {
+  JSFunction* fun = js::NewFunctionWithReserved(cx, MemberTrampoline, nargs, 0, name);
+  if (!fun) return nullptr;
+  JSObject* obj = JS_GetFunctionObject(fun);
+  js::SetFunctionNativeReserved(obj, TRAMPOLINE_NATIVE, JS::PrivateValue(reinterpret_cast<void*>(native)));
+  js::SetFunctionNativeReserved(obj, TRAMPOLINE_CHECK, JS::Int32Value(int32_t(slot | (required << 16))));
+  return obj;
+}
+
+// JS_DefineFunctions and JS_DefineProperties for the prototype of node interface `slot`, with the
+// checks above; any other prototype gets the natives as they are
+static bool DefineFunctionsChecked(JSContext* cx, JS::HandleObject proto, const JSFunctionSpec* fns, int slot) {
+  if (slot < 0) return JS_DefineFunctions(cx, proto, fns);
+  for (; fns->name; fns++) {
+    const char* name = fns->name.string();
+    JS::RootedObject fun(cx, NewTrampoline(cx, fns->call.op, fns->nargs, name, slot, fns->nargs));
+    if (!fun || !JS_DefineProperty(cx, proto, name, fun, fns->flags)) return false;
+  }
+  return true;
+}
+static bool DefinePropertiesChecked(JSContext* cx, JS::HandleObject proto, const JSPropertySpec* props, int slot) {
+  if (slot < 0 || slot == SLOT_NODE) return JS_DefineProperties(cx, proto, props);
+  for (; props->name; props++) {
+    const char* name = props->name.string();
+    std::string label = std::string("get ") + name;
+    JS::RootedObject getter(cx), setter(cx);
+    if (JSNative op = props->u.accessors.getter.native.op) {
+      if (!(getter = NewTrampoline(cx, op, 0, label.c_str(), slot, 0))) return false;
+    }
+    if (JSNative op = props->u.accessors.setter.native.op) {
+      label[0] = 's';
+      if (!(setter = NewTrampoline(cx, op, 1, label.c_str(), slot, 0))) return false;
+    }
+    if (!JS_DefineProperty(cx, proto, name, getter, setter, props->attributes())) return false;
+  }
+  return true;
+}
+
 static bool DefineInterface(JSContext* cx, JS::HandleObject global, const char* name, int slot, int parent_slot,
                             const JSPropertySpec* props, const JSFunctionSpec* fns,
                             const JSPropertySpec* props2 = nullptr, const JSFunctionSpec* fns2 = nullptr,
-                            JSNative constructor = Illegal_constructor) {
+                            JSNative constructor = Illegal_constructor, unsigned ctorLength = 0) {
   JS::RootedObject parent(cx);
   if (parent_slot >= 0) parent = &JS::GetReservedSlot(global, parent_slot).toObject();
   else parent = JS::GetRealmObjectPrototype(cx);
   JS::RootedObject proto(cx, JS_NewObjectWithGivenProto(cx, nullptr, parent));
   if (!proto) return false;
-  if ((props && !JS_DefineProperties(cx, proto, props)) || (fns && !JS_DefineFunctions(cx, proto, fns)) ||
-      (props2 && !JS_DefineProperties(cx, proto, props2)) || (fns2 && !JS_DefineFunctions(cx, proto, fns2))) {
+  // the node interfaces' members get the checks; MutationObserver's and CustomElementRegistry's
+  // natives check their own `this`
+  int checked = slot == SLOT_MUTATION_OBSERVER || slot == SLOT_MUTATION_RECORD || slot == SLOT_CUSTOM_ELEMENT_REGISTRY ||
+                slot == SLOT_WINDOW || slot == SLOT_EVENT_TARGET ? -1 : slot;
+  if ((props && !DefinePropertiesChecked(cx, proto, props, checked)) || (fns && !DefineFunctionsChecked(cx, proto, fns, checked)) ||
+      (props2 && !DefinePropertiesChecked(cx, proto, props2, checked)) ||
+      (fns2 && !DefineFunctionsChecked(cx, proto, fns2, checked))) {
     return false;
   }
-  JSFunction* fun = JS_NewFunction(cx, constructor, 0, JSFUN_CONSTRUCTOR, name);
+  JSFunction* fun = JS_NewFunction(cx, constructor, ctorLength, JSFUN_CONSTRUCTOR, name);
   if (!fun) return false;
   JS::RootedObject ctor(cx, JS_GetFunctionObject(fun));
+  // "length" and "name" before "prototype", the order of Web IDL's #interface-object steps
+  JS::RootedValue ignored(cx);
+  if (!JS_GetProperty(cx, ctor, "length", &ignored) || !JS_GetProperty(cx, ctor, "name", &ignored)) return false;
   if (!JS_DefineProperty(cx, ctor, "prototype", proto, JSPROP_PERMANENT | JSPROP_READONLY) ||
       !JS_DefineProperty(cx, proto, "constructor", ctor, 0) || !JS_DefineProperty(cx, global, name, ctor, 0)) {
     return false;
@@ -6458,6 +6550,19 @@ static bool Global_mrtFunctionName(JSContext* cx, unsigned argc, JS::Value* vp) 
   return true;
 }
 
+// __mrtImmutablePrototype(o): gives object `o` an immutable [[Prototype]] (ECMAScript's immutable
+// prototype exotic objects: setting the one it has succeeds, any other fails). Web IDL makes the
+// global's prototype chain so (#interface-prototype-object, #named-properties-object): the window,
+// Window.prototype and EventTarget.prototype (bridge.js's lockPrototypes).
+static bool Global_mrtImmutablePrototype(JSContext* cx, unsigned argc, JS::Value* vp) {
+  JS::CallArgs args = JS::CallArgsFromVp(argc, vp);
+  args.rval().setUndefined();
+  if (!args.get(0).isObject()) return true;
+  JS::RootedObject obj(cx, &args[0].toObject());
+  bool succeeded;
+  return JS_SetImmutablePrototype(cx, obj, &succeeded);
+}
+
 static bool InitGlobal(JSContext* cx, JS::HandleObject global, uint32_t doc = 1) {
   // No JS::InitRealmStandardClasses: the built-in classes are made on first use by the resolve hook
   // of JS::DefaultGlobalClassOps, as on a Firefox window. Making all of them up front left about
@@ -6491,7 +6596,7 @@ static bool InitGlobal(JSContext* cx, JS::HandleObject global, uint32_t doc = 1)
       !DefineInterface(cx, global, "ShadowRoot", SLOT_SHADOW_ROOT, SLOT_DOCUMENT_FRAGMENT, kShadowRootProps,
                        kShadowRootFns) ||
       !DefineInterface(cx, global, "MutationObserver", SLOT_MUTATION_OBSERVER, -1, nullptr, kMutationObserverFns,
-                       nullptr, nullptr, MutationObserver_constructor) ||
+                       nullptr, nullptr, MutationObserver_constructor, 1) ||
       !DefineInterface(cx, global, "MutationRecord", SLOT_MUTATION_RECORD, -1, kMutationRecordProps, nullptr) ||
       !DefineInterface(cx, global, "CustomElementRegistry", SLOT_CUSTOM_ELEMENT_REGISTRY, -1, nullptr,
                        kCustomElementRegistryFns)) {
@@ -6560,7 +6665,8 @@ static bool InitGlobal(JSContext* cx, JS::HandleObject global, uint32_t doc = 1)
       !JS_DefineFunction(cx, global, "__mrtBlobURL", Global_mrtBlobURL, 6, 0) ||
       !JS_DefineFunction(cx, global, "__mrtCompression", Global_mrtCompression, 4, 0) ||
       !JS_DefineFunction(cx, global, "__mrtImplements", Global_mrtImplements, 2, 0) ||
-      !JS_DefineFunction(cx, global, "__mrtFunctionName", Global_mrtFunctionName, 1, 0)) {
+      !JS_DefineFunction(cx, global, "__mrtFunctionName", Global_mrtFunctionName, 1, 0) ||
+      !JS_DefineFunction(cx, global, "__mrtImmutablePrototype", Global_mrtImmutablePrototype, 1, 0)) {
     return false;
   }
   // window.postMessage, which bridge.js puts in place: named "postMessage", the name its native form
@@ -7666,7 +7772,8 @@ static bool InitWorkerGlobal(JSContext* cx, JS::HandleObject global, const char*
       !JS_DefineFunction(cx, global, "__mrtBlobURL", Global_mrtBlobURL, 6, 0) ||
       !JS_DefineFunction(cx, global, "__mrtCompression", Global_mrtCompression, 4, 0) ||
       !JS_DefineFunction(cx, global, "__mrtImplements", Global_mrtImplements, 2, 0) ||
-      !JS_DefineFunction(cx, global, "__mrtFunctionName", Global_mrtFunctionName, 1, 0)) {
+      !JS_DefineFunction(cx, global, "__mrtFunctionName", Global_mrtFunctionName, 1, 0) ||
+      !JS_DefineFunction(cx, global, "__mrtImmutablePrototype", Global_mrtImmutablePrototype, 1, 0)) {
     return false;
   }
   JS::RootedObject scope(cx, JS_NewPlainObject(cx));

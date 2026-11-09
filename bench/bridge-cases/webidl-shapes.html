@@ -1,0 +1,107 @@
+<!doctype html>
+<!-- The ECMAScript shape Web IDL gives interfaces, against release Firefox (DOM/Web IDL stage 2, task
+     c73d1): bench/compare_bridge.py webidl-shapes. Interface objects' [[Prototype]] and "prototype",
+     member enumerability and lengths, the TypeError of an operation called with too few arguments
+     or on a node of another interface, Array.prototype's iterator members on NodeList, pair
+     iterators, event constructors' dictionaries, legacy factory functions, the window's own members
+     with an undefined or foreign `this`, [Replaceable] setters, the global's immutable prototype
+     chain, and a page that deletes the interface objects. -->
+<html><head><title>webidl-shapes</title><meta charset="utf-8"></head>
+<body><div id="d"></div>
+<script>
+  window.__log = [];
+  const log = (...a) => window.__log.push(a.join(" "));
+  const d = document.getElementById("d");
+  const attempt = f => { try { const v = f(); return "ok " + (typeof v === "object" && v !== null ? Object.prototype.toString.call(v) : String(v)); } catch (e) { return e.name; } };
+  const desc = (o, k) => { const x = Object.getOwnPropertyDescriptor(o, k); return x ? ["value" in x ? "value" : "accessor", x.writable, x.enumerable, x.configurable].join(",") : "none"; };
+
+  // interface objects: the inherited interface's interface object, a non-writable prototype, key order
+  for (const [C, P] of [[Node, EventTarget], [Element, Node], [HTMLElement, Element], [HTMLDivElement, HTMLElement], [Document, Node],
+    [HTMLDocument, Document], [XMLDocument, Document], [Text, CharacterData], [CDATASection, Text], [Comment, CharacterData],
+    [ShadowRoot, DocumentFragment], [UIEvent, Event], [MouseEvent, UIEvent], [EventTarget, Function.prototype], [DOMException, Function.prototype]]) {
+    log(C.name, Object.getPrototypeOf(C) === P, desc(C, "prototype"));
+  }
+  for (const C of [NodeList, HTMLCollection, DOMTokenList, MutationObserver, Blob, URLSearchParams, AbortSignal, Range]) {
+    log(C.name, C.length, desc(C, "prototype"));
+  }
+  // (the key order of the interface objects the runtime writes as JS classes is not Web IDL's yet)
+  log("key order", [Node, Element, Document, HTMLDivElement, MutationObserver, Blob].map(C => C.name + ":" + Reflect.ownKeys(C).slice(0, 3).join(",")).join(" "));
+  // members: enumerable operations and attributes, constants, lengths
+  for (const [o, keys] of [[EventTarget.prototype, ["addEventListener", "removeEventListener", "dispatchEvent"]],
+    [Event.prototype, ["preventDefault", "composedPath", "type", "AT_TARGET"]], [Node.prototype, ["insertBefore", "replaceChild", "ELEMENT_NODE"]],
+    [Document.prototype, ["createElement", "getElementsByTagName", "querySelectorAll", "body"]],
+    [Element.prototype, ["toggleAttribute", "insertAdjacentElement", "getElementsByClassName", "id"]], [Node, ["ELEMENT_NODE"]]]) {
+    log(keys.map(k => { const x = Object.getOwnPropertyDescriptor(o, k); const f = x && (x.value || x.get);
+      return k + ":" + desc(o, k) + ":" + (typeof f === "function" && "value" in x ? f.length : "-"); }).join(" "));
+  }
+  // too few arguments, and a node of another interface as `this`
+  for (const [name, f] of [["createElement()", () => document.createElement()], ["createTextNode()", () => document.createTextNode()],
+    ["getElementById()", () => document.getElementById()], ["contains()", () => d.contains()], ["contains(9)", () => d.contains(9)],
+    ["insertBefore(1 arg)", () => d.insertBefore(document.createElement("b"))], ["isEqualNode()", () => d.isEqualNode()],
+    ["addEventListener('x')", () => d.addEventListener("x")], ["removeEventListener()", () => d.removeEventListener()],
+    ["setAttribute('a')", () => d.setAttribute("a")], ["querySelector()", () => d.querySelector()], ["new Event()", () => new Event()],
+    ["Document getElementById on div", () => Document.prototype.getElementById.call(d, "x")],
+    ["Element getAttribute on document", () => Element.prototype.getAttribute.call(document, "x")],
+    ["Element querySelector on document", () => Element.prototype.querySelector.call(document, "div")],
+    ["Document querySelector on document", () => Document.prototype.querySelector.call(document, "div")],
+    ["get id on text", () => Object.getOwnPropertyDescriptor(Element.prototype, "id").get.call(document.createTextNode("t"))],
+    ["get body on div", () => Object.getOwnPropertyDescriptor(Document.prototype, "body").get.call(d)]]) {
+    log(name, attempt(f));
+  }
+  // iterables
+  log("NodeList members", ["forEach", "keys", "values", "entries"].map(k => NodeList.prototype[k] === Array.prototype[k]).join(","),
+    NodeList.prototype[Symbol.iterator] === Array.prototype.values);
+  const usp = new URLSearchParams("a=1&b=2&c=3"), it = usp.entries(), itProto = Object.getPrototypeOf(it);
+  log("URLSearchParams Iterator", Object.prototype.toString.call(it), Object.getPrototypeOf(itProto) === Object.getPrototypeOf(Object.getPrototypeOf([][Symbol.iterator]())),
+    desc(itProto, "next"), attempt(() => itProto.next.call({})), itProto !== Object.getPrototypeOf(new Headers().entries()));
+  const seen = [];
+  usp.forEach((v, k) => { seen.push(k); if (k === "a") usp.delete("b"); });
+  log("URLSearchParams forEach while deleting", seen.join(","), URLSearchParams.prototype.forEach.length);
+  const h = new Headers([["b", "2"], ["a", "1"]]);
+  log("Headers order", [...h.keys()].join(","));
+  // event constructors' dictionaries
+  for (const [name, f] of [["Event null", () => new Event("x", null).bubbles], ["Event 7", () => new Event("x", 7)],
+    ["UIEvent view 7", () => new UIEvent("x", { view: 7 })], ["UIEvent view window", () => new UIEvent("x", { view: window }).view === window],
+    ["KeyboardEvent key", () => JSON.stringify(new KeyboardEvent("x").key)], ["CompositionEvent", () => new CompositionEvent("x", { data: "d" }).data],
+    ["MouseEvent no type", () => new MouseEvent()], ["CustomEvent null", () => new CustomEvent("x", null).detail],
+    ["MessageEvent ports iterable", () => new MessageEvent("x", { ports: new Set() }).ports.length]]) {
+    log(name, attempt(f));
+  }
+  // legacy factory functions
+  class CustomImage extends Image {}
+  log("Image", Reflect.ownKeys(Image).slice(0, 3).join(","), Image.length, desc(Image, "prototype"), Object.getPrototypeOf(new CustomImage()) === CustomImage.prototype);
+  log("Option", Reflect.ownKeys(Option).slice(0, 3).join(","), Option.length, desc(Option, "prototype"));
+  // the window's own members
+  const notWindow = Object.create(window);
+  for (const [name, f] of [["Object.create(window).self", () => notWindow.self], ["setTimeout on notWindow", () => notWindow.setTimeout(() => {}, 1)],
+    ["onerror getter on {}", () => Object.getOwnPropertyDescriptor(window, "onerror").get.call({})],
+    ["self getter on null", () => Object.getOwnPropertyDescriptor(window, "self").get.call(null) === window],
+    ["atob on null", () => atob.call(null, "")], ["clearTimeout on {}", () => clearTimeout.call({}, 0)],
+    ["(0, setTimeout)", () => typeof (0, setTimeout)(() => {}, 1)]]) {
+    log(name, attempt(f));
+  }
+  for (const k of ["self", "origin", "innerWidth", "screen", "devicePixelRatio", "navigator", "history", "setTimeout", "onload"]) {
+    log("window." + k, desc(window, k));
+  }
+  Object.getOwnPropertyDescriptor(window, "screenX").set.call(window, "sx");
+  log("[Replaceable] screenX", JSON.stringify(window.screenX), desc(window, "screenX"));
+  // the global's prototype chain is immutable
+  const chainObjects = [];
+  for (let o = window; o; o = Object.getPrototypeOf(o)) chainObjects.push(o);
+  log("immutable chain", chainObjects.map(o => attempt(() => Object.setPrototypeOf(o, {}))).join(","),
+    chainObjects.map(o => attempt(() => Object.setPrototypeOf(o, Object.getPrototypeOf(o)) === o)).join(","));
+  // document.body's setter
+  const doc = document.implementation.createHTMLDocument("t");
+  log("body setter", attempt(() => { doc.body = doc.createElement("div"); }), attempt(() => { doc.body = undefined; }),
+    attempt(() => { const b = doc.createElement("body"); doc.body = b; return doc.body === b; }));
+  // a page that deletes the interface objects: the runtime's own code keeps working
+  for (const n of ["Event", "Node", "Element", "Document", "Text", "EventTarget"]) delete window[n];
+  const e = document.createEvent("Event");
+  e.initEvent("go", false, false);
+  let fired = 0;
+  d.addEventListener("go", () => fired++);
+  d.dispatchEvent(e);
+  d.appendChild(document.createTextNode("x"));
+  log("after delete", typeof window.Node, fired, d.textContent, document.getElementsByTagName("div").length);
+  log("done");
+</script></body></html>

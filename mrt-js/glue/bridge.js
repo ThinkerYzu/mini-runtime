@@ -6,6 +6,10 @@
 // are written here too; Firefox has them in C++ or Rust.
 "use strict";
 (function (global) {
+  // The interface objects this file uses that prelude.js's and the C++ layer's made, as they were when it loaded: a page may
+  // delete or replace the window's properties (dom/interface-objects.html deletes them all), and
+  // Firefox's DOM, in C++, still works (undefined in a worker, which has none of them).
+  const { Event, CustomEvent, EventTarget, Node, Document, DocumentFragment, ProcessingInstruction, DocumentType, Element, CharacterData, Text, Comment, DOMImplementation, DOMTokenList } = global;
   // The built-ins' static functions as the window had them when this file loaded (GAPS B259). Code
   // that runs after the page's scripts calls these, not a replacement the page put in Array.isArray
   // or Object.assign: Firefox's DOM, in C++, never sees such replacements. New code here uses these
@@ -224,6 +228,40 @@
   // ---- URL and URLSearchParams (enough for resolving and reading URLs) ----
 
   const { URL_RE, removeDots, resolve } = global.__mrt.url;
+  // A pair iterable's entries, keys, values and @@iterator (Web IDL #es-iterable, #es-default-
+  // iterator-object): each returns a default iterator object of the interface's own iterator
+  // prototype, "<Interface> Iterator", whose [[Prototype]] is %IteratorPrototype% and whose next is
+  // enumerable and accepts only that interface's iterators. An iterator reads its target's pairs
+  // (pairsOf) again at each step, so it sees changes made while iterating.
+  function pairIterable(C, iface, pairsOf) {
+    const states = new WeakMap(), tag = `${iface} Iterator`;
+    const proto = objectCreate(objectGetPrototypeOf(objectGetPrototypeOf([][Symbol.iterator]())));
+    const next = { next() {
+      const st = this !== null && typeof this === "object" ? states.get(this) : undefined;
+      if (st === undefined) throw new TypeError(`'next' called on an object that does not implement interface ${tag}.`);
+      const pairs = pairsOf(st.target);
+      if (st.index >= pairs.length) return { value: undefined, done: true };
+      const pair = pairs[st.index++];
+      return { value: st.kind === "key" ? pair[0] : st.kind === "value" ? pair[1] : [pair[0], pair[1]], done: false };
+    } }.next;
+    defineOwn(proto, "next", { value: next, writable: true, enumerable: true, configurable: true });
+    defineOwn(proto, Symbol.toStringTag, { value: tag, configurable: true });
+    const methods = {
+      entries() { const it = objectCreate(proto); states.set(it, { target: this, kind: "key+value", index: 0 }); return it; },
+      keys() { const it = objectCreate(proto); states.set(it, { target: this, kind: "key", index: 0 }); return it; },
+      values() { const it = objectCreate(proto); states.set(it, { target: this, kind: "value", index: 0 }); return it; },
+      // (the pairs read again at each step: Web IDL #es-forEach)
+      forEach(callback, thisArg = undefined) {
+        if (typeof callback !== "function") throw new TypeError(`${iface}.forEach: Argument 1 is not callable.`);
+        for (let i = 0; i < pairsOf(this).length; i++) {
+          const pair = pairsOf(this)[i];
+          reflectApply(callback, thisArg, [pair[1], pair[0], this]);
+        }
+      },
+    };
+    for (const key of ["entries", "keys", "values", "forEach"]) defineOwn(C.prototype, key, { value: methods[key], writable: true, enumerable: true, configurable: true });
+    defineOwn(C.prototype, Symbol.iterator, { value: methods.entries, writable: true, enumerable: false, configurable: true });
+  }
   class URLSearchParams {
     constructor(init = "") {
       brand(this);
@@ -332,6 +370,7 @@
     static canParse(u, b) { try { new URL(u, b); return true; } catch (e) { return false; } }
   }
   define(global, "URL", URL);
+  pairIterable(URLSearchParams, "URLSearchParams", o => o._list);
   define(global, "URLSearchParams", URLSearchParams);
 
   // ---- the page's address, the browser's identity ----
@@ -1121,6 +1160,8 @@
       return promiseReject(e);
     }
   }
+  // (Fetch #concept-header-list-sort-and-combine: by name)
+  pairIterable(Headers, "Headers", o => [...o._map].sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0)));
   define(global, "Headers", Headers);
   define(global, "Response", Response);
   define(global, "Request", Request);
@@ -2237,6 +2278,42 @@
       const win = this.ownerDocument && this.ownerDocument.defaultView;
       return win ? win.customElements : null;
     });
+    // DOM #dom-documentorshadowroot-customelementregistry: the document's registry is its window's
+    // (a document without a browsing context has none); a shadow root's is its host's document's
+    // (the runtime has no scoped registries)
+    getter(Document.prototype, "customElementRegistry", function () {
+      const win = this.defaultView;
+      return win ? win.customElements : null;
+    });
+    getter(ShadowRoot.prototype, "customElementRegistry", function () {
+      const win = this.ownerDocument && this.ownerDocument.defaultView;
+      return win ? win.customElements : null;
+    });
+    // document.body's setter (HTML #dom-document-body): a body or frameset element replaces the
+    // body, or is appended to the root element when there is none; anything else (null, a missing
+    // argument) is a HierarchyRequestError, as is a document without a root element
+    {
+      const bodyGet = objectGetOwnPropertyDescriptor(Document.prototype, "body").get;
+      const isBodyLike = v => v !== null && typeof v === "object" && v.namespaceURI === HTML_NS && (v.localName === "body" || v.localName === "frameset");
+      defineOwn(Document.prototype, "body", {
+        __proto__: null,
+        get: bodyGet,
+        set: { "set body"(v) {
+          if (v !== null && v !== undefined && !(v instanceof HTMLElement)) throw new TypeError("Document.body setter: Value being assigned is not an object.");
+          if (!isBodyLike(v)) throw new DOMException("Node cannot be inserted at the specified point in the hierarchy", "HierarchyRequestError");
+          const old = reflectApply(bodyGet, this, []);
+          if (old === v) return;
+          if (old !== null) { old.parentNode.replaceChild(v, old); return; }
+          const root = this.documentElement;
+          if (root === null) throw new DOMException("Node cannot be inserted at the specified point in the hierarchy", "HierarchyRequestError");
+          root.appendChild(v);
+        } }["set body"],
+        enumerable: true,
+        configurable: true,
+      });
+    }
+    // DOM's ShadowRoot.onslotchange
+    global.__mrt.defineEventHandlers(ShadowRoot.prototype, ["onslotchange"]);
     global.__mrt.defineEventHandlers(EP, ["onfullscreenchange", "onfullscreenerror"].filter(n => !(n in EP)));
     // ARIAMixin (ARIAMixin.webidl): role and the aria-* attributes as nullable strings; the
     // element-reference ones hold what was set (Gecko's explicitly set attr-elements), null by default
@@ -3913,7 +3990,7 @@
       if (arguments.length < 1) throw new TypeError("Document.createEvent: At least 1 argument required, but only 0 passed");
       const C = CREATE_EVENT[String(name).toLowerCase()];
       if (!C) throw new DOMException("Operation is not supported", "NotSupportedError");
-      const e = new global[C]("");
+      const e = new (eventInterfaces[C] ?? global[C])("");
       // a UIEvent's view is the window of the document's pres context (UIEvent::UIEvent)
       if (C !== "Event" && events.recordOf(e).ifaces.UIEvent) events.recordOf(e).view = this.defaultView ?? null;
       return e;
@@ -3963,14 +4040,10 @@
     define(global, name, C);
     return C;
   };
-  const NodeList = listClass("NodeList", {
-    forEach(callback, thisArg) {
-      listLength(this, "forEach", "NodeList");
-      if (typeof callback !== "function") throw new TypeError("NodeList.forEach: Argument 1 is not callable.");
-      for (let i = 0; i < listLength(this, "forEach", "NodeList"); i++) reflectApply(callback, thisArg, [this[i], i, this]);
-    },
-  });
-  for (const m of ["entries", "keys", "values"]) defineOwn(NodeList.prototype, m, { value: Array.prototype[m], writable: true, enumerable: true, configurable: true });
+  // (an indexed iterable's forEach, entries, keys and values are Array.prototype's: Web IDL
+  // #es-iterable, which Firefox follows for NodeList)
+  const NodeList = listClass("NodeList");
+  for (const m of ["forEach", "entries", "keys", "values"]) defineOwn(NodeList.prototype, m, { value: Array.prototype[m], writable: true, enumerable: true, configurable: true });
   const HTMLCollection = listClass("HTMLCollection", {
     // HTMLCollection::NamedItem: the first element whose id is the name, or an HTML element of the
     // named tags whose name attribute is
@@ -4849,6 +4922,7 @@
   const EVENT_INIT_DEFAULTS = { view: null, relatedTarget: null, data: null, origin: "", lastEventId: "", source: null, wasClean: false, reason: "", message: "", filename: "", error: undefined };
   // an interface's own defaults where a field name means something else elsewhere (KeyboardEvent's key)
   const EVENT_INIT_DEFAULTS_OF = { TransitionEvent: { propertyName: "", elapsedTime: 0, pseudoElement: "" }, StorageEvent: { key: null, oldValue: null, newValue: null, url: "", storageArea: null },
+    KeyboardEvent: { key: "", code: "" }, CompositionEvent: { data: "", locale: "" },
     PointerEvent: { width: 1, height: 1, altitudeAngle: Math.PI / 2, pointerType: "" }, InputEvent: { inputType: "" }, TrackEvent: { track: null },
     AnimationPlaybackEvent: { currentTime: null, timelineTime: null },
     SecurityPolicyViolationEvent: { documentURI: "", referrer: "", blockedURI: "", violatedDirective: "", effectiveDirective: "", originalPolicy: "",
@@ -4856,12 +4930,15 @@
   // The event records' accessors (prelude.js): an event's members are in its record, read by
   // accessors on its interfaces' prototypes, not own properties of the event (GAPS B143)
   const events = global.__mrt.events;
+  // the event interfaces by name, as this file made them, for createEvent (a page may delete the
+  // window's properties)
+  const eventInterfaces = { __proto__: null, Event, CustomEvent };
   // each interface's parent in Gecko's WebIDL, when it is not Event (MouseEvent : UIEvent)
   const EVENT_PARENTS = { MouseEvent: "UIEvent", PointerEvent: "MouseEvent", WheelEvent: "MouseEvent", KeyboardEvent: "UIEvent",
-    FocusEvent: "UIEvent", InputEvent: "UIEvent", TouchEvent: "UIEvent" };
+    FocusEvent: "UIEvent", InputEvent: "UIEvent", TouchEvent: "UIEvent", CompositionEvent: "UIEvent" };
   for (const [name, fields] of [["UIEvent", ["view", "detail"]], ["MouseEvent", ["clientX", "clientY", "screenX", "screenY", "button", "buttons", "ctrlKey", "shiftKey", "altKey", "metaKey", "relatedTarget", "movementX", "movementY"]],
     ["PointerEvent", ["pointerId", "width", "height", "pressure", "tangentialPressure", "tiltX", "tiltY", "twist", "altitudeAngle", "azimuthAngle", "pointerType", "isPrimary"]],
-    ["KeyboardEvent", ["key", "code", "location", "keyCode", "charCode", "which", "ctrlKey", "shiftKey", "altKey", "metaKey", "repeat", "isComposing"]], ["FocusEvent", ["relatedTarget"]],
+    ["KeyboardEvent", ["key", "code", "location", "keyCode", "charCode", "which", "ctrlKey", "shiftKey", "altKey", "metaKey", "repeat", "isComposing"]], ["FocusEvent", ["relatedTarget"]], ["CompositionEvent", ["data", "locale"]],
     ["MessageEvent", ["data", "origin", "lastEventId", "source", "ports"]], ["CloseEvent", ["wasClean", "code", "reason"]], ["ErrorEvent", ["message", "filename", "lineno", "colno", "error"]], ["PopStateEvent", ["state"]],
     ["StorageEvent", ["key", "oldValue", "newValue", "url", "storageArea"]], ["ProgressEvent", ["loaded", "total", "lengthComputable"]], ["PageTransitionEvent", ["persisted"]],
     ["HashChangeEvent", ["oldURL", "newURL"]], ["AnimationEvent", ["animationName"]], ["TransitionEvent", ["propertyName", "elapsedTime", "pseudoElement"]], ["WheelEvent", ["deltaX", "deltaY", "deltaZ", "deltaMode"]],
@@ -4874,7 +4951,15 @@
     const C = class extends (global[EVENT_PARENTS[name]] || Event) {
       // (each field a member of the event's record, read by this interface's accessor of its name;
       // a field may share its name with an inherited getter, as KeyboardEvent's which with UIEvent's)
-      constructor(type, init = {}) {
+      constructor(type, init) {
+        if (arguments.length < 1) throw events.notEnoughArguments(`${name} constructor`, 1, 0);
+        type = `${type}`;
+        init = events.initDict(init, `${name} constructor`);
+        // UIEventInit's view is a Window? (Web IDL: anything else is a TypeError)
+        const view = init.view;
+        if (view !== undefined && view !== null && !(typeof view === "object" && view.window === view)) {
+          throw new TypeError(`${name} constructor: 'view' member of UIEventInit is not an object.`);
+        }
         super(type, init);
         const s = events.recordOf(this);
         s.ifaces[name] = true;
@@ -4882,10 +4967,19 @@
           s[f] = init[f] === undefined ? (f in own ? own[f] : f in EVENT_INIT_DEFAULTS ? EVENT_INIT_DEFAULTS[f]
             : f.endsWith("Key") || f === "repeat" || f === "isComposing" || f === "isPrimary" ? false : f === "ports" ? [] : 0) : init[f];
         }
+        // MessageEventInit's ports is a sequence<MessagePort>: any iterable, kept as a frozen array
+        if (name === "MessageEvent" && init.ports !== undefined) {
+          const ports = init.ports;
+          if (ports === null || (typeof ports !== "object" && typeof ports !== "function") || typeof ports[Symbol.iterator] !== "function") {
+            throw new TypeError("MessageEvent constructor: 'ports' member of MessageEventInit can't be converted to a sequence.");
+          }
+          s.ports = Object.freeze([...ports]);
+        }
       }
     };
     defineOwn(C, "name", { value: name });
     events.defineAttributes(C.prototype, name, fields);
+    eventInterfaces[name] = C;
     defineOwn(C.prototype, Symbol.toStringTag, { value: name, configurable: true });
     define(global, name, C);
     if (name === "TransitionEvent") global.__mrt.setTransitionPrototype(C.prototype);
@@ -5715,6 +5809,7 @@
     // `selected` argument, kept here as if script had set it
     const Option = function Option(text = "", value, defaultSelected = false, selected = false) {
       if (!new.target) throw new TypeError("Option constructor: 'new' is required");
+      if (new.target !== Option) return objectSetPrototypeOf(reflectConstruct(Option, arguments), new.target.prototype);
       const option = document.createElement("option");
       text = String(text);
       if (text !== "") option.appendChild(document.createTextNode(text));
@@ -5723,7 +5818,9 @@
       optionSelectedSet.set(option, !!selected);
       return option;
     };
-    Option.prototype = HTMLOptionElement.prototype;
+    defineOwn(Option, "length", { value: 0, configurable: true });
+    defineOwn(Option, "name", { value: "Option", configurable: true });
+    defineOwn(Option, "prototype", { value: HTMLOptionElement.prototype, writable: false, enumerable: false, configurable: false });
     define(global, "Option", Option);
   }
   if (!isWorker) for (const name of ["HTMLInputElement", "HTMLSelectElement", "HTMLTextAreaElement", "HTMLButtonElement", "HTMLFieldSetElement",
@@ -9871,6 +9968,7 @@
       return reflectConstruct(Impl, arguments, new.target);
     } }[name];
     defineOwn(F, "length", { value: length });
+    defineOwn(F, "name", { value: name, configurable: true });   // (before "prototype": Web IDL's key order)
     if (parent) objectSetPrototypeOf(F, parent);
     defineOwn(F, "prototype", { value: Impl.prototype, writable: false });
     defineOwn(Impl.prototype, "constructor", { value: F, writable: true, configurable: true });
@@ -9902,6 +10000,7 @@
   }
   define(global, "Blob", Blob);
   define(global, "File", File);
+  pairIterable(FormData, "FormData", o => o._list);
   define(global, "FormData", FormData);
 
   // ---- FileReader and FileReaderSync (Gecko's dom/file/FileReader.cpp, FileReaderSync.cpp) ----
@@ -10020,13 +10119,18 @@
   }
   // The legacy factory functions (WebIDL LegacyFactoryFunction): `new` is required, and `prototype`
   // is the interface's prototype object. Gecko: HTMLImageElement::Image, HTMLAudioElement::Audio
-  const legacyFactory = (name, iface, make) => {
-    const F = function (...args) {
-      if (!new.target) throw new TypeError(`${name} constructor: 'new' is required`);
-      return make(...args);
-    };
-    defineOwn(F, "name", { value: name });
-    defineOwn(F, "prototype", { value: global[iface].prototype });
+  // A legacy factory function (Web IDL #legacy-factory-functions): own "length", "name" and a
+  // non-writable "prototype", in that order, and an object whose prototype is new.target's, so a
+  // class may extend it
+  const legacyFactory = (name, iface, make, F = function (...args) {
+    if (!new.target) throw new TypeError(`${name} constructor: 'new' is required`);
+    const o = make(...args);
+    if (new.target !== F) objectSetPrototypeOf(o, new.target.prototype);
+    return o;
+  }) => {
+    defineOwn(F, "length", { value: 0, configurable: true });
+    defineOwn(F, "name", { value: name, configurable: true });
+    defineOwn(F, "prototype", { value: global[iface].prototype, writable: false, enumerable: false, configurable: false });
     define(global, name, F);
   };
   if (!isWorker) legacyFactory("Image", "HTMLImageElement", (w, h) => {
@@ -12580,6 +12684,11 @@
       deferredLinkEvents = [];
       for (const [el, type] of deferred) el.dispatchEvent(trustEvent(new Event(type)));
     },
+    // Web IDL's immutable prototypes of the global's chain (#interface-prototype-object: the
+    // window's interface prototype objects, and the window): after the missing-API log, which
+    // puts its proxy after EventTarget.prototype; realsite calls it for the page's window, a frame
+    // window locks its own when bridge.js has run
+    lockPrototypes,
     installMissingLog() {
       const n = env.names;
       logMissingAt(EventTarget.prototype, [
@@ -12676,7 +12785,7 @@
     },
     viewerViewport(width, height) {
       env.innerWidth = width; env.innerHeight = height;
-      global.innerWidth = width; global.innerHeight = height;
+      setWindowValue("innerWidth", width); setWindowValue("innerHeight", height);
     },
     mirrorFlush,
     inputEvents,
@@ -14048,6 +14157,88 @@
     "TextTrackList", "TimeRanges", "URL", "URLSearchParams", "ValidityState", "WebSocket", "Worker",
     "XMLHttpRequestEventTarget", "XMLHttpRequest", "XMLHttpRequestUpload", "XMLSerializer",
   ];
+  // ---- the window's own members (Web IDL #dfn-attribute-getter, #dfn-attribute-setter,
+  // #dfn-create-operation-function, #Replaceable; HTML's Window interface) ----
+  //
+  // Window is a [Global] interface: its attributes and operations are own properties of the window.
+  // Each one called with an undefined or null `this` runs on the window, and with anything that is
+  // not a window throws a TypeError (Object.create(window).setInterval(), focus.call(document.all)).
+  // guardGlobal puts that check in front of the window's own operations and accessors written here
+  // (the event handlers' accessors check in prelude.js's defineEventHandlers), and turns the
+  // attributes kept as data properties into enumerable accessors: a [Replaceable] one's setter
+  // defines an own data property in its place (and throws when that fails, as when a page made it
+  // non-configurable), the others are read-only. Runs at the end of this file, before the page's
+  // scripts: whatever function the window has then is the runtime's. Left as they are: ECMAScript's
+  // own globals, the interface objects and namespaces, the [LegacyUnforgeable] members (not
+  // configurable), postMessage (a native that reads its caller's window, which a wrapper would
+  // hide), and the runtime's `_` names. windowValues holds the converted attributes' values;
+  // setWindowValue changes one (the viewer's resize).
+  const immutablePrototype = global.__mrtImmutablePrototype;
+  delete global.__mrtImmutablePrototype;
+  function lockPrototypes() {
+    if (isWorker) return;
+    for (const o of [global, objectGetPrototypeOf(global), EventTarget.prototype]) immutablePrototype(o);
+  }
+  const ES_GLOBALS = new Set(["eval", "isNaN", "isFinite", "parseInt", "parseFloat", "escape", "unescape", "decodeURI", "encodeURI",
+    "decodeURIComponent", "encodeURIComponent", "globalThis", "console", "postMessage"]);
+  const WINDOW_REPLACEABLE = new Set(["self", "locationbar", "menubar", "personalbar", "scrollbars", "statusbar", "toolbar",
+    "event", "frames", "length", "parent", "origin", "screen", "visualViewport", "innerWidth", "innerHeight", "scrollX", "pageXOffset",
+    "scrollY", "pageYOffset", "screenX", "screenLeft", "screenY", "screenTop", "outerWidth", "outerHeight", "devicePixelRatio",
+    "performance", "external", "opener"]);
+  const WINDOW_READONLY = new Set(["customElements", "isSecureContext", "crossOriginIsolated", "navigator", "clientInformation",
+    "localStorage", "sessionStorage", "history", "crypto", "indexedDB", "closed", "frameElement", "trustedTypes", "scheduler", "caches",
+    "speechSynthesis", "cookieStore"]);
+  const windowValues = objectCreate(null);
+  function guardGlobal() {
+    const self = (v, label) => {
+      const t = v ?? global;
+      if (t !== global && !implementsInterface(t, "Window")) throw new TypeError(`'${label}' called on an object that does not implement interface Window.`);
+      return t;
+    };
+    const replace = name => ({ [`set ${name}`](v) {
+      self(this, `set ${name}`);
+      objectDefineProperty(global, name, { __proto__: null, value: v, writable: true, enumerable: true, configurable: true });
+    } })[`set ${name}`];
+    for (const key of objectGetOwnPropertyNames(global)) {
+      if (key[0] === "_" || /^[A-Z]/.test(key) || ES_GLOBALS.has(key) || (key.startsWith("on") && key !== "opener")) continue;
+      const d = objectGetOwnPropertyDescriptor(global, key);
+      if (!d.configurable) continue;
+      if (d.get !== undefined || d.set !== undefined) {
+        const get = d.get, set = d.set;
+        const label = `get ${key}`, setLabel = `set ${key}`;
+        defineOwn(global, key, {
+          __proto__: null,
+          get: get === undefined ? undefined : { [label]() { return reflectApply(get, self(this, label), []); } }[label],
+          set: set !== undefined ? { [setLabel](v) { return reflectApply(set, self(this, setLabel), [v]); } }[setLabel]
+            : WINDOW_REPLACEABLE.has(key) ? replace(key) : undefined,
+          enumerable: true,
+          configurable: true,
+        });
+      } else if (typeof d.value === "function") {
+        const f = d.value;
+        if (typeof f.prototype === "object" && f.prototype !== null && f.prototype.constructor === f) continue;
+        const g = { [key](...args) { return reflectApply(f, self(this, key), args); } }[key];
+        defineOwn(g, "length", { __proto__: null, value: f.length, configurable: true });
+        defineOwn(global, key, { __proto__: null, value: g, writable: true, enumerable: true, configurable: true });
+      } else if (WINDOW_REPLACEABLE.has(key) || WINDOW_READONLY.has(key)) {
+        windowValues[key] = d.value;
+        const label = `get ${key}`;
+        defineOwn(global, key, {
+          __proto__: null,
+          get: { [label]() { self(this, label); return windowValues[key]; } }[label],
+          set: WINDOW_REPLACEABLE.has(key) ? replace(key) : undefined,
+          enumerable: true,
+          configurable: true,
+        });
+      }
+    }
+  }
+  // the runtime's own change to a converted attribute (an attribute the page replaced stays the page's)
+  const setWindowValue = (key, v) => {
+    const d = objectGetOwnPropertyDescriptor(global, key);
+    if (d !== undefined && d.get !== undefined && key in windowValues) windowValues[key] = v;
+    else if (d === undefined || !("get" in d)) define(global, key, v);
+  };
   {
     // an interface object this window has made (not a lazy global's accessor, nor a missing one)
     const made = name => {
@@ -14064,6 +14255,8 @@
     }
     for (const name of GUARDED_INTERFACES) { const C = made(name); if (C !== null) guarded.push([name, C]); }
     for (const [name, C] of guarded) guardInterface(C.prototype, name);
+    if (!isWorker) guardGlobal();
+    if (isFrameWindow) lockPrototypes();
     // then every member not named so (GAPS B148)
     nameGlobal();
     if (!isWorker) nameMembers(location);

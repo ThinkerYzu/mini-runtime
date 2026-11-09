@@ -5,6 +5,10 @@
 // is part of the page's JS heap. See DESIGN "Stage 3: JS".
 "use strict";
 (function (global) {
+  // The interface objects this file uses that the C++ layer's made, as they were when it loaded: a page may
+  // delete or replace the window's properties (dom/interface-objects.html deletes them all), and
+  // Firefox's DOM, in C++, still works (undefined in a worker, which has none of them).
+  const { EventTarget, Node, Document, DocumentFragment, ProcessingInstruction, DocumentType, Element, CharacterData, Text, Comment } = global;
   // The built-ins' static functions as the window had them when this file loaded (GAPS B259). Code
   // that runs after the page's scripts calls these, not a replacement the page put in Array.isArray
   // or Object.assign: Firefox's DOM, in C++, never sees such replacements. New code here uses these
@@ -127,14 +131,28 @@
   const watchResize = (target, type) => {
     if (type === "resize" && target === global && global.__mrtShared) refresh.watchers++;
   };
+  // On the global, a handler's accessors run on the global when `this` is undefined or null, and
+  // throw for anything that is not a window (Web IDL #dfn-attribute-getter step 1.1.2: Object.create(
+  // window).onerror throws).
   function defineEventHandlers(obj, names) {
+    const onGlobal = obj === global;
+    const globalInterface = isWorker ? "WorkerGlobalScope" : "Window";
+    const targetOf = (self, label) => {
+      if (!onGlobal) return self;
+      const t = self ?? global;
+      if (t !== global && !implementsInterface(t, globalInterface)) {
+        throw new TypeError(`'${label}' called on an object that does not implement interface ${globalInterface}.`);
+      }
+      return t;
+    };
     for (const name of names) {
       defineOwn(obj, name, {
-        get() { return eventHandlerOf(this, name) ?? null; },
+        get() { return eventHandlerOf(targetOf(this, "get " + name), name) ?? null; },
         set(value) {
-          if (value !== null && value !== undefined) { watchResize(this, name.slice(2)); observeTransitions(name.slice(2)); }
-          let m = eventHandlers.get(this);
-          if (!m) eventHandlers.set(this, (m = objectCreate(null)));
+          const target = targetOf(this, "set " + name);
+          if (value !== null && value !== undefined) { watchResize(target, name.slice(2)); observeTransitions(name.slice(2)); }
+          let m = eventHandlers.get(target);
+          if (!m) eventHandlers.set(target, (m = objectCreate(null)));
           m[name] = (typeof value === "object" || typeof value === "function") && value !== null ? value : null;
         },
         enumerable: true,
@@ -196,6 +214,11 @@
   const arrayMembers = Array.prototype;
   const asyncFunctionProto = objectGetPrototypeOf(async function () {});
   const guards = new WeakSet();
+  // Web IDL's TypeError for an operation called with fewer than its `required` arguments, in Gecko's
+  // words (Errors.msg MSG_MISSING_ARGUMENTS): "Document.createElement: At least 1 argument required,
+  // but only 0 passed". `what` is "Interface.operation".
+  const notEnoughArguments = (what, required, passed) =>
+    new TypeError(`${what}: At least ${required} argument${required === 1 ? "" : "s"} required, but only ${passed} passed`);
   const isGuardable = (f, key) => typeof f === "function" && !nativeMembers.has(f) && !guards.has(f) &&
     !(typeof key !== "symbol" && f === arrayMembers[key]) && !(key === Symbol.iterator && f === arrayMembers.values);
   // f with the receiver check of interface `iface` in front: a function of f's length named `name`,
@@ -204,8 +227,17 @@
   // own name for it is right and no `name` property is added. A member of EventTarget, which the
   // global implements, called with an undefined or null `this` runs on the global (Web IDL
   // #dfn-create-operation-function step 2.1).
-  function guardMember(f, iface, label, mode, has, name = label) {
+  function guardMember(f, iface, label, mode, has, name = label, required = 0) {
     const fail = () => new TypeError(`'${label}' called on an object that does not implement interface ${iface}.`);
+    // an operation of DOM_ARITY's checks its argument count after `this` (Web IDL #dfn-create-
+    // operation-function steps 2 and 5)
+    if (required > 0) {
+      const impl = f, what = `${iface}.${label}`;
+      f = function (...args) {
+        if (args.length < required) throw notEnoughArguments(what, required, args.length);
+        return reflectApply(impl, this, args);
+      };
+    }
     const onGlobal = iface === "EventTarget";
     const g = mode === "promise"
       ? { [name](...args) { return has(this, iface) ? reflectApply(f, this, args) : promiseReject(fail()); } }[name]
@@ -246,7 +278,8 @@
         const alias = (typeof key === "symbol" || key === "keys") ? wrapped.get(d.value) : undefined;
         const f = d.value;
         d.value = alias !== undefined ? alias
-          : guardMember(f, iface, name, promise || objectGetPrototypeOf(f) === asyncFunctionProto ? "promise" : "", has);
+          : guardMember(f, iface, name, promise || objectGetPrototypeOf(f) === asyncFunctionProto ? "promise" : "", has, name,
+            typeof key === "string" ? arityOf(iface, key) ?? 0 : 0);
         if (typeof key === "string") wrapped.set(f, d.value);
         changed = true;
       }
@@ -315,10 +348,92 @@
       if (changed && d.configurable) defineOwn(owner, key, d);
     }
   }
-  // An interface object `C` and its prototype, named
+  // An interface object `C` and its prototype, named and shaped
   function nameInterface(C) {
     nameMembers(C);
-    if (C.prototype !== null && typeof C.prototype === "object") nameMembers(C.prototype);
+    if (C.prototype !== null && typeof C.prototype === "object") {
+      nameMembers(C.prototype);
+      shapeInterface(C);
+    }
+  }
+
+  // ---- interface objects (Web IDL #interface-object, #interface-prototype-object, #js-operations) ----
+  //
+  // What Firefox's bindings give every interface, whether the runtime wrote it in C++ or in JS:
+  //   - the interface object's [[Prototype]] is its inherited interface's interface object
+  //     (Object.getPrototypeOf(HTMLDocument) === Document), Function.prototype for a root interface;
+  //   - its "prototype" is not writable, enumerable or configurable;
+  //   - the operations and attributes, regular and static, are enumerable; the constants are
+  //     {writable: false, enumerable: true, configurable: false}, on both objects.
+  // shapeInterface(C) makes it so for the interface object C, after its members are written (the
+  // end of bridge.js; a lazy global's maker), from what C's prototype chain already says: the
+  // inherited interface is the first object above C.prototype whose own "constructor" has it as its
+  // "prototype" (the named properties object between Window.prototype and EventTarget.prototype has
+  // none). An ECMAScript constructor above it (DOMException's Error) is not an interface: such a C
+  // keeps Function.prototype. A legacy factory function (Image), whose prototype's constructor is
+  // another function, is left alone. The runtime's own `_` members and symbol-keyed ones are not
+  // touched; nor is a member already non-configurable.
+  // @DOM_ARITY@
+  // the required argument count of operation `key` of DOM interface `iface` (undefined if not one)
+  const arityOf = (iface, key) => {
+    const table = DOM_ARITY[iface];
+    if (table === undefined) return undefined;
+    const at = table.indexOf(` ${key}:`);
+    return at < 0 ? undefined : +table.slice(at + key.length + 2, table.indexOf(" ", at + 1));
+  };
+  const functionPrototype = Function.prototype, objectPrototype = Object.prototype;
+  function inheritedInterfaceObject(proto) {
+    for (let p = objectGetPrototypeOf(proto); p !== null && p !== objectPrototype; p = objectGetPrototypeOf(p)) {
+      const d = objectGetOwnPropertyDescriptor(p, "constructor");
+      if (d === undefined || typeof d.value !== "function") continue;
+      const ctor = d.value;
+      const pd = objectGetOwnPropertyDescriptor(ctor, "prototype");
+      if (pd === undefined || pd.value !== p) continue;
+      return ES_CONSTRUCTORS.test(functionName(ctor) ?? "") ? null : ctor;
+    }
+    return null;
+  }
+  const isConstantKey = key => typeof key === "string" && /^[A-Z][A-Z0-9_]*$/.test(key);
+  function enumerateMembers(owner, skipConstructor) {
+    for (const key of reflectOwnKeys(owner)) {
+      if (typeof key !== "string" || key[0] === "_" || key === "prototype" || key === "length" || key === "name" ||
+          (skipConstructor && key === "constructor")) continue;
+      const d = objectGetOwnPropertyDescriptor(owner, key);
+      if (!d.configurable) continue;
+      if (isConstantKey(key) && typeof d.value === "number") {
+        defineOwn(owner, key, { value: d.value, writable: false, enumerable: true, configurable: false });
+      } else if (!d.enumerable && (typeof d.value === "function" || d.get !== undefined || d.set !== undefined) &&
+                 !(/^[A-Z]/.test(key) && isInterfaceObject(d.value))) {
+        defineOwn(owner, key, { enumerable: true });
+      }
+    }
+  }
+  function shapeInterface(C) {
+    const proto = C.prototype;
+    const own = objectGetOwnPropertyDescriptor(proto, "constructor");
+    if (own === undefined || own.value !== C) return;
+    const pd = objectGetOwnPropertyDescriptor(C, "prototype");
+    if (pd !== undefined && (pd.writable || pd.configurable)) {
+      defineOwn(C, "prototype", pd.configurable ? { writable: false, enumerable: false, configurable: false } : { writable: false });
+    }
+    if (objectGetPrototypeOf(C) === functionPrototype) {
+      const parent = inheritedInterfaceObject(proto);
+      if (parent !== null) objectSetPrototypeOf(C, parent);
+    }
+    enumerateMembers(proto, true);
+    enumerateMembers(C, false);
+    // the lengths of the DOM's operations and constructors (DOM_ARITY), whoever wrote them
+    const arity = DOM_ARITY[functionName(C)];
+    if (arity !== undefined) {
+      for (const entry of arity.split(" ")) {
+        if (entry === "") continue;
+        const colon = entry.indexOf(":"), key = entry.slice(0, colon), n = +entry.slice(colon + 1);
+        const isStatic = key.startsWith("static_");
+        const d = key === "constructor" ? { value: C } : objectGetOwnPropertyDescriptor(isStatic ? C : proto, isStatic ? key.slice(7) : key);
+        const f = d !== undefined ? d.value : undefined;
+        if (typeof f === "function" && f.length !== n) defineOwn(f, "length", { value: n, configurable: true });
+      }
+    }
   }
   // ECMAScript's own constructors, whose names and aliases are the language's (String.prototype's
   // trimLeft is its trimStart)
@@ -384,12 +499,22 @@
     return isTrustedGetters.get(Event.prototype);
   }
 
+  // An event constructor's eventInitDict (Web IDL #js-dictionary): undefined and null are the empty
+  // dictionary, anything else that is not an object a TypeError; `what` is "Event constructor"
+  const eventInitDict = (init, what) => {
+    if (init === undefined || init === null) return {};
+    if (typeof init !== "object" && typeof init !== "function") throw new TypeError(`${what}: Argument 2 can't be converted to a dictionary.`);
+    return init;
+  };
   class Event {
-    constructor(type, init = {}) {
+    constructor(type, init) {
+      if (arguments.length < 1) throw notEnoughArguments("Event constructor", 1, 0);
+      type = `${type}`;
+      init = eventInitDict(init, "Event constructor");
       eventStates.set(this, {
         __proto__: null,
         ifaces: { __proto__: null, Event: true },
-        type: String(type),
+        type,
         target: null,
         currentTarget: null,
         eventPhase: 0,
@@ -438,7 +563,10 @@
   defineEventAttributes(Event.prototype, "Event", ["type", "target", "currentTarget", "eventPhase", "bubbles", "cancelable",
     "defaultPrevented", "composed", "timeStamp"]);
   class CustomEvent extends Event {
-    constructor(type, init = {}) {
+    constructor(type, init) {
+      if (arguments.length < 1) throw notEnoughArguments("CustomEvent constructor", 1, 0);
+      type = `${type}`;
+      init = eventInitDict(init, "CustomEvent constructor");
       super(type, init);
       const s = eventStates.get(this);
       s.ifaces.CustomEvent = true;
@@ -530,6 +658,7 @@
   }
   function addListener(incumbent, type, callback, options) {
     targetOf(this, "addEventListener");
+    if (arguments.length < 3) throw notEnoughArguments("EventTarget.addEventListener", 2, arguments.length - 1);
     if (callback == null) return;
     type = String(type);
     observeTransitions(type);
@@ -540,7 +669,9 @@
     watchResize(this ?? global, type);
   }
   function removeEventListener(type, callback, options) {
-    const list = listenersOf(targetOf(this, "removeEventListener"), false);
+    const target = targetOf(this, "removeEventListener");
+    if (arguments.length < 2) throw notEnoughArguments("EventTarget.removeEventListener", 2, arguments.length);
+    const list = listenersOf(target, false);
     if (!list) return;
     const i = find(list, String(type), callback, captureOf(options));
     if (i >= 0) list.splice(i, STRIDE);
@@ -751,7 +882,7 @@
   // in a window the C++ layer's wrapper gives addEventListener its caller's window; a worker's
   // listeners have none
   define(EventTarget.prototype, "addEventListener", isWorker
-    ? function addEventListener(type, callback, options) { return addListener.call(this, undefined, type, callback, options); }
+    ? function addEventListener(type, callback) { return reflectApply(addListener, this, [undefined, ...arguments]); }
     : __mrtWithIncumbent(addListener, "addEventListener", 2));
   define(EventTarget.prototype, "removeEventListener", removeEventListener);
   // (they check `this` themselves: targetOf)
@@ -2869,7 +3000,15 @@
     // (append and prepend are bridge.js's, with the rest of ParentNode)
     define(proto, "getElementsByTagName", function getElementsByTagName(qualifiedName) { return byTagName(this, qsa, qualifiedName); });
     // (bridge.js's live lists: the document's HTML-ness taken when the list is made)
-    if (proto === Element.prototype) elementsByTagName = (root, name, html) => byTagName(root, qsa, name, html);
+    // (the root may be any of the three: each prototype's querySelectorAll checks its own interface)
+    if (proto === Element.prototype) {
+      const qsaDocument = Document.prototype.querySelectorAll, qsaFragment = DocumentFragment.prototype.querySelectorAll;
+      const nodeTypeOf = reflectGetOwnPropertyDescriptor(Node.prototype, "nodeType").get;
+      elementsByTagName = (root, name, html) => {
+        const type = reflectApply(nodeTypeOf, root, []);
+        return byTagName(root, type === 9 ? qsaDocument : type === 11 ? qsaFragment : qsa, name, html);
+      };
+    }
     define(proto, "getElementsByClassName", function (names) {
       const selector = classSelector(`${names}`);
       return selector === "" ? [] : reflectApply(qsa, this, [selector]);
@@ -3629,7 +3768,7 @@
     makeDeclaration,
     setTransitionPrototype(proto) { transitionPrototypes.set(global, proto); },
     // an event's record and the helpers over it (bridge.js's event interfaces)
-    events: { state: eventState, recordOf: e => eventStates.get(e), defineAttributes: defineEventAttributes, setFields: setEventFields,
+    events: { state: eventState, recordOf: e => eventStates.get(e), initDict: eventInitDict, notEnoughArguments, defineAttributes: defineEventAttributes, setFields: setEventFields,
       trust: trustEvent, trustedDispatch: e => eventStates.get(e)?._trustedDispatch === true },
     // slotchange at a slot of the signal slot list (the C++ layer's FireSlotChangeEvents)
     slotChange(slot) { return slot.dispatchEvent(trustEvent(new Event("slotchange", { bubbles: true }))); },

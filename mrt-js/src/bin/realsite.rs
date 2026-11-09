@@ -693,6 +693,8 @@ fn run(html: String, url: String, content_type: Option<String>, global: GlobalOp
     if std::env::var_os("MRT_MISSING_LOG").is_some() {
         page.eval("__mrt.installMissingLog()", "driver");
     }
+    // then the window's prototype chain is immutable (Web IDL)
+    page.eval("__mrt.lockPrototypes()", "driver");
     // interactive: the page loads and runs on the real clock, the wall clock's time since now
     if interactive {
         page.eval("__mrt.useRealClock()", "driver");
