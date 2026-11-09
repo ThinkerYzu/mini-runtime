@@ -9308,8 +9308,9 @@ static bool IsPageSource(const char* filename) {
 // (nsHtml5TreeOperation::Append: ContentAppended per node, to the mutation observers); the reactions
 // that run script wait for the parser's next stop here: custom element connected reactions and
 // upgrades (Gecko runs them after each operation that queued one), the windows of the frames
-// inserted (BindToTree), and each <link>'s sheet load (bridge.js's parsedLink). Defined custom
-// elements are upgraded at the stop, not constructed by the parser as Gecko's are.
+// inserted (BindToTree), and each <link>'s or <?xml-stylesheet?> PI's sheet load (bridge.js's
+// parsedLink). Defined custom elements are upgraded at the stop, not constructed by the parser as
+// Gecko's are.
 
 extern "C" void mrt_js_parser_inserted(uint32_t aParent, uint32_t aChild) {
   if (!tJs || !aParent) return;
@@ -9348,9 +9349,12 @@ extern "C" void mrt_js_parser_stopped() {
     for (uint32_t n = r; n; n = NextInSubtree(n, r)) {
       const char* name;
       size_t len;
-      if (mrt_dom_kind(js->host, n) != KIND_ELEMENT || mrt_dom_name(js->host, n, &name, &len) != NS_HTML ||
-          std::string_view(name, len) != "link" || !IsConnected(n))
+      // (an <?xml-stylesheet?> PI loads its sheet as a <link> does: bridge.js tells them apart)
+      bool pi = mrt_dom_kind(js->host, n) == KIND_COMMENT && (mrt_dom_node_flags(js->host, n) & COMMENT_PI);
+      if (!pi && (mrt_dom_kind(js->host, n) != KIND_ELEMENT || mrt_dom_name(js->host, n, &name, &len) != NS_HTML ||
+                  std::string_view(name, len) != "link"))
         continue;
+      if (!IsConnected(n)) continue;
       if (Wrap(cx, n, &el)) CallWindowHook(cx, global, "parsedLink", JS::HandleValueArray(el));
     }
   }

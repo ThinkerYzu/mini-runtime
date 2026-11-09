@@ -984,21 +984,23 @@ impl StyleDom {
         Self::sheet_owners(dom, root, &HashMap::new())
     }
 
-    /// The `<style>` elements of a tree, and its `<link>` elements whose sheet loaded (`links`), in
-    /// tree order, not entering shadow trees below it: the order of their sheets in the cascade, as
-    /// Gecko inserts each sheet at its owner's tree position (DocumentOrShadowRoot), whenever it
-    /// loaded.
+    /// The `<style>` elements of a tree, and its `<link>` elements and `<?xml-stylesheet?>` PIs
+    /// whose sheet loaded (`links`), in tree order, not entering shadow trees below it: the order of
+    /// their sheets in the cascade, as Gecko inserts each sheet at its owner's tree position
+    /// (DocumentOrShadowRoot), whenever it loaded.
     fn sheet_owners(dom: &Dom, root: NodeId, links: &HashMap<NodeId, std::sync::Arc<str>>) -> Vec<NodeId> {
         let mut out = Vec::new();
         let mut stack = vec![root];
         while let Some(id) = stack.pop() {
             let n = dom.node(id);
-            if n.kind == Kind::Element && n.ns == mrt_dom::NS_HTML {
-                let tag = dom.tag(id);
-                if tag == "style" || (tag == "link" && links.contains_key(&id)) {
-                    out.push(id);
-                    continue;
-                }
+            if n.kind == Kind::Element && n.ns == mrt_dom::NS_HTML && dom.tag(id) == "style" {
+                out.push(id);
+                continue;
+            }
+            // (a loaded <link> or <?xml-stylesheet?> PI)
+            if links.contains_key(&id) && dom.is_linked_sheet_owner(id) {
+                out.push(id);
+                continue;
             }
             let kids: Vec<NodeId> = dom.children(id).collect();
             stack.extend(kids.into_iter().rev());
@@ -1006,19 +1008,20 @@ impl StyleDom {
         out
     }
 
-    /// The sheet of a `<style>` (its text) or of a loaded `<link>`, with the element's `media`
-    /// attribute as its media list (LinkStyle::GetStyleSheetInfo).
+    /// The sheet of a `<style>` (its text) or of a loaded `<link>` or `<?xml-stylesheet?>` PI, with
+    /// the owner's `media` attribute or pseudo-attribute as its media list
+    /// (LinkStyle::GetStyleSheetInfo).
     fn owner_sheet(&mut self, id: NodeId) -> DocumentStyleSheet {
         let dom = &self.tree.dom;
         let (css, name): (std::sync::Arc<str>, String) = if let Some(base) = dom.owner_sheet(id).and_then(|s| s.base.as_deref()) {
             // (a link whose rules a script changed: the text they were changed from)
             (base.into(), format!("<link> #{id}"))
-        } else if dom.tag(id) == "link" {
+        } else if dom.is_linked_sheet_owner(id) {
             (self.link_sheets.get(&id).expect("a loaded link").clone(), format!("<link> #{id}"))
         } else {
             (dom.children(id).filter(|&c| dom.node(c).kind == Kind::Text).map(|c| dom.text_of(c)).collect::<String>().into(), format!("<style> #{id}"))
         };
-        let media = dom.get_attribute(id, "media").map(str::to_string);
+        let media = dom.sheet_media(id);
         // the changes a script made to its rules, replayed over the text
         let ops = dom.owner_sheet(id).map(|s| s.ops.clone()).unwrap_or_default();
         let (sheet, errors) = if ops.is_empty() {

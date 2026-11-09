@@ -3696,8 +3696,9 @@
   // HTML's insertion steps after a script's insertion, as DOM's insert orders them
   // (#concept-node-insert, steps 7 to 11), for appendChild, insertBefore, replaceChild and
   // replaceChildren (and so for ParentNode's and ChildNode's methods, which insert one node):
-  // 1. A <link> inserted by script starts its sheet's load (LinkStyle::BindToTree):
-  //    __mrt.insertedLink does nothing here, bridge.js fetches the sheet, which is complete at once.
+  // 1. A <link> or <?xml-stylesheet?> PI inserted by script starts its sheet's load
+  //    (LinkStyle::BindToTree): __mrt.insertedLink does nothing here, bridge.js fetches the sheet,
+  //    which is complete at once.
   //    These are the links' insertion steps, so every inserted link has its sheet before any
   //    inserted script runs. The links inside a subtree that was already in the document (a move)
   //    are left alone.
@@ -3731,6 +3732,8 @@
     }
     try {
       const elements = inserted.filter(n => n && n.nodeType === 1 && n.isConnected);
+      // (an <?xml-stylesheet?> PI as a link: XMLStylesheetProcessingInstruction::BindToTree)
+      for (const n of inserted) if (n && n.nodeType === 7 && n.isConnected && !moved[inserted.indexOf(n)]) global.__mrt.insertedLink(n);
       for (const n of elements) {
         if (isHTMLNamed(n, "link")) global.__mrt.insertedLink(n);
         else if (!moved[inserted.indexOf(n)] && n.firstElementChild) {

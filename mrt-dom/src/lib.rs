@@ -132,6 +132,80 @@ pub fn is_valid_shadow_host_name(name: &str) -> bool {
         )
 }
 
+/// The value of pseudo-attribute `name` in a ProcessingInstruction's data, e.g. `href` in
+/// `href="a.css" type="text/css"` (`nsContentUtils::GetPseudoAttributeValue`). The data must be
+/// `name="value"` pairs up to the one asked for, with single or double quotes; a value's character
+/// references and the five predefined entities are replaced. None when the pseudo-attribute is
+/// missing, when the data stops being pairs before it, or when its value has a `<` or a reference
+/// that is not well-formed.
+pub fn pi_pseudo_attribute(data: &str, name: &str) -> Option<String> {
+    // (nsCRT::IsAsciiSpace)
+    let space = |c: char| matches!(c, ' ' | '\t' | '\n' | '\r');
+    let mut rest = data;
+    loop {
+        rest = rest.trim_start_matches(space);
+        if rest.is_empty() {
+            return None;
+        }
+        let name_end = rest.find(|c: char| space(c) || c == '=').unwrap_or(rest.len());
+        if name_end == 0 {
+            return None;
+        }
+        let attr_name = &rest[..name_end];
+        rest = rest[name_end..].trim_start_matches(space);
+        rest = rest.strip_prefix('=')?.trim_start_matches(space);
+        let quote = rest.chars().next().filter(|&q| q == '"' || q == '\'')?;
+        rest = &rest[1..];
+        let value_end = rest.find(quote)?;
+        let value = &rest[..value_end];
+        rest = &rest[value_end + 1..];
+        if attr_name != name {
+            continue;
+        }
+        let mut out = String::with_capacity(value.len());
+        let mut v = value;
+        while let Some(i) = v.find(['<', '&']) {
+            out.push_str(&v[..i]);
+            if v.as_bytes()[i] == b'<' {
+                return None;
+            }
+            // (MOZ_XMLTranslateEntity: a character reference or a predefined entity, up to its `;`)
+            let after = &v[i + 1..];
+            let semi = after.find(';')?;
+            let reference = &after[..semi];
+            let c = if let Some(number) = reference.strip_prefix('#') {
+                let (digits, radix) = match number.strip_prefix('x') {
+                    Some(hex) => (hex, 16),
+                    None => (number, 10),
+                };
+                if digits.is_empty() || !digits.chars().all(|c| c.is_digit(radix)) {
+                    return None;
+                }
+                // (expat's checkCharRefNumber: only characters XML allows)
+                let n = u32::from_str_radix(digits, radix).ok()?;
+                let c = char::from_u32(n)?;
+                if (n < 0x20 && !matches!(n, 0x9 | 0xA | 0xD)) || n == 0xFFFE || n == 0xFFFF {
+                    return None;
+                }
+                c
+            } else {
+                match reference {
+                    "lt" => '<',
+                    "gt" => '>',
+                    "amp" => '&',
+                    "quot" => '"',
+                    "apos" => '\'',
+                    _ => return None,
+                }
+            };
+            out.push(c);
+            v = &after[semi + 1..];
+        }
+        out.push_str(v);
+        return Some(out);
+    }
+}
+
 /// Whether `name` matches PotentialCustomElementName: an ASCII lower alpha first, a dash, no
 /// ASCII upper alpha, nothing that cannot be in an element's local name (`nsContentUtils::IsNameWithDash`).
 pub fn is_name_with_dash(name: &str) -> bool {
@@ -1880,6 +1954,29 @@ impl Dom {
         self.find_attr_by_qualified_name(id, name).map(|i| self.attr_value(&self.attrs[i]))
     }
 
+    /// Whether `id` is an `<?xml-stylesheet?>` ProcessingInstruction, Gecko's
+    /// XMLStylesheetProcessingInstruction (a LinkStyle whose sheet bridge.js loads).
+    pub fn is_xml_stylesheet_pi(&self, id: NodeId) -> bool {
+        let n = self.node(id);
+        n.kind == Kind::Comment && n.flags & COMMENT_PI != 0 && self.names.get(n.name) == "xml-stylesheet"
+    }
+
+    /// Whether `id` owns a linked sheet, one loaded from a URL into the runtime's linked-sheet cache:
+    /// an HTML `<link>` or an `<?xml-stylesheet?>` PI.
+    pub fn is_linked_sheet_owner(&self, id: NodeId) -> bool {
+        let n = self.node(id);
+        (n.kind == Kind::Element && n.ns == NS_HTML && self.tag(id) == "link") || self.is_xml_stylesheet_pi(id)
+    }
+
+    /// A sheet owner's media text: a `<style>`'s or `<link>`'s `media` attribute, an
+    /// `<?xml-stylesheet?>` PI's `media` pseudo-attribute (LinkStyle::GetStyleSheetInfo).
+    pub fn sheet_media(&self, id: NodeId) -> Option<String> {
+        if self.is_xml_stylesheet_pi(id) {
+            return pi_pseudo_attribute(self.text_of(id), "media");
+        }
+        self.get_attribute(id, "media").map(str::to_string)
+    }
+
     /// `element.setAttribute(name, value)`: replaces the value in place, or adds the attribute at the
     /// end of the element's list (moving the list to the end of `attrs` when another element's
     /// attributes follow it).
@@ -3260,5 +3357,26 @@ mod tests {
         let mut bad = d.clone();
         bad.owner_sheets.insert(DOCUMENT, OwnerSheet::default());
         assert!(Dom::from_bytes(&bad.to_bytes()).is_none());
+    }
+
+    #[test]
+    fn pi_pseudo_attributes() {
+        let data = r#"href="data:text/css,&#x41;&amp;&apos;" type = 'text/css' media="&lt;x"#;
+        assert_eq!(pi_pseudo_attribute(data, "href").as_deref(), Some("data:text/css,A&'"));
+        assert_eq!(pi_pseudo_attribute(data, "type").as_deref(), Some("text/css"));
+        assert_eq!(pi_pseudo_attribute(data, "media"), None);
+        assert_eq!(pi_pseudo_attribute(r#"media="&#65;&lt;""#, "media").as_deref(), Some("A<"));
+        assert_eq!(pi_pseudo_attribute(r#"a="<" media="x""#, "media").as_deref(), Some("x"));
+        // not well-formed: a `<`, an unknown entity, a reference to a character XML has not
+        for bad in [r#"media="<""#, r#"media="&nbsp;""#, r#"media="&#0;""#, r#"media="&#xD800;""#, r#"media="&amp""#] {
+            assert_eq!(pi_pseudo_attribute(bad, "media"), None, "{bad}");
+        }
+        // the data stops being pairs before it
+        assert_eq!(pi_pseudo_attribute(r#"junk media="x""#, "media"), None);
+        let mut d = Dom::new();
+        let pi = d.create_processing_instruction("xml-stylesheet", r#"href="a.css" media="print""#);
+        let other = d.create_processing_instruction("other", r#"media="print""#);
+        assert!(d.is_xml_stylesheet_pi(pi) && d.is_linked_sheet_owner(pi) && !d.is_linked_sheet_owner(other));
+        assert_eq!(d.sheet_media(pi).as_deref(), Some("print"));
     }
 }

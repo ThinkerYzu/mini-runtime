@@ -469,7 +469,7 @@ impl Host {
                     // (the text as mrt_style's owner_sheet reads it)
                     match state.and_then(|s| s.base.as_deref()) {
                         Some(base) => CssomSheet::parse(base, ops, dom.mode, false),
-                        None if dom.tag(owner) == "link" => CssomSheet::parse(link_sheets.get(&owner).map_or("", |s| s), ops, dom.mode, false),
+                        None if dom.is_linked_sheet_owner(owner) => CssomSheet::parse(link_sheets.get(&owner).map_or("", |s| s), ops, dom.mode, false),
                         None => {
                             let text: String = dom.children(owner).filter(|&c| dom.node(c).kind == Kind::Text).map(|c| dom.text_of(c)).collect();
                             CssomSheet::parse(&text, ops, dom.mode, false)
@@ -2776,7 +2776,7 @@ extern "C" fn mrt_cssom_op(h: *mut c_void, op: i32, owner: i32, id: u32, s: *con
     let text = unsafe { text(s, len) };
     let key = if owner != 0 { SheetKey::Owner(id) } else { SheetKey::Constructed(id) };
     let valid_key = match key {
-        SheetKey::Owner(id) => valid(h, id) && h.dom.node(id).kind == Kind::Element,
+        SheetKey::Owner(id) => valid(h, id) && (h.dom.node(id).kind == Kind::Element || h.dom.is_xml_stylesheet_pi(id)),
         SheetKey::Constructed(id) => (id as usize) < h.dom.constructed_sheets.len() || op == 7,
     };
     if !valid_key {
@@ -2815,7 +2815,7 @@ extern "C" fn mrt_cssom_op(h: *mut c_void, op: i32, owner: i32, id: u32, s: *con
                     // first change: Gecko's EnsureUniqueInner copy)
                     match key {
                         SheetKey::Owner(id) => {
-                            let base = (h.dom.tag(id) == "link").then(|| h.link_sheets.get(&id).map_or("", |s| s).to_string());
+                            let base = (h.dom.is_linked_sheet_owner(id)).then(|| h.link_sheets.get(&id).map_or("", |s| s).to_string());
                             h.dom.push_owner_sheet_op(id, base.as_deref(), op);
                         }
                         SheetKey::Constructed(id) => h.dom.push_constructed_sheet_op(id, op),
@@ -2868,7 +2868,7 @@ extern "C" fn mrt_cssom_op(h: *mut c_void, op: i32, owner: i32, id: u32, s: *con
                             let op = mrt_style::mrt_dom::RuleOp::Declaration(Box::new(edit));
                             match key {
                                 SheetKey::Owner(id) => {
-                                    let base = (h.dom.tag(id) == "link").then(|| h.link_sheets.get(&id).map_or("", |s| s).to_string());
+                                    let base = (h.dom.is_linked_sheet_owner(id)).then(|| h.link_sheets.get(&id).map_or("", |s| s).to_string());
                                     h.dom.push_owner_sheet_op(id, base.as_deref(), op);
                                 }
                                 SheetKey::Constructed(id) => h.dom.push_constructed_sheet_op(id, op),

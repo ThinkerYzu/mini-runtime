@@ -3297,16 +3297,80 @@
   // rules in a constructed sheet of its own, as Gecko's old StyleSheet keeps its inner; it no
   // longer styles anything.
   const ownerToken = Symbol("owner");
+  // An <?xml-stylesheet?> PI's pseudo-attribute `name` (nsContentUtils::GetPseudoAttributeValue, as
+  // mrt-dom's pi_pseudo_attribute, which the style system reads the media with): its data must be
+  // name="value" pairs up to it; its value's character references and predefined entities replaced.
+  // null when missing, or when the data stops being pairs or the value is not well-formed first.
+  const piPseudoAttribute = (data, name) => {
+    const space = c => c === " " || c === "\t" || c === "\n" || c === "\r";
+    const entities = { __proto__: null, lt: "<", gt: ">", amp: "&", quot: '"', apos: "'" };
+    let i = 0;
+    const n = data.length;
+    for (;;) {
+      while (i < n && space(data[i])) i++;
+      if (i === n) return null;
+      let j = i;
+      while (j < n && !space(data[j]) && data[j] !== "=") j++;
+      if (j === i) return null;
+      const attrName = data.slice(i, j);
+      i = j;
+      while (i < n && space(data[i])) i++;
+      if (data[i] !== "=") return null;
+      i++;
+      while (i < n && space(data[i])) i++;
+      const q = data[i];
+      if (q !== '"' && q !== "'") return null;
+      const end = data.indexOf(q, i + 1);
+      if (end < 0) return null;
+      const value = data.slice(i + 1, end);
+      i = end + 1;
+      if (attrName !== name) continue;
+      let out = "";
+      for (let k = 0; k < value.length;) {
+        const c = value[k];
+        if (c === "<") return null;
+        if (c !== "&") { out += c; k++; continue; }
+        // (MOZ_XMLTranslateEntity)
+        const semi = value.indexOf(";", k + 1);
+        if (semi < 0) return null;
+        const ref = value.slice(k + 1, semi);
+        const m = /^#(?:x([0-9a-fA-F]+)|([0-9]+))$/.exec(ref);
+        if (m) {
+          const code = m[1] !== undefined ? parseInt(m[1], 16) : parseInt(m[2], 10);
+          // (expat's checkCharRefNumber: only characters XML allows)
+          if (!(code <= 0x10ffff) || (code < 0x20 && code !== 9 && code !== 10 && code !== 13) ||
+              (code >= 0xd800 && code <= 0xdfff) || code === 0xfffe || code === 0xffff) return null;
+          out += String.fromCodePoint(code);
+        } else if (ref in entities) out += entities[ref];
+        else return null;
+        k = semi + 1;
+      }
+      return out;
+    }
+  };
+  // A sheet owner's title or media: an element's attribute, a PI's pseudo-attribute.
+  const ownerAttribute = (o, name) => (nodeTypeOf(o) === 7 ? piPseudoAttribute(o.data, name) : o.getAttribute(name));
+  // The sheet URL of an <?xml-stylesheet?> PI, its href pseudo-attribute against the document's
+  // base URL (XMLStylesheetProcessingInstruction::GetStyleSheetInfo); null when it has none.
+  const piSheetURL = pi => {
+    const href = piPseudoAttribute(pi.data, "href");
+    if (href === null) return null;
+    try { return new URL(href, pi.ownerDocument.baseURI || pageURL.href).href; } catch (e) { return null; }
+  };
   class StyleSheet {
     constructor(token) { brand(this); if (token !== internal) illegal(); }
     get type() { return "text/css"; }
-    get href() { const o = this.ownerNode; return o && o.localName === "link" ? o.href || null : null; }
+    get href() {
+      const o = this.ownerNode;
+      if (o && nodeTypeOf(o) === 7) return piSheetURL(o);
+      return o && o.localName === "link" ? o.href || null : null;
+    }
     get ownerNode() { this._live(); return this._owner; }
     get parentStyleSheet() { return null; }
-    get title() { const o = this.ownerNode; return (o && o.getAttribute("title")) || null; }
+    get title() { const o = this.ownerNode; return (o && ownerAttribute(o, "title")) || null; }
     get media() {
       const o = this.ownerNode;
-      return mediaList(this._constructed ? this._mediaText : (o && o.getAttribute("media")) || "");
+      return mediaList(this._constructed ? this._mediaText : (o && ownerAttribute(o, "media")) || "");
     }
     get disabled() { return __mrtCssom(CSSOM.disabled, this._live()) === "1"; }
     set disabled(v) { __mrtCssom(CSSOM.setDisabled, this._live(), undefined, v ? 1 : 0); }
@@ -3444,14 +3508,18 @@
   // Inert documents also own sheets, e.g. CSS parsed in createHTMLDocument.
   const inDocument = n => { const doc = n.ownerDocument; for (; n; n = n.parentNode) if (n === doc) return true; return false; };
   // (a new object each time the element got a new sheet: CSSOM.generation)
-  if (!isWorker) reflect("sheet", function () {
-    if (!isSheetOwner(this)) return undefined;
-    if (!inDocument(this)) return null;
-    const generation = Number(__mrtCssom(CSSOM.generation, this));
-    let sheet = sheets.get(this);
-    if (!sheet || sheet._generation !== generation) sheets.set(this, sheet = new CSSStyleSheet(ownerToken, this, generation));
+  const ownerSheet = owner => {
+    if (!inDocument(owner)) return null;
+    const generation = Number(__mrtCssom(CSSOM.generation, owner));
+    let sheet = sheets.get(owner);
+    if (!sheet || sheet._generation !== generation) sheets.set(owner, sheet = new CSSStyleSheet(ownerToken, owner, generation));
     return sheet;
-  });
+  };
+  if (!isWorker) reflect("sheet", function () { return isSheetOwner(this) ? ownerSheet(this) : undefined; });
+  // ProcessingInstruction includes LinkStyle (CSSOM): an <?xml-stylesheet?> PI's sheet once it
+  // loaded, else null (XMLStylesheetProcessingInstruction; a PI of another target has none)
+  // (its receiver check is guardInterface's, at the end of this file)
+  if (!isWorker) getter(ProcessingInstruction.prototype, "sheet", function () { return loadedLinks.has(this) ? ownerSheet(this) : null; });
   // A stylesheet <link> loads its sheet and fires load or error at the link (Loader::LoadStyleLink,
   // SheetLoadData::PrepareLoadEventIfNeeded). The sheet is fetched through the bridge and its text
   // goes to the runtime's linked-sheet cache, outside the arena (__mrtLinkSheet; SPEC decision 13);
@@ -3459,6 +3527,7 @@
   // HTMLLinkElement::GetStyleSheetInfo; a failure is SheetLoadData::VerifySheetReadyToParse.
   // YouTube's ytd-player waits for its player-css link's load before it adopts the player.
   const linkLoadsSheet = el => {
+    if (nodeTypeOf(el) === 7) return piLoadsSheet(el);
     const rel = (el.getAttribute("rel") || "").toLowerCase().split(/[\t\n\f\r ]+/);
     if (!rel.includes("stylesheet")) return false;
     const type = (el.getAttribute("type") || "").split(";")[0].trim().toLowerCase();
@@ -3466,6 +3535,25 @@
     if (el.hasAttribute("disabled")) return false;
     if (rel.includes("alternate") && !el.getAttribute("title")) return false;
     return !!el.getAttribute("href");
+  };
+  // XMLStylesheetProcessingInstruction::GetStyleSheetInfo: an xml-stylesheet PI in the document's
+  // prolog (nsContentUtils::InProlog: a child of the document before its root element) with an
+  // href, a title if it is an alternate, and no type or text/css
+  const piLoadsSheet = pi => {
+    if (pi.target !== "xml-stylesheet") return false;
+    const doc = pi.parentNode;
+    if (!doc || nodeTypeOf(doc) !== 9) return false;
+    const root = doc.documentElement;
+    if (root) {
+      let n = pi.nextSibling;
+      while (n && n !== root) n = n.nextSibling;
+      if (!n) return false;
+    }
+    const data = pi.data;
+    if (piPseudoAttribute(data, "href") === null) return false;
+    if (piPseudoAttribute(data, "alternate") === "yes" && !piPseudoAttribute(data, "title")) return false;
+    const type = (piPseudoAttribute(data, "type") || "").split(";")[0].trim().toLowerCase();
+    return type === "" || type === "text/css";
   };
   const sheetLoadFailed = (url, r) => {
     if (!r || r.status < 200 || r.status > 299) return true;
@@ -3480,8 +3568,13 @@
   // The link's sheet: fetched, then kept or removed; the event type its load ends with.
   const fetchLinkSheet = el => {
     let url, r = null;
-    try { url = new URL(el.getAttribute("href"), pageURL.href).href; } catch (e) { url = null; }
-    if (url !== null) {
+    // (a PI's sheet loads without CORS and with the document's referrer policy: CORS_NONE)
+    const pi = nodeTypeOf(el) === 7;
+    if (pi) url = piSheetURL(el);
+    else try { url = new URL(el.getAttribute("href"), pageURL.href).href; } catch (e) { url = null; }
+    if (url !== null && pi) {
+      try { r = bridge("fetch", { url, script: true, dest: "style", referrerPolicy: "" }); } catch (e) { r = null; }
+    } else if (url !== null) {
       // without CORS, as browsers load stylesheets (Loader::LoadSheet: no-cors unless the link has a
       // crossorigin attribute): from the chrome side, as script sources (the `script` fetch); with
       // crossorigin, through the page's fetch in CORS mode
@@ -3506,7 +3599,7 @@
   // inserted by script: the load and its event in a task of its own
   global.__mrt.insertedLink = el => {
     if (!linkLoadsSheet(el)) return;
-    const unblock = blockOnload("link " + el.getAttribute("href"));
+    const unblock = blockOnload("sheet " + (nodeTypeOf(el) === 7 ? piSheetURL(el) : el.getAttribute("href")));
     // fetched now; the sheet applies and its event fires when the answer arrives (SPEC decision 20)
     const f = fetchLinkSheet(el);
     afterNetwork(f.r, () => { try { el.dispatchEvent(trustEvent(new Event(applyLinkSheet(el, f)))); } finally { unblock(); } });
@@ -3528,7 +3621,7 @@
     : el.hasAttribute("defer") && el.hasAttribute("src") && !el.hasAttribute("async"));
   const loadParsedLink = el => {
     if (!linkLoadsSheet(el)) return;
-    const media = el.getAttribute("media");
+    const media = ownerAttribute(el, "media");
     const defer = media !== null && media.trim() !== "" && !matchMedia(media).matches;
     (defer ? deferredLinkEvents : parsedLinkEvents).push([el, loadLinkSheet(el)]);
   };
@@ -3539,6 +3632,11 @@
   };
   if (!isWorker) getter(Document.prototype, "styleSheets", function () {
     const list = [];
+    // (the prolog's <?xml-stylesheet?> PIs first: they come before every element)
+    for (const pi of document.childNodes) {
+      const sheet = nodeTypeOf(pi) === 7 && pi.sheet;
+      if (sheet) list.push(sheet);
+    }
     for (const el of document.querySelectorAll("style, link")) {
       const sheet = isSheetOwner(el) && el.sheet;
       if (sheet) list.push(sheet);
@@ -13288,6 +13386,8 @@
       const html = (el, name) => el.localName === name && el.namespaceURI === "http://www.w3.org/1999/xhtml";
       const ordered = [...document.querySelectorAll("script, link")].filter(el => html(el, "script") || html(el, "link"));
       const all = ordered.filter(el => html(el, "script"));
+      // (the prolog's <?xml-stylesheet?> PIs come before every element)
+      for (const n of document.childNodes) if (n.nodeType === 7) loadParsedLink(n);
       for (const el of ordered) {
         if (html(el, "link")) loadParsedLink(el);
         else if (!deferredScript(el)) { fireParsedLinkEvents(); runScriptElement(el, false); }
