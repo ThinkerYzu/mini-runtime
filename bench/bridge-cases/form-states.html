@@ -1,0 +1,115 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>form-states</title>
+<!-- B279 (task 82071): the form controls' selector states. :valid/:invalid of controls, fieldsets
+     and forms (a required empty value, a custom error, a missing checkbox, radio group or select
+     value; barred controls), :required/:optional, :checked (checkedness, option selectedness),
+     :indeterminate (checkbox flag, radio group, progress), :placeholder-shown, through script
+     changes of values, checkedness, selectedness, attributes and the tree, read by matches() and by
+     the styles they restyle. Logged lines are compared with Firefox. -->
+<style>
+  #styled :valid { outline-width: 1px } #styled :invalid { outline-width: 2px }
+  #styled :required { width: 31px } #styled :optional { width: 32px }
+  #styled :checked { height: 11px } #styled :indeterminate { height: 12px }
+  #styled :placeholder-shown { margin-left: 5px }
+  #styled form:invalid .mark, #styled fieldset:invalid .mark { padding-left: 7px }
+</style>
+<div id="closest">
+  <fieldset><select><option id="opt">x</option></select><input required></fieldset>
+</div>
+<div id="styled">
+  <form id="f1"><fieldset id="fs1"><input id="t1" required><span class="mark" id="m1"></span></fieldset></form>
+  <form id="f2"><input type="checkbox" id="c1" required><input type="radio" name="r" id="r1" required><input type="radio" name="r" id="r2"></form>
+  <input id="outside" form="f2" required>
+  <select id="s1" required><option value="">pick</option><option id="o2">two</option></select>
+  <select id="s2" multiple required><option id="o3">a</option><option id="o4">b</option></select>
+  <textarea id="ta" required placeholder="say">hi</textarea>
+  <input id="ph" placeholder="type">
+  <progress id="p1"></progress><progress id="p2" value="0.5"></progress>
+  <datalist><input id="dl" required></datalist>
+  <input id="ro" required readonly>
+  <input id="hidden" type="hidden" required><input id="sub" type="submit"><button id="b1"></button><button id="b2" type="button"></button>
+</div>
+<script>
+window.__log = [];
+const log = s => window.__log.push(s);
+const $ = id => document.getElementById(id);
+const states = ["valid", "invalid", "required", "optional", "checked", "indeterminate", "placeholder-shown"];
+const st = id => states.filter(p => $(id).matches(":" + p)).join("+") || "-";
+const all = ids => ids.map(id => `${id}=${st(id)}`).join(" ");
+const cs = id => { const s = getComputedStyle($(id)); return `${s.outlineWidth}/${s.width}/${s.height}/${s.marginLeft}`; };
+// (a progress bar's box is not compared: its native size is not laid out alike)
+const ow = id => getComputedStyle($(id)).outlineWidth;
+const v = id => { const e = $(id); return `${e.willValidate} ${e.validity.valid} ${e.validity.valueMissing}`; };
+
+log(`closest: ${$("opt").closest(":invalid")?.localName} ${$("opt").closest(":valid")?.localName}`);
+log(`initial: ${all(["f1", "fs1", "t1", "f2", "c1", "r1", "r2", "outside", "s1", "o2", "s2", "o3", "ta", "ph", "p1", "p2", "dl", "ro", "hidden", "sub", "b1", "b2"])}`);
+log(`validity: ${["t1", "c1", "r1", "r2", "s1", "s2", "ta", "dl", "ro", "hidden", "b1", "b2"].map(id => `${id} ${v(id)}`).join(" | ")}`);
+log(`styles: t1 ${cs("t1")} fs1 ${cs("fs1")} m1 ${getComputedStyle($("m1")).paddingLeft} ta ${cs("ta")} p1 ${ow("p1")} r2 ${cs("r2")}`);
+
+// values
+$("t1").value = "x";
+log(`t1 value: ${all(["t1", "fs1", "f1"])} ${cs("t1")} ${getComputedStyle($("m1")).paddingLeft}`);
+$("t1").value = "";
+log(`t1 empty: ${all(["t1", "fs1", "f1"])} ${cs("t1")} ${getComputedStyle($("m1")).paddingLeft}`);
+$("t1").setCustomValidity("bad");
+$("t1").value = "y";
+log(`custom error: ${all(["t1", "fs1"])} ${v("t1")} ${$("t1").validationMessage}`);
+$("t1").setCustomValidity("");
+log(`custom cleared: ${all(["t1", "fs1"])} ${cs("t1")}`);
+$("ta").value = "";
+log(`textarea emptied: ${all(["ta"])} ${cs("ta")}`);
+$("ta").defaultValue = "z";
+log(`textarea default: ${all(["ta"])} ${$("ta").value === ""}`);
+$("ph").value = "q";
+log(`placeholder: ${all(["ph"])} ${cs("ph")}`);
+
+// checkedness and selectedness
+$("c1").checked = true;
+log(`checkbox: ${all(["c1", "f2"])} ${cs("c1")}`);
+$("c1").indeterminate = true;
+log(`indeterminate: ${all(["c1"])} ${$("c1").indeterminate} ${cs("c1")}`);
+$("r2").checked = true;
+log(`radio: ${all(["r1", "r2", "f2"])} ${cs("r1")} ${v("r2")}`);
+$("outside").value = "o";
+log(`form attribute: ${all(["outside", "f2"])}`);
+$("o2").selected = true;
+log(`select: ${all(["s1", "o2"])} ${$("s1").selectedIndex}`);
+$("s1").selectedIndex = -1;
+log(`select none: ${all(["s1", "o2"])} ${v("s1")}`);
+$("o3").selected = true;
+log(`multiple: ${all(["s2", "o3", "o4"])}`);
+
+// attributes and the tree
+$("t1").removeAttribute("required");
+log(`not required: ${all(["t1"])} ${cs("t1")}`);
+$("t1").required = true;
+$("t1").value = "";
+$("fs1").disabled = true;
+log(`fieldset disabled: ${all(["t1", "fs1", "f1"])} ${cs("fs1")}`);
+$("fs1").disabled = false;
+const extra = document.createElement("input");
+extra.required = true;
+const fs = $("fs1");
+$("t1").value = "ok";
+log(`before insert: ${all(["fs1", "f1"])} ${cs("fs1")}`);
+fs.appendChild(extra);
+log(`inserted: ${all(["fs1", "f1"])} ${cs("fs1")} ${getComputedStyle($("m1")).paddingLeft}`);
+extra.remove();
+log(`removed: ${all(["fs1", "f1"])} ${cs("fs1")}`);
+$("ro").readOnly = false;
+log(`readonly off: ${all(["ro"])}`);
+$("hidden").type = "text";
+log(`type change: ${all(["hidden"])}`);
+$("p1").value = 0.3;
+log(`progress: ${all(["p1"])} ${ow("p1")}`);
+const r3 = document.createElement("input");
+r3.type = "radio"; r3.name = "r"; r3.required = true;
+log(`radio alone: ${r3.matches(":indeterminate")} ${r3.validity.valueMissing}`);
+$("r2").checked = false;
+$("f2").appendChild(r3);
+log(`radio joins: ${all(["r1", "r2"])} ${st("r2") === states.filter(p => r3.matches(":" + p)).join("+")}`);
+r3.checked = true;
+log(`radio checked: ${all(["r1", "r2"])} ${cs("r1")}`);
+log(`querySelectorAll: ${document.querySelectorAll("#styled :invalid").length} ${document.querySelectorAll("#styled :valid").length} ${document.querySelectorAll("#styled :checked").length} ${document.querySelectorAll("#styled :indeterminate").length}`);
+</script>

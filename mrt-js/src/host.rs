@@ -102,6 +102,7 @@ impl mrt_style::mrt_dom::ParserObserver for ParserNotifier {
         let h = unsafe { &mut *self.host };
         let parent = h.dom.node(node).parent;
         h.sheets_moved(parent, node);
+        form_state_changed(h, node, parent);
         h.restyle(node, |r, d| r.content_inserted(d, node));
         h.frame_op(node, FrameOp::Inserted(node));
         h.mirror_touch(parent);
@@ -113,6 +114,7 @@ impl mrt_style::mrt_dom::ParserObserver for ParserNotifier {
         let h = unsafe { &mut *self.host };
         let parent = h.dom.node(node).parent;
         unsafe { mrt_js_parser_will_remove(parent, node) };
+        form_state_will_change(h, node, parent, None);
         h.restyle(node, |r, d| r.content_will_be_removed(d, node));
         h.mirror_touch(parent);
         h.frame_will_be_removed(node);
@@ -126,6 +128,7 @@ impl mrt_style::mrt_dom::ParserObserver for ParserNotifier {
         if parent != NONE && h.dom.node(parent).kind == Kind::Element && h.dom.tag(parent) == "style" {
             h.sheet_replaced(parent);
         }
+        form_state_changed(h, node, parent);
         h.restyle(node, |r, d| r.character_data_changed(d, node));
         h.frame_op(node, FrameOp::TextChanged(node));
         h.mirror_touch(node);
@@ -2014,6 +2017,7 @@ extern "C" fn mrt_dom_set_text_content(h: *mut c_void, id: u32, s: *const c_char
     }
     // (an element's children replaced, or a text's or comment's data)
     h.mirror_touch(id);
+    form_state_will_change(h, id, h.dom.node(id).parent, None);
     if is_element {
         // (nsContentUtils::SetNodeTextContent: the children removed, then a text appended)
         let children: Vec<NodeId> = h.dom.children(id).collect();
@@ -2150,11 +2154,13 @@ extern "C" fn mrt_dom_insert(h: *mut c_void, parent: u32, child: u32, before: u3
             // (a node that has a parent is removed from it first: nsINode::InsertChildBefore)
             let old_parent = h.dom.node(child).parent;
             if old_parent != NONE {
+                form_state_will_change(h, child, old_parent, None);
                 h.restyle(child, |r, d| r.content_will_be_removed(d, child));
                 h.frame_will_be_removed(child);
                 h.sheets_moved(old_parent, child);
                 h.mirror_touch(old_parent);
             }
+            form_state_will_change(h, child, parent, None);
             h.dom.insert_child(parent, child, before);
             h.mirror_touch(parent);
             h.sheets_moved(parent, child);
@@ -2175,6 +2181,7 @@ extern "C" fn mrt_dom_insert(h: *mut c_void, parent: u32, child: u32, before: u3
 extern "C" fn mrt_dom_remove(h: *mut c_void, parent: u32, child: u32) -> i32 {
     let h = unsafe { host(h) };
     if h.dom.node(child).parent == parent && parent != NONE {
+        form_state_will_change(h, child, parent, None);
         h.restyle(child, |r, d| r.content_will_be_removed(d, child));
         h.frame_will_be_removed(child);
         h.sheets_moved(parent, child);
@@ -2205,9 +2212,11 @@ extern "C" fn mrt_dom_set_attr(h: *mut c_void, id: u32, name: *const c_char, nam
     let h = unsafe { host(h) };
     if h.dom.node(id).kind == Kind::Element {
         let name = unsafe { text(name, name_len) };
+        let value = unsafe { text(value, value_len) };
         disabled_will_change(h, id, name);
+        form_state_will_change(h, id, h.dom.node(id).parent, Some((name, Some(value))));
         h.restyle(id, |r, d| r.attribute_will_change(d, id, name));
-        h.dom.set_attribute(id, name, unsafe { text(value, value_len) });
+        h.dom.set_attribute(id, name, value);
         h.sheet_attribute_changed(id, name);
         h.restyle(id, |r, _| r.attribute_changed(id, name));
         h.frame_op(id, FrameOp::AttrChanged(id, name.to_string()));
@@ -2222,6 +2231,7 @@ extern "C" fn mrt_dom_remove_attr(h: *mut c_void, id: u32, name: *const c_char, 
     if h.dom.node(id).kind == Kind::Element {
         let name = unsafe { text(name, name_len) };
         disabled_will_change(h, id, name);
+        form_state_will_change(h, id, h.dom.node(id).parent, Some((name, None)));
         h.restyle(id, |r, d| r.attribute_will_change(d, id, name));
         h.dom.remove_attribute(id, name);
         h.sheet_attribute_changed(id, name);
@@ -2249,6 +2259,72 @@ fn disabled_will_change(h: &mut Host, id: NodeId, local: &str) {
         let bits = element_state_bits(&h.dom, e);
         h.restyle(e, |r, _| r.state_will_change(e, bits));
     }
+}
+
+/// Before a change that can alter form controls' selector states (`Dom::form_state_dependents`:
+/// `node` inserted under or removed from `parent`, its text or, with `attr`, an attribute of it):
+/// the old state bits of the elements whose states may follow it, so the restyle compares states as
+/// Gecko's ElementStateChanged does.
+fn form_state_will_change(h: &mut Host, node: NodeId, parent: NodeId, attr: Option<(&str, Option<&str>)>) {
+    if !valid(h, node) {
+        return;
+    }
+    for e in h.dom.form_state_dependents(node, parent, attr) {
+        let bits = element_state_bits(&h.dom, e);
+        h.restyle(e, |r, _| r.state_will_change(e, bits));
+    }
+}
+
+/// After such a change, for the parser's insertions and text, which are told once made: the old
+/// states are not known, so each dependent's snapshot has every form state bit flipped, and the
+/// restyle invalidates for all of them (more than Gecko, never less).
+fn form_state_changed(h: &mut Host, node: NodeId, parent: NodeId) {
+    for e in h.dom.form_state_dependents(node, parent, None) {
+        if e == node {
+            continue;
+        }
+        let bits = element_state_bits(&h.dom, e) ^ mrt_style::FORM_ELEMENT_STATE_BITS;
+        h.restyle(e, |r, _| r.state_will_change(e, bits));
+    }
+}
+
+/// Sets the bits of `mask` in element `id`'s form state (`FORM_*` in mrt-dom's forms.rs) to those
+/// of `bits`: bridge.js tells the arena what selectors need of a control's value, checkedness,
+/// custom error or option selectedness when it changes them. The elements whose selector states
+/// follow restyle.
+#[unsafe(no_mangle)]
+extern "C" fn mrt_dom_set_form_state(h: *mut c_void, id: u32, mask: u32, bits: u32) {
+    let h = unsafe { host(h) };
+    if !valid(h, id) || h.dom.node(id).kind != Kind::Element {
+        return;
+    }
+    let (mask, bits) = (mask as u16, bits as u16);
+    if h.dom.form_state(id) & mask == bits & mask {
+        return;
+    }
+    form_state_will_change(h, id, h.dom.node(id).parent, Some(("", None)));
+    h.dom.set_form_state(id, mask, bits);
+    h.changed();
+}
+
+/// Element `id`'s form state (`FORM_*`), its constraint validation as bits for bridge.js: the
+/// `FORM_*` bits, then 1 << 16 when it is a candidate for constraint validation (`willValidate`)
+/// and 1 << 17 when its value is missing (`validity.valueMissing`). -1 for a node that is not an
+/// element.
+#[unsafe(no_mangle)]
+extern "C" fn mrt_dom_form_state(h: *mut c_void, id: u32) -> i32 {
+    let h = unsafe { host(h) };
+    if !valid(h, id) || h.dom.node(id).kind != Kind::Element {
+        return -1;
+    }
+    let mut out = h.dom.form_state(id) as i32;
+    if h.dom.will_validate(id) {
+        out |= 1 << 16;
+    }
+    if h.dom.value_missing(id) {
+        out |= 1 << 17;
+    }
+    out
 }
 
 /// `getAttributeNS`: 1 and the value when element `id` has the attribute in namespace `ns` ("" for
@@ -2290,11 +2366,13 @@ extern "C" fn mrt_dom_set_attr_ns(
     }
     let (ns, local) = unsafe { (text(ns, ns_len), text(local, local_len)) };
     let prefix = (has_prefix != 0).then(|| unsafe { text(prefix, prefix_len) });
+    let value = unsafe { text(value, value_len) };
     if ns.is_empty() {
         disabled_will_change(h, id, local);
+        form_state_will_change(h, id, h.dom.node(id).parent, Some((local, Some(value))));
     }
     h.restyle(id, |r, d| r.attribute_will_change(d, id, local));
-    if !h.dom.set_attribute_ns(id, ns, prefix, local, unsafe { text(value, value_len) }) {
+    if !h.dom.set_attribute_ns(id, ns, prefix, local, value) {
         return 0;
     }
     if ns.is_empty() {
@@ -2320,6 +2398,7 @@ extern "C" fn mrt_dom_remove_attr_ns(h: *mut c_void, id: u32, ns: *const c_char,
     }
     if ns.is_empty() {
         disabled_will_change(h, id, local);
+        form_state_will_change(h, id, h.dom.node(id).parent, Some((local, None)));
     }
     h.restyle(id, |r, d| r.attribute_will_change(d, id, local));
     h.dom.remove_attribute_ns(id, ns, local);

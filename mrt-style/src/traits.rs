@@ -263,7 +263,14 @@ impl Element for H<'_> {
     fn match_non_ts_pseudo_class(&self, pseudo_class: &NonTSPseudoClass, _context: &mut MatchingContext<Self::Impl>) -> bool {
         match *pseudo_class {
             NonTSPseudoClass::AnyLink | NonTSPseudoClass::Link => self.is_link_element(),
-            NonTSPseudoClass::Checked => self.has_tag(&local_name!("input")) && self.attr(&local_name!("checked")).is_some(),
+            // form controls' states (`crate::element_state_bits`, Gecko's ElementState bits)
+            NonTSPseudoClass::Checked
+            | NonTSPseudoClass::Indeterminate
+            | NonTSPseudoClass::Valid
+            | NonTSPseudoClass::Invalid
+            | NonTSPseudoClass::Required
+            | NonTSPseudoClass::Optional
+            | NonTSPseudoClass::PlaceholderShown => self.state().intersects(pseudo_class.state_flag()),
             // the DEFINED state bit (see `state`)
             NonTSPseudoClass::Defined => self.t().dom.is_defined(self.id),
             NonTSPseudoClass::Disabled => self.t().dom.disabled_state(self.id) == Some(true),
@@ -291,7 +298,9 @@ impl Element for H<'_> {
                         digits.is_empty() || digits.parse::<u64>().map_or(true, |n| n != 0)
                     })
             }
-            // Nothing is hovered, active or focused in a page nobody interacts with.
+            // Nothing is hovered, active or focused in a page nobody interacts with. :read-only,
+            // :read-write, :default, :in-range, :out-of-range, :user-valid and :user-invalid: NOT
+            // PORTED (GAPS B310).
             _ => false,
         }
     }

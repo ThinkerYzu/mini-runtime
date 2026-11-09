@@ -1,0 +1,635 @@
+//! Form controls' state for selectors: what `:valid`, `:invalid`, `:checked`, `:indeterminate`,
+//! `:required`, `:optional` and `:placeholder-shown` match (Gecko keeps these as `ElementState` bits
+//! that each control updates: dom/html/ConstraintValidation.cpp, HTMLInputElement,
+//! HTMLTextAreaElement, HTMLSelectElement, HTMLOptionElement, HTMLFieldSetElement, HTMLFormElement).
+//!
+//! The values themselves stay in the JS layer (bridge.js: a dirty value's text, a custom error's
+//! message); the arena keeps, per element, only the bits of them that selectors need
+//! (`Dom::form_state`, `FORM_*`), written by bridge.js whenever it changes them and saved with the
+//! page. Everything else is worked out here from the attributes and the tree when asked, so
+//! `validity.valueMissing` and `willValidate` (which bridge.js reads from here) and `:invalid` agree.
+//!
+//! The constraint checks are the runtime's reduced set (bridge.js `ValidityState`): a custom error
+//! and `required` with no value; the type, pattern, length, range and step checks are not made
+//! (GAPS B27).
+use crate::{Dom, Kind, NodeId, NONE, NS_HTML};
+
+/// `Dom::form_state` bits, written by bridge.js.
+/// An input in the value mode or a textarea has a dirty value (set by script or typed): its value is
+/// not the default one.
+pub const FORM_VALUE_DIRTY: u16 = 1 << 0;
+/// The dirty value is the empty string.
+pub const FORM_VALUE_EMPTY: u16 = 1 << 1;
+/// A checkbox's or radio's checkedness was set (Gecko's mCheckedChanged): `FORM_CHECKED` is it, not
+/// the `checked` attribute.
+pub const FORM_CHECKED_SET: u16 = 1 << 2;
+pub const FORM_CHECKED: u16 = 1 << 3;
+/// `setCustomValidity` with a message that is not empty.
+pub const FORM_CUSTOM_ERROR: u16 = 1 << 4;
+/// An option's selectedness was set by script (mSelectedChanged): `FORM_SELECTED` is it, not the
+/// `selected` attribute.
+pub const FORM_SELECTED_SET: u16 = 1 << 5;
+pub const FORM_SELECTED: u16 = 1 << 6;
+/// A select for which script chose no option (selectedIndex -1).
+pub const FORM_SELECT_NONE: u16 = 1 << 7;
+/// The option a single select picked by default when none is selected (bridge.js `defaultPicks`).
+pub const FORM_DEFAULT_PICK: u16 = 1 << 8;
+/// A checkbox's `indeterminate` IDL attribute.
+pub const FORM_INDETERMINATE: u16 = 1 << 9;
+pub const FORM_STATE_ALL: u16 = (1 << 10) - 1;
+
+/// The selector state of a form-related element (`Dom::form_selector_state`), as Gecko's
+/// `ElementState` bits would have them.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct FormSelectorState {
+    /// `Some(true)` for `:valid`, `Some(false)` for `:invalid`, `None` for neither.
+    pub valid: Option<bool>,
+    /// `Some(true)` for `:required`, `Some(false)` for `:optional`, `None` for neither.
+    pub required: Option<bool>,
+    pub checked: bool,
+    pub indeterminate: bool,
+    pub placeholder_shown: bool,
+}
+
+/// Input types whose value the text sanitization does not change (bridge.js `OTHER_SANITIZED`).
+const OTHER_SANITIZED: [&str; 8] = ["number", "range", "color", "date", "time", "datetime-local", "month", "week"];
+/// Input types in the default value mode (bridge.js `DEFAULT_MODE`).
+const DEFAULT_MODE: [&str; 5] = ["hidden", "submit", "image", "reset", "button"];
+
+impl Dom {
+    /// An element's `FORM_*` bits (0 for none).
+    pub fn form_state(&self, id: NodeId) -> u16 {
+        self.form_state.get(&id).copied().unwrap_or(0)
+    }
+
+    /// Replaces the bits of `mask` in an element's `FORM_*` bits with those of `bits`.
+    pub fn set_form_state(&mut self, id: NodeId, mask: u16, bits: u16) {
+        let new = (self.form_state(id) & !mask) | (bits & mask & FORM_STATE_ALL);
+        if new == 0 {
+            self.form_state.remove(&id);
+        } else {
+            self.form_state.insert(id, new);
+        }
+    }
+
+    fn html_tag(&self, id: NodeId) -> Option<&str> {
+        let n = self.node(id);
+        (n.kind == Kind::Element && n.ns == NS_HTML).then(|| self.tag(id))
+    }
+
+    /// An input's type as bridge.js reads it: the `type` attribute, ASCII-lowercased ("" for none,
+    /// which is text, as any unknown type is).
+    fn input_type(&self, id: NodeId) -> String {
+        self.attr_in(id, 0, "type").unwrap_or("").to_ascii_lowercase()
+    }
+
+    /// The node after `cur` in tree order inside `root`'s subtree (shadow trees not entered), `NONE`
+    /// at its end.
+    fn next_in_subtree(&self, cur: NodeId, root: NodeId) -> NodeId {
+        let n = self.node(cur);
+        if n.first_child != NONE {
+            return n.first_child;
+        }
+        let mut c = cur;
+        while c != root {
+            let next = self.node(c).next_sibling;
+            if next != NONE {
+                return next;
+            }
+            c = self.node(c).parent;
+        }
+        NONE
+    }
+
+    /// `root`'s descendants (not itself) in tree order.
+    fn descendants(&self, root: NodeId) -> impl Iterator<Item = NodeId> + '_ {
+        let mut cur = root;
+        std::iter::from_fn(move || {
+            cur = self.next_in_subtree(cur, root);
+            (cur != NONE).then_some(cur)
+        })
+    }
+
+    /// Whether an input or textarea's value is the empty string (an input in the value mode only:
+    /// for the others the value is never empty for these checks).
+    fn value_is_empty(&self, id: NodeId) -> bool {
+        let state = self.form_state(id);
+        if state & FORM_VALUE_DIRTY != 0 {
+            return state & FORM_VALUE_EMPTY != 0;
+        }
+        if self.html_tag(id) == Some("textarea") {
+            // the default value: its text
+            return self.children(id).all(|c| self.node(c).kind != Kind::Text || self.node(c).len == 0);
+        }
+        // the value attribute, sanitized as bridge.js does for the text types
+        let t = self.input_type(id);
+        let v = self.attr_in(id, 0, "value").unwrap_or("");
+        if OTHER_SANITIZED.contains(&t.as_str()) {
+            return v.is_empty();
+        }
+        let trims = t == "url" || t == "email";
+        v.chars().all(|c| c == '\r' || c == '\n' || (trims && matches!(c, '\t' | '\x0c' | ' ')))
+    }
+
+    /// A checkbox's or radio's checkedness.
+    pub fn input_checkedness(&self, id: NodeId) -> bool {
+        let state = self.form_state(id);
+        if state & FORM_CHECKED_SET != 0 {
+            return state & FORM_CHECKED != 0;
+        }
+        self.attr_in(id, 0, "checked").is_some()
+    }
+
+    /// A control's form owner (bridge.js `formOwner`): its `form` attribute's element in its tree,
+    /// if that is a form, else its nearest form ancestor; `NONE` for none.
+    pub fn form_owner(&self, id: NodeId) -> NodeId {
+        if let Some(form_id) = self.attr_in(id, 0, "form") {
+            let root = self.tree_root(id);
+            return self
+                .descendants(root)
+                .find(|&e| self.node(e).kind == Kind::Element && self.attr_in(e, 0, "id") == Some(form_id))
+                .filter(|&e| self.html_tag(e) == Some("form"))
+                .unwrap_or(NONE);
+        }
+        let mut p = self.node(id).parent;
+        while p != NONE {
+            if self.html_tag(p) == Some("form") {
+                return p;
+            }
+            p = self.node(p).parent;
+        }
+        NONE
+    }
+
+    /// The radio buttons of a radio's group (HTML #radio-button-group, as bridge.js finds them):
+    /// the radios of its tree with the same non-empty name and the same form owner, itself included.
+    /// Only itself when it has no name.
+    pub fn radio_group(&self, id: NodeId) -> Vec<NodeId> {
+        let Some(name) = self.attr_in(id, 0, "name").filter(|n| !n.is_empty()) else {
+            return vec![id];
+        };
+        let form = self.form_owner(id);
+        let root = self.tree_root(id);
+        std::iter::once(root)
+            .chain(self.descendants(root))
+            .filter(|&e| {
+                e == id
+                    || (self.html_tag(e) == Some("input")
+                        && self.input_type(e) == "radio"
+                        && self.attr_in(e, 0, "name") == Some(name)
+                        && self.form_owner(e) == form)
+            })
+            .collect()
+    }
+
+    /// An option's nearest select (bridge.js `nearestSelect`, Gecko's IsValidOption): its closest
+    /// select ancestor with no hr, option or datalist between them and at most one optgroup;
+    /// `NONE` for none.
+    pub fn option_select(&self, option: NodeId) -> NodeId {
+        let mut seen_optgroup = false;
+        let mut p = self.node(option).parent;
+        while p != NONE && self.node(p).kind == Kind::Element {
+            match self.html_tag(p) {
+                Some("select") => return p,
+                Some("hr" | "option" | "datalist") => return NONE,
+                Some("optgroup") if seen_optgroup => return NONE,
+                Some("optgroup") => seen_optgroup = true,
+                _ => {}
+            }
+            p = self.node(p).parent;
+        }
+        NONE
+    }
+
+    /// A select's options, in tree order.
+    pub fn select_options(&self, select: NodeId) -> Vec<NodeId> {
+        self.descendants(select).filter(|&o| self.html_tag(o) == Some("option") && self.option_select(o) == select).collect()
+    }
+
+    /// IsOptionDisabled: its own `disabled` attribute, or that of the optgroup it is in.
+    fn option_disabled(&self, option: NodeId) -> bool {
+        if self.attr_in(option, 0, "disabled").is_some() {
+            return true;
+        }
+        let mut p = self.node(option).parent;
+        while p != NONE && self.node(p).kind == Kind::Element {
+            match self.html_tag(p) {
+                Some("select" | "hr" | "option" | "datalist") => return false,
+                Some("optgroup") => return self.attr_in(p, 0, "disabled").is_some(),
+                _ => {}
+            }
+            p = self.node(p).parent;
+        }
+        false
+    }
+
+    /// A select's display size: its `size` attribute as a positive integer (JS parseInt), else 4
+    /// for a multiple select and 1 for the others.
+    fn select_display_size(&self, select: NodeId) -> u32 {
+        let size = self.attr_in(select, 0, "size").and_then(|v| {
+            let t = v.trim_start_matches(|c: char| c.is_whitespace());
+            let (neg, t) = match t.as_bytes().first() {
+                Some(b'-') => (true, &t[1..]),
+                Some(b'+') => (false, &t[1..]),
+                _ => (false, t),
+            };
+            let digits: String = t.chars().take_while(|c| c.is_ascii_digit()).collect();
+            let n: u64 = digits.parse().ok()?;
+            (!neg && n > 0).then(|| n.min(u32::MAX as u64) as u32)
+        });
+        size.unwrap_or(if self.attr_in(select, 0, "multiple").is_some() { 4 } else { 1 })
+    }
+
+    /// Each option's selectedness, in the order of `select_options` (bridge.js `selectedness`): an
+    /// option's own (set by script, else its `selected` attribute); a single select keeps only the
+    /// last selected one, and at display size 1 with none selected and none chosen by script it
+    /// selects its default pick if still enabled, else its first enabled option.
+    pub fn select_selectedness(&self, select: NodeId, options: &[NodeId]) -> Vec<bool> {
+        let raw: Vec<bool> = options
+            .iter()
+            .map(|&o| {
+                let s = self.form_state(o);
+                if s & FORM_SELECTED_SET != 0 { s & FORM_SELECTED != 0 } else { self.attr_in(o, 0, "selected").is_some() }
+            })
+            .collect();
+        if self.attr_in(select, 0, "multiple").is_some() {
+            return raw;
+        }
+        let last = raw.iter().rposition(|&s| s);
+        let mut out: Vec<bool> = (0..raw.len()).map(|i| Some(i) == last).collect();
+        if last.is_none() && self.select_display_size(select) == 1 && self.form_state(select) & FORM_SELECT_NONE == 0 {
+            let kept = options.iter().position(|&o| self.form_state(o) & FORM_DEFAULT_PICK != 0).filter(|&i| !self.option_disabled(options[i]));
+            if let Some(pick) = kept.or_else(|| options.iter().position(|&o| !self.option_disabled(o))) {
+                out[pick] = true;
+            }
+        }
+        out
+    }
+
+    /// An option's selectedness: as its select has it, or its own outside a select.
+    pub fn option_selectedness(&self, option: NodeId) -> bool {
+        let select = self.option_select(option);
+        if select == NONE {
+            let s = self.form_state(option);
+            return if s & FORM_SELECTED_SET != 0 { s & FORM_SELECTED != 0 } else { self.attr_in(option, 0, "selected").is_some() };
+        }
+        let options = self.select_options(select);
+        let i = options.iter().position(|&o| o == option);
+        i.is_some_and(|i| self.select_selectedness(select, &options)[i])
+    }
+
+    /// An option's value: its `value` attribute, else its text (GetText: the text of its text
+    /// descendants not in scripts, white space stripped and collapsed). Only its emptiness matters
+    /// here.
+    fn option_value_is_empty(&self, option: NodeId) -> bool {
+        if let Some(v) = self.attr_in(option, 0, "value") {
+            return v.is_empty();
+        }
+        let mut stack = vec![option];
+        while let Some(n) = stack.pop() {
+            for c in self.children(n) {
+                match self.node(c).kind {
+                    Kind::Text if self.text_of(c).chars().any(|ch| !matches!(ch, '\t' | '\n' | '\x0c' | '\r' | ' ')) => return false,
+                    Kind::Element if self.html_tag(c) != Some("script") => stack.push(c),
+                    _ => {}
+                }
+            }
+        }
+        true
+    }
+
+    /// Whether a control is a candidate for constraint validation (HTML #candidate-for-constraint-
+    /// validation, `willValidate`; Gecko's IsBarredFromConstraintValidation): a submittable element
+    /// (button, input, select, textarea) that is not disabled, not in a datalist, not a button of
+    /// type reset or button, not an input of type hidden, button, reset or image, and not a readonly
+    /// input or textarea.
+    pub fn will_validate(&self, id: NodeId) -> bool {
+        let Some(tag) = self.html_tag(id) else {
+            return false;
+        };
+        match tag {
+            "button" => {
+                if matches!(self.input_type(id).as_str(), "reset" | "button") {
+                    return false;
+                }
+            }
+            "input" => {
+                if matches!(self.input_type(id).as_str(), "hidden" | "button" | "reset" | "image") || self.attr_in(id, 0, "readonly").is_some() {
+                    return false;
+                }
+            }
+            "textarea" => {
+                if self.attr_in(id, 0, "readonly").is_some() {
+                    return false;
+                }
+            }
+            "select" => {}
+            _ => return false,
+        }
+        if self.disabled_state(id) == Some(true) {
+            return false;
+        }
+        let mut p = self.node(id).parent;
+        while p != NONE && self.node(p).kind == Kind::Element {
+            if self.html_tag(p) == Some("datalist") {
+                return false;
+            }
+            p = self.node(p).parent;
+        }
+        true
+    }
+
+    /// Whether `required` applies to a control and it has the attribute (for an input, Gecko's
+    /// DoesRequiredApply: not the hidden, button, submit, image, reset, range or color types). None
+    /// when `required` does not apply.
+    fn required_state(&self, id: NodeId) -> Option<bool> {
+        match self.html_tag(id)? {
+            "input" => {
+                let t = self.input_type(id);
+                if matches!(t.as_str(), "hidden" | "button" | "submit" | "image" | "reset" | "range" | "color") {
+                    return None;
+                }
+            }
+            "select" | "textarea" => {}
+            _ => return None,
+        }
+        Some(self.attr_in(id, 0, "required").is_some())
+    }
+
+    /// `validity.valueMissing` (HTML #suffering-from-being-missing, Gecko's IsValueMissing of each
+    /// control and input type), whether or not the control is barred from constraint validation:
+    /// `required` with no value. A text-like input or a textarea must be mutable (not disabled or
+    /// readonly) and have an empty value; a checkbox not checked; a radio's group must have a
+    /// required radio and none checked; a file input (no file is ever chosen here); a select
+    /// with no selected option but its placeholder label option.
+    pub fn value_missing(&self, id: NodeId) -> bool {
+        let mutable = |id: NodeId| self.disabled_state(id) != Some(true) && self.attr_in(id, 0, "readonly").is_none();
+        match self.html_tag(id) {
+            Some("input") => {
+                let t = self.input_type(id);
+                if t == "radio" {
+                    let group = self.radio_group(id);
+                    return group.iter().any(|&r| self.attr_in(r, 0, "required").is_some()) && !group.iter().any(|&r| self.input_checkedness(r));
+                }
+                if self.required_state(id) != Some(true) {
+                    return false;
+                }
+                match t.as_str() {
+                    "checkbox" => !self.input_checkedness(id),
+                    "file" => true,
+                    _ if DEFAULT_MODE.contains(&t.as_str()) => false,
+                    _ => mutable(id) && self.value_is_empty(id),
+                }
+            }
+            Some("textarea") => self.required_state(id) == Some(true) && mutable(id) && self.value_is_empty(id),
+            Some("select") => {
+                if self.required_state(id) != Some(true) {
+                    return false;
+                }
+                let options = self.select_options(id);
+                let selected = self.select_selectedness(id, &options);
+                // the placeholder label option: the first option, a child of a single select of
+                // display size 1, with an empty value
+                let placeholder = |i: usize| {
+                    i == 0
+                        && self.attr_in(id, 0, "multiple").is_none()
+                        && self.select_display_size(id) == 1
+                        && self.node(options[0]).parent == id
+                        && self.option_value_is_empty(options[0])
+                };
+                !options.iter().enumerate().any(|(i, _)| selected[i] && !placeholder(i))
+            }
+            _ => false,
+        }
+    }
+
+    /// Whether a candidate control does not satisfy its constraints (a custom error or a missing
+    /// value); false for an element that is not a candidate.
+    pub fn is_invalid_control(&self, id: NodeId) -> bool {
+        self.will_validate(id) && (self.form_state(id) & FORM_CUSTOM_ERROR != 0 || self.value_missing(id))
+    }
+
+    /// The selector state of a form-related element (see `FormSelectorState`); the default for any
+    /// other node.
+    pub fn form_selector_state(&self, id: NodeId) -> FormSelectorState {
+        let mut s = FormSelectorState::default();
+        let Some(tag) = self.html_tag(id) else {
+            return s;
+        };
+        match tag {
+            "input" | "textarea" | "select" | "button" => {
+                if self.will_validate(id) {
+                    s.valid = Some(!self.is_invalid_control(id));
+                }
+                s.required = self.required_state(id);
+                if tag == "input" {
+                    let t = self.input_type(id);
+                    if t == "checkbox" || t == "radio" {
+                        s.checked = self.input_checkedness(id);
+                    }
+                    s.indeterminate = match t.as_str() {
+                        "checkbox" => self.form_state(id) & FORM_INDETERMINATE != 0,
+                        // Gecko's UpdateIndeterminateState: no radio of its group checked
+                        "radio" => !self.radio_group(id).iter().any(|&r| self.input_checkedness(r)),
+                        _ => false,
+                    };
+                    // PlaceholderApplies: the single-line text controls and number
+                    let applies = matches!(t.as_str(), "text" | "search" | "url" | "tel" | "email" | "password" | "number") || !is_known_input_type(&t);
+                    s.placeholder_shown = applies && self.attr_in(id, 0, "placeholder").is_some() && self.value_is_empty(id);
+                } else if tag == "textarea" {
+                    s.placeholder_shown = self.attr_in(id, 0, "placeholder").is_some() && self.value_is_empty(id);
+                }
+            }
+            "option" => s.checked = self.option_selectedness(id),
+            // HTMLProgressElement: no value attribute that parses as a number
+            "progress" => s.indeterminate = self.attr_in(id, 0, "value").is_none_or(|v| parse_float(v).is_none()),
+            // HTMLFieldSetElement::UpdateValidity: an invalid control below it
+            "fieldset" => s.valid = Some(!self.descendants(id).any(|d| self.is_invalid_control(d))),
+            // HTMLFormElement::UpdateValidity: an invalid control the form owns
+            "form" => s.valid = Some(!self.form_has_invalid_control(id)),
+            _ => {}
+        }
+        s
+    }
+
+    /// Whether a control whose form owner is `form` is invalid: one below it (not claimed by another
+    /// form through its `form` attribute), or, when the form has an id, one in its tree that names
+    /// it with its `form` attribute.
+    fn form_has_invalid_control(&self, form: NodeId) -> bool {
+        if self.descendants(form).any(|d| self.is_invalid_control(d) && self.form_owner(d) == form) {
+            return true;
+        }
+        if self.attr_in(form, 0, "id").is_none() {
+            return false;
+        }
+        let root = self.tree_root(form);
+        self.descendants(root).any(|d| {
+            self.node(d).kind == Kind::Element
+                && self.attr_in(d, 0, "form").is_some()
+                && !self.is_inclusive_descendant(d, form)
+                && self.is_invalid_control(d)
+                && self.form_owner(d) == form
+        })
+    }
+
+    /// Whether an element's tag takes part in form state: a control, an option or optgroup, a
+    /// fieldset, a form, a datalist or a progress bar.
+    fn is_form_related(&self, id: NodeId) -> bool {
+        matches!(
+            self.html_tag(id),
+            Some("input" | "select" | "textarea" | "button" | "option" | "optgroup" | "fieldset" | "form" | "datalist" | "progress")
+        )
+    }
+
+    /// The elements whose form selector state (`form_selector_state`) a change can alter, for the
+    /// restyle's snapshots, taken before the change (Gecko's controls notify their state changes
+    /// themselves). `node` is what changes: a subtree inserted under `parent` (not yet in it), a
+    /// subtree about to be removed from `parent`, a text whose data changes, or an element whose
+    /// attribute `attr` changes (`parent` its parent; `new_value` the attribute's new value, if
+    /// any). Empty when nothing form-related is involved. A superset: the restyle compares the
+    /// states before and after.
+    pub fn form_state_dependents(&self, node: NodeId, parent: NodeId, attr: Option<(&str, Option<&str>)>) -> Vec<NodeId> {
+        let mut out: Vec<NodeId> = Vec::new();
+        let add = |out: &mut Vec<NodeId>, e: NodeId| {
+            if e != NONE && !out.contains(&e) {
+                out.push(e);
+            }
+        };
+        // the controls whose value or options the change is below: a textarea's text, an option's
+        // text, a select's options
+        let mut inside_control = false;
+        let mut p = parent;
+        while p != NONE && self.node(p).kind == Kind::Element {
+            if matches!(self.html_tag(p), Some("textarea" | "select" | "option" | "optgroup" | "datalist")) {
+                inside_control = true;
+            }
+            p = self.node(p).parent;
+        }
+        let subtree: Vec<NodeId> = match attr {
+            Some((name, _)) => {
+                if !self.is_form_related(node) {
+                    return out;
+                }
+                add(&mut out, node);
+                // a disabled fieldset or optgroup, or a datalist, bars or disables what is below
+                // it; a form's id names it for the controls' `form` attribute
+                match (self.html_tag(node), name) {
+                    (Some("fieldset" | "optgroup"), "disabled") => self.descendants(node).filter(|&d| self.is_form_related(d)).collect(),
+                    (Some("form"), "id") => {
+                        let root = self.tree_root(node);
+                        self.descendants(root).filter(|&d| self.is_form_related(d) && self.attr_in(d, 0, "form").is_some()).collect()
+                    }
+                    _ => vec![],
+                }
+            }
+            None => {
+                let mut v: Vec<NodeId> = Vec::new();
+                if self.node(node).kind == Kind::Element {
+                    v.push(node);
+                }
+                v.extend(self.descendants(node).filter(|&d| self.node(d).kind == Kind::Element));
+                v.retain(|&e| self.is_form_related(e));
+                if v.is_empty() && !inside_control {
+                    return out;
+                }
+                v
+            }
+        };
+        let root = self.tree_root(if parent != NONE { parent } else { node });
+        let mut names: Vec<&str> = Vec::new();
+        for &e in subtree.iter().chain(std::iter::once(&node)) {
+            if !self.is_form_related(e) {
+                continue;
+            }
+            add(&mut out, e);
+            if self.html_tag(e) == Some("input") {
+                names.extend(self.attr_in(e, 0, "name"));
+                if let Some(("name", Some(v))) = attr.filter(|_| e == node) {
+                    names.push(v);
+                }
+            }
+            if self.attr_in(e, 0, "form").is_some() {
+                add(&mut out, self.form_owner(e));
+            }
+        }
+        // the radios of the groups a radio leaves or joins (by name: a superset of the groups)
+        names.retain(|n| !n.is_empty());
+        if !names.is_empty() {
+            for d in std::iter::once(root).chain(self.descendants(root)) {
+                if self.html_tag(d) == Some("input") && self.attr_in(d, 0, "name").is_some_and(|n| names.contains(&n)) {
+                    add(&mut out, d);
+                }
+            }
+        }
+        // the select (and its options) whose options change, and the fieldsets and forms that hold
+        // any of these or own them
+        let mut i = 0;
+        while i < out.len() {
+            let e = out[i];
+            if self.html_tag(e) == Some("option") {
+                add(&mut out, self.option_select(e));
+            }
+            if self.html_tag(e) == Some("select") {
+                for o in self.select_options(e) {
+                    add(&mut out, o);
+                }
+            }
+            i += 1;
+        }
+        let mut p = parent;
+        while p != NONE {
+            if self.is_form_related(p) {
+                add(&mut out, p);
+            }
+            p = self.node(p).parent;
+        }
+        for e in out.clone() {
+            let mut p = self.node(e).parent;
+            while p != NONE {
+                if matches!(self.html_tag(p), Some("fieldset" | "form" | "select")) {
+                    add(&mut out, p);
+                }
+                p = self.node(p).parent;
+            }
+            if matches!(self.html_tag(e), Some("input" | "select" | "textarea" | "button")) {
+                add(&mut out, self.form_owner(e));
+            }
+        }
+        // (a select added above by an ancestor walk brings its options)
+        for e in out.clone() {
+            if self.html_tag(e) == Some("select") {
+                for o in self.select_options(e) {
+                    add(&mut out, o);
+                }
+            }
+        }
+        out
+    }
+}
+
+/// The input types HTML defines (an unknown type is text).
+fn is_known_input_type(t: &str) -> bool {
+    matches!(
+        t,
+        "hidden" | "text" | "search" | "tel" | "url" | "email" | "password" | "date" | "month" | "week" | "time" | "datetime-local" | "number"
+            | "range" | "color" | "checkbox" | "radio" | "file" | "submit" | "image" | "reset" | "button"
+    )
+}
+
+/// HTML's rules for parsing floating-point number values, enough to tell whether there is one.
+fn parse_float(v: &str) -> Option<f64> {
+    let t = v.trim_start_matches(['\t', '\n', '\x0c', '\r', ' ']);
+    let end = t
+        .char_indices()
+        .take_while(|&(i, c)| c.is_ascii_digit() || c == '.' || (i == 0 && (c == '-' || c == '+')) || c == 'e' || c == 'E')
+        .map(|(i, c)| i + c.len_utf8())
+        .last()?;
+    let mut s = &t[..end];
+    while !s.is_empty() {
+        if let Ok(n) = s.parse::<f64>() {
+            return n.is_finite().then_some(n);
+        }
+        s = &s[..s.len() - 1];
+    }
+    None
+}

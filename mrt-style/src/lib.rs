@@ -102,9 +102,20 @@ pub const HANDLED_SNAPSHOT: u32 = 1 << 28;
 /// The bits of `Slot::flags` that are not selector flags.
 pub const NOT_SELECTOR_FLAGS: u32 = HAS_DATA | HAS_DIRTY_DESCENDANTS | HAS_SNAPSHOT | HANDLED_SNAPSHOT;
 
+/// The `ElementState` bits of form controls' states (`element_state_bits`): validity, required,
+/// checked, indeterminate and placeholder-shown.
+pub const FORM_ELEMENT_STATE_BITS: u64 = style_dom::ElementState::VALID.bits()
+    | style_dom::ElementState::INVALID.bits()
+    | style_dom::ElementState::REQUIRED.bits()
+    | style_dom::ElementState::OPTIONAL_.bits()
+    | style_dom::ElementState::CHECKED.bits()
+    | style_dom::ElementState::INDETERMINATE.bits()
+    | style_dom::ElementState::PLACEHOLDER_SHOWN.bits();
+
 /// The `ElementState` bits that selectors read here, from the DOM alone (Gecko: Element::State): a
 /// link is unvisited (there is no history); `:defined` is every element but a custom element not
-/// (yet) upgraded. Shared by the style traits and the restyle recorder, which snapshots it.
+/// (yet) upgraded; form controls' validity, required, checked, indeterminate and placeholder-shown
+/// states from the arena's form state (`Dom::form_selector_state`). Shared by the style traits and the restyle recorder, which snapshots it.
 pub fn element_state_bits(dom: &Dom, id: NodeId) -> u64 {
     use style_dom::ElementState;
     let n = dom.node(id);
@@ -122,6 +133,23 @@ pub fn element_state_bits(dom: &Dom, id: NodeId) -> u64 {
     }
     if n.kind == Kind::Element && dom.target_element(dom.node_document(id)) == id {
         state |= ElementState::URLTARGET;
+    }
+    // form controls, fieldsets, forms, options and progress bars (mrt_dom's forms.rs)
+    if n.kind == Kind::Element && n.ns == mrt_dom::NS_HTML {
+        let form = dom.form_selector_state(id);
+        match form.valid {
+            Some(true) => state |= ElementState::VALID,
+            Some(false) => state |= ElementState::INVALID,
+            None => {}
+        }
+        match form.required {
+            Some(true) => state |= ElementState::REQUIRED,
+            Some(false) => state |= ElementState::OPTIONAL_,
+            None => {}
+        }
+        state.set(ElementState::CHECKED, form.checked);
+        state.set(ElementState::INDETERMINATE, form.indeterminate);
+        state.set(ElementState::PLACEHOLDER_SHOWN, form.placeholder_shown);
     }
     state.bits()
 }

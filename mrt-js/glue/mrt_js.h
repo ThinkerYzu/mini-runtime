@@ -194,6 +194,10 @@ int32_t mrt_dom_remove_attr_ns(void* host, uint32_t id, const char* ns, size_t n
 int32_t mrt_dom_attr_part(void* host, uint32_t id, uint32_t index, int32_t part, const char** out, size_t* len);
 int32_t mrt_dom_attr_index(void* host, uint32_t id, const char* name, size_t name_len);
 void mrt_dom_set_target(void* host, uint32_t doc, uint32_t element);
+// A form control's state bits (FORM_* in mrt-dom's forms.rs): those of `mask` set to `bits`.
+void mrt_dom_set_form_state(void* host, uint32_t id, uint32_t mask, uint32_t bits);
+// The FORM_* bits, 1 << 16 for willValidate and 1 << 17 for valueMissing; -1 for a non-element.
+int32_t mrt_dom_form_state(void* host, uint32_t id);
 // createHTMLDocument: a new document (with a title element if has_title).
 uint32_t mrt_dom_create_html_document(void* host, const char* title, size_t len, int32_t has_title);
 // DOMParser's parseFromString for text/html: a new document (scripting off, no declarative shadow

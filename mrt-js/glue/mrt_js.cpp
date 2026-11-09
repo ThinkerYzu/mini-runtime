@@ -3780,6 +3780,26 @@ NATIVE(Global_mrtSetTarget) {
   return true;
 }
 
+// __mrtFormState(element): the arena's form state of a control (mrt_dom_form_state: the FORM_* bits
+// bridge.js wrote, willValidate as 1 << 16, valueMissing as 1 << 17), -1 for anything else.
+NATIVE(Global_mrtFormState) {
+  JS::CallArgs args = JS::CallArgsFromVp(argc, vp);
+  uint32_t id = NodeOf(args.get(0));
+  args.rval().setInt32(id ? mrt_dom_form_state(tJs->host, id) : -1);
+  return true;
+}
+
+// __mrtSetFormState(element, mask, bits): bridge.js tells the arena what selectors need of a
+// control's state when it changes it (mrt_dom_set_form_state).
+NATIVE(Global_mrtSetFormState) {
+  JS::CallArgs args = JS::CallArgsFromVp(argc, vp);
+  uint32_t mask = 0, bits = 0;
+  if (!JS::ToUint32(cx, args.get(1), &mask) || !JS::ToUint32(cx, args.get(2), &bits)) return false;
+  if (uint32_t id = NodeOf(args.get(0))) mrt_dom_set_form_state(tJs->host, id, mask, bits);
+  args.rval().setUndefined();
+  return true;
+}
+
 // Element::HasAttributes: whether the element has any attribute.
 NATIVE(Element_hasAttributes) {
   THIS_NODE;
@@ -7145,6 +7165,8 @@ static bool InitGlobal(JSContext* cx, JS::HandleObject global, uint32_t doc = 1)
       !JS_DefineFunction(cx, global, "__mrtAttrAt", Global_mrtAttrAt, 2, 0) ||
       !JS_DefineFunction(cx, global, "__mrtCompileEventHandler", Global_mrtCompileEventHandler, 6, 0) ||
       !JS_DefineFunction(cx, global, "__mrtSetTarget", Global_mrtSetTarget, 2, 0) ||
+      !JS_DefineFunction(cx, global, "__mrtFormState", Global_mrtFormState, 1, 0) ||
+      !JS_DefineFunction(cx, global, "__mrtSetFormState", Global_mrtSetFormState, 3, 0) ||
       !JS_DefineFunction(cx, global, "__mrtSetAttrNS", Global_mrtSetAttrNS, 5, 0) ||
       !JS_DefineFunction(cx, global, "__mrtValidateAttrName", Global_mrtValidateAttrName, 2, 0) ||
       !JS_DefineFunction(cx, global, "__mrtParseFragment", Global_mrtParseFragment, 2, 0) ||

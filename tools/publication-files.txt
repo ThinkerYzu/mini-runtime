@@ -1451,3 +1451,5 @@ mrt-js/glue/xpath/txXPathOptimizer.h
 mrt-js/glue/xpath/txXPathTreeWalker.h
 mrt-js/glue/xpath/xmltok_bytetypes.h
 mrt-js/tools/gen_dom_arity.py
+bench/bridge-cases/form-states.html
+mrt-dom/src/forms.rs

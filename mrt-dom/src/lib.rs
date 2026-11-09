@@ -1,8 +1,10 @@
 //! The arena DOM: a page's tree kept in a few flat arrays, with 32-bit node ids instead of pointers.
 //! Firefox's HTML parser builds it through the `MrtSink` callbacks in `sink.rs`.
 
+mod forms;
 mod sink;
 mod xml;
+pub use forms::*;
 pub use sink::{DocumentParser, ParserObserver};
 pub use xml::XmlParser;
 
@@ -274,6 +276,10 @@ pub struct Dom {
     /// `nsIContent::GetManualSlotAssignment`): the slot whose `manual_slot_nodes` has it. Made from
     /// `manual_slot_nodes`; not saved.
     pub manual_slot_of: HashMap<NodeId, NodeId>,
+    /// Form controls' `FORM_*` bits (forms.rs): what selectors need of the state bridge.js keeps (a
+    /// dirty value's emptiness, checkedness, a custom error, option selectedness). Only elements with
+    /// a bit set have an entry. Page state, kept through hibernation.
+    pub form_state: HashMap<NodeId, u16>,
 }
 
 /// A change a script made to a sheet's rules through the CSSOM, kept as the script gave it: replayed
@@ -391,6 +397,7 @@ impl Dom {
             doctype_ids: HashMap::new(),
             manual_slot_nodes: HashMap::new(),
             manual_slot_of: HashMap::new(),
+            form_state: HashMap::new(),
         }
     }
 
@@ -2082,6 +2089,14 @@ impl Dom {
                 u32s(&mut out, n);
             }
         }
+        // form controls' state bits (format 11): count, then element and bits
+        let mut forms: Vec<_> = self.form_state.iter().collect();
+        forms.sort_by_key(|&(&e, _)| e);
+        u32s(&mut out, forms.len() as u32);
+        for (&e, &bits) in forms {
+            u32s(&mut out, e);
+            u32s(&mut out, bits as u32);
+        }
         out
     }
 
@@ -2212,6 +2227,14 @@ impl Dom {
             }
             manual_slot_nodes.insert(slot, list);
         }
+        let nforms = r.u32()? as usize;
+        let mut form_state = HashMap::with_capacity(nforms.min(1 << 16));
+        for _ in 0..nforms {
+            let (e, bits) = (r.u32()?, r.u32()?);
+            if e as usize >= nn || nodes[e as usize].kind != Kind::Element || bits == 0 || bits > FORM_STATE_ALL as u32 || form_state.insert(e, bits as u16).is_some() {
+                return None;
+            }
+        }
         if element_prefix_pairs.len() % 2 != 0
             || element_prefix_pairs.chunks(2).any(|p| p[0] as usize >= nn || nodes[p[0] as usize].kind != Kind::Element || p[1] == 0 || p[1] as usize > prefixes.len())
         {
@@ -2275,7 +2298,7 @@ impl Dom {
         {
             return None;
         }
-        Some(Dom { nodes, attrs, text, names, namespaces, prefixes, element_prefixes, target_elements, template_contents, shadow_roots, mode: mode as i32, constructed_sheets, owner_sheets, adopted_sheets, node_documents, document_modes, script_positions: HashMap::new(), doctype_ids, manual_slot_nodes, manual_slot_of })
+        Some(Dom { nodes, attrs, text, names, namespaces, prefixes, element_prefixes, target_elements, template_contents, shadow_roots, mode: mode as i32, constructed_sheets, owner_sheets, adopted_sheets, node_documents, document_modes, script_positions: HashMap::new(), doctype_ids, manual_slot_nodes, manual_slot_of, form_state })
     }
 
     // ---- inspection ----
@@ -2375,7 +2398,8 @@ impl Dom {
                 + self.node_documents.capacity() * 9
                 + self.doctype_ids.values().map(|(p, s)| p.len() + s.len() + 48).sum::<usize>()
                 + self.manual_slot_nodes.values().map(|v| v.capacity() * 4 + 48).sum::<usize>()
-                + self.manual_slot_of.capacity() * 9,
+                + self.manual_slot_of.capacity() * 9
+                + self.form_state.capacity() * 7,
         }
     }
 }
@@ -2390,7 +2414,7 @@ fn ops_bytes(ops: &Vec<RuleOp>) -> usize {
 }
 
 /// The first bytes of a saved DOM (`Dom::to_bytes`): a name and a format version.
-const SAVE_MAGIC: &[u8; 8] = b"MRTDOM10";
+const SAVE_MAGIC: &[u8; 8] = b"MRTDOM11";
 
 struct Reader<'a> {
     b: &'a [u8],
@@ -2805,6 +2829,73 @@ mod tests {
         assert_eq!(d.assign_slot(s1, &[]), vec![s1]);
         assert_eq!((d.assigned_nodes(s1), d.assigned_slot(t)), (vec![], NONE));
         assert!(!d.manual_slot_nodes.contains_key(&s1) && !d.manual_slot_of.contains_key(&t));
+    }
+
+    // B279 (task 82071): form controls' selector states from the attributes, the tree and the
+    // FORM_* bits; the elements a change can alter; the save format
+    #[test]
+    fn form_selector_states() {
+        let mut d = Dom::parse(concat!(
+            "<!doctype html><body><form id=f><fieldset id=fs><input id=t required></fieldset>",
+            "<input type=checkbox id=c required><input type=radio name=r id=r1 required><input type=radio name=r id=r2></form>",
+            "<input id=o form=f required value=x><select id=s required><option id=p value=''>pick</option><option id=q>q</option></select>",
+            "<textarea id=ta required placeholder=say>hi</textarea><datalist><input id=dl required></datalist>",
+            "<input id=ro required readonly><input id=h type=hidden required><progress id=pr></progress></body>"
+        ));
+        let id = |d: &Dom, s: &str| by_id(d, s);
+        let (f, fs, t, c, r1, r2) = (id(&d, "f"), id(&d, "fs"), id(&d, "t"), id(&d, "c"), id(&d, "r1"), id(&d, "r2"));
+        let st = |d: &Dom, e: NodeId| d.form_selector_state(e);
+        assert_eq!(st(&d, t), FormSelectorState { valid: Some(false), required: Some(true), ..Default::default() });
+        assert_eq!((st(&d, fs).valid, st(&d, f).valid), (Some(false), Some(false)));
+        // barred: in a datalist, readonly, hidden; valueMissing is still worked out (as in Gecko)
+        // for the datalist's, not for the readonly text field
+        assert_eq!((st(&d, id(&d, "dl")).valid, d.value_missing(id(&d, "dl"))), (None, true));
+        assert_eq!((st(&d, id(&d, "ro")).valid, d.value_missing(id(&d, "ro"))), (None, false));
+        assert_eq!(st(&d, id(&d, "h")), FormSelectorState::default());
+        assert!(st(&d, id(&d, "pr")).indeterminate);
+        // the radio group: required by r1, none checked
+        assert!(st(&d, r2).indeterminate && st(&d, r2).valid == Some(false) && st(&d, r2).required == Some(false));
+        // the placeholder label option is selected by default: missing
+        let (s_, p, q) = (id(&d, "s"), id(&d, "p"), id(&d, "q"));
+        assert!(d.value_missing(s_) && st(&d, p).checked && !st(&d, q).checked);
+        // a textarea's text is its value until it is dirty
+        let ta = id(&d, "ta");
+        assert_eq!((st(&d, ta).valid, st(&d, ta).placeholder_shown), (Some(true), false));
+        // what script sets
+        d.set_form_state(t, FORM_VALUE_DIRTY | FORM_VALUE_EMPTY, FORM_VALUE_DIRTY);
+        assert_eq!((st(&d, t).valid, st(&d, fs).valid), (Some(true), Some(true)));
+        d.set_form_state(c, FORM_CHECKED_SET | FORM_CHECKED, FORM_CHECKED_SET | FORM_CHECKED);
+        d.set_form_state(r2, FORM_CHECKED_SET | FORM_CHECKED, FORM_CHECKED_SET | FORM_CHECKED);
+        assert!(st(&d, c).checked && !st(&d, r1).indeterminate && st(&d, r1).valid == Some(true));
+        assert_eq!(st(&d, f).valid, Some(true), "every control the form owns, the form attribute's too");
+        d.set_form_state(id(&d, "o"), FORM_CUSTOM_ERROR, FORM_CUSTOM_ERROR);
+        assert_eq!((st(&d, f).valid, st(&d, fs).valid), (Some(false), Some(true)));
+        d.set_form_state(q, FORM_SELECTED_SET | FORM_SELECTED, FORM_SELECTED_SET | FORM_SELECTED);
+        assert!(!d.value_missing(s_) && st(&d, q).checked && !st(&d, p).checked);
+        d.set_form_state(ta, FORM_VALUE_DIRTY | FORM_VALUE_EMPTY, FORM_VALUE_DIRTY | FORM_VALUE_EMPTY);
+        assert_eq!((st(&d, ta).valid, st(&d, ta).placeholder_shown), (Some(false), true));
+        // a disabled fieldset bars what is in it
+        d.set_form_state(t, FORM_VALUE_DIRTY | FORM_VALUE_EMPTY, FORM_VALUE_DIRTY | FORM_VALUE_EMPTY);
+        d.set_attribute(fs, "disabled", "");
+        assert_eq!((st(&d, t).valid, st(&d, fs).valid), (None, Some(true)));
+        // the elements a change can alter: an attribute of a radio reaches its group and form; an
+        // insertion under the fieldset its fieldset and form; a text change in the page nothing
+        let deps = d.form_state_dependents(r1, f, Some(("checked", Some(""))));
+        assert!([r1, r2, f].iter().all(|e| deps.contains(e)));
+        let fresh = d.create_element("input");
+        let deps = d.form_state_dependents(fresh, fs, None);
+        assert!(deps.contains(&fs) && deps.contains(&f) && deps.contains(&fresh));
+        let text = d.create_text("x");
+        assert!(d.form_state_dependents(text, body(&d), None).is_empty());
+        assert!(d.form_state_dependents(text, ta, None).contains(&ta));
+        // saved with the page; a bit outside FORM_STATE_ALL is refused
+        let back = Dom::from_bytes(&d.to_bytes()).expect("restores");
+        assert_eq!(back.form_state, d.form_state);
+        assert_eq!(back.form_selector_state(q), st(&d, q));
+        let mut bytes = d.to_bytes();
+        let n = bytes.len();
+        bytes[n - 4..].copy_from_slice(&(1u32 << 12).to_le_bytes());
+        assert!(Dom::from_bytes(&bytes).is_none());
     }
 
     // task 299d9: an attribute's namespace and prefix (the parser's and a script's), the first by

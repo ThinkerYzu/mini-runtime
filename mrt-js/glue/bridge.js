@@ -5471,7 +5471,15 @@
   // ---- form constraint validation (dom/html/ConstraintValidation.cpp), reduced ----
   //
   // A custom error (setCustomValidity) and `required` with an empty value; the type, pattern,
-  // length, range and step checks are not made (GAPS B27). Values are the value attribute (B20).
+  // length, range and step checks are not made (GAPS B27). willValidate and valueMissing are the
+  // arena's (mrt-dom forms.rs, which :valid and :invalid match from), worked out from the attributes,
+  // the tree and the state bits this file writes with setFormState whenever it changes a control's
+  // value, checkedness, custom error or option selectedness (FORM_*, as in forms.rs).
+  const FORM_VALUE_DIRTY = 1, FORM_VALUE_EMPTY = 2, FORM_CHECKED_SET = 4, FORM_CHECKED = 8, FORM_CUSTOM_ERROR = 16,
+    FORM_SELECTED_SET = 32, FORM_SELECTED = 64, FORM_SELECT_NONE = 128, FORM_DEFAULT_PICK = 256, FORM_INDETERMINATE = 512;
+  const formStateOf = global.__mrtFormState, setFormState = global.__mrtSetFormState;
+  // a dirty value: set, and whether it is empty
+  const setDirtyValue = (el, v) => setFormState(el, FORM_VALUE_DIRTY | FORM_VALUE_EMPTY, FORM_VALUE_DIRTY | (v === "" ? FORM_VALUE_EMPTY : 0));
   class ValidityState {
     constructor(el) { brand(this); define(this, "_el", el); }
     get customError() { return !!customValidity.get(this._el); }
@@ -5488,27 +5496,11 @@
   }
   define(global, "ValidityState", ValidityState);
   const customValidity = share("customValidity", () => new WeakMap());
-  const BARRED_INPUT_TYPES = new Set(["hidden", "button", "reset", "image"]);
   const typeOf = el => (el.getAttribute("type") || "").toLowerCase();
-  // IsBarredFromConstraintValidation and willValidate
-  function willValidate(el) {
-    const tag = el.localName;
-    if (tag === "fieldset" || tag === "output" || tag === "object") return false;
-    if (tag === "button" && ["reset", "button"].includes(typeOf(el))) return false;
-    if (tag === "input" && BARRED_INPUT_TYPES.has(typeOf(el))) return false;
-    if ((tag === "input" || tag === "textarea") && el.hasAttribute("readonly")) return false;
-    for (let n = el; n && n.nodeType === 1; n = n.parentNode) {
-      if (n.hasAttribute("disabled") && n.localName === "fieldset" || n === el && n.hasAttribute("disabled")) return false;
-      if (n.localName === "datalist") return false;
-    }
-    return true;
-  }
-  function valueMissing(el) {
-    if (!el.hasAttribute("required") || !willValidate(el)) return false;
-    if (el.localName === "input" && ["checkbox", "radio"].includes(typeOf(el))) return !el.hasAttribute("checked");
-    if (el.localName === "select") return selectValueMissing(el);
-    return (el.localName === "textarea" ? el.textContent : el.getAttribute("value") || "") === "";
-  }
+  // IsBarredFromConstraintValidation and willValidate (Dom::will_validate)
+  const willValidate = el => (formStateOf(el) & (1 << 16)) !== 0;
+  // IsValueMissing (Dom::value_missing)
+  const valueMissing = el => (formStateOf(el) & (1 << 17)) !== 0;
   // HTMLTextAreaElement's value (Gecko's TextControlState): its default value is its text; its value
   // is the default value until script sets one (the dirty flag), line breaks normalized to LF
   if (!isWorker) {
@@ -5520,6 +5512,7 @@
     }, function (v) {
       const old = this.value;
       textareaValues.set(this, normalizeLines(v === null ? "" : String(v)));
+      setDirtyValue(this, textareaValues.get(this));
       textValueSet(this, old);
     });
     getter(HTMLTextAreaElement.prototype, "textLength", function () { return this.value.length; });
@@ -5637,21 +5630,25 @@
     }, function (v) {
       v = v === null ? "" : String(v);
       const mode = valueMode(this);
-      if (mode === "value") { const old = this.value; inputValues.set(this, sanitize(this, v)); textValueSet(this, old); }
+      if (mode === "value") { const old = this.value; inputValues.set(this, sanitize(this, v)); setDirtyValue(this, inputValues.get(this)); textValueSet(this, old); }
       else if (mode === "filename") { if (v !== "") throw new DOMException("An attempt was made to use an object that is not, or is no longer, usable", "InvalidStateError"); }
       else this.setAttribute("value", v);
     });
+    // the indeterminate IDL attribute (HTMLInputElement::SetIndeterminate), kept in the arena alone
+    getter(HTMLInputElement.prototype, "indeterminate", function () { return (formStateOf(this) & FORM_INDETERMINATE) !== 0; },
+      function (v) { setFormState(this, FORM_INDETERMINATE, v ? FORM_INDETERMINATE : 0); });
     getter(HTMLInputElement.prototype, "defaultChecked", function () { return this.hasAttribute("checked"); },
       function (v) { if (v) this.setAttribute("checked", ""); else this.removeAttribute("checked"); });
+    const setChecked = (el, v) => { inputChecked.set(el, v); setFormState(el, FORM_CHECKED_SET | FORM_CHECKED, FORM_CHECKED_SET | (v ? FORM_CHECKED : 0)); };
     getter(HTMLInputElement.prototype, "checked", function () {
       return inputChecked.has(this) ? inputChecked.get(this) : this.hasAttribute("checked");
     }, function (v) {
-      inputChecked.set(this, !!v);
+      setChecked(this, !!v);
       const name = this.getAttribute("name");
       if (!v || typeOf(this) !== "radio" || !name) return;
       const form = this.closest("form"), root = this.getRootNode();
       for (const other of root.querySelectorAll("input")) {
-        if (other !== this && typeOf(other) === "radio" && other.getAttribute("name") === name && other.closest("form") === form) inputChecked.set(other, false);
+        if (other !== this && typeOf(other) === "radio" && other.getAttribute("name") === name && other.closest("form") === form) setChecked(other, false);
       }
     });
   }
@@ -5691,6 +5688,19 @@
   const selectNone = share("selectNone", () => new WeakSet());
   const defaultPicks = share("selectDefaultPicks", () => new WeakMap());
   const rawSelected = o => (optionSelectedSet.has(o) ? optionSelectedSet.get(o) : o.hasAttribute("selected"));
+  // (each also written to the arena's form state)
+  const setRawSelected = (o, v) => { optionSelectedSet.set(o, v); setFormState(o, FORM_SELECTED_SET | FORM_SELECTED, FORM_SELECTED_SET | (v ? FORM_SELECTED : 0)); };
+  const setSelectNone = (select, none) => {
+    if (none) selectNone.add(select); else selectNone.delete(select);
+    setFormState(select, FORM_SELECT_NONE, none ? FORM_SELECT_NONE : 0);
+  };
+  const setDefaultPick = (select, option) => {
+    const old = defaultPicks.get(select);
+    if (old === option) return;
+    if (old) setFormState(old, FORM_DEFAULT_PICK, 0);
+    defaultPicks.set(select, option);
+    setFormState(option, FORM_DEFAULT_PICK, FORM_DEFAULT_PICK);
+  };
   const displaySize = select => {
     const size = parseInt(select.getAttribute("size"), 10);
     return size > 0 ? size : select.hasAttribute("multiple") ? 4 : 1;
@@ -5704,7 +5714,7 @@
     if (last < 0 && displaySize(select) === 1 && !selectNone.has(select)) {
       const kept = options.indexOf(defaultPicks.get(select));
       const pick = kept >= 0 && !optionDisabled(options[kept]) ? kept : options.findIndex(o => !optionDisabled(o));
-      if (pick >= 0) { out[pick] = true; defaultPicks.set(select, options[pick]); }
+      if (pick >= 0) { out[pick] = true; setDefaultPick(select, options[pick]); }
     }
     return out;
   };
@@ -5712,15 +5722,9 @@
   // out of range leaves none
   const setSelectedIndex = (select, index) => {
     const options = selectOptions(select);
-    for (const o of options) optionSelectedSet.set(o, false);
-    if (index >= 0 && index < options.length) { optionSelectedSet.set(options[index], true); selectNone.delete(select); }
-    else selectNone.add(select);
-  };
-  // IsValueMissing: required, and no selected option but the placeholder label option
-  const selectValueMissing = select => {
-    const options = selectOptions(select), selected = selectedness(select, options);
-    return !options.some((o, i) => selected[i] && !(i === 0 && !select.hasAttribute("multiple") && displaySize(select) === 1 &&
-      o.parentNode === select && o.value === ""));
+    for (const o of options) setRawSelected(o, false);
+    if (index >= 0 && index < options.length) { setRawSelected(options[index], true); setSelectNone(select, false); }
+    else setSelectNone(select, true);
   };
   if (!isWorker) {
     // GetText: the text of its text descendants, not those in scripts, with white space stripped
@@ -5750,9 +5754,9 @@
     }, function (v) {
       v = !!v;
       const select = nearestSelect(this);
-      if (select && v && !select.hasAttribute("multiple")) for (const o of selectOptions(select)) optionSelectedSet.set(o, false);
-      optionSelectedSet.set(this, v);
-      if (select) selectNone.delete(select);
+      if (select && v && !select.hasAttribute("multiple")) for (const o of selectOptions(select)) setRawSelected(o, false);
+      setRawSelected(this, v);
+      if (select) setSelectNone(select, false);
     });
     getter(O, "index", function () {
       const select = nearestSelect(this);
@@ -5857,7 +5861,7 @@
       if (text !== "") option.appendChild(document.createTextNode(text));
       if (value !== undefined) option.setAttribute("value", String(value));
       if (defaultSelected) option.setAttribute("selected", "");
-      optionSelectedSet.set(option, !!selected);
+      setRawSelected(option, !!selected);
       return option;
     };
     defineOwn(Option, "length", { value: 0, configurable: true });
@@ -5868,7 +5872,10 @@
   if (!isWorker) for (const name of ["HTMLInputElement", "HTMLSelectElement", "HTMLTextAreaElement", "HTMLButtonElement", "HTMLFieldSetElement",
     "HTMLOutputElement", "HTMLObjectElement"]) {
     const proto = global[name].prototype;
-    define(proto, "setCustomValidity", function (message) { customValidity.set(this, String(message)); });
+    define(proto, "setCustomValidity", function (message) {
+      customValidity.set(this, String(message));
+      setFormState(this, FORM_CUSTOM_ERROR, String(message) !== "" ? FORM_CUSTOM_ERROR : 0);
+    });
     getter(proto, "validity", function () { return new ValidityState(this); });
     getter(proto, "willValidate", function () { return willValidate(this); });
     getter(proto, "validationMessage", function () {
@@ -8590,16 +8597,14 @@
     }
     return out;
   }
-  // A required control that is empty, with the value the owner typed (GAPS B27: the other checks are
-  // not made); `invalid` fires at each, and the first stops the submission
+  // The form's controls that do not satisfy their constraints (HTMLFormElement::CheckValidFormSubmission:
+  // a custom error or a missing value; GAPS B27: the other checks are not made); `invalid` fires at
+  // each, and the first stops the submission
   function invalidControls(form) {
     const bad = [];
-    for (const c of global.document.querySelectorAll("input, select, textarea")) {
-      if (formOwner(c) !== form || !c.hasAttribute("required") || !willValidate(c)) continue;
-      const t = typeOf(c);
-      const missing = c.localName === "input" && (t === "checkbox" || t === "radio") ? !c.checked
-        : c.localName === "select" ? !arrayFrom(c.querySelectorAll("option")).some(o => o.selected && o.value !== "") : c.value === "";
-      if (missing) bad.push(c);
+    for (const c of global.document.querySelectorAll("input, select, textarea, button")) {
+      if (formOwner(c) !== form || !willValidate(c)) continue;
+      if (customValidity.get(c) || valueMissing(c)) bad.push(c);
     }
     for (const c of bad) c.dispatchEvent(trustEvent(new Event("invalid", { cancelable: true })));
     return bad;
