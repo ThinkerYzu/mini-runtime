@@ -1,0 +1,121 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>event-own-props</title>
+<!-- An event's attributes are read-only accessors on its interfaces' prototypes, not own data
+     properties of the event (GAPS B143, task 34a9b): own names of events of each interface, the
+     accessors' descriptors, values from the init dictionaries, brand checks on other objects, writes
+     that do nothing (or throw in strict code), the legacy initializers, dispatch as listeners see it,
+     a page's subclass and an event of a frame dispatched here. isTrusted is left out (B72). -->
+<iframe id="f"></iframe>
+<script>
+window.__log = [];
+const log = s => window.__log.push(s);
+const own = o => Object.getOwnPropertyNames(o).filter(k => k !== "isTrusted").join(",") + (Object.getOwnPropertySymbols(o).length ? " +symbols" : "");
+const err = f => { try { f(); return "no throw"; } catch (e) { return e.name + ": " + e.message; } };
+const p = Promise.resolve();
+const makers = [
+  ["Event", () => new Event("x", { bubbles: true })], ["CustomEvent", () => new CustomEvent("x", { detail: 5 })],
+  ["UIEvent", () => new UIEvent("x", { detail: 2, view: window })],
+  ["MouseEvent", () => new MouseEvent("click", { clientX: 3, clientY: 4, screenX: 5, screenY: 6, button: 1, ctrlKey: true })],
+  ["PointerEvent", () => new PointerEvent("pointerdown", { pointerId: 7, pointerType: "pen", width: 2 })],
+  ["WheelEvent", () => new WheelEvent("wheel", { deltaY: 9, deltaMode: 1 })],
+  ["KeyboardEvent", () => new KeyboardEvent("keydown", { key: "a", code: "KeyA", location: 1, repeat: true })],
+  ["FocusEvent", () => new FocusEvent("focus", { relatedTarget: document.body })],
+  ["InputEvent", () => new InputEvent("input", { data: "d", inputType: "insertText", isComposing: true })],
+  ["MessageEvent", () => new MessageEvent("message", { data: 1, origin: "o" })], ["ErrorEvent", () => new ErrorEvent("error", { message: "m", lineno: 3 })],
+  ["ProgressEvent", () => new ProgressEvent("progress", { loaded: 1, total: 2, lengthComputable: true })],
+  ["CloseEvent", () => new CloseEvent("close", { code: 1000, reason: "r", wasClean: true })], ["PopStateEvent", () => new PopStateEvent("popstate", { state: 1 })],
+  ["HashChangeEvent", () => new HashChangeEvent("hashchange", { oldURL: "a", newURL: "b" })],
+  ["PageTransitionEvent", () => new PageTransitionEvent("pageshow", { persisted: true })],
+  ["PromiseRejectionEvent", () => new PromiseRejectionEvent("unhandledrejection", { promise: p, reason: 1 })],
+  ["TransitionEvent", () => new TransitionEvent("transitionend", { propertyName: "color", elapsedTime: 1 })],
+  ["AnimationEvent", () => new AnimationEvent("animationend", { animationName: "n" })],
+  ["SubmitEvent", () => new SubmitEvent("submit", { submitter: null })], ["StorageEvent", () => new StorageEvent("storage", { key: "k" })],
+  ["TrackEvent", () => new TrackEvent("addtrack")], ["AnimationPlaybackEvent", () => new AnimationPlaybackEvent("finish", { currentTime: 4 })],
+  ["SecurityPolicyViolationEvent", () => new SecurityPolicyViolationEvent("securitypolicyviolation", { blockedURI: "u", violatedDirective: "v", effectiveDirective: "v", originalPolicy: "p", disposition: "enforce", statusCode: 200 })],
+  ["IDBVersionChangeEvent", () => new IDBVersionChangeEvent("versionchange", { oldVersion: 1, newVersion: 2 })],
+];
+for (const [name, make] of makers) {
+  if (typeof window[name] !== "function") { log(`${name}: missing`); continue; }
+  const e = make();
+  log(`${name} own: [${own(e)}] type=${e.type} bubbles=${e.bubbles}`);
+}
+// the values the init dictionaries gave, read through the accessors
+{
+  const m = makers[3][1](), k = makers[6][1](), pe = makers[4][1](), w = makers[5][1]();
+  log(`mouse: ${m.clientX} ${m.clientY} ${m.screenX} ${m.screenY} ${m.button} ${m.ctrlKey} ${m.shiftKey} ${m.x} ${m.pageY} ${m.which} ${m.relatedTarget}`);
+  log(`key: ${k.key} ${k.code} ${k.location} ${k.repeat} ${k.isComposing} ${k.keyCode} ${k.charCode}`);
+  log(`pointer: ${pe.pointerId} ${pe.pointerType} ${pe.width} ${pe.height} ${pe.pressure} ${pe.isPrimary} ${pe.clientX}`);
+  log(`wheel: ${w.deltaX} ${w.deltaY} ${w.deltaZ} ${w.deltaMode}`);
+  log(`custom: ${new CustomEvent("x").detail} ${makers[1][1]().detail}; ui: ${makers[2][1]().detail} ${makers[2][1]().view === window}`);
+}
+// the accessors: on the prototypes, a getter named "get <name>", no setter, enumerable, configurable
+for (const [C, name] of [[Event, "type"], [Event, "target"], [Event, "eventPhase"], [Event, "timeStamp"], [Event, "defaultPrevented"], [CustomEvent, "detail"],
+  [UIEvent, "view"], [MouseEvent, "clientX"], [MouseEvent, "screenX"], [KeyboardEvent, "key"], [MessageEvent, "data"], [ProgressEvent, "loaded"]]) {
+  const d = Object.getOwnPropertyDescriptor(C.prototype, name);
+  log(`${C.name}.${name}: ${d ? `get=${typeof d.get} ${d.get && d.get.name} set=${typeof d.set} e=${d.enumerable} c=${d.configurable}` : "none"}`);
+}
+// brand checks: the getters on objects that are not events of the interface
+log("type on {}: " + err(() => Object.getOwnPropertyDescriptor(Event.prototype, "type").get.call({})));
+log("Event.prototype.type: " + err(() => Event.prototype.type));
+log("clientX on Event: " + err(() => Object.getOwnPropertyDescriptor(MouseEvent.prototype, "clientX").get.call(new Event("x"))));
+log("screenX on KeyboardEvent: " + err(() => Object.getOwnPropertyDescriptor(MouseEvent.prototype, "screenX").get.call(new KeyboardEvent("x"))));
+log("preventDefault on {}: " + err(() => Event.prototype.preventDefault.call({})));
+log("dispatchEvent({}): " + err(() => document.body.dispatchEvent({ type: "x" })));
+// writes: ignored in sloppy code, a TypeError in strict code
+{
+  const e = new MouseEvent("click", { clientX: 1 });
+  e.type = "other"; e.clientX = 9; e.bubbles = true;
+  log(`after sloppy writes: ${e.type} ${e.clientX} ${e.bubbles} own=[${own(e)}]`);
+  log("strict write: " + err(() => { "use strict"; e.type = "y"; }).split(":")[0]);
+  Object.defineProperty(e, "type", { value: "shadow" });
+  log(`defineProperty own: ${e.type} own=[${own(e)}]`);
+}
+// the legacy initializers
+{
+  const e = document.createEvent("Event");
+  e.initEvent("i", true, true);
+  log(`initEvent: ${e.type} ${e.bubbles} ${e.cancelable} own=[${own(e)}]`);
+  const m = document.createEvent("MouseEvents");
+  log(`createEvent view: ${m.view === window} own=[${own(m)}]`);
+  m.initMouseEvent("click", true, false, window, 3, 10, 11, 12, 13, false, true, false, false, 2, null);
+  log(`initMouseEvent: ${m.type} ${m.detail} ${m.screenX} ${m.screenY} ${m.clientX} ${m.clientY} ${m.altKey} ${m.button} own=[${own(m)}]`);
+  const c = document.createEvent("CustomEvent");
+  c.initCustomEvent("c", false, false, { a: 1 });
+  log(`initCustomEvent: ${c.type} ${JSON.stringify(c.detail)} own=[${own(c)}]`);
+}
+// dispatch as the listeners see it
+{
+  const box = document.createElement("div");
+  document.body.append(box);
+  const seen = [];
+  const e = new Event("ping", { bubbles: true, cancelable: true });
+  const onBody = ev => seen.push(`body ${ev.eventPhase} ${ev.target === box} ${ev.currentTarget === document.body} ${ev.defaultPrevented}`);
+  document.body.addEventListener("ping", onBody, true);
+  box.addEventListener("ping", ev => { seen.push(`box ${ev.eventPhase} ${ev.target === box} ${ev.currentTarget === box} ${ev.composedPath().length}`); ev.preventDefault(); });
+  document.body.addEventListener("ping", onBody);
+  document.addEventListener("ping", ev => seen.push("document " + ev.eventPhase));
+  const result = box.dispatchEvent(e);
+  log(`dispatch: ${seen.join("; ")} | result=${result} after: ${e.eventPhase} ${e.currentTarget} ${e.target === box} ${e.defaultPrevented} ${e.returnValue} own=[${own(e)}]`);
+  const s = new Event("stop", { bubbles: true });
+  box.addEventListener("stop", ev => { ev.stopPropagation(); log("cancelBubble: " + ev.cancelBubble); });
+  document.body.addEventListener("stop", () => log("stop reached body"));
+  box.dispatchEvent(s);
+  box.remove();
+}
+// a page's subclass keeps its own fields, and the accessors still read the event's
+{
+  class MyEvent extends MouseEvent { constructor() { super("my", { clientX: 8 }); this.extra = 1; } }
+  const e = new MyEvent();
+  log(`subclass: own=[${own(e)}] ${e.type} ${e.clientX} ${e instanceof MouseEvent} ${Object.prototype.toString.call(e)}`);
+}
+// an event made by a frame's Event, dispatched in this window
+{
+  const fe = new frames[0].Event("fx", { bubbles: true });
+  let got = "";
+  document.body.addEventListener("fx", ev => { got = `${ev.target === document.body} ${ev.eventPhase} ${ev.type}`; });
+  document.body.dispatchEvent(fe);
+  log(`frame event: ${got} own=[${own(fe)}] ${Object.getPrototypeOf(fe) === frames[0].Event.prototype}`);
+  log("frame getter on this window's event: " + err(() => Object.getOwnPropertyDescriptor(frames[0].Event.prototype, "type").get.call(new Event("here"))));
+}
+</script>

@@ -1,13 +1,13 @@
 {
  "run_info": {
   "product": "mini-runtime realsite (NO_FIREFOX=1)",
-  "revision": "1e99cdc",
+  "revision": "6251403",
   "wpt_root": "/home/thinker/progm/firefox-hibernate/testing/web-platform/tests",
   "paths": [
    "dom",
    "webidl"
   ],
-  "date": "2026-11-08T17:29:43-0800"
+  "date": "2026-11-08T18:14:00-0800"
  },
  "results": [
   {
@@ -315,7 +315,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 1.62
+   "duration": 0.62
   },
   {
    "test": "/dom/collections/HTMLCollection-empty-name.html",
@@ -396,7 +396,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.62
+   "duration": 1.62
   },
   {
    "test": "/dom/collections/HTMLCollection-live-mutations.window.html",
@@ -477,7 +477,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.62
+   "duration": 1.62
   },
   {
    "test": "/dom/collections/HTMLCollection-supported-property-indices.html",
@@ -688,7 +688,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.67
+   "duration": 0.62
   },
   {
    "test": "/dom/events/AddEventListenerOptions-signal.any.html",
@@ -1070,7 +1070,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.62
+   "duration": 0.61
   },
   {
    "test": "/dom/events/Event-constants.html",
@@ -1098,7 +1098,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.62
+   "duration": 0.61
   },
   {
    "test": "/dom/events/Event-constructors.any.html",
@@ -1176,7 +1176,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.62
+   "duration": 0.61
   },
   {
    "test": "/dom/events/Event-defaultPrevented-after-dispatch.html",
@@ -1194,7 +1194,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.62
+   "duration": 0.61
   },
   {
    "test": "/dom/events/Event-defaultPrevented.html",
@@ -1242,7 +1242,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.62
   },
   {
    "test": "/dom/events/Event-dispatch-bubble-canceled.html",
@@ -1683,7 +1683,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.62
+   "duration": 0.61
   },
   {
    "test": "/dom/events/Event-dispatch-on-disabled-elements.html",
@@ -1703,7 +1703,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.62
+   "duration": 0.61
   },
   {
    "test": "/dom/events/Event-dispatch-order.html",
@@ -1770,7 +1770,7 @@
    ],
    "status": "TIMEOUT",
    "message": null,
-   "duration": 0.66
+   "duration": 0.67
   },
   {
    "test": "/dom/events/Event-dispatch-reenter.html",
@@ -1821,12 +1821,12 @@
     {
      "name": "When clicking child <INPUT type=checkbox></INPUT> of parent <A></A>, only child should be activated.",
      "status": "FAIL",
-     "message": "assert_array_equals: expected property 0 to be Element node <input class=\"click activates container test6\" type=\"chec... but got \"http://localhost:41561/dom/events/Event-dispatch-single-activation-behavior.html#test6_link\" (expected array [Element node <input class=\"click activates container test6\" type=\"chec...] got [\"http://localhost:41561/dom/events/Event-dispatch-single-activation-behavior.html#test6_link\"])"
+     "message": "assert_array_equals: expected property 0 to be Element node <input class=\"click activates container test6\" type=\"chec... but got \"http://localhost:38445/dom/events/Event-dispatch-single-activation-behavior.html#test6_link\" (expected array [Element node <input class=\"click activates container test6\" type=\"chec...] got [\"http://localhost:38445/dom/events/Event-dispatch-single-activation-behavior.html#test6_link\"])"
     },
     {
      "name": "When clicking child <INPUT type=checkbox></INPUT> of parent <AREA></AREA>, only child should be activated.",
      "status": "FAIL",
-     "message": "assert_array_equals: expected property 0 to be Element node <input class=\"click activates container test7\" type=\"chec... but got \"http://localhost:41561/dom/events/Event-dispatch-single-activation-behavior.html#test7_link\" (expected array [Element node <input class=\"click activates container test7\" type=\"chec...] got [\"http://localhost:41561/dom/events/Event-dispatch-single-activation-behavior.html#test7_link\"])"
+     "message": "assert_array_equals: expected property 0 to be Element node <input class=\"click activates container test7\" type=\"chec... but got \"http://localhost:38445/dom/events/Event-dispatch-single-activation-behavior.html#test7_link\" (expected array [Element node <input class=\"click activates container test7\" type=\"chec...] got [\"http://localhost:38445/dom/events/Event-dispatch-single-activation-behavior.html#test7_link\"])"
     },
     {
      "name": "When clicking child <INPUT type=checkbox></INPUT> of parent <DETAILS><SUMMARY></SUMMARY></DETAILS>, only child should be activated.",
@@ -1876,12 +1876,12 @@
     {
      "name": "When clicking child <INPUT type=radio></INPUT> of parent <A></A>, only child should be activated.",
      "status": "FAIL",
-     "message": "assert_array_equals: expected property 0 to be Element node <input class=\"click activates container test17\" type=\"rad... but got \"http://localhost:41561/dom/events/Event-dispatch-single-activation-behavior.html#test17_link\" (expected array [Element node <input class=\"click activates container test17\" type=\"rad...] got [\"http://localhost:41561/dom/events/Event-dispatch-single-activation-behavior.html#test17_link\"])"
+     "message": "assert_array_equals: expected property 0 to be Element node <input class=\"click activates container test17\" type=\"rad... but got \"http://localhost:38445/dom/events/Event-dispatch-single-activation-behavior.html#test17_link\" (expected array [Element node <input class=\"click activates container test17\" type=\"rad...] got [\"http://localhost:38445/dom/events/Event-dispatch-single-activation-behavior.html#test17_link\"])"
     },
     {
      "name": "When clicking child <INPUT type=radio></INPUT> of parent <AREA></AREA>, only child should be activated.",
      "status": "FAIL",
-     "message": "assert_array_equals: expected property 0 to be Element node <input class=\"click activates container test18\" type=\"rad... but got \"http://localhost:41561/dom/events/Event-dispatch-single-activation-behavior.html#test18_link\" (expected array [Element node <input class=\"click activates container test18\" type=\"rad...] got [\"http://localhost:41561/dom/events/Event-dispatch-single-activation-behavior.html#test18_link\"])"
+     "message": "assert_array_equals: expected property 0 to be Element node <input class=\"click activates container test18\" type=\"rad... but got \"http://localhost:38445/dom/events/Event-dispatch-single-activation-behavior.html#test18_link\" (expected array [Element node <input class=\"click activates container test18\" type=\"rad...] got [\"http://localhost:38445/dom/events/Event-dispatch-single-activation-behavior.html#test18_link\"])"
     },
     {
      "name": "When clicking child <INPUT type=radio></INPUT> of parent <DETAILS><SUMMARY></SUMMARY></DETAILS>, only child should be activated.",
@@ -2041,12 +2041,12 @@
     {
      "name": "When clicking child <FORM><INPUT type=reset></INPUT></FORM> of parent <A></A>, only child should be activated.",
      "status": "FAIL",
-     "message": "assert_array_equals: expected property 0 to be Element node <form onreset=\"activated(this)\" class=\"activates test50\">... but got \"http://localhost:41561/dom/events/Event-dispatch-single-activation-behavior.html#test50_link\" (expected array [Element node <form onreset=\"activated(this)\" class=\"activates test50\">...] got [\"http://localhost:41561/dom/events/Event-dispatch-single-activation-behavior.html#test50_link\"])"
+     "message": "assert_array_equals: expected property 0 to be Element node <form onreset=\"activated(this)\" class=\"activates test50\">... but got \"http://localhost:38445/dom/events/Event-dispatch-single-activation-behavior.html#test50_link\" (expected array [Element node <form onreset=\"activated(this)\" class=\"activates test50\">...] got [\"http://localhost:38445/dom/events/Event-dispatch-single-activation-behavior.html#test50_link\"])"
     },
     {
      "name": "When clicking child <FORM><INPUT type=reset></INPUT></FORM> of parent <AREA></AREA>, only child should be activated.",
      "status": "FAIL",
-     "message": "assert_array_equals: expected property 0 to be Element node <form onreset=\"activated(this)\" class=\"activates test51\">... but got \"http://localhost:41561/dom/events/Event-dispatch-single-activation-behavior.html#test51_link\" (expected array [Element node <form onreset=\"activated(this)\" class=\"activates test51\">...] got [\"http://localhost:41561/dom/events/Event-dispatch-single-activation-behavior.html#test51_link\"])"
+     "message": "assert_array_equals: expected property 0 to be Element node <form onreset=\"activated(this)\" class=\"activates test51\">... but got \"http://localhost:38445/dom/events/Event-dispatch-single-activation-behavior.html#test51_link\" (expected array [Element node <form onreset=\"activated(this)\" class=\"activates test51\">...] got [\"http://localhost:38445/dom/events/Event-dispatch-single-activation-behavior.html#test51_link\"])"
     },
     {
      "name": "When clicking child <FORM><INPUT type=reset></INPUT></FORM> of parent <DETAILS><SUMMARY></SUMMARY></DETAILS>, only child should be activated.",
@@ -2151,12 +2151,12 @@
     {
      "name": "When clicking child <FORM><BUTTON type=reset></BUTTON></FORM> of parent <A></A>, only child should be activated.",
      "status": "FAIL",
-     "message": "assert_array_equals: expected property 0 to be Element node <form onreset=\"activated(this)\" class=\"activates test72\">... but got \"http://localhost:41561/dom/events/Event-dispatch-single-activation-behavior.html#test72_link\" (expected array [Element node <form onreset=\"activated(this)\" class=\"activates test72\">...] got [\"http://localhost:41561/dom/events/Event-dispatch-single-activation-behavior.html#test72_link\"])"
+     "message": "assert_array_equals: expected property 0 to be Element node <form onreset=\"activated(this)\" class=\"activates test72\">... but got \"http://localhost:38445/dom/events/Event-dispatch-single-activation-behavior.html#test72_link\" (expected array [Element node <form onreset=\"activated(this)\" class=\"activates test72\">...] got [\"http://localhost:38445/dom/events/Event-dispatch-single-activation-behavior.html#test72_link\"])"
     },
     {
      "name": "When clicking child <FORM><BUTTON type=reset></BUTTON></FORM> of parent <AREA></AREA>, only child should be activated.",
      "status": "FAIL",
-     "message": "assert_array_equals: expected property 0 to be Element node <form onreset=\"activated(this)\" class=\"activates test73\">... but got \"http://localhost:41561/dom/events/Event-dispatch-single-activation-behavior.html#test73_link\" (expected array [Element node <form onreset=\"activated(this)\" class=\"activates test73\">...] got [\"http://localhost:41561/dom/events/Event-dispatch-single-activation-behavior.html#test73_link\"])"
+     "message": "assert_array_equals: expected property 0 to be Element node <form onreset=\"activated(this)\" class=\"activates test73\">... but got \"http://localhost:38445/dom/events/Event-dispatch-single-activation-behavior.html#test73_link\" (expected array [Element node <form onreset=\"activated(this)\" class=\"activates test73\">...] got [\"http://localhost:38445/dom/events/Event-dispatch-single-activation-behavior.html#test73_link\"])"
     },
     {
      "name": "When clicking child <FORM><BUTTON type=reset></BUTTON></FORM> of parent <DETAILS><SUMMARY></SUMMARY></DETAILS>, only child should be activated.",
@@ -2321,12 +2321,12 @@
     {
      "name": "When clicking child <DETAILS><SUMMARY></SUMMARY></DETAILS> of parent <A></A>, only child should be activated.",
      "status": "FAIL",
-     "message": "assert_array_equals: expected property 0 to be Element node <details ontoggle=\"activated(this)\" class=\"activates test... but got \"http://localhost:41561/dom/events/Event-dispatch-single-activation-behavior.html#test106_link\" (expected array [Element node <details ontoggle=\"activated(this)\" class=\"activates test...] got [\"http://localhost:41561/dom/events/Event-dispatch-single-activation-behavior.html#test106_link\"])"
+     "message": "assert_array_equals: expected property 0 to be Element node <details ontoggle=\"activated(this)\" class=\"activates test... but got \"http://localhost:38445/dom/events/Event-dispatch-single-activation-behavior.html#test106_link\" (expected array [Element node <details ontoggle=\"activated(this)\" class=\"activates test...] got [\"http://localhost:38445/dom/events/Event-dispatch-single-activation-behavior.html#test106_link\"])"
     },
     {
      "name": "When clicking child <DETAILS><SUMMARY></SUMMARY></DETAILS> of parent <AREA></AREA>, only child should be activated.",
      "status": "FAIL",
-     "message": "assert_array_equals: expected property 0 to be Element node <details ontoggle=\"activated(this)\" class=\"activates test... but got \"http://localhost:41561/dom/events/Event-dispatch-single-activation-behavior.html#test107_link\" (expected array [Element node <details ontoggle=\"activated(this)\" class=\"activates test...] got [\"http://localhost:41561/dom/events/Event-dispatch-single-activation-behavior.html#test107_link\"])"
+     "message": "assert_array_equals: expected property 0 to be Element node <details ontoggle=\"activated(this)\" class=\"activates test... but got \"http://localhost:38445/dom/events/Event-dispatch-single-activation-behavior.html#test107_link\" (expected array [Element node <details ontoggle=\"activated(this)\" class=\"activates test...] got [\"http://localhost:38445/dom/events/Event-dispatch-single-activation-behavior.html#test107_link\"])"
     },
     {
      "name": "When clicking child <DETAILS><SUMMARY></SUMMARY></DETAILS> of parent <LABEL><INPUT type=checkbox></INPUT><SPAN></SPAN></LABEL>, only child should be activated.",
@@ -2376,12 +2376,12 @@
     {
      "name": "When clicking child <LABEL><INPUT type=checkbox></INPUT><SPAN></SPAN></LABEL> of parent <A></A>, only child should be activated.",
      "status": "FAIL",
-     "message": "assert_array_equals: expected property 0 to be Element node <input type=\"checkbox\" onclick=\"this.checked ? activated(... but got \"http://localhost:41561/dom/events/Event-dispatch-single-activation-behavior.html#test117_link\" (expected array [Element node <input type=\"checkbox\" onclick=\"this.checked ? activated(...] got [\"http://localhost:41561/dom/events/Event-dispatch-single-activation-behavior.html#test117_link\"])"
+     "message": "assert_array_equals: expected property 0 to be Element node <input type=\"checkbox\" onclick=\"this.checked ? activated(... but got \"http://localhost:38445/dom/events/Event-dispatch-single-activation-behavior.html#test117_link\" (expected array [Element node <input type=\"checkbox\" onclick=\"this.checked ? activated(...] got [\"http://localhost:38445/dom/events/Event-dispatch-single-activation-behavior.html#test117_link\"])"
     },
     {
      "name": "When clicking child <LABEL><INPUT type=checkbox></INPUT><SPAN></SPAN></LABEL> of parent <AREA></AREA>, only child should be activated.",
      "status": "FAIL",
-     "message": "assert_array_equals: expected property 0 to be Element node <input type=\"checkbox\" onclick=\"this.checked ? activated(... but got \"http://localhost:41561/dom/events/Event-dispatch-single-activation-behavior.html#test118_link\" (expected array [Element node <input type=\"checkbox\" onclick=\"this.checked ? activated(...] got [\"http://localhost:41561/dom/events/Event-dispatch-single-activation-behavior.html#test118_link\"])"
+     "message": "assert_array_equals: expected property 0 to be Element node <input type=\"checkbox\" onclick=\"this.checked ? activated(... but got \"http://localhost:38445/dom/events/Event-dispatch-single-activation-behavior.html#test118_link\" (expected array [Element node <input type=\"checkbox\" onclick=\"this.checked ? activated(...] got [\"http://localhost:38445/dom/events/Event-dispatch-single-activation-behavior.html#test118_link\"])"
     },
     {
      "name": "When clicking child <LABEL><INPUT type=checkbox></INPUT><SPAN></SPAN></LABEL> of parent <DETAILS><SUMMARY></SUMMARY></DETAILS>, only child should be activated.",
@@ -2431,12 +2431,12 @@
     {
      "name": "When clicking child <LABEL><BUTTON type=button></BUTTON></LABEL> of parent <A></A>, only child should be activated.",
      "status": "FAIL",
-     "message": "assert_array_equals: lengths differ, expected array [] length 0, got [\"http://localhost:41561/dom/events/Event-dispatch-single-activation-behavior.html#test128_link\"] length 1"
+     "message": "assert_array_equals: lengths differ, expected array [] length 0, got [\"http://localhost:38445/dom/events/Event-dispatch-single-activation-behavior.html#test128_link\"] length 1"
     },
     {
      "name": "When clicking child <LABEL><BUTTON type=button></BUTTON></LABEL> of parent <AREA></AREA>, only child should be activated.",
      "status": "FAIL",
-     "message": "assert_array_equals: lengths differ, expected array [] length 0, got [\"http://localhost:41561/dom/events/Event-dispatch-single-activation-behavior.html#test129_link\"] length 1"
+     "message": "assert_array_equals: lengths differ, expected array [] length 0, got [\"http://localhost:38445/dom/events/Event-dispatch-single-activation-behavior.html#test129_link\"] length 1"
     },
     {
      "name": "When clicking child <LABEL><BUTTON type=button></BUTTON></LABEL> of parent <DETAILS><SUMMARY></SUMMARY></DETAILS>, only child should be activated.",
@@ -2464,7 +2464,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.62
   },
   {
    "test": "/dom/events/Event-dispatch-target-removed.html",
@@ -2477,7 +2477,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.62
   },
   {
    "test": "/dom/events/Event-dispatch-throwing-multiple-globals.html",
@@ -2495,7 +2495,7 @@
    ],
    "status": "TIMEOUT",
    "message": null,
-   "duration": 0.82
+   "duration": 0.77
   },
   {
    "test": "/dom/events/Event-dispatch-throwing.html",
@@ -2513,7 +2513,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.62
+   "duration": 0.61
   },
   {
    "test": "/dom/events/Event-init-while-dispatching.html",
@@ -2627,7 +2627,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.62
+   "duration": 0.61
   },
   {
    "test": "/dom/events/Event-propagation.html",
@@ -2670,7 +2670,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.62
+   "duration": 0.61
   },
   {
    "test": "/dom/events/Event-returnValue.html",
@@ -2867,12 +2867,12 @@
     {
      "name": "WheelEvent constructor (no argument)",
      "status": "FAIL",
-     "message": "assert_true: Event object \"[object WheelEvent]\" should have a deltaZ property expected true got false"
+     "message": "assert_true: Event object \"[object WheelEvent]\" should have a isTrusted property expected true got false"
     },
     {
      "name": "WheelEvent constructor (undefined argument)",
      "status": "FAIL",
-     "message": "assert_true: Event object \"[object WheelEvent]\" should have a deltaZ property expected true got false"
+     "message": "assert_true: Event object \"[object WheelEvent]\" should have a isTrusted property expected true got false"
     },
     {
      "name": "WheelEvent constructor (null argument)",
@@ -2882,17 +2882,17 @@
     {
      "name": "WheelEvent constructor (empty argument)",
      "status": "FAIL",
-     "message": "assert_true: Event object \"[object WheelEvent]\" should have a deltaZ property expected true got false"
+     "message": "assert_true: Event object \"[object WheelEvent]\" should have a isTrusted property expected true got false"
     },
     {
      "name": "WheelEvent constructor (argument with default values)",
      "status": "FAIL",
-     "message": "assert_true: Event object \"[object WheelEvent]\" should have a deltaZ property expected true got false"
+     "message": "assert_true: Event object \"[object WheelEvent]\" should have a isTrusted property expected true got false"
     },
     {
      "name": "WheelEvent constructor (argument with non-default values)",
      "status": "FAIL",
-     "message": "assert_true: Event object \"[object WheelEvent]\" should have a deltaZ property expected true got false"
+     "message": "assert_true: Event object \"[object WheelEvent]\" should have a isTrusted property expected true got false"
     },
     {
      "name": "KeyboardEvent constructor (no argument)",
@@ -2917,12 +2917,12 @@
     {
      "name": "KeyboardEvent constructor (argument with default values)",
      "status": "FAIL",
-     "message": "assert_true: Event object \"[object KeyboardEvent]\" should have a location property expected true got false"
+     "message": "assert_true: Event object \"[object KeyboardEvent]\" should have a isTrusted property expected true got false"
     },
     {
      "name": "KeyboardEvent constructor (argument with non-default values)",
      "status": "FAIL",
-     "message": "assert_true: Event object \"[object KeyboardEvent]\" should have a location property expected true got false"
+     "message": "assert_true: Event object \"[object KeyboardEvent]\" should have a isTrusted property expected true got false"
     },
     {
      "name": "CompositionEvent constructor (no argument)",
@@ -2999,8 +2999,8 @@
    "subtests": [
     {
      "name": "event.timeStamp is initialized using event's relevant global object",
-     "status": "FAIL",
-     "message": "Object.getOwnPropertyDescriptor(...) is undefined"
+     "status": "PASS",
+     "message": null
     }
    ],
    "status": "OK",
@@ -3046,7 +3046,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.62
+   "duration": 0.61
   },
   {
    "test": "/dom/events/Event-timestamp-safe-resolution.html",
@@ -3140,7 +3140,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.72
+   "duration": 0.71
   },
   {
    "test": "/dom/events/EventListener-handleEvent.html",
@@ -3178,7 +3178,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.62
+   "duration": 0.61
   },
   {
    "test": "/dom/events/EventListener-incumbent-global-1.sub.html",
@@ -3242,7 +3242,7 @@
    ],
    "status": "TIMEOUT",
    "message": null,
-   "duration": 0.67
+   "duration": 0.66
   },
   {
    "test": "/dom/events/EventListenerOptions-capture.html",
@@ -3283,7 +3283,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.62
   },
   {
    "test": "/dom/events/EventTarget-add-remove-listener.any.html",
@@ -3309,7 +3309,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.62
+   "duration": 0.61
   },
   {
    "test": "/dom/events/EventTarget-constructible.any.html",
@@ -3621,7 +3621,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.82
+   "duration": 0.77
   },
   {
    "test": "/dom/events/event-global-is-still-set-when-coercing-beforeunload-result.html",
@@ -3708,7 +3708,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.62
+   "duration": 0.61
   },
   {
    "test": "/dom/events/event-handler-attribute-replace-preserves-passive.html",
@@ -3726,7 +3726,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.62
+   "duration": 0.61
   },
   {
    "test": "/dom/events/event-src-element-nullable.html",
@@ -3752,7 +3752,7 @@
    ],
    "status": "TIMEOUT",
    "message": null,
-   "duration": 0.62
+   "duration": 0.61
   },
   {
    "test": "/dom/events/handler-count.html?document",
@@ -3770,7 +3770,7 @@
    ],
    "status": "ERROR",
    "message": "Unhandled rejection: action_sequence() is not implemented by testdriver-vendor.js",
-   "duration": 0.61
+   "duration": 0.62
   },
   {
    "test": "/dom/events/handler-count.html?element",
@@ -3788,7 +3788,7 @@
    ],
    "status": "ERROR",
    "message": "Unhandled rejection: action_sequence() is not implemented by testdriver-vendor.js",
-   "duration": 0.62
+   "duration": 0.61
   },
   {
    "test": "/dom/events/handler-count.html?window",
@@ -3806,7 +3806,7 @@
    ],
    "status": "ERROR",
    "message": "Unhandled rejection: action_sequence() is not implemented by testdriver-vendor.js",
-   "duration": 0.61
+   "duration": 0.62
   },
   {
    "test": "/dom/events/label-default-action.html",
@@ -3819,7 +3819,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.62
+   "duration": 0.61
   },
   {
    "test": "/dom/events/legacy-pre-activation-behavior.window.html",
@@ -3845,7 +3845,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.66
+   "duration": 0.67
   },
   {
    "test": "/dom/events/no-focus-events-at-clicking-editable-content-in-link.html",
@@ -3863,7 +3863,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.62
   },
   {
    "test": "/dom/events/non-cancelable-when-passive/generic-events-stay-cancelable.html",
@@ -3876,14 +3876,14 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.62
   },
   {
    "test": "/dom/events/non-cancelable-when-passive/non-passive-mousewheel-event-listener-on-body.html",
    "subtests": [],
    "status": "TIMEOUT",
    "message": null,
-   "duration": 0.62
+   "duration": 0.61
   },
   {
    "test": "/dom/events/non-cancelable-when-passive/non-passive-mousewheel-event-listener-on-div.html",
@@ -3897,7 +3897,7 @@
    "subtests": [],
    "status": "TIMEOUT",
    "message": null,
-   "duration": 0.61
+   "duration": 0.62
   },
   {
    "test": "/dom/events/non-cancelable-when-passive/non-passive-mousewheel-event-listener-on-root.html",
@@ -3911,7 +3911,7 @@
    "subtests": [],
    "status": "TIMEOUT",
    "message": null,
-   "duration": 0.61
+   "duration": 0.62
   },
   {
    "test": "/dom/events/non-cancelable-when-passive/non-passive-touchmove-event-listener-on-body.html",
@@ -3925,7 +3925,7 @@
    "subtests": [],
    "status": "TIMEOUT",
    "message": null,
-   "duration": 0.62
+   "duration": 0.61
   },
   {
    "test": "/dom/events/non-cancelable-when-passive/non-passive-touchmove-event-listener-on-document.html",
@@ -3946,14 +3946,14 @@
    "subtests": [],
    "status": "TIMEOUT",
    "message": null,
-   "duration": 0.61
+   "duration": 0.62
   },
   {
    "test": "/dom/events/non-cancelable-when-passive/non-passive-touchstart-event-listener-on-body.html",
    "subtests": [],
    "status": "TIMEOUT",
    "message": null,
-   "duration": 0.61
+   "duration": 0.62
   },
   {
    "test": "/dom/events/non-cancelable-when-passive/non-passive-touchstart-event-listener-on-div.html",
@@ -3967,7 +3967,7 @@
    "subtests": [],
    "status": "TIMEOUT",
    "message": null,
-   "duration": 0.61
+   "duration": 0.62
   },
   {
    "test": "/dom/events/non-cancelable-when-passive/non-passive-touchstart-event-listener-on-root.html",
@@ -3981,14 +3981,14 @@
    "subtests": [],
    "status": "TIMEOUT",
    "message": null,
-   "duration": 0.62
+   "duration": 0.61
   },
   {
    "test": "/dom/events/non-cancelable-when-passive/non-passive-wheel-event-listener-on-body.html",
    "subtests": [],
    "status": "TIMEOUT",
    "message": null,
-   "duration": 0.62
+   "duration": 0.61
   },
   {
    "test": "/dom/events/non-cancelable-when-passive/non-passive-wheel-event-listener-on-div.html",
@@ -4002,7 +4002,7 @@
    "subtests": [],
    "status": "TIMEOUT",
    "message": null,
-   "duration": 0.61
+   "duration": 0.62
   },
   {
    "test": "/dom/events/non-cancelable-when-passive/non-passive-wheel-event-listener-on-root.html",
@@ -4037,7 +4037,7 @@
    "subtests": [],
    "status": "TIMEOUT",
    "message": null,
-   "duration": 0.61
+   "duration": 0.62
   },
   {
    "test": "/dom/events/non-cancelable-when-passive/passive-mousewheel-event-listener-on-root.html",
@@ -4058,7 +4058,7 @@
    "subtests": [],
    "status": "TIMEOUT",
    "message": null,
-   "duration": 0.62
+   "duration": 0.61
   },
   {
    "test": "/dom/events/non-cancelable-when-passive/passive-touchmove-event-listener-on-div.html",
@@ -4079,7 +4079,7 @@
    "subtests": [],
    "status": "TIMEOUT",
    "message": null,
-   "duration": 0.62
+   "duration": 0.61
   },
   {
    "test": "/dom/events/non-cancelable-when-passive/passive-touchmove-event-listener-on-window.html",
@@ -4128,14 +4128,14 @@
    "subtests": [],
    "status": "TIMEOUT",
    "message": null,
-   "duration": 0.61
+   "duration": 0.62
   },
   {
    "test": "/dom/events/non-cancelable-when-passive/passive-wheel-event-listener-on-div.html",
    "subtests": [],
    "status": "TIMEOUT",
    "message": null,
-   "duration": 0.62
+   "duration": 0.61
   },
   {
    "test": "/dom/events/non-cancelable-when-passive/passive-wheel-event-listener-on-document.html",
@@ -4149,14 +4149,14 @@
    "subtests": [],
    "status": "TIMEOUT",
    "message": null,
-   "duration": 0.61
+   "duration": 0.62
   },
   {
    "test": "/dom/events/non-cancelable-when-passive/passive-wheel-event-listener-on-window.html",
    "subtests": [],
    "status": "TIMEOUT",
    "message": null,
-   "duration": 0.62
+   "duration": 0.61
   },
   {
    "test": "/dom/events/non-cancelable-when-passive/synthetic-events-cancelable.html",
@@ -4732,7 +4732,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.62
+   "duration": 0.61
   },
   {
    "test": "/dom/events/pointer-event-document-move.html",
@@ -4745,7 +4745,7 @@
    ],
    "status": "TIMEOUT",
    "message": null,
-   "duration": 0.67
+   "duration": 0.61
   },
   {
    "test": "/dom/events/preventDefault-during-activation-behavior.html",
@@ -4827,14 +4827,14 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.72
+   "duration": 0.77
   },
   {
    "test": "/dom/events/scrolling/input-text-scroll-event-when-using-arrow-keys.html",
    "subtests": [],
    "status": "TIMEOUT",
    "message": null,
-   "duration": 0.61
+   "duration": 0.62
   },
   {
    "test": "/dom/events/scrolling/save-iframe-scroll-offset-when-display-none.html",
@@ -4947,14 +4947,14 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.62
+   "duration": 0.67
   },
   {
    "test": "/dom/events/scrolling/scrollend-event-fired-after-sequence-of-scrolls.tentative.html",
    "subtests": [],
    "status": "TIMEOUT",
    "message": null,
-   "duration": 0.61
+   "duration": 0.62
   },
   {
    "test": "/dom/events/scrolling/scrollend-event-fired-after-snap.html",
@@ -4968,7 +4968,7 @@
    "subtests": [],
    "status": "TIMEOUT",
    "message": null,
-   "duration": 0.62
+   "duration": 0.61
   },
   {
    "test": "/dom/events/scrolling/scrollend-event-fired-for-programmatic-scroll.html?include=root-scrollBy-auto",
@@ -4982,21 +4982,21 @@
    "subtests": [],
    "status": "TIMEOUT",
    "message": null,
-   "duration": 0.61
+   "duration": 0.62
   },
   {
    "test": "/dom/events/scrolling/scrollend-event-fired-for-programmatic-scroll.html?include=root-scrollTo-auto",
    "subtests": [],
    "status": "TIMEOUT",
    "message": null,
-   "duration": 0.61
+   "duration": 0.62
   },
   {
    "test": "/dom/events/scrolling/scrollend-event-fired-for-programmatic-scroll.html?include=root-scrollTo-smooth",
    "subtests": [],
    "status": "TIMEOUT",
    "message": null,
-   "duration": 0.61
+   "duration": 0.62
   },
   {
    "test": "/dom/events/scrolling/scrollend-event-fired-for-programmatic-scroll.html?include=subframe-scrollBy-auto",
@@ -5017,14 +5017,14 @@
    "subtests": [],
    "status": "TIMEOUT",
    "message": null,
-   "duration": 0.61
+   "duration": 0.62
   },
   {
    "test": "/dom/events/scrolling/scrollend-event-fired-for-programmatic-scroll.html?include=subframe-scrollTo-smooth",
    "subtests": [],
    "status": "TIMEOUT",
    "message": null,
-   "duration": 0.61
+   "duration": 0.62
   },
   {
    "test": "/dom/events/scrolling/scrollend-event-fired-for-scroll-attr-change.html?include=root-scrollLeft-auto",
@@ -5045,7 +5045,7 @@
    "subtests": [],
    "status": "TIMEOUT",
    "message": null,
-   "duration": 0.61
+   "duration": 0.62
   },
   {
    "test": "/dom/events/scrolling/scrollend-event-fired-for-scroll-attr-change.html?include=root-scrollTop-smooth",
@@ -5066,7 +5066,7 @@
    "subtests": [],
    "status": "TIMEOUT",
    "message": null,
-   "duration": 0.61
+   "duration": 0.62
   },
   {
    "test": "/dom/events/scrolling/scrollend-event-fired-for-scroll-attr-change.html?include=subframe-scrollTop-auto",
@@ -5143,35 +5143,35 @@
    "subtests": [],
    "status": "CRASH",
    "message": "no result (exit 0); ",
-   "duration": 0.61
+   "duration": 0.62
   },
   {
    "test": "/dom/events/scrolling/scrollend-event-fires-on-visual-viewport.html",
    "subtests": [],
    "status": "ERROR",
    "message": "Unhandled rejection: can't access property \"width\", viewport is undefined",
-   "duration": 0.62
+   "duration": 0.61
   },
   {
    "test": "/dom/events/scrolling/scrollend-event-fires-to-iframe-window.html",
    "subtests": [],
    "status": "TIMEOUT",
    "message": null,
-   "duration": 0.71
+   "duration": 0.77
   },
   {
    "test": "/dom/events/scrolling/scrollend-event-for-user-scroll.html",
    "subtests": [],
    "status": "TIMEOUT",
    "message": null,
-   "duration": 0.62
+   "duration": 0.61
   },
   {
    "test": "/dom/events/scrolling/scrollend-event-handler-content-attributes.html",
    "subtests": [],
    "status": "TIMEOUT",
    "message": null,
-   "duration": 0.62
+   "duration": 0.61
   },
   {
    "test": "/dom/events/scrolling/scrollend-event-not-fired-after-removing-scroller.tentative.html",
@@ -5299,7 +5299,7 @@
    "subtests": [],
    "status": "TIMEOUT",
    "message": null,
-   "duration": 0.62
+   "duration": 0.61
   },
   {
    "test": "/dom/events/scrolling/wheel-event-transactions-multiple-action-chains.html",
@@ -5312,7 +5312,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.62
+   "duration": 0.61
   },
   {
    "test": "/dom/events/scrolling/wheel-event-transactions-target-display-change.html?include=contents",
@@ -5326,7 +5326,7 @@
    "subtests": [],
    "status": "TIMEOUT",
    "message": null,
-   "duration": 0.61
+   "duration": 0.62
   },
   {
    "test": "/dom/events/scrolling/wheel-event-transactions-target-elements.html",
@@ -5339,7 +5339,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.62
   },
   {
    "test": "/dom/events/scrolling/wheel-event-transactions-target-move.html",
@@ -5365,14 +5365,14 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.62
   },
   {
    "test": "/dom/events/scrolling/wheel-event-transactions-target-resize.html?include=passive-false",
    "subtests": [],
    "status": "TIMEOUT",
    "message": null,
-   "duration": 0.61
+   "duration": 0.62
   },
   {
    "test": "/dom/events/scrolling/wheel-event-transactions-target-resize.html?include=passive-true",
@@ -5397,7 +5397,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.67
+   "duration": 0.66
   },
   {
    "test": "/dom/events/webkit-animation-end-event.html",
@@ -5689,7 +5689,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.66
+   "duration": 0.67
   },
   {
    "test": "/dom/events/window-composed-path.html",
@@ -5702,7 +5702,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.62
+   "duration": 0.61
   },
   {
    "test": "/dom/events/window-event-restored-after-throwing-onerror.html",
@@ -5715,7 +5715,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.62
+   "duration": 0.61
   },
   {
    "test": "/dom/historical-mutation-events.html",
@@ -6181,7 +6181,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.62
   },
   {
    "test": "/dom/idlharness.window.html?exclude=Node",
@@ -6418,23 +6418,23 @@
     },
     {
      "name": "Event interface: attribute type",
-     "status": "FAIL",
-     "message": "assert_true: The prototype object must have a property \"type\" expected true got false"
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "Event interface: attribute target",
-     "status": "FAIL",
-     "message": "assert_true: The prototype object must have a property \"target\" expected true got false"
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "Event interface: attribute srcElement",
-     "status": "FAIL",
-     "message": "assert_throws_js: getting property on prototype object must throw TypeError function \"function() {\n    [native code]\n}\" did not throw"
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "Event interface: attribute currentTarget",
-     "status": "FAIL",
-     "message": "assert_true: The prototype object must have a property \"currentTarget\" expected true got false"
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "Event interface: operation composedPath()",
@@ -6483,8 +6483,8 @@
     },
     {
      "name": "Event interface: attribute eventPhase",
-     "status": "FAIL",
-     "message": "assert_true: The prototype object must have a property \"eventPhase\" expected true got false"
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "Event interface: operation stopPropagation()",
@@ -6493,8 +6493,8 @@
     },
     {
      "name": "Event interface: attribute cancelBubble",
-     "status": "FAIL",
-     "message": "assert_throws_js: getting property on prototype object must throw TypeError function \"function() {\n    [native code]\n}\" did not throw"
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "Event interface: operation stopImmediatePropagation()",
@@ -6503,18 +6503,18 @@
     },
     {
      "name": "Event interface: attribute bubbles",
-     "status": "FAIL",
-     "message": "assert_true: The prototype object must have a property \"bubbles\" expected true got false"
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "Event interface: attribute cancelable",
-     "status": "FAIL",
-     "message": "assert_true: The prototype object must have a property \"cancelable\" expected true got false"
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "Event interface: attribute returnValue",
-     "status": "FAIL",
-     "message": "assert_throws_js: getting property on prototype object must throw TypeError function \"function() {\n    [native code]\n}\" did not throw"
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "Event interface: operation preventDefault()",
@@ -6523,18 +6523,18 @@
     },
     {
      "name": "Event interface: attribute defaultPrevented",
-     "status": "FAIL",
-     "message": "assert_true: The prototype object must have a property \"defaultPrevented\" expected true got false"
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "Event interface: attribute composed",
-     "status": "FAIL",
-     "message": "assert_true: The prototype object must have a property \"composed\" expected true got false"
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "Event interface: attribute timeStamp",
-     "status": "FAIL",
-     "message": "assert_true: The prototype object must have a property \"timeStamp\" expected true got false"
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "Event interface: operation initEvent(DOMString, optional boolean, optional boolean)",
@@ -6553,13 +6553,13 @@
     },
     {
      "name": "Event interface: document.createEvent(\"Event\") must inherit property \"type\" with the proper type",
-     "status": "FAIL",
-     "message": "assert_inherits: property \"type\" found on object expected in prototype chain"
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "Event interface: document.createEvent(\"Event\") must inherit property \"target\" with the proper type",
-     "status": "FAIL",
-     "message": "assert_inherits: property \"target\" found on object expected in prototype chain"
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "Event interface: document.createEvent(\"Event\") must inherit property \"srcElement\" with the proper type",
@@ -6568,8 +6568,8 @@
     },
     {
      "name": "Event interface: document.createEvent(\"Event\") must inherit property \"currentTarget\" with the proper type",
-     "status": "FAIL",
-     "message": "assert_inherits: property \"currentTarget\" found on object expected in prototype chain"
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "Event interface: document.createEvent(\"Event\") must inherit property \"composedPath()\" with the proper type",
@@ -6598,8 +6598,8 @@
     },
     {
      "name": "Event interface: document.createEvent(\"Event\") must inherit property \"eventPhase\" with the proper type",
-     "status": "FAIL",
-     "message": "assert_inherits: property \"eventPhase\" found on object expected in prototype chain"
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "Event interface: document.createEvent(\"Event\") must inherit property \"stopPropagation()\" with the proper type",
@@ -6618,13 +6618,13 @@
     },
     {
      "name": "Event interface: document.createEvent(\"Event\") must inherit property \"bubbles\" with the proper type",
-     "status": "FAIL",
-     "message": "assert_inherits: property \"bubbles\" found on object expected in prototype chain"
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "Event interface: document.createEvent(\"Event\") must inherit property \"cancelable\" with the proper type",
-     "status": "FAIL",
-     "message": "assert_inherits: property \"cancelable\" found on object expected in prototype chain"
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "Event interface: document.createEvent(\"Event\") must inherit property \"returnValue\" with the proper type",
@@ -6638,13 +6638,13 @@
     },
     {
      "name": "Event interface: document.createEvent(\"Event\") must inherit property \"defaultPrevented\" with the proper type",
-     "status": "FAIL",
-     "message": "assert_inherits: property \"defaultPrevented\" found on object expected in prototype chain"
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "Event interface: document.createEvent(\"Event\") must inherit property \"composed\" with the proper type",
-     "status": "FAIL",
-     "message": "assert_inherits: property \"composed\" found on object expected in prototype chain"
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "Event interface: document.createEvent(\"Event\") must have own property \"isTrusted\"",
@@ -6653,8 +6653,8 @@
     },
     {
      "name": "Event interface: document.createEvent(\"Event\") must inherit property \"timeStamp\" with the proper type",
-     "status": "FAIL",
-     "message": "assert_inherits: property \"timeStamp\" found on object expected in prototype chain"
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "Event interface: document.createEvent(\"Event\") must inherit property \"initEvent(DOMString, optional boolean, optional boolean)\" with the proper type",
@@ -6678,13 +6678,13 @@
     },
     {
      "name": "Event interface: new Event(\"foo\") must inherit property \"type\" with the proper type",
-     "status": "FAIL",
-     "message": "assert_inherits: property \"type\" found on object expected in prototype chain"
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "Event interface: new Event(\"foo\") must inherit property \"target\" with the proper type",
-     "status": "FAIL",
-     "message": "assert_inherits: property \"target\" found on object expected in prototype chain"
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "Event interface: new Event(\"foo\") must inherit property \"srcElement\" with the proper type",
@@ -6693,8 +6693,8 @@
     },
     {
      "name": "Event interface: new Event(\"foo\") must inherit property \"currentTarget\" with the proper type",
-     "status": "FAIL",
-     "message": "assert_inherits: property \"currentTarget\" found on object expected in prototype chain"
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "Event interface: new Event(\"foo\") must inherit property \"composedPath()\" with the proper type",
@@ -6723,8 +6723,8 @@
     },
     {
      "name": "Event interface: new Event(\"foo\") must inherit property \"eventPhase\" with the proper type",
-     "status": "FAIL",
-     "message": "assert_inherits: property \"eventPhase\" found on object expected in prototype chain"
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "Event interface: new Event(\"foo\") must inherit property \"stopPropagation()\" with the proper type",
@@ -6743,13 +6743,13 @@
     },
     {
      "name": "Event interface: new Event(\"foo\") must inherit property \"bubbles\" with the proper type",
-     "status": "FAIL",
-     "message": "assert_inherits: property \"bubbles\" found on object expected in prototype chain"
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "Event interface: new Event(\"foo\") must inherit property \"cancelable\" with the proper type",
-     "status": "FAIL",
-     "message": "assert_inherits: property \"cancelable\" found on object expected in prototype chain"
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "Event interface: new Event(\"foo\") must inherit property \"returnValue\" with the proper type",
@@ -6763,13 +6763,13 @@
     },
     {
      "name": "Event interface: new Event(\"foo\") must inherit property \"defaultPrevented\" with the proper type",
-     "status": "FAIL",
-     "message": "assert_inherits: property \"defaultPrevented\" found on object expected in prototype chain"
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "Event interface: new Event(\"foo\") must inherit property \"composed\" with the proper type",
-     "status": "FAIL",
-     "message": "assert_inherits: property \"composed\" found on object expected in prototype chain"
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "Event interface: new Event(\"foo\") must have own property \"isTrusted\"",
@@ -6778,8 +6778,8 @@
     },
     {
      "name": "Event interface: new Event(\"foo\") must inherit property \"timeStamp\" with the proper type",
-     "status": "FAIL",
-     "message": "assert_inherits: property \"timeStamp\" found on object expected in prototype chain"
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "Event interface: new Event(\"foo\") must inherit property \"initEvent(DOMString, optional boolean, optional boolean)\" with the proper type",
@@ -6823,8 +6823,8 @@
     },
     {
      "name": "CustomEvent interface: attribute detail",
-     "status": "FAIL",
-     "message": "assert_true: The prototype object must have a property \"detail\" expected true got false"
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "CustomEvent interface: operation initCustomEvent(DOMString, optional boolean, optional boolean, optional any)",
@@ -6843,8 +6843,8 @@
     },
     {
      "name": "CustomEvent interface: new CustomEvent(\"foo\") must inherit property \"detail\" with the proper type",
-     "status": "FAIL",
-     "message": "assert_inherits: property \"detail\" found on object expected in prototype chain"
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "CustomEvent interface: new CustomEvent(\"foo\") must inherit property \"initCustomEvent(DOMString, optional boolean, optional boolean, optional any)\" with the proper type",
@@ -6858,13 +6858,13 @@
     },
     {
      "name": "Event interface: new CustomEvent(\"foo\") must inherit property \"type\" with the proper type",
-     "status": "FAIL",
-     "message": "assert_inherits: property \"type\" found on object expected in prototype chain"
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "Event interface: new CustomEvent(\"foo\") must inherit property \"target\" with the proper type",
-     "status": "FAIL",
-     "message": "assert_inherits: property \"target\" found on object expected in prototype chain"
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "Event interface: new CustomEvent(\"foo\") must inherit property \"srcElement\" with the proper type",
@@ -6873,8 +6873,8 @@
     },
     {
      "name": "Event interface: new CustomEvent(\"foo\") must inherit property \"currentTarget\" with the proper type",
-     "status": "FAIL",
-     "message": "assert_inherits: property \"currentTarget\" found on object expected in prototype chain"
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "Event interface: new CustomEvent(\"foo\") must inherit property \"composedPath()\" with the proper type",
@@ -6903,8 +6903,8 @@
     },
     {
      "name": "Event interface: new CustomEvent(\"foo\") must inherit property \"eventPhase\" with the proper type",
-     "status": "FAIL",
-     "message": "assert_inherits: property \"eventPhase\" found on object expected in prototype chain"
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "Event interface: new CustomEvent(\"foo\") must inherit property \"stopPropagation()\" with the proper type",
@@ -6923,13 +6923,13 @@
     },
     {
      "name": "Event interface: new CustomEvent(\"foo\") must inherit property \"bubbles\" with the proper type",
-     "status": "FAIL",
-     "message": "assert_inherits: property \"bubbles\" found on object expected in prototype chain"
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "Event interface: new CustomEvent(\"foo\") must inherit property \"cancelable\" with the proper type",
-     "status": "FAIL",
-     "message": "assert_inherits: property \"cancelable\" found on object expected in prototype chain"
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "Event interface: new CustomEvent(\"foo\") must inherit property \"returnValue\" with the proper type",
@@ -6943,13 +6943,13 @@
     },
     {
      "name": "Event interface: new CustomEvent(\"foo\") must inherit property \"defaultPrevented\" with the proper type",
-     "status": "FAIL",
-     "message": "assert_inherits: property \"defaultPrevented\" found on object expected in prototype chain"
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "Event interface: new CustomEvent(\"foo\") must inherit property \"composed\" with the proper type",
-     "status": "FAIL",
-     "message": "assert_inherits: property \"composed\" found on object expected in prototype chain"
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "Event interface: new CustomEvent(\"foo\") must have own property \"isTrusted\"",
@@ -6958,8 +6958,8 @@
     },
     {
      "name": "Event interface: new CustomEvent(\"foo\") must inherit property \"timeStamp\" with the proper type",
-     "status": "FAIL",
-     "message": "assert_inherits: property \"timeStamp\" found on object expected in prototype chain"
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "Event interface: new CustomEvent(\"foo\") must inherit property \"initEvent(DOMString, optional boolean, optional boolean)\" with the proper type",
@@ -12684,7 +12684,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 1.02
+   "duration": 1.07
   },
   {
    "test": "/dom/idlharness.window.html?include=Node",
@@ -15775,7 +15775,7 @@
    ],
    "status": "ERROR",
    "message": "Timeout while running cleanup for test named \"Should be able to delete Event.\".",
-   "duration": 0.62
+   "duration": 0.61
   },
   {
    "test": "/dom/lists/DOMTokenList-Iterable.html",
@@ -15813,7 +15813,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.62
+   "duration": 0.61
   },
   {
    "test": "/dom/lists/DOMTokenList-coverage-for-attributes.html",
@@ -16734,7 +16734,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.62
+   "duration": 0.61
   },
   {
    "test": "/dom/lists/DOMTokenList-stringifier.html",
@@ -16747,7 +16747,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.62
   },
   {
    "test": "/dom/lists/DOMTokenList-value.html",
@@ -16813,7 +16813,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.62
   },
   {
    "test": "/dom/nodes/CharacterData-appendData.html",
@@ -16891,7 +16891,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.62
   },
   {
    "test": "/dom/nodes/CharacterData-data.html",
@@ -17077,7 +17077,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.62
   },
   {
    "test": "/dom/nodes/CharacterData-insertData.html",
@@ -17569,7 +17569,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.62
   },
   {
    "test": "/dom/nodes/CharacterData-surrogates.html",
@@ -18256,7 +18256,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.62
+   "duration": 0.61
   },
   {
    "test": "/dom/nodes/Comment-constructor.html",
@@ -18344,7 +18344,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.72
+   "duration": 0.71
   },
   {
    "test": "/dom/nodes/Comment-in-doctype.xhtml",
@@ -18357,7 +18357,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.62
+   "duration": 0.61
   },
   {
    "test": "/dom/nodes/DOMImplementation-createDocument.html",
@@ -21740,12 +21740,12 @@
     {
      "name": "Document.URL with redirect",
      "status": "FAIL",
-     "message": "assert_equals: expected \"http://localhost:41561/common/blank.html\" but got \"http://localhost:41561/common/redirect.py?location=/common/blank.html\""
+     "message": "assert_equals: expected \"http://localhost:38445/common/blank.html\" but got \"http://localhost:38445/common/redirect.py?location=/common/blank.html\""
     }
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.72
+   "duration": 0.71
   },
   {
    "test": "/dom/nodes/Document-adoptNode.html",
@@ -23356,7 +23356,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 6.98
+   "duration": 7.28
   },
   {
    "test": "/dom/nodes/Document-characterSet-normalization-2.html",
@@ -25059,7 +25059,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 7.48
+   "duration": 8.03
   },
   {
    "test": "/dom/nodes/Document-constructor-svg.svg",
@@ -25087,7 +25087,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.62
   },
   {
    "test": "/dom/nodes/Document-constructor-xml.xml",
@@ -25200,7 +25200,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.72
+   "duration": 0.77
   },
   {
    "test": "/dom/nodes/Document-contentType/contentType/contenttype_html.html",
@@ -25213,7 +25213,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.72
+   "duration": 0.77
   },
   {
    "test": "/dom/nodes/Document-contentType/contentType/contenttype_javascripturi.html",
@@ -25226,7 +25226,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.72
+   "duration": 0.77
   },
   {
    "test": "/dom/nodes/Document-contentType/contentType/contenttype_jpg.html",
@@ -25239,7 +25239,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.71
+   "duration": 0.77
   },
   {
    "test": "/dom/nodes/Document-contentType/contentType/contenttype_mimeheader_01.html",
@@ -25252,7 +25252,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.71
+   "duration": 0.72
   },
   {
    "test": "/dom/nodes/Document-contentType/contentType/contenttype_mimeheader_02.html",
@@ -25265,7 +25265,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.72
+   "duration": 0.77
   },
   {
    "test": "/dom/nodes/Document-contentType/contentType/contenttype_png.html",
@@ -25278,7 +25278,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.72
+   "duration": 0.77
   },
   {
    "test": "/dom/nodes/Document-contentType/contentType/contenttype_txt.html",
@@ -25343,7 +25343,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.62
+   "duration": 0.61
   },
   {
    "test": "/dom/nodes/Document-createAttribute.html",
@@ -25625,7 +25625,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.62
   },
   {
    "test": "/dom/nodes/Document-createElement-namespace.html",
@@ -25888,7 +25888,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 2.92
+   "duration": 2.97
   },
   {
    "test": "/dom/nodes/Document-createElement.html",
@@ -29619,7 +29619,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.82
+   "duration": 0.87
   },
   {
    "test": "/dom/nodes/Document-createEvent-touchevent.window.html",
@@ -31113,7 +31113,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.62
   },
   {
    "test": "/dom/nodes/Document-createProcessingInstruction.html",
@@ -31181,7 +31181,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.62
   },
   {
    "test": "/dom/nodes/Document-createTextNode.html",
@@ -31219,7 +31219,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.62
+   "duration": 0.66
   },
   {
    "test": "/dom/nodes/Document-createTreeWalker.html",
@@ -31252,7 +31252,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.62
   },
   {
    "test": "/dom/nodes/Document-doctype.html",
@@ -31368,7 +31368,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.62
   },
   {
    "test": "/dom/nodes/Document-getElementsByClassName.html",
@@ -31381,7 +31381,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.62
+   "duration": 0.61
   },
   {
    "test": "/dom/nodes/Document-getElementsByTagName-xhtml.xhtml",
@@ -31439,7 +31439,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.62
   },
   {
    "test": "/dom/nodes/Document-getElementsByTagName.html",
@@ -31537,7 +31537,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.62
   },
   {
    "test": "/dom/nodes/Document-getElementsByTagNameNS.html",
@@ -31633,7 +31633,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.62
+   "duration": 0.61
   },
   {
    "test": "/dom/nodes/Document-importNode.html",
@@ -31666,7 +31666,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.62
   },
   {
    "test": "/dom/nodes/DocumentFragment-constructor.html",
@@ -31717,7 +31717,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.62
   },
   {
    "test": "/dom/nodes/DocumentFragment-querySelectorAll-after-modification.html",
@@ -31730,7 +31730,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.62
+   "duration": 0.61
   },
   {
    "test": "/dom/nodes/DocumentType-literal-xhtml.xhtml",
@@ -31743,7 +31743,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.62
   },
   {
    "test": "/dom/nodes/DocumentType-literal.html",
@@ -31756,7 +31756,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.62
   },
   {
    "test": "/dom/nodes/DocumentType-remove.html",
@@ -31836,7 +31836,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.62
   },
   {
    "test": "/dom/nodes/Element-childElementCount-dynamic-add-xhtml.xhtml",
@@ -31875,7 +31875,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.62
+   "duration": 0.61
   },
   {
    "test": "/dom/nodes/Element-childElementCount-dynamic-remove-xhtml.xhtml",
@@ -31940,7 +31940,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.62
   },
   {
    "test": "/dom/nodes/Element-childElementCount-svg.svg",
@@ -31966,7 +31966,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.62
   },
   {
    "test": "/dom/nodes/Element-childElementCount.html",
@@ -31997,7 +31997,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.62
   },
   {
    "test": "/dom/nodes/Element-classlist.html",
@@ -39105,7 +39105,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.77
+   "duration": 0.82
   },
   {
    "test": "/dom/nodes/Element-closest.html",
@@ -39258,7 +39258,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.62
   },
   {
    "test": "/dom/nodes/Element-firstElementChild-entity-xhtml.xhtml",
@@ -39284,7 +39284,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.62
   },
   {
    "test": "/dom/nodes/Element-firstElementChild-namespace-svg.svg",
@@ -39297,7 +39297,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.62
+   "duration": 0.61
   },
   {
    "test": "/dom/nodes/Element-firstElementChild-namespace-xhtml.xhtml",
@@ -39310,7 +39310,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.62
+   "duration": 0.61
   },
   {
    "test": "/dom/nodes/Element-firstElementChild-namespace.html",
@@ -39589,7 +39589,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.62
+   "duration": 0.61
   },
   {
    "test": "/dom/nodes/Element-hasAttribute.html",
@@ -39663,7 +39663,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.62
+   "duration": 0.67
   },
   {
    "test": "/dom/nodes/Element-insertAdjacentText.html",
@@ -39701,7 +39701,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.62
+   "duration": 0.67
   },
   {
    "test": "/dom/nodes/Element-lastElementChild-svg.svg",
@@ -39714,7 +39714,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.62
+   "duration": 0.67
   },
   {
    "test": "/dom/nodes/Element-lastElementChild-xhtml.xhtml",
@@ -43237,7 +43237,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.62
   },
   {
    "test": "/dom/nodes/Element-removeAttribute.html",
@@ -43281,7 +43281,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.62
   },
   {
    "test": "/dom/nodes/Element-setAttribute.html",
@@ -43312,7 +43312,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.62
   },
   {
    "test": "/dom/nodes/Element-siblingElement-null-xhtml.xhtml",
@@ -43376,7 +43376,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.62
   },
   {
    "test": "/dom/nodes/Element-webkitMatchesSelector.html",
@@ -47083,7 +47083,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.62
+   "duration": 0.61
   },
   {
    "test": "/dom/nodes/MutationObserver-childList.html",
@@ -47312,7 +47312,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.62
   },
   {
    "test": "/dom/nodes/MutationObserver-document.html",
@@ -47340,7 +47340,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.62
   },
   {
    "test": "/dom/nodes/MutationObserver-inner-outer.html",
@@ -47363,7 +47363,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.62
   },
   {
    "test": "/dom/nodes/MutationObserver-sanity.html",
@@ -47451,7 +47451,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.62
   },
   {
    "test": "/dom/nodes/MutationObserver-takeRecords.html",
@@ -47502,7 +47502,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.62
   },
   {
    "test": "/dom/nodes/Node-appendChild-cereactions-vs-script.window.html",
@@ -47515,7 +47515,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.62
+   "duration": 0.61
   },
   {
    "test": "/dom/nodes/Node-appendChild.html",
@@ -47644,7 +47644,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.62
+   "duration": 0.61
   },
   {
    "test": "/dom/nodes/Node-childNodes-cache.html",
@@ -47657,7 +47657,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.62
+   "duration": 0.61
   },
   {
    "test": "/dom/nodes/Node-childNodes.html",
@@ -47708,7 +47708,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.62
   },
   {
    "test": "/dom/nodes/Node-cloneNode-document-allow-declarative-shadow-roots.window.html",
@@ -47721,7 +47721,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.62
+   "duration": 0.61
   },
   {
    "test": "/dom/nodes/Node-cloneNode-document-with-doctype.html",
@@ -47757,7 +47757,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.62
   },
   {
    "test": "/dom/nodes/Node-cloneNode-svg.html",
@@ -55696,7 +55696,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.67
+   "duration": 0.72
   },
   {
    "test": "/dom/nodes/Node-constants.html",
@@ -63210,7 +63210,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.67
+   "duration": 0.72
   },
   {
    "test": "/dom/nodes/Node-insertBefore.html",
@@ -63418,7 +63418,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.67
   },
   {
    "test": "/dom/nodes/Node-isConnected-shadow-dom.html",
@@ -63532,7 +63532,7 @@
    ],
    "status": "TIMEOUT",
    "message": null,
-   "duration": 0.77
+   "duration": 0.82
   },
   {
    "test": "/dom/nodes/Node-isEqualNode.html",
@@ -63638,7 +63638,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.62
   },
   {
    "test": "/dom/nodes/Node-lookupNamespaceURI.html",
@@ -64021,7 +64021,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.62
+   "duration": 0.61
   },
   {
    "test": "/dom/nodes/Node-lookupPrefix.xhtml",
@@ -64145,7 +64145,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.62
   },
   {
    "test": "/dom/nodes/Node-nodeName.html",
@@ -64183,7 +64183,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.62
+   "duration": 0.61
   },
   {
    "test": "/dom/nodes/Node-nodeValue.html",
@@ -64226,7 +64226,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.62
   },
   {
    "test": "/dom/nodes/Node-normalize.html",
@@ -64254,7 +64254,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.62
+   "duration": 0.61
   },
   {
    "test": "/dom/nodes/Node-parentElement.html",
@@ -64322,7 +64322,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.62
   },
   {
    "test": "/dom/nodes/Node-parentNode.html",
@@ -64355,7 +64355,7 @@
    ],
    "status": "TIMEOUT",
    "message": null,
-   "duration": 0.72
+   "duration": 0.77
   },
   {
    "test": "/dom/nodes/Node-properties.html",
@@ -67993,7 +67993,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.67
+   "duration": 0.72
   },
   {
    "test": "/dom/nodes/Node-removeChild.html",
@@ -68141,7 +68141,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.72
+   "duration": 0.77
   },
   {
    "test": "/dom/nodes/Node-replaceChild.html",
@@ -68294,7 +68294,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.67
   },
   {
    "test": "/dom/nodes/Node-textContent.html",
@@ -68707,7 +68707,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.67
   },
   {
    "test": "/dom/nodes/NodeList-Iterable.html",
@@ -68755,7 +68755,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.67
   },
   {
    "test": "/dom/nodes/NodeList-live-mutations.window.html",
@@ -68783,7 +68783,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.62
+   "duration": 0.67
   },
   {
    "test": "/dom/nodes/NodeList-static-length-getter-tampered-1.html",
@@ -68796,7 +68796,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 3.17
+   "duration": 3.42
   },
   {
    "test": "/dom/nodes/NodeList-static-length-getter-tampered-2.html",
@@ -68809,7 +68809,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 3.17
+   "duration": 3.27
   },
   {
    "test": "/dom/nodes/NodeList-static-length-getter-tampered-3.html",
@@ -68822,7 +68822,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 3.32
+   "duration": 3.37
   },
   {
    "test": "/dom/nodes/NodeList-static-length-getter-tampered-indexOf-1.html",
@@ -68835,7 +68835,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 5.77
+   "duration": 5.92
   },
   {
    "test": "/dom/nodes/NodeList-static-length-getter-tampered-indexOf-2.html",
@@ -68848,7 +68848,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 5.82
+   "duration": 5.93
   },
   {
    "test": "/dom/nodes/NodeList-static-length-getter-tampered-indexOf-3.html",
@@ -68861,7 +68861,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 5.72
+   "duration": 6.02
   },
   {
    "test": "/dom/nodes/ParentNode-append.html",
@@ -68994,7 +68994,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.62
+   "duration": 0.67
   },
   {
    "test": "/dom/nodes/ParentNode-children.html",
@@ -79008,7 +79008,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.87
+   "duration": 0.92
   },
   {
    "test": "/dom/nodes/ParentNode-querySelector-All.html",
@@ -89257,7 +89257,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.62
+   "duration": 0.61
   },
   {
    "test": "/dom/nodes/ParentNode-querySelector-scope.html",
@@ -89285,7 +89285,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.62
   },
   {
    "test": "/dom/nodes/ParentNode-querySelectorAll-removed-elements.html",
@@ -89298,7 +89298,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.62
   },
   {
    "test": "/dom/nodes/ParentNode-querySelectors-exclusive.html",
@@ -89311,7 +89311,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.62
+   "duration": 0.61
   },
   {
    "test": "/dom/nodes/ParentNode-querySelectors-namespaces.html",
@@ -89342,7 +89342,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.62
   },
   {
    "test": "/dom/nodes/ParentNode-replaceChildren.html",
@@ -89495,7 +89495,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.62
   },
   {
    "test": "/dom/nodes/ProcessingInstruction-escapes-1.xhtml",
@@ -89547,7 +89547,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.62
   },
   {
    "test": "/dom/nodes/Text-constructor.html",
@@ -89673,7 +89673,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.62
+   "duration": 0.61
   },
   {
    "test": "/dom/nodes/Text-wholeText.html",
@@ -89686,7 +89686,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.62
   },
   {
    "test": "/dom/nodes/adoption.window.html",
@@ -89724,7 +89724,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.62
   },
   {
    "test": "/dom/nodes/append-on-Document.html",
@@ -89757,7 +89757,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.62
+   "duration": 0.61
   },
   {
    "test": "/dom/nodes/attributes-namednodemap-cross-document.window.html",
@@ -89823,7 +89823,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.56
+   "duration": 0.61
   },
   {
    "test": "/dom/nodes/attributes.html",
@@ -90166,7 +90166,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.66
   },
   {
    "test": "/dom/nodes/case.html",
@@ -91599,7 +91599,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.66
+   "duration": 0.67
   },
   {
    "test": "/dom/nodes/getElementsByClassName-01.htm",
@@ -91612,7 +91612,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.62
   },
   {
    "test": "/dom/nodes/getElementsByClassName-02.htm",
@@ -91625,7 +91625,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.62
   },
   {
    "test": "/dom/nodes/getElementsByClassName-03.htm",
@@ -91638,7 +91638,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.62
   },
   {
    "test": "/dom/nodes/getElementsByClassName-04.htm",
@@ -91651,7 +91651,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.62
   },
   {
    "test": "/dom/nodes/getElementsByClassName-05.htm",
@@ -91703,7 +91703,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.62
   },
   {
    "test": "/dom/nodes/getElementsByClassName-09.htm",
@@ -91716,7 +91716,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.62
   },
   {
    "test": "/dom/nodes/getElementsByClassName-10.xml",
@@ -91729,7 +91729,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.62
+   "duration": 0.61
   },
   {
    "test": "/dom/nodes/getElementsByClassName-11.xml",
@@ -91755,7 +91755,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.62
   },
   {
    "test": "/dom/nodes/getElementsByClassName-13.htm",
@@ -91768,7 +91768,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.62
   },
   {
    "test": "/dom/nodes/getElementsByClassName-14.htm",
@@ -91799,7 +91799,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.62
   },
   {
    "test": "/dom/nodes/getElementsByClassName-16.htm",
@@ -91825,7 +91825,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.62
   },
   {
    "test": "/dom/nodes/getElementsByClassName-18.htm",
@@ -91838,7 +91838,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.62
   },
   {
    "test": "/dom/nodes/getElementsByClassName-19.htm",
@@ -91890,7 +91890,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.62
+   "duration": 0.61
   },
   {
    "test": "/dom/nodes/getElementsByClassName-23.htm",
@@ -91929,7 +91929,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.62
   },
   {
    "test": "/dom/nodes/getElementsByClassName-26.htm",
@@ -91942,7 +91942,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.62
   },
   {
    "test": "/dom/nodes/getElementsByClassName-27.htm",
@@ -91955,7 +91955,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.62
   },
   {
    "test": "/dom/nodes/getElementsByClassName-28.htm",
@@ -91968,7 +91968,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.62
   },
   {
    "test": "/dom/nodes/getElementsByClassName-29.htm",
@@ -92007,7 +92007,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.71
+   "duration": 0.72
   },
   {
    "test": "/dom/nodes/getElementsByClassName-32.html",
@@ -92035,7 +92035,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.62
   },
   {
    "test": "/dom/nodes/getElementsByClassName-empty-set.html",
@@ -92326,7 +92326,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.62
+   "duration": 0.66
   },
   {
    "test": "/dom/nodes/insertion-removing-steps/Node-appendChild-script-and-div-from-fragment.html",
@@ -92339,7 +92339,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.62
   },
   {
    "test": "/dom/nodes/insertion-removing-steps/Node-appendChild-script-and-iframe.html",
@@ -92413,7 +92413,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.62
   },
   {
    "test": "/dom/nodes/insertion-removing-steps/Node-appendChild-script-in-script.html",
@@ -92452,7 +92452,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.62
   },
   {
    "test": "/dom/nodes/insertion-removing-steps/Node-appendChild-text-in-script.html",
@@ -92465,7 +92465,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.62
   },
   {
    "test": "/dom/nodes/insertion-removing-steps/Node-appendChild-three-scripts-from-fragment.html",
@@ -92478,7 +92478,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.62
+   "duration": 0.61
   },
   {
    "test": "/dom/nodes/insertion-removing-steps/Node-appendChild-three-scripts.html",
@@ -92537,7 +92537,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 1.07
+   "duration": 1.12
   },
   {
    "test": "/dom/nodes/insertion-removing-steps/insertion-removing-steps-script.window.html",
@@ -92568,7 +92568,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.62
+   "duration": 0.61
   },
   {
    "test": "/dom/nodes/insertion-removing-steps/script-does-not-run-on-child-removal.window.html",
@@ -92749,7 +92749,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.82
+   "duration": 0.87
   },
   {
    "test": "/dom/nodes/moveBefore/child-style-preserve.html",
@@ -92762,7 +92762,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.67
+   "duration": 0.66
   },
   {
    "test": "/dom/nodes/moveBefore/continue-css-animation-left.html",
@@ -92801,7 +92801,7 @@
    ],
    "status": "TIMEOUT",
    "message": null,
-   "duration": 0.62
+   "duration": 0.67
   },
   {
    "test": "/dom/nodes/moveBefore/continue-css-transition-left.html",
@@ -92827,7 +92827,7 @@
    ],
    "status": "TIMEOUT",
    "message": null,
-   "duration": 0.62
+   "duration": 0.67
   },
   {
    "test": "/dom/nodes/moveBefore/continue-css-transition-transform.html",
@@ -92905,7 +92905,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.67
   },
   {
    "test": "/dom/nodes/moveBefore/custom-element-move-reactions.html",
@@ -92969,7 +92969,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.66
+   "duration": 0.67
   },
   {
    "test": "/dom/nodes/moveBefore/fire-focusin-focusout.html",
@@ -93002,7 +93002,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.66
+   "duration": 0.67
   },
   {
    "test": "/dom/nodes/moveBefore/focus-preserve.html",
@@ -93063,7 +93063,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.67
+   "duration": 0.72
   },
   {
    "test": "/dom/nodes/moveBefore/fullscreen-preserve.html",
@@ -93076,7 +93076,7 @@
    ],
    "status": "TIMEOUT",
    "message": null,
-   "duration": 0.67
+   "duration": 0.72
   },
   {
    "test": "/dom/nodes/moveBefore/hover-style-update.html",
@@ -93150,7 +93150,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.62
   },
   {
    "test": "/dom/nodes/moveBefore/live-range-updates.html",
@@ -93212,7 +93212,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.67
   },
   {
    "test": "/dom/nodes/moveBefore/moveBefore-id-map.html",
@@ -93276,7 +93276,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.62
   },
   {
    "test": "/dom/nodes/moveBefore/moveBefore-nodeiterator.html",
@@ -93289,7 +93289,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.62
   },
   {
    "test": "/dom/nodes/moveBefore/moveBefore-option-recalc-style.html",
@@ -93315,7 +93315,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.67
   },
   {
    "test": "/dom/nodes/moveBefore/moveBefore-shadow-inside.html",
@@ -93328,7 +93328,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.62
+   "duration": 0.67
   },
   {
    "test": "/dom/nodes/moveBefore/moveBefore-shadow-root.html",
@@ -93341,7 +93341,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.62
+   "duration": 0.61
   },
   {
    "test": "/dom/nodes/moveBefore/moveBefore-size-query.html",
@@ -93372,7 +93372,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.62
   },
   {
    "test": "/dom/nodes/moveBefore/nonce.html",
@@ -93398,7 +93398,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.62
   },
   {
    "test": "/dom/nodes/moveBefore/pointer-events.html",
@@ -93424,7 +93424,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.62
+   "duration": 0.61
   },
   {
    "test": "/dom/nodes/moveBefore/preserve-render-blocking-script.html",
@@ -93437,7 +93437,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.67
   },
   {
    "test": "/dom/nodes/moveBefore/preserve-render-blocking-style.html",
@@ -93450,7 +93450,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.67
   },
   {
    "test": "/dom/nodes/moveBefore/relevant-mutations.html",
@@ -93468,7 +93468,7 @@
    ],
    "status": "TIMEOUT",
    "message": null,
-   "duration": 0.62
+   "duration": 0.61
   },
   {
    "test": "/dom/nodes/moveBefore/script-move-before.html",
@@ -93486,7 +93486,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.62
   },
   {
    "test": "/dom/nodes/moveBefore/select-option-optgroup.html",
@@ -93504,7 +93504,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.62
   },
   {
    "test": "/dom/nodes/moveBefore/selection-preserve.html",
@@ -93583,7 +93583,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.62
+   "duration": 0.67
   },
   {
    "test": "/dom/nodes/moveBefore/throws-exception.html",
@@ -93629,7 +93629,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.82
+   "duration": 0.87
   },
   {
    "test": "/dom/nodes/prepend-on-Document.html",
@@ -93662,7 +93662,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.62
   },
   {
    "test": "/dom/nodes/query-target-in-load-event.html",
@@ -93688,7 +93688,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.62
   },
   {
    "test": "/dom/nodes/remove-and-adopt-thcrash.html",
@@ -93785,7 +93785,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.62
   },
   {
    "test": "/dom/nodes/svg-template-querySelector.html",
@@ -94338,7 +94338,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.62
+   "duration": 0.61
   },
   {
    "test": "/dom/observable/tentative/observable-constructor.window.html",
@@ -94366,7 +94366,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.87
+   "duration": 0.92
   },
   {
    "test": "/dom/observable/tentative/observable-drop.any.html",
@@ -94409,7 +94409,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.62
+   "duration": 0.61
   },
   {
    "test": "/dom/observable/tentative/observable-event-target.any.html",
@@ -94642,7 +94642,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.62
+   "duration": 0.61
   },
   {
    "test": "/dom/observable/tentative/observable-first.any.html",
@@ -94675,7 +94675,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.62
   },
   {
    "test": "/dom/observable/tentative/observable-flatMap.any.html",
@@ -94718,7 +94718,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.62
   },
   {
    "test": "/dom/observable/tentative/observable-forEach.any.html",
@@ -94756,7 +94756,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.62
   },
   {
    "test": "/dom/observable/tentative/observable-forEach.window.html",
@@ -94774,7 +94774,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.77
+   "duration": 0.82
   },
   {
    "test": "/dom/observable/tentative/observable-from.any.html",
@@ -95022,7 +95022,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.67
   },
   {
    "test": "/dom/observable/tentative/observable-inspect.any.html",
@@ -95128,7 +95128,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.62
+   "duration": 0.61
   },
   {
    "test": "/dom/observable/tentative/observable-map.any.html",
@@ -95166,7 +95166,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.62
+   "duration": 0.61
   },
   {
    "test": "/dom/observable/tentative/observable-map.window.html",
@@ -95179,7 +95179,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.72
+   "duration": 0.77
   },
   {
    "test": "/dom/observable/tentative/observable-reduce.any.html",
@@ -95227,7 +95227,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.62
   },
   {
    "test": "/dom/observable/tentative/observable-some.any.html",
@@ -95432,7 +95432,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.77
+   "duration": 0.82
   },
   {
    "test": "/dom/observable/tentative/observable-toArray.any.html",
@@ -95470,7 +95470,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.62
+   "duration": 0.61
   },
   {
    "test": "/dom/ranges/Range-adopt-test.html",
@@ -95498,7 +95498,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.62
   },
   {
    "test": "/dom/ranges/Range-attributes.html",
@@ -95511,7 +95511,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.62
   },
   {
    "test": "/dom/ranges/Range-cloneContents.html",
@@ -96454,7 +96454,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 1.37
+   "duration": 1.42
   },
   {
    "test": "/dom/ranges/Range-cloneRange.html",
@@ -96772,7 +96772,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.62
+   "duration": 0.67
   },
   {
    "test": "/dom/ranges/Range-collapse.html",
@@ -97710,7 +97710,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.66
+   "duration": 0.67
   },
   {
    "test": "/dom/ranges/Range-commonAncestorContainer-2.html",
@@ -97748,7 +97748,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.62
+   "duration": 0.61
   },
   {
    "test": "/dom/ranges/Range-commonAncestorContainer.html",
@@ -98071,7 +98071,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.66
   },
   {
    "test": "/dom/ranges/Range-compareBoundaryPoints.html",
@@ -144644,7 +144644,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.97
+   "duration": 1.07
   },
   {
    "test": "/dom/ranges/Range-comparePoint-2.html",
@@ -172575,7 +172575,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.97
+   "duration": 1.02
   },
   {
    "test": "/dom/ranges/Range-constructor.html",
@@ -172588,7 +172588,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.62
   },
   {
    "test": "/dom/ranges/Range-deleteContents.html",
@@ -173221,7 +173221,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 1.38
+   "duration": 1.42
   },
   {
    "test": "/dom/ranges/Range-detach.html",
@@ -173247,7 +173247,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.73
+   "duration": 0.77
   },
   {
    "test": "/dom/ranges/Range-extractContents.html",
@@ -174190,7 +174190,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 1.37
+   "duration": 1.43
   },
   {
    "test": "/dom/ranges/Range-in-shadow-after-the-shadow-removed.html?mode=closed",
@@ -174226,7 +174226,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.63
+   "duration": 0.62
   },
   {
    "test": "/dom/ranges/Range-insertNode.html",
@@ -183434,7 +183434,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 8.84
+   "duration": 9.28
   },
   {
    "test": "/dom/ranges/Range-intersectsNode-2.html",
@@ -183447,7 +183447,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.62
+   "duration": 0.67
   },
   {
    "test": "/dom/ranges/Range-intersectsNode-binding.html",
@@ -183460,7 +183460,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.62
+   "duration": 0.67
   },
   {
    "test": "/dom/ranges/Range-intersectsNode-shadow.html",
@@ -183473,7 +183473,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.62
+   "duration": 0.67
   },
   {
    "test": "/dom/ranges/Range-intersectsNode.html",
@@ -195261,7 +195261,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.73
+   "duration": 0.77
   },
   {
    "test": "/dom/ranges/Range-isPointInRange.html",
@@ -223934,7 +223934,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.77
+   "duration": 0.82
   },
   {
    "test": "/dom/ranges/Range-mutations-appendChild.html",
@@ -224292,7 +224292,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.67
+   "duration": 0.73
   },
   {
    "test": "/dom/ranges/Range-mutations-appendData.html",
@@ -226220,7 +226220,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.82
+   "duration": 0.83
   },
   {
    "test": "/dom/ranges/Range-mutations-dataChange.html",
@@ -240268,7 +240268,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 1.77
+   "duration": 1.89
   },
   {
    "test": "/dom/ranges/Range-mutations-deleteData.html",
@@ -243096,7 +243096,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.87
+   "duration": 0.92
   },
   {
    "test": "/dom/ranges/Range-mutations-insertBefore.html",
@@ -243484,7 +243484,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.67
+   "duration": 0.72
   },
   {
    "test": "/dom/ranges/Range-mutations-insertData.html",
@@ -245402,7 +245402,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.77
+   "duration": 0.82
   },
   {
    "test": "/dom/ranges/Range-mutations-removeChild.html",
@@ -251556,7 +251556,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 1.02
+   "duration": 1.12
   },
   {
    "test": "/dom/ranges/Range-mutations-splitText.html",
@@ -308220,7 +308220,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 1.02
+   "duration": 1.12
   },
   {
    "test": "/dom/ranges/Range-stringifier.html",
@@ -317461,7 +317461,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 8.78
+   "duration": 8.03
   },
   {
    "test": "/dom/ranges/StaticRange-constructor.html",
@@ -317554,7 +317554,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.62
+   "duration": 0.66
   },
   {
    "test": "/dom/ranges/tentative/OpaqueRange-auto-disconnect.html",
@@ -317647,7 +317647,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.67
   },
   {
    "test": "/dom/ranges/tentative/OpaqueRange-basic.html",
@@ -317801,7 +317801,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.67
+   "duration": 0.72
   },
   {
    "test": "/dom/ranges/tentative/OpaqueRange-geometry-basic.html",
@@ -317879,7 +317879,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.73
+   "duration": 0.72
   },
   {
    "test": "/dom/ranges/tentative/OpaqueRange-geometry-complexity-and-visibility.html",
@@ -317917,7 +317917,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.68
+   "duration": 0.72
   },
   {
    "test": "/dom/ranges/tentative/OpaqueRange-geometry-multiline-and-mutations.html",
@@ -318048,7 +318048,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.63
+   "duration": 0.67
   },
   {
    "test": "/dom/ranges/tentative/OpaqueRange-highlightsFromPoint.html",
@@ -318111,7 +318111,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.62
+   "duration": 0.67
   },
   {
    "test": "/dom/ranges/tentative/OpaqueRange-interactive-basic.html",
@@ -318199,7 +318199,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.72
+   "duration": 0.77
   },
   {
    "test": "/dom/ranges/tentative/OpaqueRange-interactive-overlap-and-selection.html",
@@ -318320,7 +318320,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.72
+   "duration": 0.77
   },
   {
    "test": "/dom/ranges/tentative/OpaqueRange-programmatic-updates.html",
@@ -318468,7 +318468,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.72
+   "duration": 0.77
   },
   {
    "test": "/dom/ranges/tentative/OpaqueRange-range-updates.html",
@@ -318496,7 +318496,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.62
+   "duration": 0.67
   },
   {
    "test": "/dom/ranges/tentative/OpaqueRange-supported-elements.html",
@@ -318534,7 +318534,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.62
+   "duration": 0.63
   },
   {
    "test": "/dom/ranges/tentative/OpaqueRange-unsupported-elements.html",
@@ -318547,7 +318547,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.62
+   "duration": 0.63
   },
   {
    "test": "/dom/ranges/tentative/OpaqueRange-update-event-order.html",
@@ -318593,7 +318593,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.62
+   "duration": 0.67
   },
   {
    "test": "/dom/traversal/NodeFilter-constants.html",
@@ -322585,7 +322585,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.72
+   "duration": 0.77
   },
   {
    "test": "/dom/traversal/TreeWalker-acceptNode-filter-cross-realm.html",
@@ -322618,7 +322618,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.72
+   "duration": 0.77
   },
   {
    "test": "/dom/traversal/TreeWalker-acceptNode-filter.html",
@@ -322819,7 +322819,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.77
+   "duration": 0.82
   },
   {
    "test": "/dom/traversal/TreeWalker-traversal-reject.html",
@@ -322926,7 +322926,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.62
+   "duration": 0.67
   },
   {
    "test": "/dom/traversal/TreeWalker.html",
@@ -326992,7 +326992,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.62
+   "duration": 0.67
   },
   {
    "test": "/webidl/ecmascript-binding/builtin-function-properties.any.html",
@@ -327015,7 +327015,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.62
+   "duration": 0.67
   },
   {
    "test": "/webidl/ecmascript-binding/class-string-interface.any.html",
@@ -327197,7 +327197,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.72
+   "duration": 0.77
   },
   {
    "test": "/webidl/ecmascript-binding/default-iterator-object.html",
@@ -327238,7 +327238,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.77
+   "duration": 0.82
   },
   {
    "test": "/webidl/ecmascript-binding/es-exceptions/DOMException-constants.any.html",
@@ -327762,7 +327762,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.62
+   "duration": 0.67
   },
   {
    "test": "/webidl/ecmascript-binding/es-exceptions/DOMException-custom-bindings.any.html",
@@ -327845,7 +327845,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.62
+   "duration": 0.67
   },
   {
    "test": "/webidl/ecmascript-binding/es-exceptions/DOMException-is-error.any.html",
@@ -327858,7 +327858,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.62
+   "duration": 0.67
   },
   {
    "test": "/webidl/ecmascript-binding/es-exceptions/DOMException-stack-accessor.any.html",
@@ -327911,7 +327911,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.62
+   "duration": 0.67
   },
   {
    "test": "/webidl/ecmascript-binding/es-exceptions/exceptions.html",
@@ -327979,7 +327979,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.72
+   "duration": 0.77
   },
   {
    "test": "/webidl/ecmascript-binding/global-immutable-prototype.any.html",
@@ -327997,7 +327997,7 @@
    ],
    "status": "TIMEOUT",
    "message": null,
-   "duration": 0.62
+   "duration": 0.67
   },
   {
    "test": "/webidl/ecmascript-binding/global-object-implicit-this-value-cross-realm.html",
@@ -328035,7 +328035,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 1.02
+   "duration": 1.12
   },
   {
    "test": "/webidl/ecmascript-binding/global-object-implicit-this-value.any.html",
@@ -328088,7 +328088,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.62
+   "duration": 0.67
   },
   {
    "test": "/webidl/ecmascript-binding/has-instance.html",
@@ -328111,7 +328111,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.72
+   "duration": 0.77
   },
   {
    "test": "/webidl/ecmascript-binding/interface-object-set-receiver.html",
@@ -328157,7 +328157,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.62
+   "duration": 0.67
   },
   {
    "test": "/webidl/ecmascript-binding/interface-prototype-constructor-set-receiver.html",
@@ -328175,7 +328175,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.62
+   "duration": 0.67
   },
   {
    "test": "/webidl/ecmascript-binding/interface-prototype-object.html",
@@ -328211,7 +328211,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.87
+   "duration": 0.92
   },
   {
    "test": "/webidl/ecmascript-binding/iterator-invalidation-foreach.html",
@@ -328234,7 +328234,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.62
+   "duration": 0.67
   },
   {
    "test": "/webidl/ecmascript-binding/iterator-prototype-object.html",
@@ -328336,7 +328336,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.62
+   "duration": 0.67
   },
   {
    "test": "/webidl/ecmascript-binding/legacy-platform-object/DefineOwnProperty.html",
@@ -328364,7 +328364,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.62
+   "duration": 0.67
   },
   {
    "test": "/webidl/ecmascript-binding/legacy-platform-object/GetOwnProperty.html",
@@ -328537,7 +328537,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.62
+   "duration": 0.67
   },
   {
    "test": "/webidl/ecmascript-binding/put-forwards.html",
@@ -328600,7 +328600,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.62
+   "duration": 0.67
   },
   {
    "test": "/webidl/ecmascript-binding/replaceable-setter-throws-if-defineownproperty-fails.html",
@@ -328654,8 +328654,8 @@
    "test": "/webidl/ecmascript-binding/sequence-conversion.html",
    "subtests": [],
    "status": "CRASH",
-   "message": "no result (exit 0); console: uncaught exception in a script: inline TypeError: can't access property \"followers\", st is undefined runAbortSteps@bridge.js:9766:23 | bridge.js:1717:13 TypeError: el.hasAttribute is not a function | bridge.js:3436:10 TypeError: events[Symbol.iterator]().next().value is not iterable",
-   "duration": 1.77
+   "message": "no result (exit 0); console: uncaught exception in a script: inline TypeError: can't access property \"followers\", st is undefined runAbortSteps@bridge.js:9791:23 | bridge.js:1717:13 TypeError: el.hasAttribute is not a function | bridge.js:3436:10 TypeError: events[Symbol.iterator]().next().value is not iterable",
+   "duration": 1.67
   },
   {
    "test": "/webidl/ecmascript-binding/setter-argument.html",
@@ -328821,7 +328821,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 1.67
+   "duration": 1.72
   },
   {
    "test": "/webidl/idlharness.any.html",

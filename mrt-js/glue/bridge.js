@@ -3900,7 +3900,7 @@
       if (!C) throw new DOMException("Operation is not supported", "NotSupportedError");
       const e = new global[C]("");
       // a UIEvent's view is the window of the document's pres context (UIEvent::UIEvent)
-      if (e instanceof global.UIEvent) e.view = this.defaultView ?? null;
+      if (C !== "Event" && events.recordOf(e).ifaces.UIEvent) events.recordOf(e).view = this.defaultView ?? null;
       return e;
     });
   }
@@ -4482,7 +4482,7 @@
           const ev = new win.ErrorEvent("error", { bubbles: true, cancelable: true, ...parts, error: e });
           // (the runtime's events have no isTrusted, GAPS B72; this one is the browser's)
           ev.isTrusted = true;
-          ev._onErrorArgs = [parts.message, parts.filename, parts.lineno, parts.colno, e];
+          events.recordOf(ev)._onErrorArgs = [parts.message, parts.filename, parts.lineno, parts.colno, e];
           cancelled = !win.dispatchEvent(ev);
         } finally {
           handling.now = false;
@@ -4828,30 +4828,44 @@
   // `any error` has no default, so it is undefined)
   const EVENT_INIT_DEFAULTS = { view: null, relatedTarget: null, data: null, origin: "", lastEventId: "", source: null, wasClean: false, reason: "", message: "", filename: "", error: undefined };
   // an interface's own defaults where a field name means something else elsewhere (KeyboardEvent's key)
-  const EVENT_INIT_DEFAULTS_OF = { TransitionEvent: { propertyName: "", elapsedTime: 0, pseudoElement: "" }, StorageEvent: { key: null, oldValue: null, newValue: null, url: "", storageArea: null } };
+  const EVENT_INIT_DEFAULTS_OF = { TransitionEvent: { propertyName: "", elapsedTime: 0, pseudoElement: "" }, StorageEvent: { key: null, oldValue: null, newValue: null, url: "", storageArea: null },
+    PointerEvent: { width: 1, height: 1, altitudeAngle: Math.PI / 2, pointerType: "" }, InputEvent: { inputType: "" }, TrackEvent: { track: null },
+    AnimationPlaybackEvent: { currentTime: null, timelineTime: null },
+    SecurityPolicyViolationEvent: { documentURI: "", referrer: "", blockedURI: "", violatedDirective: "", effectiveDirective: "", originalPolicy: "",
+      sourceFile: "", sample: "", disposition: "enforce" } };
+  // The event records' accessors (prelude.js): an event's members are in its record, read by
+  // accessors on its interfaces' prototypes, not own properties of the event (GAPS B143)
+  const events = global.__mrt.events;
   // each interface's parent in Gecko's WebIDL, when it is not Event (MouseEvent : UIEvent)
   const EVENT_PARENTS = { MouseEvent: "UIEvent", PointerEvent: "MouseEvent", WheelEvent: "MouseEvent", KeyboardEvent: "UIEvent",
     FocusEvent: "UIEvent", InputEvent: "UIEvent", TouchEvent: "UIEvent" };
   for (const [name, fields] of [["UIEvent", ["view", "detail"]], ["MouseEvent", ["clientX", "clientY", "screenX", "screenY", "button", "buttons", "ctrlKey", "shiftKey", "altKey", "metaKey", "relatedTarget", "movementX", "movementY"]],
-    ["PointerEvent", ["pointerId", "pointerType"]], ["KeyboardEvent", ["key", "code", "keyCode", "charCode", "which", "ctrlKey", "shiftKey", "altKey", "metaKey", "repeat"]], ["FocusEvent", ["relatedTarget"]],
+    ["PointerEvent", ["pointerId", "width", "height", "pressure", "tangentialPressure", "tiltX", "tiltY", "twist", "altitudeAngle", "azimuthAngle", "pointerType", "isPrimary"]],
+    ["KeyboardEvent", ["key", "code", "location", "keyCode", "charCode", "which", "ctrlKey", "shiftKey", "altKey", "metaKey", "repeat", "isComposing"]], ["FocusEvent", ["relatedTarget"]],
     ["MessageEvent", ["data", "origin", "lastEventId", "source", "ports"]], ["CloseEvent", ["wasClean", "code", "reason"]], ["ErrorEvent", ["message", "filename", "lineno", "colno", "error"]], ["PopStateEvent", ["state"]],
     ["StorageEvent", ["key", "oldValue", "newValue", "url", "storageArea"]], ["ProgressEvent", ["loaded", "total", "lengthComputable"]], ["PageTransitionEvent", ["persisted"]],
-    ["HashChangeEvent", ["oldURL", "newURL"]], ["AnimationEvent", ["animationName"]], ["TransitionEvent", ["propertyName", "elapsedTime", "pseudoElement"]], ["WheelEvent", ["deltaX", "deltaY"]],
-    ["TouchEvent", ["touches"]], ["InputEvent", ["data", "inputType"]], ["SubmitEvent", ["submitter"]], ["PromiseRejectionEvent", ["promise", "reason"]]]) {
+    ["HashChangeEvent", ["oldURL", "newURL"]], ["AnimationEvent", ["animationName"]], ["TransitionEvent", ["propertyName", "elapsedTime", "pseudoElement"]], ["WheelEvent", ["deltaX", "deltaY", "deltaZ", "deltaMode"]],
+    ["TouchEvent", ["touches"]], ["InputEvent", ["data", "inputType", "isComposing"]], ["SubmitEvent", ["submitter"]], ["PromiseRejectionEvent", ["promise", "reason"]],
+    ["TrackEvent", ["track"]], ["AnimationPlaybackEvent", ["currentTime", "timelineTime"]],
+    ["SecurityPolicyViolationEvent", ["documentURI", "referrer", "blockedURI", "violatedDirective", "effectiveDirective", "originalPolicy", "sourceFile", "sample",
+      "disposition", "statusCode", "lineNumber", "columnNumber"]]]) {
     if (name === "TouchEvent" && !touchEnabled) continue;
     const own = EVENT_INIT_DEFAULTS_OF[name] || {};
     const C = class extends (global[EVENT_PARENTS[name]] || Event) {
-      // (each field an own data property, defined: a field may share its name with an inherited
-      // getter, as KeyboardEvent's which with UIEvent's)
+      // (each field a member of the event's record, read by this interface's accessor of its name;
+      // a field may share its name with an inherited getter, as KeyboardEvent's which with UIEvent's)
       constructor(type, init = {}) {
         super(type, init);
+        const s = events.recordOf(this);
+        s.ifaces[name] = true;
         for (const f of fields) {
-          const value = init[f] === undefined ? (f in own ? own[f] : f in EVENT_INIT_DEFAULTS ? EVENT_INIT_DEFAULTS[f] : f.endsWith("Key") || f === "repeat" ? false : f === "ports" ? [] : 0) : init[f];
-          defineOwn(this, f, { value, writable: true, enumerable: true, configurable: true });
+          s[f] = init[f] === undefined ? (f in own ? own[f] : f in EVENT_INIT_DEFAULTS ? EVENT_INIT_DEFAULTS[f]
+            : f.endsWith("Key") || f === "repeat" || f === "isComposing" || f === "isPrimary" ? false : f === "ports" ? [] : 0) : init[f];
         }
       }
     };
     defineOwn(C, "name", { value: name });
+    events.defineAttributes(C.prototype, name, fields);
     defineOwn(C.prototype, Symbol.toStringTag, { value: name, configurable: true });
     define(global, name, C);
     if (name === "TransitionEvent") global.__mrt.setTransitionPrototype(C.prototype);
@@ -4861,18 +4875,20 @@
   {
     const int32 = v => Number(v) | 0;
     define(global.UIEvent.prototype, "initUIEvent", function initUIEvent(type, bubbles = false, cancelable = false, view = null, detail = 0) {
+      const s = events.state(this, "UIEvent", "initUIEvent");
       if (arguments.length < 1) throw new TypeError("UIEvent.initUIEvent: At least 1 argument required, but only 0 passed");
-      if (this._path.length) return;
+      if (s._path.length) return;
       this.initEvent(type, bubbles, cancelable);
-      this.view = view;
-      this.detail = int32(detail);
+      s.view = view;
+      s.detail = int32(detail);
     });
     define(global.MouseEvent.prototype, "initMouseEvent", function initMouseEvent(type, bubbles = false, cancelable = false, view = null, detail = 0,
       screenX = 0, screenY = 0, clientX = 0, clientY = 0, ctrlKey = false, altKey = false, shiftKey = false, metaKey = false, button = 0, relatedTarget = null) {
+      const s = events.state(this, "MouseEvent", "initMouseEvent");
       if (arguments.length < 1) throw new TypeError("MouseEvent.initMouseEvent: At least 1 argument required, but only 0 passed");
-      if (this._path.length) return;
+      if (s._path.length) return;
       global.UIEvent.prototype.initUIEvent.call(this, type, bubbles, cancelable, view, detail);
-      objectAssign(this, { screenX: int32(screenX), screenY: int32(screenY), clientX: int32(clientX), clientY: int32(clientY),
+      objectAssign(s, { screenX: int32(screenX), screenY: int32(screenY), clientX: int32(clientX), clientY: int32(clientY),
         ctrlKey: !!ctrlKey, altKey: !!altKey, shiftKey: !!shiftKey, metaKey: !!metaKey, button: (Number(button) << 16) >> 16, relatedTarget });
     });
   }
@@ -4891,8 +4907,19 @@
   // default). A trusted input event gets the tab's values of these as its own (fireInput).
   {
     const ui = global.UIEvent, mouse = global.MouseEvent;
+    // each getter brand-checked, and returning the tab's value of the member when the event has one
+    // (setFields: a trusted input event's pageX, which, ...)
     const accessors = (C, members) => {
-      for (const [key, desc] of objectEntries(objectGetOwnPropertyDescriptors(members))) defineOwn(C.prototype, key, { ...desc, enumerable: true });
+      for (const [key, desc] of objectEntries(objectGetOwnPropertyDescriptors(members))) {
+        if (desc.get) {
+          const compute = desc.get, label = "get " + key;
+          desc.get = { [label]() {
+            const fixed = events.state(this, C.name, label).fixed;
+            return fixed !== null && key in fixed ? fixed[key] : reflectApply(compute, this, []);
+          } }[label];
+        }
+        defineOwn(C.prototype, key, { ...desc, enumerable: true });
+      }
     };
     const constants = (C, table) => {
       for (const [name, value] of objectEntries(table)) for (const o of [C, C.prototype]) defineOwn(o, name, { value, writable: false, enumerable: true, configurable: false });
@@ -5782,9 +5809,7 @@
       this[this._tracks.length] = track;
       this._tracks.push(track);
       global.__mrt.queueTask(() => {
-        const e = new Event("addtrack");
-        defineOwn(e, "track", { value: track, enumerable: true });
-        this.dispatchEvent(e);
+        this.dispatchEvent(new global.TrackEvent("addtrack", { track }));
       });
     }
     [Symbol.iterator]() { return this._tracks[Symbol.iterator](); }
@@ -10397,10 +10422,14 @@
   class IDBVersionChangeEvent extends Event {
     constructor(type, init = {}) {
       super(type, init);
-      this.oldVersion = init.oldVersion === undefined ? 0 : init.oldVersion;
-      this.newVersion = init.newVersion === undefined ? null : init.newVersion;
+      const s = events.recordOf(this);
+      s.ifaces.IDBVersionChangeEvent = true;
+      s.oldVersion = init.oldVersion === undefined ? 0 : init.oldVersion;
+      s.newVersion = init.newVersion === undefined ? null : init.newVersion;
     }
   }
+  events.defineAttributes(IDBVersionChangeEvent.prototype, "IDBVersionChangeEvent", ["oldVersion", "newVersion"]);
+  defineOwn(IDBVersionChangeEvent.prototype, Symbol.toStringTag, { value: "IDBVersionChangeEvent", configurable: true });
   define(global, "IDBVersionChangeEvent", IDBVersionChangeEvent);
 
   class IDBRequest extends EventTarget {
@@ -10529,15 +10558,16 @@
         event = new Event("error", { bubbles: true, cancelable: true });
         request.dispatchEvent(event);
         // DispatchErrorEvent: an error nobody prevented aborts the transaction with it
-        if (!this._aborted && (event._exceptionWasRaised || !event.defaultPrevented)) {
-          this._abort(event._exceptionWasRaised ? new DOMException(IDB_MSG.AbortError, "AbortError") : request._error);
+        const raised = events.recordOf(event)._exceptionWasRaised;
+        if (!this._aborted && (raised || !event.defaultPrevented)) {
+          this._abort(raised ? new DOMException(IDB_MSG.AbortError, "AbortError") : request._error);
         }
       } else {
         apply(reply);
         event = new Event("success");
         request.dispatchEvent(event);
         // DispatchSuccessEvent: an exception in a listener aborts the transaction
-        if (event._exceptionWasRaised && !this._finishedOrCommitting()) this._abort(new DOMException(IDB_MSG.AbortError, "AbortError"));
+        if (events.recordOf(event)._exceptionWasRaised && !this._finishedOrCommitting()) this._abort(new DOMException(IDB_MSG.AbortError, "AbortError"));
       }
       // after this task's microtasks, which may have made more requests (the transaction is still
       // active for them, as in Firefox, where they run before the listener returns)
@@ -10926,7 +10956,7 @@
           };
           const event = new IDBVersionChangeEvent("upgradeneeded", { oldVersion: state.oldVersion, newVersion: state.newVersion });
           request.dispatchEvent(event);
-          if (event._exceptionWasRaised) tx._abort(new DOMException(IDB_MSG.AbortError, "AbortError"));
+          if (events.recordOf(event)._exceptionWasRaised) tx._abort(new DOMException(IDB_MSG.AbortError, "AbortError"));
           return;
         }
       }
@@ -12314,9 +12344,9 @@
     const extra = { isTrusted: true };
     if ("related" in ev) extra.relatedTarget = node(ev.related);
     if ("submitter" in ev) extra.submitter = node(ev.submitter);
-    // the tab's values (Firefox's own: pageX, which, charCode, ...) as the event's own, over the
-    // prototype's computed ones, which have no setters
-    for (const [k, v] of objectEntries({ ...ev.fields, ...extra })) defineOwn(e, k, { value: v, writable: true, enumerable: true, configurable: true });
+    // the tab's values (Firefox's own: pageX, which, charCode, ...) in the event's record, over the
+    // prototype's computed ones (prelude.js's setEventFields)
+    events.setFields(e, { ...ev.fields, ...extra });
     // (the tab made the click's toggle and label forwarding: clickDispatch leaves it alone)
     replayedInput.add(e);
     // (the activation-triggering input events of HTML's user activation: keydown but for Escape,
@@ -13704,7 +13734,7 @@
         const ev = new ErrorEvent("error", { message: parts.message, filename: parts.filename, lineno: parts.lineno, colno: parts.colno, error: e, cancelable: true });
         // (the runtime's events have no isTrusted, GAPS B72; this one is the browser's)
         ev.isTrusted = true;
-        ev._onErrorArgs = [parts.message, parts.filename, parts.lineno, parts.colno, e];
+        events.recordOf(ev)._onErrorArgs = [parts.message, parts.filename, parts.lineno, parts.colno, e];
         cancelled = !global.dispatchEvent(ev);
       } finally {
         reporting = false;
