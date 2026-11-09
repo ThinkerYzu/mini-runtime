@@ -6523,8 +6523,8 @@ static bool InitGlobal(JSContext* cx, JS::HandleObject global, uint32_t doc = 1)
       !JS_DefineFunction(cx, global, "__mrtCompression", Global_mrtCompression, 4, 0)) {
     return false;
   }
-  // the window is a Window: its prototype chain is Window.prototype, EventTarget.prototype (Gecko has
-  // a WindowProperties object between them for named properties, not made here)
+  // the window is a Window: its prototype chain is Window.prototype, EventTarget.prototype (bridge.js
+  // puts the named properties object, WindowProperties, between them)
   JS::RootedObject windowProto(cx, &JS::GetReservedSlot(global, SLOT_WINDOW).toObject());
   if (!JS_SetPrototype(cx, global, windowProto)) return false;
   // window.customElements: the document's one registry

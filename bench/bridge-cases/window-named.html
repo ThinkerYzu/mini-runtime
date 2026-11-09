@@ -1,0 +1,54 @@
+<!doctype html>
+<!-- Named access on Window (GAPS B66, task 8a4c9) against release Firefox:
+     bench/compare_bridge.py window-named. Elements by id and by name as window properties, the
+     named properties object (WindowProperties) between Window.prototype and EventTarget.prototype,
+     and its internal methods. Left out: where Gecko differs from HTML (an id element plus another
+     named element give Gecko the id element, HTML a collection; Gecko also exposes SVG ids), which
+     the WPT files html/browsers/the-window-object/named-access-on-the-window-object cover; and a
+     name the window itself has, which Web IDL's named property visibility algorithm hides on the
+     named properties object too (Gecko only looks above it). -->
+<html><head><title>window-named</title><meta charset="utf-8"></head>
+<body>
+<div id="byId"></div>
+<form name="aForm"></form>
+<img name="anImg">
+<span name="aSpan"></span>
+<img name="twice" id="t1"><img name="twice" id="t2">
+<div id="host"></div>
+<iframe name="aFrame"></iframe>
+<div id="aFrame"></div>
+<div id="addEventListener"></div>
+<div id="shadowed"></div>
+<script>
+  window.__log = [];
+  const log = (...a) => window.__log.push(a.join(" "));
+  const T = (what, f) => { try { log(what, "ok", JSON.stringify(f())); } catch (e) { log(what, "throws", e.constructor.name); } };
+  const desc = d => d && [d.value === document.forms[0], d.writable, d.enumerable, d.configurable];
+  const wp = Object.getPrototypeOf(Window.prototype);
+  const shadowRoot = document.getElementById("host").attachShadow({ mode: "open" });
+  shadowRoot.innerHTML = `<div id="inShadow"></div><form name="formInShadow"></form>`;
+  var shadowed = 5;
+
+  T("chain", () => [Object.prototype.toString.call(wp), Object.getPrototypeOf(wp) === EventTarget.prototype]);
+  T("id", () => [window.byId === document.getElementById("byId"), byId.id, "byId" in window, Object.getOwnPropertyDescriptor(window, "byId")]);
+  T("names", () => [window.aForm === document.forms[0], window.anImg === document.images[0], typeof window.aSpan]);
+  T("twice", () => [Object.prototype.toString.call(window.twice), window.twice.length, window.twice[1].id, window.twice === window.twice]);
+  T("live", () => { const c = window.twice; document.getElementById("t2").remove(); return [c.length, window.twice === document.getElementById("t1")]; });
+  T("shadow tree", () => [typeof window.inShadow, typeof window.formInShadow]);
+  T("frame wins", () => [window.aFrame === frames[0], window.aFrame === document.querySelector("iframe").contentWindow]);
+  T("hidden by prototype", () => [typeof window.addEventListener, window.addEventListener === EventTarget.prototype.addEventListener]);
+  T("var shadows", () => [shadowed, window.shadowed]);
+  T("assignment", () => { window.byId = 1; const r = [window.byId]; delete window.byId; return r.concat(window.byId === document.getElementById("byId")); });
+  T("added", () => { const el = document.createElement("img"); el.name = "later"; document.body.append(el); const r = [window.later === el]; el.name = "renamed"; return r.concat(typeof window.later, window.renamed === el); });
+  T("removed", () => { document.getElementById("byId").remove(); return typeof window.byId; });
+  T("wp own", () => [desc(Object.getOwnPropertyDescriptor(wp, "aForm")), Object.getOwnPropertyDescriptor(wp, "nothing")]);
+  T("wp keys", () => [Object.getOwnPropertyNames(wp), Reflect.ownKeys(wp).length]);
+  T("wp define", () => Reflect.defineProperty(wp, "x", { value: 1 }));
+  T("wp define strict", () => Object.defineProperty(wp, "x", { value: 1 }));
+  T("wp delete", () => [Reflect.deleteProperty(wp, "aForm"), Reflect.deleteProperty(wp, "nothing"), typeof window.aForm]);
+  T("wp extensible", () => [Reflect.preventExtensions(wp), Object.isExtensible(wp)]);
+  T("wp prototype", () => [Reflect.setPrototypeOf(wp, EventTarget.prototype), Reflect.setPrototypeOf(wp, {}), Reflect.setPrototypeOf(wp, null)]);
+  T("wp set", () => { "use strict"; wp.aForm = 1; });
+  T("unqualified", () => { const el = document.createElement("div"); el.id = "freeName"; document.body.append(el); return [eval("freeName") === el, typeof freeName2]; });
+  log("done");
+</script></body></html>

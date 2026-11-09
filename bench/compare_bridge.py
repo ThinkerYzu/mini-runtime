@@ -166,6 +166,8 @@ from a local server, and the two logs it writes to `window.__log` are diffed. Th
   frame-identity  a frame's WindowProxy across navigations (GAPS B260): a contentWindow saved before a frame
                 moves between a same-origin document and a cross-origin one (its own runtime) is still its
                 contentWindow and frames[i], reaches its current document and has that origin's access rules
+  window-named  named access on Window (GAPS B66): elements by id and name as window properties, frames
+                first, shadow trees left out, and the WindowProperties object's internal methods
 
 usage (from a Firefox source tree):
   FIREFOX_BIN=.../firefox xvfb-run -a ./mach python /path/to/bench/compare_bridge.py [CASE ...]

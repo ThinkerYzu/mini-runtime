@@ -13091,28 +13091,85 @@
     objectAssign(namedFrames, { generation, version: contextNames.version, map });
     return map;
   }
-  // Gecko's WindowProperties object between Window.prototype and EventTarget.prototype
-  // (WindowNamedPropertiesHandler): window[name] is the frame of that name, unless the window or
-  // Window.prototype has the property. (Named elements are not here: GAPS B52.) Only after a frame
-  // was inserted: a global name the page does not define looks here.
+  // Window's named properties object (Web IDL #named-properties-object, Gecko's
+  // WindowNamedPropertiesHandler) between Window.prototype and EventTarget.prototype: window[name]
+  // is HTML's named access on Window (#named-access-on-the-window-object). Its names are the child
+  // frames' names (a frame wins), then the `name` of embed, form, img and object elements and the
+  // `id` of any HTML element in the document tree (not in shadow trees): one element is itself,
+  // several a live HTMLCollection. A name is visible only when neither the window, Window.prototype
+  // nor anything above has it (the named property visibility algorithm), so window.addEventListener
+  // never looks at the DOM. The object cannot get other properties, lose its own, change prototype
+  // or stop being extensible.
   let hasFrames = false;
   if (!isWorker) {
     const windowProto = objectGetPrototypeOf(global);
     const above = objectGetPrototypeOf(windowProto);
-    const named = name => (hasFrames && typeof name === "string" ? framesByName().get(name) : undefined);
+    // The named elements by name, for one DOM generation: each name's query runs once until the DOM
+    // changes, so a page reading a global it does not define again and again walks nothing more.
+    const namedCache = { generation: -1, byName: new Map() };
+    const cssString = s => `"${s.replace(/["\\\x00-\x1f\x7f]/g, c => `\\${c.charCodeAt(0).toString(16)} `)}"`;
+    const NAMED_TAGS = ["embed", "form", "img", "object"];
+    const isNamedElement = (el, name) => isHTMLNamespace(el) && (reflectApply(attrOwn, el, ["id"]) === name ||
+      (NAMED_TAGS.indexOf(el.localName) >= 0 && reflectApply(attrOwn, el, ["name"]) === name));
+    // the document tree's named elements of `name`, in tree order (an array)
+    const namedElements = name => {
+      const doc = global.document;
+      // (CSS turns U+0000 into U+FFFD: such a name is looked for over every element)
+      // (itemsOf: the list's members as this file holds them, not through the page's NodeList.prototype)
+      const found = itemsOf(name.includes("\0") ? reflectApply(qsaOwn, doc, ["*"])
+        : reflectApply(qsaOwn, doc, [`[id=${cssString(name)}],${NAMED_TAGS.map(t => `${t}[name=${cssString(name)}]`).join(",")}`]));
+      const out = [];
+      for (let i = 0; i < found.length; i++) if (isNamedElement(found[i], name)) out[out.length] = found[i];
+      return out;
+    };
+    const namedElementsNow = name => {
+      const generation = __mrtRefresh(1);
+      if (generation !== namedCache.generation) objectAssign(namedCache, { generation, byName: new Map() });
+      let els = namedCache.byName.get(name);
+      if (els === undefined) namedCache.byName.set(name, els = namedElements(name));
+      return els;
+    };
+    // the named property's value, undefined when `name` is not a supported name
+    const named = name => {
+      if (typeof name !== "string" || name === "") return undefined;
+      const win = hasFrames ? framesByName().get(name) : undefined;
+      if (win !== undefined) return asSeenHere(win);
+      const els = namedElementsNow(name);
+      if (els.length === 0) return undefined;
+      if (els.length === 1) return els[0];
+      const doc = global.document;
+      return cachedList(doc, `windowNamed\0${name}`, () => liveList(HTMLCollection, () => namedElementsNow(name), { cached: false }));
+    };
+    // The named property visibility algorithm (Web IDL #dfn-named-property-visibility) with the
+    // value: undefined when the name is hidden or not supported.
+    //
+    // A frame index's getter on the global (Global_resolve's) stands for WindowProxy's indexed
+    // getter: the Window itself never has an array index property, so it hides no name.
+    const visible = name => {
+      if (typeof name !== "string" || (listIndex(name) < 0 && reflectGetOwnPropertyDescriptor(global, name) !== undefined) ||
+          reflectGetOwnPropertyDescriptor(windowProto, name) !== undefined || reflectHas(above, name)) return undefined;
+      return named(name);
+    };
     const properties = objectCreate(above);
     defineOwn(properties, Symbol.toStringTag, { value: "WindowProperties", configurable: true });
-    objectSetPrototypeOf(windowProto, new Proxy(properties, {
+    const namedProperties = new Proxy(properties, {
       get(target, name, receiver) {
-        const win = named(name);
-        return win !== undefined ? asSeenHere(win) : reflectGet(target, name, receiver);
+        const v = visible(name);
+        return v !== undefined ? v : reflectGet(target, name, receiver);
       },
-      has(target, name) { return named(name) !== undefined || reflectHas(target, name); },
+      has(target, name) { return reflectHas(target, name) || visible(name) !== undefined; },
       getOwnPropertyDescriptor(target, name) {
-        const win = named(name);
-        return win !== undefined ? { value: asSeenHere(win), writable: true, enumerable: false, configurable: true } : reflectGetOwnPropertyDescriptor(target, name);
+        const v = visible(name);
+        return v !== undefined ? objectAssign(objectCreate(null), { value: v, writable: true, enumerable: false, configurable: true })
+          : reflectGetOwnPropertyDescriptor(target, name);
       },
-    }));
+      defineProperty() { return false; },
+      deleteProperty() { return false; },
+      preventExtensions() { return false; },
+      // an immutable prototype: setting the one it has succeeds
+      setPrototypeOf(target, proto) { return proto === above; },
+    });
+    objectSetPrototypeOf(windowProto, namedProperties);
     const frameInserted = global.__mrt.frameInserted;
     objectAssign(global.__mrt, {
       frameInserted(el) { hasFrames = true; return frameInserted(el); },

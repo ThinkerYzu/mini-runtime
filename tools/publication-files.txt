@@ -181,6 +181,7 @@ bench/bridge-cases/websocket-policy.html.headers
 bench/bridge-cases/websocket.html
 bench/bridge-cases/window-event.html
 bench/bridge-cases/window-external.html
+bench/bridge-cases/window-named.html
 bench/bridge-cases/window-screen-xy.html
 bench/bridge-cases/worker-apis-child.js
 bench/bridge-cases/worker-apis-data.txt
