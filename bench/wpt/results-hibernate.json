@@ -1,7 +1,7 @@
 {
  "run_info": {
   "product": "mini-runtime realsite (NO_FIREFOX=1)",
-  "revision": "f7b9ab0",
+  "revision": "eda697b",
   "server": "wptserve",
   "host": "localhost.localdomain",
   "hibernate_wake": true,
@@ -10,7 +10,7 @@
    "dom",
    "webidl"
   ],
-  "date": "2026-11-09T08:23:29-0800"
+  "date": "2026-11-09T10:33:32-0800"
  },
  "results": [
   {
@@ -48,7 +48,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 1.07,
+   "duration": 1.17,
    "hibernated": true
   },
   {
@@ -127,7 +127,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.67,
+   "duration": 0.72,
    "hibernated": true
   },
   {
@@ -206,7 +206,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 1.07,
+   "duration": 1.22,
    "hibernated": true
   },
   {
@@ -436,7 +436,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.67,
+   "duration": 0.72,
    "hibernated": true
   },
   {
@@ -747,7 +747,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.66,
+   "duration": 0.67,
    "hibernated": true
   },
   {
@@ -786,7 +786,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.66,
+   "duration": 0.67,
    "hibernated": true
   },
   {
@@ -844,7 +844,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.66,
+   "duration": 0.67,
    "hibernated": true
   },
   {
@@ -858,7 +858,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.66,
+   "duration": 0.67,
    "hibernated": true
   },
   {
@@ -916,7 +916,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 1.12,
+   "duration": 1.17,
    "hibernated": true
   },
   {
@@ -950,7 +950,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.67,
+   "duration": 0.66,
    "hibernated": true
   },
   {
@@ -984,7 +984,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 1.17,
+   "duration": 1.12,
    "hibernated": true
   },
   {
@@ -1112,7 +1112,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 1.12,
+   "duration": 1.17,
    "hibernated": true
   },
   {
@@ -1361,7 +1361,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.66,
+   "duration": 0.67,
    "hibernated": true
   },
   {
@@ -1385,7 +1385,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.67,
+   "duration": 0.66,
    "hibernated": true
   },
   {
@@ -1434,7 +1434,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.66,
+   "duration": 0.67,
    "hibernated": true
   },
   {
@@ -1737,7 +1737,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.72,
+   "duration": 0.67,
    "hibernated": true
   },
   {
@@ -1945,7 +1945,7 @@
    ],
    "status": "TIMEOUT",
    "message": null,
-   "duration": 0.72,
+   "duration": 0.66,
    "hibernated": true
   },
   {
@@ -2003,7 +2003,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.66,
+   "duration": 0.67,
    "hibernated": true
   },
   {
@@ -2072,7 +2072,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.72,
+   "duration": 0.67,
    "hibernated": true
   },
   {
@@ -2114,7 +2114,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.71,
+   "duration": 0.67,
    "hibernated": true
   },
   {
@@ -2142,7 +2142,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.66,
+   "duration": 0.67,
    "hibernated": true
   },
   {
@@ -2834,12 +2834,12 @@
     {
      "name": "When clicking child <DETAILS><SUMMARY></SUMMARY></DETAILS> of parent <A></A>, only child should be activated.",
      "status": "FAIL",
-     "message": "assert_array_equals: expected property 0 to be Element node <details ontoggle=\"activated(this)\" class=\"activates test... but got \"http://localhost.localdomain:35901/dom/events/Event-dispatch-single-activation-behavior.html#test106_link\" (expected array [Element node <details ontoggle=\"activated(this)\" class=\"activates test...] got [\"http://localhost.localdomain:35901/dom/events/Event-dispatch-single-activation-behavior.html#test106_link\"])"
+     "message": "assert_array_equals: expected property 0 to be Element node <details ontoggle=\"activated(this)\" class=\"activates test... but got \"http://localhost.localdomain:46951/dom/events/Event-dispatch-single-activation-behavior.html#test106_link\" (expected array [Element node <details ontoggle=\"activated(this)\" class=\"activates test...] got [\"http://localhost.localdomain:46951/dom/events/Event-dispatch-single-activation-behavior.html#test106_link\"])"
     },
     {
      "name": "When clicking child <DETAILS><SUMMARY></SUMMARY></DETAILS> of parent <AREA></AREA>, only child should be activated.",
      "status": "FAIL",
-     "message": "assert_array_equals: expected property 0 to be Element node <details ontoggle=\"activated(this)\" class=\"activates test... but got \"http://localhost.localdomain:35901/dom/events/Event-dispatch-single-activation-behavior.html#test107_link\" (expected array [Element node <details ontoggle=\"activated(this)\" class=\"activates test...] got [\"http://localhost.localdomain:35901/dom/events/Event-dispatch-single-activation-behavior.html#test107_link\"])"
+     "message": "assert_array_equals: expected property 0 to be Element node <details ontoggle=\"activated(this)\" class=\"activates test... but got \"http://localhost.localdomain:46951/dom/events/Event-dispatch-single-activation-behavior.html#test107_link\" (expected array [Element node <details ontoggle=\"activated(this)\" class=\"activates test...] got [\"http://localhost.localdomain:46951/dom/events/Event-dispatch-single-activation-behavior.html#test107_link\"])"
     },
     {
      "name": "When clicking child <DETAILS><SUMMARY></SUMMARY></DETAILS> of parent <LABEL><INPUT type=checkbox></INPUT><SPAN></SPAN></LABEL>, only child should be activated.",
@@ -2944,12 +2944,12 @@
     {
      "name": "When clicking child <LABEL><BUTTON type=button></BUTTON></LABEL> of parent <A></A>, only child should be activated.",
      "status": "FAIL",
-     "message": "assert_array_equals: lengths differ, expected array [] length 0, got [\"http://localhost.localdomain:35901/dom/events/Event-dispatch-single-activation-behavior.html#test128_link\"] length 1"
+     "message": "assert_array_equals: lengths differ, expected array [] length 0, got [\"http://localhost.localdomain:46951/dom/events/Event-dispatch-single-activation-behavior.html#test128_link\"] length 1"
     },
     {
      "name": "When clicking child <LABEL><BUTTON type=button></BUTTON></LABEL> of parent <AREA></AREA>, only child should be activated.",
      "status": "FAIL",
-     "message": "assert_array_equals: lengths differ, expected array [] length 0, got [\"http://localhost.localdomain:35901/dom/events/Event-dispatch-single-activation-behavior.html#test129_link\"] length 1"
+     "message": "assert_array_equals: lengths differ, expected array [] length 0, got [\"http://localhost.localdomain:46951/dom/events/Event-dispatch-single-activation-behavior.html#test129_link\"] length 1"
     },
     {
      "name": "When clicking child <LABEL><BUTTON type=button></BUTTON></LABEL> of parent <DETAILS><SUMMARY></SUMMARY></DETAILS>, only child should be activated.",
@@ -2964,7 +2964,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 1.02,
+   "duration": 1.07,
    "hibernated": true
   },
   {
@@ -2978,7 +2978,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.67,
+   "duration": 0.66,
    "hibernated": true
   },
   {
@@ -2992,7 +2992,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.66,
+   "duration": 0.67,
    "hibernated": true
   },
   {
@@ -3030,7 +3030,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.67,
+   "duration": 0.66,
    "hibernated": true
   },
   {
@@ -3133,7 +3133,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.67,
+   "duration": 0.66,
    "hibernated": true
   },
   {
@@ -3161,7 +3161,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 1.17,
+   "duration": 1.12,
    "hibernated": true
   },
   {
@@ -3531,7 +3531,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.67,
+   "duration": 0.72,
    "hibernated": true
   },
   {
@@ -3574,7 +3574,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.66,
+   "duration": 0.67,
    "hibernated": true
   },
   {
@@ -3615,7 +3615,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.67,
+   "duration": 0.66,
    "hibernated": true
   },
   {
@@ -3639,7 +3639,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.67,
+   "duration": 0.66,
    "hibernated": true
   },
   {
@@ -3687,7 +3687,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.87,
+   "duration": 0.82,
    "hibernated": true
   },
   {
@@ -3740,7 +3740,7 @@
    ],
    "status": "TIMEOUT",
    "message": null,
-   "duration": 1.17,
+   "duration": 1.12,
    "hibernated": true
   },
   {
@@ -3754,7 +3754,7 @@
    ],
    "status": "TIMEOUT",
    "message": null,
-   "duration": 1.17,
+   "duration": 1.12,
    "hibernated": true
   },
   {
@@ -3822,7 +3822,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.66,
+   "duration": 0.72,
    "hibernated": true
   },
   {
@@ -3836,7 +3836,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.67,
+   "duration": 0.66,
    "hibernated": true
   },
   {
@@ -3850,7 +3850,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.67,
+   "duration": 0.66,
    "hibernated": true
   },
   {
@@ -3878,7 +3878,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.66,
+   "duration": 0.67,
    "hibernated": true
   },
   {
@@ -3892,7 +3892,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 1.17,
+   "duration": 1.12,
    "hibernated": true
   },
   {
@@ -3916,7 +3916,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.72,
+   "duration": 0.66,
    "hibernated": true
   },
   {
@@ -3940,7 +3940,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 1.17,
+   "duration": 1.12,
    "hibernated": true
   },
   {
@@ -3959,7 +3959,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.66,
+   "duration": 0.67,
    "hibernated": true
   },
   {
@@ -4093,7 +4093,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.72,
+   "duration": 0.66,
    "hibernated": true
   },
   {
@@ -4121,7 +4121,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 1.17,
+   "duration": 1.12,
    "hibernated": true
   },
   {
@@ -4198,7 +4198,7 @@
    ],
    "status": "ERROR",
    "message": "uncaught exception: Object",
-   "duration": 0.72,
+   "duration": 0.71,
    "hibernated": true
   },
   {
@@ -4212,7 +4212,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.67,
+   "duration": 0.66,
    "hibernated": true
   },
   {
@@ -4342,7 +4342,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.66,
+   "duration": 0.67,
    "hibernated": true
   },
   {
@@ -4375,7 +4375,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.66,
+   "duration": 0.67,
    "hibernated": true
   },
   {
@@ -4441,7 +4441,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.77,
+   "duration": 0.71,
    "hibernated": true
   },
   {
@@ -4474,7 +4474,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.67,
+   "duration": 0.66,
    "hibernated": true
   },
   {
@@ -4521,7 +4521,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.72,
+   "duration": 0.71,
    "hibernated": true
   },
   {
@@ -4605,7 +4605,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.77,
+   "duration": 0.72,
    "hibernated": true
   },
   {
@@ -4675,7 +4675,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.71,
+   "duration": 0.72,
    "hibernated": true
   },
   {
@@ -4731,7 +4731,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.72,
+   "duration": 0.71,
    "hibernated": true
   },
   {
@@ -4773,7 +4773,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.77,
+   "duration": 0.72,
    "hibernated": true
   },
   {
@@ -4829,7 +4829,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.77,
+   "duration": 0.72,
    "hibernated": true
   },
   {
@@ -4843,7 +4843,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.72,
+   "duration": 0.71,
    "hibernated": true
   },
   {
@@ -4857,7 +4857,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.72,
+   "duration": 0.71,
    "hibernated": true
   },
   {
@@ -4899,7 +4899,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.71,
+   "duration": 0.72,
    "hibernated": true
   },
   {
@@ -4927,7 +4927,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.72,
+   "duration": 0.71,
    "hibernated": true
   },
   {
@@ -4955,7 +4955,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.72,
+   "duration": 0.71,
    "hibernated": true
   },
   {
@@ -5011,7 +5011,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.72,
+   "duration": 0.71,
    "hibernated": true
   },
   {
@@ -5053,7 +5053,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.72,
+   "duration": 0.71,
    "hibernated": true
   },
   {
@@ -5164,7 +5164,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.66,
+   "duration": 0.67,
    "hibernated": true
   },
   {
@@ -5673,7 +5673,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.72,
+   "duration": 0.66,
    "hibernated": true
   },
   {
@@ -5687,7 +5687,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.72,
+   "duration": 0.71,
    "hibernated": true
   },
   {
@@ -5740,7 +5740,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.72,
+   "duration": 0.66,
    "hibernated": true
   },
   {
@@ -5773,26 +5773,15 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.92,
+   "duration": 0.87,
    "hibernated": true
   },
   {
    "test": "/dom/events/scrolling/input-text-scroll-event-when-using-arrow-keys.html",
-   "subtests": [
-    {
-     "name": "Scroll event fired for <input> element.",
-     "status": "TIMEOUT",
-     "message": "Test timed out"
-    },
-    {
-     "name": "Scroll event fired for <textarea> element.",
-     "status": "NOTRUN",
-     "message": null
-    }
-   ],
-   "status": "ERROR",
-   "message": "Unhandled rejection: send_keys() is not implemented by testdriver-vendor.js",
-   "duration": 0.77,
+   "subtests": [],
+   "status": "CRASH",
+   "message": "no result (exit 0); ",
+   "duration": 4.02,
    "hibernated": true
   },
   {
@@ -5854,7 +5843,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.77,
+   "duration": 0.72,
    "hibernated": true
   },
   {
@@ -6047,7 +6036,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.77,
+   "duration": 0.72,
    "hibernated": true
   },
   {
@@ -6075,7 +6064,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.77,
+   "duration": 0.72,
    "hibernated": true
   },
   {
@@ -6103,7 +6092,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.77,
+   "duration": 0.72,
    "hibernated": true
   },
   {
@@ -6117,7 +6106,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.77,
+   "duration": 0.72,
    "hibernated": true
   },
   {
@@ -6131,7 +6120,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.77,
+   "duration": 0.71,
    "hibernated": true
   },
   {
@@ -6159,7 +6148,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.77,
+   "duration": 0.72,
    "hibernated": true
   },
   {
@@ -6173,7 +6162,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.71,
+   "duration": 0.72,
    "hibernated": true
   },
   {
@@ -6187,7 +6176,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.77,
+   "duration": 0.72,
    "hibernated": true
   },
   {
@@ -6257,7 +6246,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.71,
+   "duration": 0.72,
    "hibernated": true
   },
   {
@@ -6290,7 +6279,7 @@
    ],
    "status": "TIMEOUT",
    "message": null,
-   "duration": 0.77,
+   "duration": 0.71,
    "hibernated": true
   },
   {
@@ -6326,7 +6315,7 @@
    "subtests": [],
    "status": "ERROR",
    "message": "Unhandled rejection: can't access property \"width\", viewport is undefined",
-   "duration": 0.72,
+   "duration": 0.66,
    "hibernated": true
   },
   {
@@ -6365,7 +6354,7 @@
    ],
    "status": "TIMEOUT",
    "message": null,
-   "duration": 0.92,
+   "duration": 0.87,
    "hibernated": true
   },
   {
@@ -6399,7 +6388,7 @@
    ],
    "status": "TIMEOUT",
    "message": null,
-   "duration": 0.72,
+   "duration": 0.71,
    "hibernated": true
   },
   {
@@ -6428,7 +6417,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.72,
+   "duration": 0.71,
    "hibernated": true
   },
   {
@@ -6452,7 +6441,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.77,
+   "duration": 0.72,
    "hibernated": true
   },
   {
@@ -6465,8 +6454,8 @@
     },
     {
      "name": "No scroll via keys on div shouldn't fire scrollend.",
-     "status": "FAIL",
-     "message": "promise_test: Unhandled rejection with value: object \"Error: send_keys() is not implemented by testdriver-vendor.js\""
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "No scroll via wheel on document shouldn't fire scrollend.",
@@ -6475,8 +6464,8 @@
     },
     {
      "name": "No scroll via keys on document shouldn't fire scrollend.",
-     "status": "FAIL",
-     "message": "promise_test: Unhandled rejection with value: object \"Error: send_keys() is not implemented by testdriver-vendor.js\""
+     "status": "PASS",
+     "message": null
     }
    ],
    "status": "OK",
@@ -6585,7 +6574,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.72,
+   "duration": 0.71,
    "hibernated": true
   },
   {
@@ -6613,7 +6602,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.77,
+   "duration": 0.72,
    "hibernated": true
   },
   {
@@ -6627,7 +6616,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.71,
+   "duration": 0.72,
    "hibernated": true
   },
   {
@@ -6711,7 +6700,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.72,
+   "duration": 0.77,
    "hibernated": true
   },
   {
@@ -6878,7 +6867,7 @@
    ],
    "status": "TIMEOUT",
    "message": null,
-   "duration": 0.72,
+   "duration": 0.77,
    "hibernated": true
   },
   {
@@ -6952,7 +6941,7 @@
    ],
    "status": "TIMEOUT",
    "message": null,
-   "duration": 0.72,
+   "duration": 0.71,
    "hibernated": true
   },
   {
@@ -7026,7 +7015,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.72,
+   "duration": 0.77,
    "hibernated": true
   },
   {
@@ -7522,7 +7511,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.67,
+   "duration": 0.72,
    "hibernated": true
   },
   {
@@ -7530,7 +7519,7 @@
    "subtests": [],
    "status": "ERROR",
    "message": "Unhandled rejection: can't access property \"getRegistration\", navigator.serviceWorker is undefined",
-   "duration": 0.66,
+   "duration": 0.67,
    "hibernated": true
   },
   {
@@ -9738,7 +9727,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 1.47,
+   "duration": 1.57,
    "hibernated": true
   },
   {
@@ -9746,8 +9735,8 @@
    "subtests": [
     {
      "name": "idl_test setup",
-     "status": "FAIL",
-     "message": "assert_equals: Unexpected exception when evaluating object expected null but got object \"TypeError: document.createNSResolver is not a function\""
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "idl_test validation",
@@ -11391,18 +11380,18 @@
     },
     {
      "name": "Document interface: operation createExpression(DOMString, optional XPathNSResolver?)",
-     "status": "FAIL",
-     "message": "assert_own_property: interface prototype object missing non-static operation expected property \"createExpression\" missing"
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "Document interface: operation createNSResolver(Node)",
-     "status": "FAIL",
-     "message": "assert_own_property: interface prototype object missing non-static operation expected property \"createNSResolver\" missing"
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "Document interface: operation evaluate(DOMString, Node, optional XPathNSResolver?, optional unsigned short, optional XPathResult?)",
-     "status": "FAIL",
-     "message": "assert_own_property: interface prototype object missing non-static operation expected property \"evaluate\" missing"
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "Document must be primary interface of new Document()",
@@ -11761,33 +11750,33 @@
     },
     {
      "name": "Document interface: new Document() must inherit property \"createExpression(DOMString, optional XPathNSResolver?)\" with the proper type",
-     "status": "FAIL",
-     "message": "assert_inherits: property \"createExpression\" not found in prototype chain"
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "Document interface: calling createExpression(DOMString, optional XPathNSResolver?) on new Document() with too few arguments must throw TypeError",
-     "status": "FAIL",
-     "message": "assert_inherits: property \"createExpression\" not found in prototype chain"
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "Document interface: new Document() must inherit property \"createNSResolver(Node)\" with the proper type",
-     "status": "FAIL",
-     "message": "assert_inherits: property \"createNSResolver\" not found in prototype chain"
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "Document interface: calling createNSResolver(Node) on new Document() with too few arguments must throw TypeError",
-     "status": "FAIL",
-     "message": "assert_inherits: property \"createNSResolver\" not found in prototype chain"
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "Document interface: new Document() must inherit property \"evaluate(DOMString, Node, optional XPathNSResolver?, optional unsigned short, optional XPathResult?)\" with the proper type",
-     "status": "FAIL",
-     "message": "assert_inherits: property \"evaluate\" not found in prototype chain"
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "Document interface: calling evaluate(DOMString, Node, optional XPathNSResolver?, optional unsigned short, optional XPathResult?) on new Document() with too few arguments must throw TypeError",
-     "status": "FAIL",
-     "message": "assert_inherits: property \"evaluate\" not found in prototype chain"
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "EventTarget interface: new Document() must inherit property \"addEventListener(DOMString, EventListener?, optional (AddEventListenerOptions or boolean))\" with the proper type",
@@ -12206,33 +12195,33 @@
     },
     {
      "name": "Document interface: xmlDoc must inherit property \"createExpression(DOMString, optional XPathNSResolver?)\" with the proper type",
-     "status": "FAIL",
-     "message": "assert_inherits: property \"createExpression\" not found in prototype chain"
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "Document interface: calling createExpression(DOMString, optional XPathNSResolver?) on xmlDoc with too few arguments must throw TypeError",
-     "status": "FAIL",
-     "message": "assert_inherits: property \"createExpression\" not found in prototype chain"
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "Document interface: xmlDoc must inherit property \"createNSResolver(Node)\" with the proper type",
-     "status": "FAIL",
-     "message": "assert_inherits: property \"createNSResolver\" not found in prototype chain"
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "Document interface: calling createNSResolver(Node) on xmlDoc with too few arguments must throw TypeError",
-     "status": "FAIL",
-     "message": "assert_inherits: property \"createNSResolver\" not found in prototype chain"
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "Document interface: xmlDoc must inherit property \"evaluate(DOMString, Node, optional XPathNSResolver?, optional unsigned short, optional XPathResult?)\" with the proper type",
-     "status": "FAIL",
-     "message": "assert_inherits: property \"evaluate\" not found in prototype chain"
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "Document interface: calling evaluate(DOMString, Node, optional XPathNSResolver?, optional unsigned short, optional XPathResult?) on xmlDoc with too few arguments must throw TypeError",
-     "status": "FAIL",
-     "message": "assert_inherits: property \"evaluate\" not found in prototype chain"
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "EventTarget interface: xmlDoc must inherit property \"addEventListener(DOMString, EventListener?, optional (AddEventListenerOptions or boolean))\" with the proper type",
@@ -15876,343 +15865,343 @@
     },
     {
      "name": "XPathResult interface: existence and properties of interface object",
-     "status": "FAIL",
-     "message": "assert_own_property: self does not have own property \"XPathResult\" expected property \"XPathResult\" missing"
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "XPathResult interface object length",
-     "status": "FAIL",
-     "message": "assert_own_property: self does not have own property \"XPathResult\" expected property \"XPathResult\" missing"
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "XPathResult interface object name",
-     "status": "FAIL",
-     "message": "assert_own_property: self does not have own property \"XPathResult\" expected property \"XPathResult\" missing"
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "XPathResult interface: existence and properties of interface prototype object",
-     "status": "FAIL",
-     "message": "assert_own_property: self does not have own property \"XPathResult\" expected property \"XPathResult\" missing"
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "XPathResult interface: existence and properties of interface prototype object's \"constructor\" property",
-     "status": "FAIL",
-     "message": "assert_own_property: self does not have own property \"XPathResult\" expected property \"XPathResult\" missing"
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "XPathResult interface: existence and properties of interface prototype object's @@unscopables property",
-     "status": "FAIL",
-     "message": "assert_own_property: self does not have own property \"XPathResult\" expected property \"XPathResult\" missing"
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "XPathResult interface: constant ANY_TYPE on interface object",
-     "status": "FAIL",
-     "message": "assert_own_property: self does not have own property \"XPathResult\" expected property \"XPathResult\" missing"
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "XPathResult interface: constant ANY_TYPE on interface prototype object",
-     "status": "FAIL",
-     "message": "assert_own_property: self does not have own property \"XPathResult\" expected property \"XPathResult\" missing"
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "XPathResult interface: constant NUMBER_TYPE on interface object",
-     "status": "FAIL",
-     "message": "assert_own_property: self does not have own property \"XPathResult\" expected property \"XPathResult\" missing"
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "XPathResult interface: constant NUMBER_TYPE on interface prototype object",
-     "status": "FAIL",
-     "message": "assert_own_property: self does not have own property \"XPathResult\" expected property \"XPathResult\" missing"
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "XPathResult interface: constant STRING_TYPE on interface object",
-     "status": "FAIL",
-     "message": "assert_own_property: self does not have own property \"XPathResult\" expected property \"XPathResult\" missing"
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "XPathResult interface: constant STRING_TYPE on interface prototype object",
-     "status": "FAIL",
-     "message": "assert_own_property: self does not have own property \"XPathResult\" expected property \"XPathResult\" missing"
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "XPathResult interface: constant BOOLEAN_TYPE on interface object",
-     "status": "FAIL",
-     "message": "assert_own_property: self does not have own property \"XPathResult\" expected property \"XPathResult\" missing"
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "XPathResult interface: constant BOOLEAN_TYPE on interface prototype object",
-     "status": "FAIL",
-     "message": "assert_own_property: self does not have own property \"XPathResult\" expected property \"XPathResult\" missing"
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "XPathResult interface: constant UNORDERED_NODE_ITERATOR_TYPE on interface object",
-     "status": "FAIL",
-     "message": "assert_own_property: self does not have own property \"XPathResult\" expected property \"XPathResult\" missing"
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "XPathResult interface: constant UNORDERED_NODE_ITERATOR_TYPE on interface prototype object",
-     "status": "FAIL",
-     "message": "assert_own_property: self does not have own property \"XPathResult\" expected property \"XPathResult\" missing"
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "XPathResult interface: constant ORDERED_NODE_ITERATOR_TYPE on interface object",
-     "status": "FAIL",
-     "message": "assert_own_property: self does not have own property \"XPathResult\" expected property \"XPathResult\" missing"
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "XPathResult interface: constant ORDERED_NODE_ITERATOR_TYPE on interface prototype object",
-     "status": "FAIL",
-     "message": "assert_own_property: self does not have own property \"XPathResult\" expected property \"XPathResult\" missing"
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "XPathResult interface: constant UNORDERED_NODE_SNAPSHOT_TYPE on interface object",
-     "status": "FAIL",
-     "message": "assert_own_property: self does not have own property \"XPathResult\" expected property \"XPathResult\" missing"
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "XPathResult interface: constant UNORDERED_NODE_SNAPSHOT_TYPE on interface prototype object",
-     "status": "FAIL",
-     "message": "assert_own_property: self does not have own property \"XPathResult\" expected property \"XPathResult\" missing"
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "XPathResult interface: constant ORDERED_NODE_SNAPSHOT_TYPE on interface object",
-     "status": "FAIL",
-     "message": "assert_own_property: self does not have own property \"XPathResult\" expected property \"XPathResult\" missing"
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "XPathResult interface: constant ORDERED_NODE_SNAPSHOT_TYPE on interface prototype object",
-     "status": "FAIL",
-     "message": "assert_own_property: self does not have own property \"XPathResult\" expected property \"XPathResult\" missing"
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "XPathResult interface: constant ANY_UNORDERED_NODE_TYPE on interface object",
-     "status": "FAIL",
-     "message": "assert_own_property: self does not have own property \"XPathResult\" expected property \"XPathResult\" missing"
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "XPathResult interface: constant ANY_UNORDERED_NODE_TYPE on interface prototype object",
-     "status": "FAIL",
-     "message": "assert_own_property: self does not have own property \"XPathResult\" expected property \"XPathResult\" missing"
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "XPathResult interface: constant FIRST_ORDERED_NODE_TYPE on interface object",
-     "status": "FAIL",
-     "message": "assert_own_property: self does not have own property \"XPathResult\" expected property \"XPathResult\" missing"
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "XPathResult interface: constant FIRST_ORDERED_NODE_TYPE on interface prototype object",
-     "status": "FAIL",
-     "message": "assert_own_property: self does not have own property \"XPathResult\" expected property \"XPathResult\" missing"
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "XPathResult interface: attribute resultType",
-     "status": "FAIL",
-     "message": "assert_own_property: self does not have own property \"XPathResult\" expected property \"XPathResult\" missing"
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "XPathResult interface: attribute numberValue",
-     "status": "FAIL",
-     "message": "assert_own_property: self does not have own property \"XPathResult\" expected property \"XPathResult\" missing"
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "XPathResult interface: attribute stringValue",
-     "status": "FAIL",
-     "message": "assert_own_property: self does not have own property \"XPathResult\" expected property \"XPathResult\" missing"
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "XPathResult interface: attribute booleanValue",
-     "status": "FAIL",
-     "message": "assert_own_property: self does not have own property \"XPathResult\" expected property \"XPathResult\" missing"
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "XPathResult interface: attribute singleNodeValue",
-     "status": "FAIL",
-     "message": "assert_own_property: self does not have own property \"XPathResult\" expected property \"XPathResult\" missing"
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "XPathResult interface: attribute invalidIteratorState",
-     "status": "FAIL",
-     "message": "assert_own_property: self does not have own property \"XPathResult\" expected property \"XPathResult\" missing"
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "XPathResult interface: attribute snapshotLength",
-     "status": "FAIL",
-     "message": "assert_own_property: self does not have own property \"XPathResult\" expected property \"XPathResult\" missing"
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "XPathResult interface: operation iterateNext()",
-     "status": "FAIL",
-     "message": "assert_own_property: self does not have own property \"XPathResult\" expected property \"XPathResult\" missing"
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "XPathResult interface: operation snapshotItem(unsigned long)",
-     "status": "FAIL",
-     "message": "assert_own_property: self does not have own property \"XPathResult\" expected property \"XPathResult\" missing"
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "XPathResult must be primary interface of document.evaluate(\"//*\", document.body)",
-     "status": "FAIL",
-     "message": "assert_equals: Unexpected exception when evaluating object expected null but got object \"TypeError: document.evaluate is not a function\""
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "Stringification of document.evaluate(\"//*\", document.body)",
-     "status": "FAIL",
-     "message": "assert_equals: Unexpected exception when evaluating object expected null but got object \"TypeError: document.evaluate is not a function\""
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "XPathResult interface: document.evaluate(\"//*\", document.body) must inherit property \"ANY_TYPE\" with the proper type",
-     "status": "FAIL",
-     "message": "assert_equals: Unexpected exception when evaluating object expected null but got object \"TypeError: document.evaluate is not a function\""
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "XPathResult interface: document.evaluate(\"//*\", document.body) must inherit property \"NUMBER_TYPE\" with the proper type",
-     "status": "FAIL",
-     "message": "assert_equals: Unexpected exception when evaluating object expected null but got object \"TypeError: document.evaluate is not a function\""
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "XPathResult interface: document.evaluate(\"//*\", document.body) must inherit property \"STRING_TYPE\" with the proper type",
-     "status": "FAIL",
-     "message": "assert_equals: Unexpected exception when evaluating object expected null but got object \"TypeError: document.evaluate is not a function\""
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "XPathResult interface: document.evaluate(\"//*\", document.body) must inherit property \"BOOLEAN_TYPE\" with the proper type",
-     "status": "FAIL",
-     "message": "assert_equals: Unexpected exception when evaluating object expected null but got object \"TypeError: document.evaluate is not a function\""
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "XPathResult interface: document.evaluate(\"//*\", document.body) must inherit property \"UNORDERED_NODE_ITERATOR_TYPE\" with the proper type",
-     "status": "FAIL",
-     "message": "assert_equals: Unexpected exception when evaluating object expected null but got object \"TypeError: document.evaluate is not a function\""
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "XPathResult interface: document.evaluate(\"//*\", document.body) must inherit property \"ORDERED_NODE_ITERATOR_TYPE\" with the proper type",
-     "status": "FAIL",
-     "message": "assert_equals: Unexpected exception when evaluating object expected null but got object \"TypeError: document.evaluate is not a function\""
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "XPathResult interface: document.evaluate(\"//*\", document.body) must inherit property \"UNORDERED_NODE_SNAPSHOT_TYPE\" with the proper type",
-     "status": "FAIL",
-     "message": "assert_equals: Unexpected exception when evaluating object expected null but got object \"TypeError: document.evaluate is not a function\""
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "XPathResult interface: document.evaluate(\"//*\", document.body) must inherit property \"ORDERED_NODE_SNAPSHOT_TYPE\" with the proper type",
-     "status": "FAIL",
-     "message": "assert_equals: Unexpected exception when evaluating object expected null but got object \"TypeError: document.evaluate is not a function\""
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "XPathResult interface: document.evaluate(\"//*\", document.body) must inherit property \"ANY_UNORDERED_NODE_TYPE\" with the proper type",
-     "status": "FAIL",
-     "message": "assert_equals: Unexpected exception when evaluating object expected null but got object \"TypeError: document.evaluate is not a function\""
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "XPathResult interface: document.evaluate(\"//*\", document.body) must inherit property \"FIRST_ORDERED_NODE_TYPE\" with the proper type",
-     "status": "FAIL",
-     "message": "assert_equals: Unexpected exception when evaluating object expected null but got object \"TypeError: document.evaluate is not a function\""
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "XPathResult interface: document.evaluate(\"//*\", document.body) must inherit property \"resultType\" with the proper type",
-     "status": "FAIL",
-     "message": "assert_equals: Unexpected exception when evaluating object expected null but got object \"TypeError: document.evaluate is not a function\""
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "XPathResult interface: document.evaluate(\"//*\", document.body) must inherit property \"numberValue\" with the proper type",
-     "status": "FAIL",
-     "message": "assert_equals: Unexpected exception when evaluating object expected null but got object \"TypeError: document.evaluate is not a function\""
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "XPathResult interface: document.evaluate(\"//*\", document.body) must inherit property \"stringValue\" with the proper type",
-     "status": "FAIL",
-     "message": "assert_equals: Unexpected exception when evaluating object expected null but got object \"TypeError: document.evaluate is not a function\""
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "XPathResult interface: document.evaluate(\"//*\", document.body) must inherit property \"booleanValue\" with the proper type",
-     "status": "FAIL",
-     "message": "assert_equals: Unexpected exception when evaluating object expected null but got object \"TypeError: document.evaluate is not a function\""
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "XPathResult interface: document.evaluate(\"//*\", document.body) must inherit property \"singleNodeValue\" with the proper type",
-     "status": "FAIL",
-     "message": "assert_equals: Unexpected exception when evaluating object expected null but got object \"TypeError: document.evaluate is not a function\""
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "XPathResult interface: document.evaluate(\"//*\", document.body) must inherit property \"invalidIteratorState\" with the proper type",
-     "status": "FAIL",
-     "message": "assert_equals: Unexpected exception when evaluating object expected null but got object \"TypeError: document.evaluate is not a function\""
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "XPathResult interface: document.evaluate(\"//*\", document.body) must inherit property \"snapshotLength\" with the proper type",
-     "status": "FAIL",
-     "message": "assert_equals: Unexpected exception when evaluating object expected null but got object \"TypeError: document.evaluate is not a function\""
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "XPathResult interface: document.evaluate(\"//*\", document.body) must inherit property \"iterateNext()\" with the proper type",
-     "status": "FAIL",
-     "message": "assert_equals: Unexpected exception when evaluating object expected null but got object \"TypeError: document.evaluate is not a function\""
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "XPathResult interface: document.evaluate(\"//*\", document.body) must inherit property \"snapshotItem(unsigned long)\" with the proper type",
-     "status": "FAIL",
-     "message": "assert_equals: Unexpected exception when evaluating object expected null but got object \"TypeError: document.evaluate is not a function\""
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "XPathResult interface: calling snapshotItem(unsigned long) on document.evaluate(\"//*\", document.body) with too few arguments must throw TypeError",
-     "status": "FAIL",
-     "message": "assert_equals: Unexpected exception when evaluating object expected null but got object \"TypeError: document.evaluate is not a function\""
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "XPathExpression interface: existence and properties of interface object",
-     "status": "FAIL",
-     "message": "assert_own_property: self does not have own property \"XPathExpression\" expected property \"XPathExpression\" missing"
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "XPathExpression interface object length",
-     "status": "FAIL",
-     "message": "assert_own_property: self does not have own property \"XPathExpression\" expected property \"XPathExpression\" missing"
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "XPathExpression interface object name",
-     "status": "FAIL",
-     "message": "assert_own_property: self does not have own property \"XPathExpression\" expected property \"XPathExpression\" missing"
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "XPathExpression interface: existence and properties of interface prototype object",
-     "status": "FAIL",
-     "message": "assert_own_property: self does not have own property \"XPathExpression\" expected property \"XPathExpression\" missing"
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "XPathExpression interface: existence and properties of interface prototype object's \"constructor\" property",
-     "status": "FAIL",
-     "message": "assert_own_property: self does not have own property \"XPathExpression\" expected property \"XPathExpression\" missing"
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "XPathExpression interface: existence and properties of interface prototype object's @@unscopables property",
-     "status": "FAIL",
-     "message": "assert_own_property: self does not have own property \"XPathExpression\" expected property \"XPathExpression\" missing"
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "XPathExpression interface: operation evaluate(Node, optional unsigned short, optional XPathResult?)",
-     "status": "FAIL",
-     "message": "assert_own_property: self does not have own property \"XPathExpression\" expected property \"XPathExpression\" missing"
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "XPathExpression must be primary interface of document.createExpression(\"//*\")",
-     "status": "FAIL",
-     "message": "assert_equals: Unexpected exception when evaluating object expected null but got object \"TypeError: document.createExpression is not a function\""
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "Stringification of document.createExpression(\"//*\")",
-     "status": "FAIL",
-     "message": "assert_equals: Unexpected exception when evaluating object expected null but got object \"TypeError: document.createExpression is not a function\""
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "XPathExpression interface: document.createExpression(\"//*\") must inherit property \"evaluate(Node, optional unsigned short, optional XPathResult?)\" with the proper type",
-     "status": "FAIL",
-     "message": "assert_equals: Unexpected exception when evaluating object expected null but got object \"TypeError: document.createExpression is not a function\""
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "XPathExpression interface: calling evaluate(Node, optional unsigned short, optional XPathResult?) on document.createExpression(\"//*\") with too few arguments must throw TypeError",
-     "status": "FAIL",
-     "message": "assert_equals: Unexpected exception when evaluating object expected null but got object \"TypeError: document.createExpression is not a function\""
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "XPathNSResolver interface: existence and properties of interface object",
@@ -16238,11 +16227,251 @@
      "name": "XPathNSResolver interface: operation lookupNamespaceURI(DOMString?)",
      "status": "PASS",
      "message": null
+    },
+    {
+     "name": "XPathEvaluator interface: existence and properties of interface object",
+     "status": "PASS",
+     "message": null
+    },
+    {
+     "name": "XPathEvaluator interface object length",
+     "status": "PASS",
+     "message": null
+    },
+    {
+     "name": "XPathEvaluator interface object name",
+     "status": "PASS",
+     "message": null
+    },
+    {
+     "name": "XPathEvaluator interface: existence and properties of interface prototype object",
+     "status": "PASS",
+     "message": null
+    },
+    {
+     "name": "XPathEvaluator interface: existence and properties of interface prototype object's \"constructor\" property",
+     "status": "PASS",
+     "message": null
+    },
+    {
+     "name": "XPathEvaluator interface: existence and properties of interface prototype object's @@unscopables property",
+     "status": "PASS",
+     "message": null
+    },
+    {
+     "name": "XPathEvaluator interface: operation createExpression(DOMString, optional XPathNSResolver?)",
+     "status": "PASS",
+     "message": null
+    },
+    {
+     "name": "XPathEvaluator interface: operation createNSResolver(Node)",
+     "status": "PASS",
+     "message": null
+    },
+    {
+     "name": "XPathEvaluator interface: operation evaluate(DOMString, Node, optional XPathNSResolver?, optional unsigned short, optional XPathResult?)",
+     "status": "PASS",
+     "message": null
+    },
+    {
+     "name": "XPathEvaluator must be primary interface of new XPathEvaluator()",
+     "status": "PASS",
+     "message": null
+    },
+    {
+     "name": "Stringification of new XPathEvaluator()",
+     "status": "PASS",
+     "message": null
+    },
+    {
+     "name": "XPathEvaluator interface: new XPathEvaluator() must inherit property \"createExpression(DOMString, optional XPathNSResolver?)\" with the proper type",
+     "status": "PASS",
+     "message": null
+    },
+    {
+     "name": "XPathEvaluator interface: calling createExpression(DOMString, optional XPathNSResolver?) on new XPathEvaluator() with too few arguments must throw TypeError",
+     "status": "PASS",
+     "message": null
+    },
+    {
+     "name": "XPathEvaluator interface: new XPathEvaluator() must inherit property \"createNSResolver(Node)\" with the proper type",
+     "status": "PASS",
+     "message": null
+    },
+    {
+     "name": "XPathEvaluator interface: calling createNSResolver(Node) on new XPathEvaluator() with too few arguments must throw TypeError",
+     "status": "PASS",
+     "message": null
+    },
+    {
+     "name": "XPathEvaluator interface: new XPathEvaluator() must inherit property \"evaluate(DOMString, Node, optional XPathNSResolver?, optional unsigned short, optional XPathResult?)\" with the proper type",
+     "status": "PASS",
+     "message": null
+    },
+    {
+     "name": "XPathEvaluator interface: calling evaluate(DOMString, Node, optional XPathNSResolver?, optional unsigned short, optional XPathResult?) on new XPathEvaluator() with too few arguments must throw TypeError",
+     "status": "PASS",
+     "message": null
+    },
+    {
+     "name": "XSLTProcessor interface: existence and properties of interface object",
+     "status": "FAIL",
+     "message": "assert_own_property: self does not have own property \"XSLTProcessor\" expected property \"XSLTProcessor\" missing"
+    },
+    {
+     "name": "XSLTProcessor interface object length",
+     "status": "FAIL",
+     "message": "assert_own_property: self does not have own property \"XSLTProcessor\" expected property \"XSLTProcessor\" missing"
+    },
+    {
+     "name": "XSLTProcessor interface object name",
+     "status": "FAIL",
+     "message": "assert_own_property: self does not have own property \"XSLTProcessor\" expected property \"XSLTProcessor\" missing"
+    },
+    {
+     "name": "XSLTProcessor interface: existence and properties of interface prototype object",
+     "status": "FAIL",
+     "message": "assert_own_property: self does not have own property \"XSLTProcessor\" expected property \"XSLTProcessor\" missing"
+    },
+    {
+     "name": "XSLTProcessor interface: existence and properties of interface prototype object's \"constructor\" property",
+     "status": "FAIL",
+     "message": "assert_own_property: self does not have own property \"XSLTProcessor\" expected property \"XSLTProcessor\" missing"
+    },
+    {
+     "name": "XSLTProcessor interface: existence and properties of interface prototype object's @@unscopables property",
+     "status": "FAIL",
+     "message": "assert_own_property: self does not have own property \"XSLTProcessor\" expected property \"XSLTProcessor\" missing"
+    },
+    {
+     "name": "XSLTProcessor interface: operation importStylesheet(Node)",
+     "status": "FAIL",
+     "message": "assert_own_property: self does not have own property \"XSLTProcessor\" expected property \"XSLTProcessor\" missing"
+    },
+    {
+     "name": "XSLTProcessor interface: operation transformToFragment(Node, Document)",
+     "status": "FAIL",
+     "message": "assert_own_property: self does not have own property \"XSLTProcessor\" expected property \"XSLTProcessor\" missing"
+    },
+    {
+     "name": "XSLTProcessor interface: operation transformToDocument(Node)",
+     "status": "FAIL",
+     "message": "assert_own_property: self does not have own property \"XSLTProcessor\" expected property \"XSLTProcessor\" missing"
+    },
+    {
+     "name": "XSLTProcessor interface: operation setParameter(DOMString, DOMString, any)",
+     "status": "FAIL",
+     "message": "assert_own_property: self does not have own property \"XSLTProcessor\" expected property \"XSLTProcessor\" missing"
+    },
+    {
+     "name": "XSLTProcessor interface: operation getParameter(DOMString, DOMString)",
+     "status": "FAIL",
+     "message": "assert_own_property: self does not have own property \"XSLTProcessor\" expected property \"XSLTProcessor\" missing"
+    },
+    {
+     "name": "XSLTProcessor interface: operation removeParameter(DOMString, DOMString)",
+     "status": "FAIL",
+     "message": "assert_own_property: self does not have own property \"XSLTProcessor\" expected property \"XSLTProcessor\" missing"
+    },
+    {
+     "name": "XSLTProcessor interface: operation clearParameters()",
+     "status": "FAIL",
+     "message": "assert_own_property: self does not have own property \"XSLTProcessor\" expected property \"XSLTProcessor\" missing"
+    },
+    {
+     "name": "XSLTProcessor interface: operation reset()",
+     "status": "FAIL",
+     "message": "assert_own_property: self does not have own property \"XSLTProcessor\" expected property \"XSLTProcessor\" missing"
+    },
+    {
+     "name": "XSLTProcessor must be primary interface of new XSLTProcessor()",
+     "status": "FAIL",
+     "message": "assert_equals: Unexpected exception when evaluating object expected null but got object \"ReferenceError: XSLTProcessor is not defined\""
+    },
+    {
+     "name": "Stringification of new XSLTProcessor()",
+     "status": "FAIL",
+     "message": "assert_equals: Unexpected exception when evaluating object expected null but got object \"ReferenceError: XSLTProcessor is not defined\""
+    },
+    {
+     "name": "XSLTProcessor interface: new XSLTProcessor() must inherit property \"importStylesheet(Node)\" with the proper type",
+     "status": "FAIL",
+     "message": "assert_equals: Unexpected exception when evaluating object expected null but got object \"ReferenceError: XSLTProcessor is not defined\""
+    },
+    {
+     "name": "XSLTProcessor interface: calling importStylesheet(Node) on new XSLTProcessor() with too few arguments must throw TypeError",
+     "status": "FAIL",
+     "message": "assert_equals: Unexpected exception when evaluating object expected null but got object \"ReferenceError: XSLTProcessor is not defined\""
+    },
+    {
+     "name": "XSLTProcessor interface: new XSLTProcessor() must inherit property \"transformToFragment(Node, Document)\" with the proper type",
+     "status": "FAIL",
+     "message": "assert_equals: Unexpected exception when evaluating object expected null but got object \"ReferenceError: XSLTProcessor is not defined\""
+    },
+    {
+     "name": "XSLTProcessor interface: calling transformToFragment(Node, Document) on new XSLTProcessor() with too few arguments must throw TypeError",
+     "status": "FAIL",
+     "message": "assert_equals: Unexpected exception when evaluating object expected null but got object \"ReferenceError: XSLTProcessor is not defined\""
+    },
+    {
+     "name": "XSLTProcessor interface: new XSLTProcessor() must inherit property \"transformToDocument(Node)\" with the proper type",
+     "status": "FAIL",
+     "message": "assert_equals: Unexpected exception when evaluating object expected null but got object \"ReferenceError: XSLTProcessor is not defined\""
+    },
+    {
+     "name": "XSLTProcessor interface: calling transformToDocument(Node) on new XSLTProcessor() with too few arguments must throw TypeError",
+     "status": "FAIL",
+     "message": "assert_equals: Unexpected exception when evaluating object expected null but got object \"ReferenceError: XSLTProcessor is not defined\""
+    },
+    {
+     "name": "XSLTProcessor interface: new XSLTProcessor() must inherit property \"setParameter(DOMString, DOMString, any)\" with the proper type",
+     "status": "FAIL",
+     "message": "assert_equals: Unexpected exception when evaluating object expected null but got object \"ReferenceError: XSLTProcessor is not defined\""
+    },
+    {
+     "name": "XSLTProcessor interface: calling setParameter(DOMString, DOMString, any) on new XSLTProcessor() with too few arguments must throw TypeError",
+     "status": "FAIL",
+     "message": "assert_equals: Unexpected exception when evaluating object expected null but got object \"ReferenceError: XSLTProcessor is not defined\""
+    },
+    {
+     "name": "XSLTProcessor interface: new XSLTProcessor() must inherit property \"getParameter(DOMString, DOMString)\" with the proper type",
+     "status": "FAIL",
+     "message": "assert_equals: Unexpected exception when evaluating object expected null but got object \"ReferenceError: XSLTProcessor is not defined\""
+    },
+    {
+     "name": "XSLTProcessor interface: calling getParameter(DOMString, DOMString) on new XSLTProcessor() with too few arguments must throw TypeError",
+     "status": "FAIL",
+     "message": "assert_equals: Unexpected exception when evaluating object expected null but got object \"ReferenceError: XSLTProcessor is not defined\""
+    },
+    {
+     "name": "XSLTProcessor interface: new XSLTProcessor() must inherit property \"removeParameter(DOMString, DOMString)\" with the proper type",
+     "status": "FAIL",
+     "message": "assert_equals: Unexpected exception when evaluating object expected null but got object \"ReferenceError: XSLTProcessor is not defined\""
+    },
+    {
+     "name": "XSLTProcessor interface: calling removeParameter(DOMString, DOMString) on new XSLTProcessor() with too few arguments must throw TypeError",
+     "status": "FAIL",
+     "message": "assert_equals: Unexpected exception when evaluating object expected null but got object \"ReferenceError: XSLTProcessor is not defined\""
+    },
+    {
+     "name": "XSLTProcessor interface: new XSLTProcessor() must inherit property \"clearParameters()\" with the proper type",
+     "status": "FAIL",
+     "message": "assert_equals: Unexpected exception when evaluating object expected null but got object \"ReferenceError: XSLTProcessor is not defined\""
+    },
+    {
+     "name": "XSLTProcessor interface: new XSLTProcessor() must inherit property \"reset()\" with the proper type",
+     "status": "FAIL",
+     "message": "assert_equals: Unexpected exception when evaluating object expected null but got object \"ReferenceError: XSLTProcessor is not defined\""
+    },
+    {
+     "name": "Window interface: attribute event",
+     "status": "PASS",
+     "message": null
     }
    ],
    "status": "OK",
    "message": null,
-   "duration": 1.02,
+   "duration": 1.12,
    "hibernated": true
   },
   {
@@ -16250,8 +16479,8 @@
    "subtests": [
     {
      "name": "idl_test setup",
-     "status": "FAIL",
-     "message": "assert_equals: Unexpected exception when evaluating object expected null but got object \"TypeError: document.createNSResolver is not a function\""
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "idl_test validation",
@@ -19440,7 +19669,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.67,
+   "duration": 0.66,
    "hibernated": true
   },
   {
@@ -20363,7 +20592,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.67,
+   "duration": 0.66,
    "hibernated": true
   },
   {
@@ -20402,7 +20631,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.72,
+   "duration": 0.67,
    "hibernated": true
   },
   {
@@ -20484,7 +20713,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.67,
+   "duration": 0.66,
    "hibernated": true
   },
   {
@@ -20919,7 +21148,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.67,
+   "duration": 0.66,
    "hibernated": true
   },
   {
@@ -21260,18 +21489,18 @@
     },
     {
      "name": "Text.replaceData() splitting and creating surrogate pairs",
-     "status": "FAIL",
-     "message": "assert_equals: expected \"U+d83c--st \ud83c\udf20 TEST\" but got \"\\ufffd--st \ud83c\udf20 TEST\""
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "Text.deleteData() splitting and creating surrogate pairs",
-     "status": "FAIL",
-     "message": "assert_equals: expected \"U+d83cst \ud83c\udf20 TEST\" but got \"\\ufffdst \ud83c\udf20 TEST\""
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "Text.insertData() splitting and creating surrogate pairs",
-     "status": "FAIL",
-     "message": "assert_equals: expected \"U+d83c--U+df20 test \ud83c\udf20 TEST\" but got \"\\ufffd--\\ufffd test \ud83c\udf20 TEST\""
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "Comment.substringData() splitting surrogate pairs",
@@ -21280,23 +21509,23 @@
     },
     {
      "name": "Comment.replaceData() splitting and creating surrogate pairs",
-     "status": "FAIL",
-     "message": "assert_equals: expected \"U+d83c--st \ud83c\udf20 TEST\" but got \"\\ufffd--st \ud83c\udf20 TEST\""
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "Comment.deleteData() splitting and creating surrogate pairs",
-     "status": "FAIL",
-     "message": "assert_equals: expected \"U+d83cst \ud83c\udf20 TEST\" but got \"\\ufffdst \ud83c\udf20 TEST\""
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "Comment.insertData() splitting and creating surrogate pairs",
-     "status": "FAIL",
-     "message": "assert_equals: expected \"U+d83c--U+df20 test \ud83c\udf20 TEST\" but got \"\\ufffd--\\ufffd test \ud83c\udf20 TEST\""
+     "status": "PASS",
+     "message": null
     }
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.67,
+   "duration": 0.66,
    "hibernated": true
   },
   {
@@ -21938,7 +22167,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.67,
+   "duration": 0.66,
    "hibernated": true
   },
   {
@@ -24220,7 +24449,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.72,
+   "duration": 0.77,
    "hibernated": true
   },
   {
@@ -24639,7 +24868,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.66,
+   "duration": 0.67,
    "hibernated": true
   },
   {
@@ -24727,7 +24956,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.66,
+   "duration": 0.67,
    "hibernated": true
   },
   {
@@ -25421,7 +25650,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.67,
+   "duration": 0.66,
    "hibernated": true
   },
   {
@@ -25464,7 +25693,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.67,
+   "duration": 0.66,
    "hibernated": true
   },
   {
@@ -27048,7 +27277,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 15.74,
+   "duration": 15.69,
    "hibernated": true
   },
   {
@@ -28752,7 +28981,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 17.29,
+   "duration": 17.09,
    "hibernated": true
   },
   {
@@ -28781,7 +29010,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.67,
+   "duration": 0.71,
    "hibernated": true
   },
   {
@@ -28844,7 +29073,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.67,
+   "duration": 0.71,
    "hibernated": true
   },
   {
@@ -28872,7 +29101,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.82,
+   "duration": 0.87,
    "hibernated": true
   },
   {
@@ -28900,7 +29129,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.87,
+   "duration": 0.82,
    "hibernated": true
   },
   {
@@ -28928,7 +29157,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.82,
+   "duration": 0.87,
    "hibernated": true
   },
   {
@@ -28956,7 +29185,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.82,
+   "duration": 0.87,
    "hibernated": true
   },
   {
@@ -28998,7 +29227,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.82,
+   "duration": 0.87,
    "hibernated": true
   },
   {
@@ -29012,7 +29241,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.82,
+   "duration": 0.81,
    "hibernated": true
   },
   {
@@ -29040,7 +29269,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.66,
+   "duration": 0.67,
    "hibernated": true
   },
   {
@@ -29054,7 +29283,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.72,
+   "duration": 0.67,
    "hibernated": true
   },
   {
@@ -29243,7 +29472,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.72,
+   "duration": 0.67,
    "hibernated": true
   },
   {
@@ -29287,7 +29516,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.72,
+   "duration": 0.67,
    "hibernated": true
   },
   {
@@ -29340,7 +29569,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.72,
+   "duration": 0.67,
    "hibernated": true
   },
   {
@@ -29604,7 +29833,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 4.82,
+   "duration": 4.62,
    "hibernated": true
   },
   {
@@ -33337,7 +33566,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 1.02,
+   "duration": 1.07,
    "hibernated": true
   },
   {
@@ -34903,7 +35132,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.67,
+   "duration": 0.72,
    "hibernated": true
   },
   {
@@ -34995,7 +35224,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.67,
+   "duration": 0.72,
    "hibernated": true
   },
   {
@@ -35108,7 +35337,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.66,
+   "duration": 0.67,
    "hibernated": true
   },
   {
@@ -35345,7 +35574,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.72,
+   "duration": 0.66,
    "hibernated": true
   },
   {
@@ -35417,7 +35646,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.67,
+   "duration": 0.66,
    "hibernated": true
   },
   {
@@ -35451,7 +35680,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.66,
+   "duration": 0.67,
    "hibernated": true
   },
   {
@@ -35479,7 +35708,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.66,
+   "duration": 0.67,
    "hibernated": true
   },
   {
@@ -35550,7 +35779,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.67,
+   "duration": 0.66,
    "hibernated": true
   },
   {
@@ -35620,7 +35849,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.67,
+   "duration": 0.66,
    "hibernated": true
   },
   {
@@ -35648,7 +35877,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.67,
+   "duration": 0.66,
    "hibernated": true
   },
   {
@@ -35704,7 +35933,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.67,
+   "duration": 0.66,
    "hibernated": true
   },
   {
@@ -35718,7 +35947,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.67,
+   "duration": 0.66,
    "hibernated": true
   },
   {
@@ -35751,7 +35980,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.67,
+   "duration": 0.66,
    "hibernated": true
   },
   {
@@ -42988,8 +43217,8 @@
     },
     {
      "name": "Element.closest with context node 'test11' and selector ':invalid'",
-     "status": "FAIL",
-     "message": "assert_equals: :invalid expected \"test2\" but got \"\""
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "Element.closest with context node 'test4' and selector ':scope'",
@@ -43008,8 +43237,8 @@
     },
     {
      "name": "Element.closest with context node 'test4' and selector ':has(> :scope)'",
-     "status": "FAIL",
-     "message": "':has(> :scope)' is not a valid selector"
+     "status": "PASS",
+     "message": null
     }
    ],
    "status": "OK",
@@ -43028,7 +43257,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.67,
+   "duration": 0.66,
    "hibernated": true
   },
   {
@@ -43042,7 +43271,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.66,
+   "duration": 0.67,
    "hibernated": true
   },
   {
@@ -43056,7 +43285,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.67,
+   "duration": 0.71,
    "hibernated": true
   },
   {
@@ -43084,7 +43313,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.72,
+   "duration": 0.67,
    "hibernated": true
   },
   {
@@ -43098,7 +43327,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.67,
+   "duration": 0.66,
    "hibernated": true
   },
   {
@@ -43150,7 +43379,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.67,
+   "duration": 0.66,
    "hibernated": true
   },
   {
@@ -43164,7 +43393,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.87,
+   "duration": 0.82,
    "hibernated": true
   },
   {
@@ -43268,7 +43497,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.72,
+   "duration": 0.67,
    "hibernated": true
   },
   {
@@ -43357,7 +43586,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.72,
+   "duration": 0.67,
    "hibernated": true
   },
   {
@@ -43434,7 +43663,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.72,
+   "duration": 0.67,
    "hibernated": true
   },
   {
@@ -43487,7 +43716,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.72,
+   "duration": 0.67,
    "hibernated": true
   },
   {
@@ -46922,7 +47151,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.67,
+   "duration": 0.66,
    "hibernated": true
   },
   {
@@ -46950,7 +47179,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.67,
+   "duration": 0.66,
    "hibernated": true
   },
   {
@@ -46964,7 +47193,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.67,
+   "duration": 0.72,
    "hibernated": true
   },
   {
@@ -47021,7 +47250,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.72,
+   "duration": 0.67,
    "hibernated": true
   },
   {
@@ -47054,7 +47283,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.72,
+   "duration": 0.67,
    "hibernated": true
   },
   {
@@ -47115,7 +47344,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.67,
+   "duration": 0.66,
    "hibernated": true
   },
   {
@@ -50879,7 +51108,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.67,
+   "duration": 0.72,
    "hibernated": true
   },
   {
@@ -51078,7 +51307,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.72,
+   "duration": 0.67,
    "hibernated": true
   },
   {
@@ -51140,7 +51369,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.67,
+   "duration": 0.72,
    "hibernated": true
   },
   {
@@ -51277,7 +51506,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.67,
+   "duration": 0.66,
    "hibernated": true
   },
   {
@@ -51306,7 +51535,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.66,
+   "duration": 0.67,
    "hibernated": true
   },
   {
@@ -51438,7 +51667,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.66,
+   "duration": 0.67,
    "hibernated": true
   },
   {
@@ -51452,7 +51681,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.67,
+   "duration": 0.66,
    "hibernated": true
   },
   {
@@ -51466,7 +51695,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.67,
+   "duration": 0.66,
    "hibernated": true
   },
   {
@@ -51571,7 +51800,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.66,
+   "duration": 0.67,
    "hibernated": true
   },
   {
@@ -59513,7 +59742,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.76,
+   "duration": 0.77,
    "hibernated": true
   },
   {
@@ -59562,7 +59791,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.67,
+   "duration": 0.66,
    "hibernated": true
   },
   {
@@ -67258,7 +67487,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.66,
+   "duration": 0.67,
    "hibernated": true
   },
   {
@@ -67277,7 +67506,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 1.12,
+   "duration": 1.07,
    "hibernated": true
   },
   {
@@ -67464,7 +67693,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.66,
+   "duration": 0.67,
    "hibernated": true
   },
   {
@@ -67848,7 +68077,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.67,
+   "duration": 0.66,
    "hibernated": true
   },
   {
@@ -67931,7 +68160,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.67,
+   "duration": 0.66,
    "hibernated": true
   },
   {
@@ -67975,7 +68204,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.67,
+   "duration": 0.66,
    "hibernated": true
   },
   {
@@ -68156,7 +68385,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.67,
+   "duration": 0.66,
    "hibernated": true
   },
   {
@@ -68190,7 +68419,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.82,
+   "duration": 0.81,
    "hibernated": true
   },
   {
@@ -71829,7 +72058,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.77,
+   "duration": 0.72,
    "hibernated": true
   },
   {
@@ -72132,7 +72361,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.67,
+   "duration": 0.66,
    "hibernated": true
   },
   {
@@ -72595,7 +72824,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.67,
+   "duration": 0.66,
    "hibernated": true
   },
   {
@@ -72624,7 +72853,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.67,
+   "duration": 0.66,
    "hibernated": true
   },
   {
@@ -72638,7 +72867,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 3.17,
+   "duration": 3.22,
    "hibernated": true
   },
   {
@@ -72652,7 +72881,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 3.32,
+   "duration": 3.57,
    "hibernated": true
   },
   {
@@ -72666,7 +72895,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 3.27,
+   "duration": 3.32,
    "hibernated": true
   },
   {
@@ -72694,7 +72923,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 6.28,
+   "duration": 5.92,
    "hibernated": true
   },
   {
@@ -72708,7 +72937,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 5.92,
+   "duration": 5.87,
    "hibernated": true
   },
   {
@@ -72856,7 +73085,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.67,
+   "duration": 0.66,
    "hibernated": true
   },
   {
@@ -72975,7 +73204,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.67,
+   "duration": 0.66,
    "hibernated": true
   },
   {
@@ -76118,23 +76347,23 @@
     },
     {
      "name": "Document.querySelectorAll: :first-line pseudo-element (one-colon syntax) selector, not matching any elements: #pseudo-element:first-line",
-     "status": "FAIL",
-     "message": "'#pseudo-element:first-line' is not a valid selector"
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "Document.querySelector: :first-line pseudo-element (one-colon syntax) selector, not matching any elements: #pseudo-element:first-line",
-     "status": "FAIL",
-     "message": "'#pseudo-element:first-line' is not a valid selector"
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "Document.querySelectorAll: ::first-line pseudo-element (two-colon syntax) selector, not matching any elements: #pseudo-element::first-line",
-     "status": "FAIL",
-     "message": "'#pseudo-element::first-line' is not a valid selector"
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "Document.querySelector: ::first-line pseudo-element (two-colon syntax) selector, not matching any elements: #pseudo-element::first-line",
-     "status": "FAIL",
-     "message": "'#pseudo-element::first-line' is not a valid selector"
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "Document.querySelectorAll: :first-letter pseudo-element (one-colon syntax) selector, not matching any elements: #pseudo-element:first-letter",
@@ -78108,23 +78337,23 @@
     },
     {
      "name": "Detached Element.querySelectorAll: :first-line pseudo-element (one-colon syntax) selector, not matching any elements: #pseudo-element:first-line",
-     "status": "FAIL",
-     "message": "'#pseudo-element:first-line' is not a valid selector"
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "Detached Element.querySelector: :first-line pseudo-element (one-colon syntax) selector, not matching any elements: #pseudo-element:first-line",
-     "status": "FAIL",
-     "message": "'#pseudo-element:first-line' is not a valid selector"
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "Detached Element.querySelectorAll: ::first-line pseudo-element (two-colon syntax) selector, not matching any elements: #pseudo-element::first-line",
-     "status": "FAIL",
-     "message": "'#pseudo-element::first-line' is not a valid selector"
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "Detached Element.querySelector: ::first-line pseudo-element (two-colon syntax) selector, not matching any elements: #pseudo-element::first-line",
-     "status": "FAIL",
-     "message": "'#pseudo-element::first-line' is not a valid selector"
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "Detached Element.querySelectorAll: :first-letter pseudo-element (one-colon syntax) selector, not matching any elements: #pseudo-element:first-letter",
@@ -80088,23 +80317,23 @@
     },
     {
      "name": "Fragment.querySelectorAll: :first-line pseudo-element (one-colon syntax) selector, not matching any elements: #pseudo-element:first-line",
-     "status": "FAIL",
-     "message": "'#pseudo-element:first-line' is not a valid selector"
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "Fragment.querySelector: :first-line pseudo-element (one-colon syntax) selector, not matching any elements: #pseudo-element:first-line",
-     "status": "FAIL",
-     "message": "'#pseudo-element:first-line' is not a valid selector"
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "Fragment.querySelectorAll: ::first-line pseudo-element (two-colon syntax) selector, not matching any elements: #pseudo-element::first-line",
-     "status": "FAIL",
-     "message": "'#pseudo-element::first-line' is not a valid selector"
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "Fragment.querySelector: ::first-line pseudo-element (two-colon syntax) selector, not matching any elements: #pseudo-element::first-line",
-     "status": "FAIL",
-     "message": "'#pseudo-element::first-line' is not a valid selector"
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "Fragment.querySelectorAll: :first-letter pseudo-element (one-colon syntax) selector, not matching any elements: #pseudo-element:first-letter",
@@ -82068,23 +82297,23 @@
     },
     {
      "name": "In-document Element.querySelectorAll: :first-line pseudo-element (one-colon syntax) selector, not matching any elements: #pseudo-element:first-line",
-     "status": "FAIL",
-     "message": "'#pseudo-element:first-line' is not a valid selector"
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "In-document Element.querySelector: :first-line pseudo-element (one-colon syntax) selector, not matching any elements: #pseudo-element:first-line",
-     "status": "FAIL",
-     "message": "'#pseudo-element:first-line' is not a valid selector"
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "In-document Element.querySelectorAll: ::first-line pseudo-element (two-colon syntax) selector, not matching any elements: #pseudo-element::first-line",
-     "status": "FAIL",
-     "message": "'#pseudo-element::first-line' is not a valid selector"
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "In-document Element.querySelector: ::first-line pseudo-element (two-colon syntax) selector, not matching any elements: #pseudo-element::first-line",
-     "status": "FAIL",
-     "message": "'#pseudo-element::first-line' is not a valid selector"
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "In-document Element.querySelectorAll: :first-letter pseudo-element (one-colon syntax) selector, not matching any elements: #pseudo-element:first-letter",
@@ -86002,23 +86231,23 @@
     },
     {
      "name": "Document.querySelectorAll: :first-line pseudo-element (one-colon syntax) selector, not matching any elements: #pseudo-element:first-line",
-     "status": "FAIL",
-     "message": "'#pseudo-element:first-line' is not a valid selector"
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "Document.querySelector: :first-line pseudo-element (one-colon syntax) selector, not matching any elements: #pseudo-element:first-line",
-     "status": "FAIL",
-     "message": "'#pseudo-element:first-line' is not a valid selector"
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "Document.querySelectorAll: ::first-line pseudo-element (two-colon syntax) selector, not matching any elements: #pseudo-element::first-line",
-     "status": "FAIL",
-     "message": "'#pseudo-element::first-line' is not a valid selector"
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "Document.querySelector: ::first-line pseudo-element (two-colon syntax) selector, not matching any elements: #pseudo-element::first-line",
-     "status": "FAIL",
-     "message": "'#pseudo-element::first-line' is not a valid selector"
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "Document.querySelectorAll: :first-letter pseudo-element (one-colon syntax) selector, not matching any elements: #pseudo-element:first-letter",
@@ -87992,23 +88221,23 @@
     },
     {
      "name": "Detached Element.querySelectorAll: :first-line pseudo-element (one-colon syntax) selector, not matching any elements: #pseudo-element:first-line",
-     "status": "FAIL",
-     "message": "'#pseudo-element:first-line' is not a valid selector"
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "Detached Element.querySelector: :first-line pseudo-element (one-colon syntax) selector, not matching any elements: #pseudo-element:first-line",
-     "status": "FAIL",
-     "message": "'#pseudo-element:first-line' is not a valid selector"
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "Detached Element.querySelectorAll: ::first-line pseudo-element (two-colon syntax) selector, not matching any elements: #pseudo-element::first-line",
-     "status": "FAIL",
-     "message": "'#pseudo-element::first-line' is not a valid selector"
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "Detached Element.querySelector: ::first-line pseudo-element (two-colon syntax) selector, not matching any elements: #pseudo-element::first-line",
-     "status": "FAIL",
-     "message": "'#pseudo-element::first-line' is not a valid selector"
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "Detached Element.querySelectorAll: :first-letter pseudo-element (one-colon syntax) selector, not matching any elements: #pseudo-element:first-letter",
@@ -89972,23 +90201,23 @@
     },
     {
      "name": "Fragment.querySelectorAll: :first-line pseudo-element (one-colon syntax) selector, not matching any elements: #pseudo-element:first-line",
-     "status": "FAIL",
-     "message": "'#pseudo-element:first-line' is not a valid selector"
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "Fragment.querySelector: :first-line pseudo-element (one-colon syntax) selector, not matching any elements: #pseudo-element:first-line",
-     "status": "FAIL",
-     "message": "'#pseudo-element:first-line' is not a valid selector"
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "Fragment.querySelectorAll: ::first-line pseudo-element (two-colon syntax) selector, not matching any elements: #pseudo-element::first-line",
-     "status": "FAIL",
-     "message": "'#pseudo-element::first-line' is not a valid selector"
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "Fragment.querySelector: ::first-line pseudo-element (two-colon syntax) selector, not matching any elements: #pseudo-element::first-line",
-     "status": "FAIL",
-     "message": "'#pseudo-element::first-line' is not a valid selector"
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "Fragment.querySelectorAll: :first-letter pseudo-element (one-colon syntax) selector, not matching any elements: #pseudo-element:first-letter",
@@ -91952,23 +92181,23 @@
     },
     {
      "name": "In-document Element.querySelectorAll: :first-line pseudo-element (one-colon syntax) selector, not matching any elements: #pseudo-element:first-line",
-     "status": "FAIL",
-     "message": "'#pseudo-element:first-line' is not a valid selector"
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "In-document Element.querySelector: :first-line pseudo-element (one-colon syntax) selector, not matching any elements: #pseudo-element:first-line",
-     "status": "FAIL",
-     "message": "'#pseudo-element:first-line' is not a valid selector"
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "In-document Element.querySelectorAll: ::first-line pseudo-element (two-colon syntax) selector, not matching any elements: #pseudo-element::first-line",
-     "status": "FAIL",
-     "message": "'#pseudo-element::first-line' is not a valid selector"
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "In-document Element.querySelector: ::first-line pseudo-element (two-colon syntax) selector, not matching any elements: #pseudo-element::first-line",
-     "status": "FAIL",
-     "message": "'#pseudo-element::first-line' is not a valid selector"
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "In-document Element.querySelectorAll: :first-letter pseudo-element (one-colon syntax) selector, not matching any elements: #pseudo-element:first-letter",
@@ -92762,7 +92991,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.67,
+   "duration": 0.66,
    "hibernated": true
   },
   {
@@ -92820,8 +93049,8 @@
     },
     {
      "name": "\"\\ud83dsurrogateFirst\" should never match with \"#\\\\d83d surrogateFirst\"",
-     "status": "FAIL",
-     "message": "assert_equals: expected null but got Element node <span id=\"\ufffdsurrogateFirst\"></span>"
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "\"surrogateSecond\ufffd\" should match with \"#surrogateSecond\\\\dd11\"",
@@ -92830,8 +93059,8 @@
     },
     {
      "name": "\"surrogateSecond\\udd11\" should never match with \"#surrogateSecond\\\\dd11\"",
-     "status": "FAIL",
-     "message": "assert_equals: expected null but got Element node <span id=\"surrogateSecond\ufffd\"></span>"
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "\"surrogatePair\ufffd\ufffd\" should match with \"#surrogatePair\\\\d83d\\\\dd11\"",
@@ -93140,7 +93369,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.67,
+   "duration": 0.66,
    "hibernated": true
   },
   {
@@ -93154,7 +93383,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.67,
+   "duration": 0.66,
    "hibernated": true
   },
   {
@@ -93201,7 +93430,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.67,
+   "duration": 0.61,
    "hibernated": true
   },
   {
@@ -93369,7 +93598,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.67,
+   "duration": 0.61,
    "hibernated": true
   },
   {
@@ -93397,7 +93626,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.66,
+   "duration": 0.61,
    "hibernated": true
   },
   {
@@ -93411,7 +93640,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.67,
+   "duration": 0.66,
    "hibernated": true
   },
   {
@@ -93500,7 +93729,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.82,
+   "duration": 0.76,
    "hibernated": true
   },
   {
@@ -93539,7 +93768,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.67,
+   "duration": 0.61,
    "hibernated": true
   },
   {
@@ -93553,7 +93782,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.67,
+   "duration": 0.61,
    "hibernated": true
   },
   {
@@ -93645,7 +93874,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.67,
+   "duration": 0.66,
    "hibernated": true
   },
   {
@@ -94038,7 +94267,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.71,
+   "duration": 0.66,
    "hibernated": true
   },
   {
@@ -95472,7 +95701,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.72,
+   "duration": 0.66,
    "hibernated": true
   },
   {
@@ -95486,7 +95715,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.67,
+   "duration": 0.66,
    "hibernated": true
   },
   {
@@ -95500,7 +95729,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.67,
+   "duration": 0.66,
    "hibernated": true
   },
   {
@@ -95528,7 +95757,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.67,
+   "duration": 0.66,
    "hibernated": true
   },
   {
@@ -95598,7 +95827,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.66,
+   "duration": 0.67,
    "hibernated": true
   },
   {
@@ -95626,7 +95855,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.67,
+   "duration": 0.66,
    "hibernated": true
   },
   {
@@ -95715,7 +95944,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.67,
+   "duration": 0.66,
    "hibernated": true
   },
   {
@@ -95771,7 +96000,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.67,
+   "duration": 0.66,
    "hibernated": true
   },
   {
@@ -95785,7 +96014,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.67,
+   "duration": 0.66,
    "hibernated": true
   },
   {
@@ -95813,7 +96042,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.67,
+   "duration": 0.66,
    "hibernated": true
   },
   {
@@ -95827,7 +96056,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.66,
+   "duration": 0.71,
    "hibernated": true
   },
   {
@@ -95855,7 +96084,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.67,
+   "duration": 0.66,
    "hibernated": true
   },
   {
@@ -95940,7 +96169,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.66,
+   "duration": 0.67,
    "hibernated": true
   },
   {
@@ -95964,7 +96193,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.67,
+   "duration": 0.66,
    "hibernated": true
   },
   {
@@ -96103,7 +96332,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.67,
+   "duration": 0.66,
    "hibernated": true
   },
   {
@@ -96182,7 +96411,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.67,
+   "duration": 0.66,
    "hibernated": true
   },
   {
@@ -96205,12 +96434,12 @@
     {
      "name": "<meta name=referrer> gets processed and applied in the post-insertion steps",
      "status": "FAIL",
-     "message": "assert_equals: preMetaReferrer is the full URL; by the time the first script runs in its post-insertion steps, the later-inserted meta tag has not run its post-insertion steps, which is where meta tags are processed expected \"http://localhost.localdomain:35901/dom/nodes/insertion-removing-steps/Node-append-meta-referrer-and-script-from-fragment.html\" but got \"\""
+     "message": "assert_equals: preMetaReferrer is the full URL; by the time the first script runs in its post-insertion steps, the later-inserted meta tag has not run its post-insertion steps, which is where meta tags are processed expected \"http://localhost.localdomain:46951/dom/nodes/insertion-removing-steps/Node-append-meta-referrer-and-script-from-fragment.html\" but got \"\""
     }
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.72,
+   "duration": 0.71,
    "hibernated": true
   },
   {
@@ -96238,7 +96467,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.67,
+   "duration": 0.66,
    "hibernated": true
   },
   {
@@ -96266,7 +96495,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.67,
+   "duration": 0.66,
    "hibernated": true
   },
   {
@@ -96295,7 +96524,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 1.17,
+   "duration": 1.12,
    "hibernated": true
   },
   {
@@ -96357,7 +96586,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.67,
+   "duration": 0.66,
    "hibernated": true
   },
   {
@@ -96371,7 +96600,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.67,
+   "duration": 0.66,
    "hibernated": true
   },
   {
@@ -96385,7 +96614,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.67,
+   "duration": 0.66,
    "hibernated": true
   },
   {
@@ -96413,7 +96642,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.67,
+   "duration": 0.66,
    "hibernated": true
   },
   {
@@ -96427,7 +96656,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.67,
+   "duration": 0.66,
    "hibernated": true
   },
   {
@@ -96475,7 +96704,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 1.37,
+   "duration": 1.47,
    "hibernated": true
   },
   {
@@ -96489,7 +96718,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.67,
+   "duration": 0.66,
    "hibernated": true
   },
   {
@@ -96522,7 +96751,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.72,
+   "duration": 0.66,
    "hibernated": true
   },
   {
@@ -96691,7 +96920,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 1.07,
+   "duration": 1.02,
    "hibernated": true
   },
   {
@@ -96705,7 +96934,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.71,
+   "duration": 0.72,
    "hibernated": true
   },
   {
@@ -96719,7 +96948,7 @@
    ],
    "status": "TIMEOUT",
    "message": null,
-   "duration": 0.67,
+   "duration": 0.66,
    "hibernated": true
   },
   {
@@ -96733,7 +96962,7 @@
    ],
    "status": "TIMEOUT",
    "message": null,
-   "duration": 0.67,
+   "duration": 0.66,
    "hibernated": true
   },
   {
@@ -96803,7 +97032,7 @@
    ],
    "status": "TIMEOUT",
    "message": null,
-   "duration": 0.67,
+   "duration": 0.66,
    "hibernated": true
   },
   {
@@ -96926,7 +97155,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.71,
+   "duration": 0.72,
    "hibernated": true
   },
   {
@@ -96960,7 +97189,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.71,
+   "duration": 0.72,
    "hibernated": true
   },
   {
@@ -96989,7 +97218,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.72,
+   "duration": 0.77,
    "hibernated": true
   },
   {
@@ -97037,7 +97266,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.72,
+   "duration": 0.77,
    "hibernated": true
   },
   {
@@ -97056,7 +97285,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.71,
+   "duration": 0.72,
    "hibernated": true
   },
   {
@@ -97138,7 +97367,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.66,
+   "duration": 0.67,
    "hibernated": true
   },
   {
@@ -97166,7 +97395,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.67,
+   "duration": 0.66,
    "hibernated": true
   },
   {
@@ -97180,7 +97409,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.71,
+   "duration": 0.66,
    "hibernated": true
   },
   {
@@ -97209,7 +97438,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.67,
+   "duration": 0.66,
    "hibernated": true
   },
   {
@@ -97223,7 +97452,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.67,
+   "duration": 0.66,
    "hibernated": true
   },
   {
@@ -97247,7 +97476,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.66,
+   "duration": 0.67,
    "hibernated": true
   },
   {
@@ -97261,7 +97490,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.66,
+   "duration": 0.67,
    "hibernated": true
   },
   {
@@ -97289,7 +97518,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.72,
+   "duration": 0.66,
    "hibernated": true
   },
   {
@@ -97331,7 +97560,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.72,
+   "duration": 0.71,
    "hibernated": true
   },
   {
@@ -97350,7 +97579,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.66,
+   "duration": 0.67,
    "hibernated": true
   },
   {
@@ -97392,7 +97621,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.72,
+   "duration": 0.71,
    "hibernated": true
   },
   {
@@ -97406,7 +97635,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.67,
+   "duration": 0.66,
    "hibernated": true
   },
   {
@@ -97491,7 +97720,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.67,
+   "duration": 0.66,
    "hibernated": true
   },
   {
@@ -97530,7 +97759,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.76,
+   "duration": 0.77,
    "hibernated": true
   },
   {
@@ -97559,7 +97788,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.67,
+   "duration": 0.66,
    "hibernated": true
   },
   {
@@ -97573,7 +97802,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.72,
+   "duration": 0.71,
    "hibernated": true
   },
   {
@@ -97655,7 +97884,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.67,
+   "duration": 0.66,
    "hibernated": true
   },
   {
@@ -97683,7 +97912,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.67,
+   "duration": 0.66,
    "hibernated": true
   },
   {
@@ -97697,7 +97926,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.82,
+   "duration": 0.81,
    "hibernated": true
   },
   {
@@ -97711,7 +97940,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.67,
+   "duration": 0.66,
    "hibernated": true
   },
   {
@@ -97750,7 +97979,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.67,
+   "duration": 0.66,
    "hibernated": true
   },
   {
@@ -97784,7 +98013,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.67,
+   "duration": 0.66,
    "hibernated": true
   },
   {
@@ -97808,7 +98037,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.66,
+   "duration": 0.67,
    "hibernated": true
   },
   {
@@ -97906,7 +98135,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 1.17,
+   "duration": 1.12,
    "hibernated": true
   },
   {
@@ -97920,7 +98149,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.67,
+   "duration": 0.66,
    "hibernated": true
   },
   {
@@ -97934,7 +98163,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 1.17,
+   "duration": 1.12,
    "hibernated": true
   },
   {
@@ -98460,7 +98689,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.67,
+   "duration": 0.66,
    "hibernated": true
   },
   {
@@ -98718,7 +98947,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 1.17,
+   "duration": 1.12,
    "hibernated": true
   },
   {
@@ -98762,7 +98991,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.67,
+   "duration": 0.66,
    "hibernated": true
   },
   {
@@ -98806,7 +99035,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 1.02,
+   "duration": 1.12,
    "hibernated": true
   },
   {
@@ -98830,7 +99059,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.66,
+   "duration": 0.67,
    "hibernated": true
   },
   {
@@ -98873,7 +99102,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.66,
+   "duration": 0.67,
    "hibernated": true
   },
   {
@@ -98932,7 +99161,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.67,
+   "duration": 0.66,
    "hibernated": true
   },
   {
@@ -98991,7 +99220,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 1.12,
+   "duration": 1.17,
    "hibernated": true
   },
   {
@@ -99030,7 +99259,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.67,
+   "duration": 0.66,
    "hibernated": true
   },
   {
@@ -99069,7 +99298,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 1.02,
+   "duration": 1.12,
    "hibernated": true
   },
   {
@@ -99187,7 +99416,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 1.02,
+   "duration": 1.12,
    "hibernated": true
   },
   {
@@ -99265,7 +99494,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 1.17,
+   "duration": 1.12,
    "hibernated": true
   },
   {
@@ -99333,7 +99562,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 1.17,
+   "duration": 1.12,
    "hibernated": true
   },
   {
@@ -99377,7 +99606,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.67,
+   "duration": 0.66,
    "hibernated": true
   },
   {
@@ -99421,7 +99650,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 1.02,
+   "duration": 1.12,
    "hibernated": true
   },
   {
@@ -99460,7 +99689,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.67,
+   "duration": 0.66,
    "hibernated": true
   },
   {
@@ -99499,7 +99728,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 1.17,
+   "duration": 1.12,
    "hibernated": true
   },
   {
@@ -99767,7 +99996,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.67,
+   "duration": 0.66,
    "hibernated": true
   },
   {
@@ -100090,7 +100319,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.67,
+   "duration": 0.66,
    "hibernated": true
   },
   {
@@ -100164,7 +100393,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 1.17,
+   "duration": 1.12,
    "hibernated": true
   },
   {
@@ -100198,7 +100427,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.67,
+   "duration": 0.66,
    "hibernated": true
   },
   {
@@ -100232,7 +100461,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 1.17,
+   "duration": 1.12,
    "hibernated": true
   },
   {
@@ -100373,7 +100602,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.67,
+   "duration": 0.66,
    "hibernated": true
   },
   {
@@ -100510,7 +100739,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 1.17,
+   "duration": 1.12,
    "hibernated": true
   },
   {
@@ -100588,7 +100817,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 1.17,
+   "duration": 1.12,
    "hibernated": true
   },
   {
@@ -100666,7 +100895,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 1.17,
+   "duration": 1.12,
    "hibernated": true
   },
   {
@@ -100735,7 +100964,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.67,
+   "duration": 0.66,
    "hibernated": true
   },
   {
@@ -100804,7 +101033,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 1.07,
+   "duration": 1.12,
    "hibernated": true
   },
   {
@@ -100862,7 +101091,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.67,
+   "duration": 0.66,
    "hibernated": true
   },
   {
@@ -100901,7 +101130,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 1.17,
+   "duration": 1.12,
    "hibernated": true
   },
   {
@@ -100944,7 +101173,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.67,
+   "duration": 0.66,
    "hibernated": true
   },
   {
@@ -101888,7 +102117,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 1.72,
+   "duration": 1.67,
    "hibernated": true
   },
   {
@@ -102207,7 +102436,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.72,
+   "duration": 0.67,
    "hibernated": true
   },
   {
@@ -103146,7 +103375,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.72,
+   "duration": 0.71,
    "hibernated": true
   },
   {
@@ -103509,7 +103738,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.72,
+   "duration": 0.66,
    "hibernated": true
   },
   {
@@ -150083,7 +150312,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 1.17,
+   "duration": 1.12,
    "hibernated": true
   },
   {
@@ -150107,7 +150336,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.72,
+   "duration": 0.66,
    "hibernated": true
   },
   {
@@ -178016,7 +178245,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 1.12,
+   "duration": 0.97,
    "hibernated": true
   },
   {
@@ -178664,7 +178893,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 1.77,
+   "duration": 1.72,
    "hibernated": true
   },
   {
@@ -178678,7 +178907,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.66,
+   "duration": 0.67,
    "hibernated": true
   },
   {
@@ -178692,7 +178921,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.88,
+   "duration": 0.87,
    "hibernated": true
   },
   {
@@ -179636,7 +179865,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 1.77,
+   "duration": 1.72,
    "hibernated": true
   },
   {
@@ -179674,7 +179903,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.72,
+   "duration": 0.66,
    "hibernated": true
   },
   {
@@ -188883,7 +189112,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 11.44,
+   "duration": 11.28,
    "hibernated": true
   },
   {
@@ -200714,7 +200943,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.87,
+   "duration": 0.82,
    "hibernated": true
   },
   {
@@ -229388,7 +229617,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.92,
+   "duration": 1.02,
    "hibernated": true
   },
   {
@@ -231676,7 +231905,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.87,
+   "duration": 0.88,
    "hibernated": true
   },
   {
@@ -245725,7 +245954,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 1.98,
+   "duration": 2.02,
    "hibernated": true
   },
   {
@@ -248554,7 +248783,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.99,
+   "duration": 0.93,
    "hibernated": true
   },
   {
@@ -250862,7 +251091,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.92,
+   "duration": 0.87,
    "hibernated": true
   },
   {
@@ -250971,7 +251200,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.77,
+   "duration": 0.72,
    "hibernated": true
   },
   {
@@ -313720,7 +313949,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.67,
+   "duration": 0.68,
    "hibernated": true
   },
   {
@@ -322929,7 +323158,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 11.18,
+   "duration": 9.63,
    "hibernated": true
   },
   {
@@ -323023,7 +323252,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.67,
+   "duration": 0.71,
    "hibernated": true
   },
   {
@@ -323117,7 +323346,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.72,
+   "duration": 0.67,
    "hibernated": true
   },
   {
@@ -323274,7 +323503,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.77,
+   "duration": 0.72,
    "hibernated": true
   },
   {
@@ -323979,7 +324208,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.67,
+   "duration": 0.66,
    "hibernated": true
   },
   {
@@ -324032,7 +324261,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.72,
+   "duration": 0.67,
    "hibernated": true
   },
   {
@@ -324080,7 +324309,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.72,
+   "duration": 0.67,
    "hibernated": true
   },
   {
@@ -324223,7 +324452,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.72,
+   "duration": 0.71,
    "hibernated": true
   },
   {
@@ -328062,7 +328291,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.82,
+   "duration": 0.77,
    "hibernated": true
   },
   {
@@ -328076,7 +328305,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.87,
+   "duration": 0.82,
    "hibernated": true
   },
   {
@@ -328110,7 +328339,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.82,
+   "duration": 0.87,
    "hibernated": true
   },
   {
@@ -328179,7 +328408,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.72,
+   "duration": 0.67,
    "hibernated": true
   },
   {
@@ -328218,7 +328447,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.72,
+   "duration": 0.66,
    "hibernated": true
   },
   {
@@ -328271,7 +328500,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.67,
+   "duration": 0.72,
    "hibernated": true
   },
   {
@@ -328318,7 +328547,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.92,
+   "duration": 0.97,
    "hibernated": true
   },
   {
@@ -328415,7 +328644,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.72,
+   "duration": 0.66,
    "hibernated": true
   },
   {
@@ -332267,7 +332496,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.67,
+   "duration": 0.66,
    "hibernated": true
   },
   {
@@ -332275,8 +332504,8 @@
    "subtests": [
     {
      "name": "singleNodeValue should be nullable",
-     "status": "FAIL",
-     "message": "XPathResult is not defined"
+     "status": "PASS",
+     "message": null
     }
    ],
    "status": "OK",
@@ -332488,7 +332717,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.67,
+   "duration": 0.66,
    "hibernated": true
   },
   {
@@ -332502,7 +332731,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.72,
+   "duration": 0.66,
    "hibernated": true
   },
   {
@@ -332682,7 +332911,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.72,
+   "duration": 0.66,
    "hibernated": true
   },
   {
@@ -332735,7 +332964,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.67,
+   "duration": 0.66,
    "hibernated": true
   },
   {
@@ -332843,7 +333072,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.67,
+   "duration": 0.66,
    "hibernated": true
   },
   {
@@ -332862,7 +333091,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.97,
+   "duration": 0.92,
    "hibernated": true
   },
   {
@@ -333916,7 +334145,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 1.17,
+   "duration": 1.07,
    "hibernated": true
   },
   {
@@ -334098,7 +334327,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.66,
+   "duration": 0.67,
    "hibernated": true
   },
   {
@@ -334284,7 +334513,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.82,
+   "duration": 0.87,
    "hibernated": true
   },
   {
@@ -334311,7 +334540,7 @@
    "subtests": [],
    "status": "ERROR",
    "message": "Unhandled rejection: can't access property \"getRegistration\", navigator.serviceWorker is undefined",
-   "duration": 0.67,
+   "duration": 0.72,
    "hibernated": true
   },
   {
@@ -334377,7 +334606,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 1.32,
+   "duration": 1.37,
    "hibernated": true
   },
   {
@@ -334431,7 +334660,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.72,
+   "duration": 0.67,
    "hibernated": true
   },
   {
@@ -334478,7 +334707,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 1.22,
+   "duration": 1.17,
    "hibernated": true
   },
   {
@@ -334560,7 +334789,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.66,
+   "duration": 0.67,
    "hibernated": true
   },
   {
@@ -334608,7 +334837,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.72,
+   "duration": 0.66,
    "hibernated": true
   },
   {
@@ -334646,7 +334875,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 1.02,
+   "duration": 1.07,
    "hibernated": true
   },
   {
@@ -334776,7 +335005,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.66,
+   "duration": 0.67,
    "hibernated": true
   },
   {
@@ -334805,7 +335034,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.72,
+   "duration": 0.67,
    "hibernated": true
   },
   {
@@ -334829,7 +335058,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.67,
+   "duration": 0.66,
    "hibernated": true
   },
   {
@@ -334956,7 +335185,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.72,
+   "duration": 0.67,
    "hibernated": true
   },
   {
@@ -334985,7 +335214,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 1.17,
+   "duration": 1.12,
    "hibernated": true
   },
   {
@@ -334999,7 +335228,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.72,
+   "duration": 0.66,
    "hibernated": true
   },
   {
@@ -335077,7 +335306,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.72,
+   "duration": 0.66,
    "hibernated": true
   },
   {
@@ -335126,7 +335355,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.66,
+   "duration": 0.67,
    "hibernated": true
   },
   {
@@ -335134,7 +335363,7 @@
    "subtests": [],
    "status": "CRASH",
    "message": "no result (exit 0); console: uncaught exception in a script: inline TypeError: can't access property \"followers\", st is undefined | bridge.js:1770:13 TypeError: el.hasAttribute is not a function | bridge.js:3534:10 TypeError: events[Symbol.iterator]().next().value is not iterable",
-   "duration": 1.77,
+   "duration": 1.72,
    "hibernated": false
   },
   {
@@ -335228,7 +335457,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.66,
+   "duration": 0.67,
    "hibernated": true
   },
   {
@@ -336106,7 +336335,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.77,
+   "duration": 0.72,
    "hibernated": true
   },
   {
@@ -336910,7 +337139,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 1.27,
+   "duration": 1.32,
    "hibernated": true
   }
  ]

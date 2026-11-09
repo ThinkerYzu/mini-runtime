@@ -93,7 +93,7 @@ pub struct DocumentParser {
 
 impl DocumentParser {
     pub fn new(html: &str) -> DocumentParser {
-        let units: Vec<u16> = html.encode_utf16().collect();
+        let units: Vec<u16> = crate::private_form_to_utf16(html);
         let mut ctx = Box::new(Ctx { dom: std::ptr::null_mut(), observer: None });
         let sink = Box::new(make_sink(&mut *ctx as *mut Ctx as *mut c_void));
         let parser = unsafe {
@@ -191,7 +191,7 @@ pub fn parse_fragment(html: &str, context: &str, context_ns: i32, quirks: bool) 
 }
 
 fn parse_with(html: &str, declarative_shadow_roots: bool, scripting_enabled: bool, context: Option<(&str, i32, bool)>) -> Dom {
-    let units: Vec<u16> = html.encode_utf16().collect();
+    let units: Vec<u16> = crate::private_form_to_utf16(html);
     let mut dom = Dom::new();
     let mut ctx = Ctx { dom: &mut dom as *mut Dom, observer: None };
     let sink = make_sink(&mut ctx as *mut Ctx as *mut c_void);

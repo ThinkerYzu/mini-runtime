@@ -1,0 +1,87 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>lone-surrogates</title>
+<!-- GAPS B280 (task 9fe2d): a DOMString may hold lone UTF-16 surrogates, and the DOM keeps them.
+     Text data, attribute values and reflected attributes set with lone surrogates read back
+     unchanged; CharacterData's editing splits and joins pairs; getElementById and the selector
+     APIs (a CSS-escaped surrogate is U+FFFD) match the stored code units; innerHTML, outerHTML,
+     DOMParser and insertAdjacentHTML in and out; cloneNode, textContent of a subtree, a real
+     U+10FFFF. Each string
+     is logged as its code units, so the logs compare exactly. Logged lines are compared with
+     Firefox. -->
+<div id="host"></div>
+<script>
+window.__log = [];
+const log = s => window.__log.push(s);
+const units = s => s == null ? String(s) : [...Array(s.length).keys()].map(i => s.charCodeAt(i).toString(16)).join(".");
+const host = document.getElementById("host");
+const hi = "\uD83D", lo = "\uDD11", esc = "\u{10FFFF}";
+
+const t = document.createTextNode("a" + hi + "b");
+const c = document.createComment(lo + "c");
+host.append(t, c);
+log(`create: ${units(t.data)} ${units(c.data)} ${units(t.nodeValue)} ${t.length} ${c.length}`);
+t.data = hi + lo + hi;
+log(`data: ${units(t.data)} ${t.length} ${units(t.textContent)}`);
+t.nodeValue = lo;
+c.textContent = "x" + hi;
+log(`nodeValue/textContent: ${units(t.data)} ${units(c.data)}`);
+t.data = "🌠 test 🌠 TEST";
+log(`substringData: ${units(t.substringData(1, 8))}`);
+t.replaceData(1, 4, "--");
+log(`replaceData split: ${units(t.data)}`);
+t.replaceData(1, 2, "\uDF1F ");
+log(`replaceData join: ${units(t.data)}`);
+t.insertData(t.length, hi);
+t.appendData(lo);
+log(`insert/append join: ${units(t.data)} ${t.length}`);
+const tail = t.splitText(1);
+log(`splitText: ${units(t.data)} ${units(tail.data)} ${units(host.textContent)}`);
+host.normalize();
+log(`normalize: ${host.childNodes.length} ${units(host.firstChild.data)}`);
+
+const e = document.createElement("span");
+e.id = hi + "surrogateFirst";
+e.className = "k" + lo;
+e.setAttribute("title", lo + hi);
+e.setAttributeNS("urn:x", "x:v", hi);
+e.dataset.d = lo;
+host.append(e);
+log(`attrs: ${units(e.id)} ${units(e.className)} ${units(e.getAttribute("title"))} ${units(e.getAttributeNS("urn:x", "v"))} ${units(e.dataset.d)} ${units(e.attributes.title.value)}`);
+const attr = document.createAttribute("lang");
+attr.value = "q" + hi;
+e.setAttributeNode(attr);
+log(`Attr.value: ${units(e.getAttribute("lang"))} ${units(e.getAttributeNode("lang").nodeValue)}`);
+log(`getElementById: ${document.getElementById(hi + "surrogateFirst") === e} ${document.getElementById("�surrogateFirst")}`);
+const q = s => { try { const r = document.querySelector(s); return r === e ? "e" : String(r); } catch (x) { return x.name; } };
+log(`selectors: ${q("#\\d83d surrogateFirst")} ${q("#�surrogateFirst")} ${q("#" + hi + "surrogateFirst")} ${q(".k\\dd11")} ${q("[title^='" + lo + "']")} ${q("[title]")}`);
+log(`class: ${document.getElementsByClassName("k" + lo).length} ${document.getElementsByClassName("k�").length} ${e.classList.contains("k" + lo)}`);
+
+const p = document.createElement("p");
+p.innerHTML = "<b title='" + hi + "'>" + lo + "</b>" + hi;
+log(`innerHTML in: ${units(p.firstChild.title)} ${units(p.firstChild.textContent)} ${units(p.lastChild.data)}`);
+log(`innerHTML out: ${units(p.innerHTML)}`);
+log(`outerHTML: ${units(e.outerHTML)}`);
+p.insertAdjacentHTML("beforeend", "<i>" + hi + "</i>");
+log(`insertAdjacentHTML: ${units(p.lastChild.textContent)}`);
+const doc = new DOMParser().parseFromString("<p title='" + lo + "'>" + hi + "</p>", "text/html");
+log(`DOMParser html: ${units(doc.body.firstChild.title)} ${units(doc.body.textContent)}`);
+const xdoc = new DOMParser().parseFromString("<r a='" + lo + "'>" + hi + "</r>", "application/xml");
+log(`DOMParser xml: ${xdoc.documentElement.nodeName} ${units(xdoc.documentElement.getAttribute("a"))} ${units(xdoc.documentElement.textContent)}`);
+const k = e.cloneNode(true);
+log(`cloneNode: ${units(k.id)} ${units(k.getAttribute("title"))} ${k.isEqualNode(e)}`);
+
+const r = document.createTextNode(esc + esc + "z" + esc);
+e.setAttribute("alt", esc + hi + esc);
+host.append(r);
+log(`U+10FFFF: ${units(r.data)} ${r.length} ${units(e.getAttribute("alt"))}`);
+log(`textContent: ${units(host.textContent)}`);
+const m = document.createElement("b");
+m.id = esc;
+m.className = esc + " " + esc + hi + " " + esc + esc;
+host.append(m);
+const mq = s => { try { const x = document.querySelector(s); return x === m ? "m" : String(x); } catch (z) { return z.name; } };
+log(`U+10FFFF selectors: ${mq("#\\10ffff")} ${mq("." + esc)} ${document.getElementsByClassName(esc).length} ${document.getElementsByClassName(esc + hi).length} ${document.getElementsByClassName(esc + esc).length} ${document.getElementsByClassName(esc + "\uFFFD").length} ${units(m.className)}`);
+
+log(`done`);
+</script>

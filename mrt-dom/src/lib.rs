@@ -690,14 +690,11 @@ impl Dom {
         (self.nodes.len() - 1) as NodeId
     }
 
-    /// Store UTF-16 as UTF-8 at the end of the text arena; returns (offset, length).
+    /// Store UTF-16 as UTF-8 at the end of the text arena, a lone surrogate in the private form
+    /// ([`push_private_form`]); returns (offset, length).
     pub(crate) fn push_text(&mut self, units: &[u16]) -> (u32, u32) {
         let off = self.text.len();
-        for c in char::decode_utf16(units.iter().copied()) {
-            let c = c.unwrap_or('\u{FFFD}');
-            let mut buf = [0u8; 4];
-            self.text.extend_from_slice(c.encode_utf8(&mut buf).as_bytes());
-        }
+        push_private_form(&mut self.text, units);
         (off as u32, (self.text.len() - off) as u32)
     }
 
@@ -767,6 +764,20 @@ impl Dom {
             let new_off = self.text.len();
             self.text.extend_from_within(start..end);
             self.nodes[prev as usize].data = new_off as u32;
+        }
+        // a pair the parser delivered in two parts is one character again
+        let n = *self.node(prev);
+        let end = (n.data + n.len) as usize;
+        if let (Some(&low @ 0xDC00..=0xDFFF), Some(high)) = (units.first(), (n.len >= 8).then(|| private_surrogate(&self.text[end - 8..end])).flatten()) {
+            if (0xD800..=0xDBFF).contains(&high) {
+                self.text.truncate(end - 8);
+                self.nodes[prev as usize].len -= 8;
+                let (_, added) = self.push_text(&[high, low]);
+                self.nodes[prev as usize].len += added;
+                let (_, added) = self.push_text(&units[1..]);
+                self.nodes[prev as usize].len += added;
+                return;
+            }
         }
         let (_, added) = self.push_text(units);
         self.nodes[prev as usize].len += added;
@@ -2483,6 +2494,85 @@ pub struct HeapBytes {
 const _: () = assert!(size_of::<Node>() == 36);
 const _: () = assert!(size_of::<Attr>() == 16);
 
+// ---- lone surrogates (GAPS B280) ----
+//
+// A DOMString is UTF-16 and may hold a surrogate without its pair; the arena holds UTF-8, which has
+// no form for one, and Rust reads it as str. So the DOM data the arena stores (text, attribute
+// values) keeps a lone surrogate in a private form that is valid UTF-8: ESC (the noncharacter
+// U+10FFFF) followed by U+10F000 plus the surrogate's offset from U+D800. A real U+10FFFF is ESC
+// twice where an escape could follow it (before ESC, a lone surrogate or U+10F000 to U+10F7FF) and
+// itself elsewhere, so nothing collides and a selector naming U+10FFFF still matches it. Style and
+// layout see the private form as two characters, so a selector (where CSS Syntax makes an escaped
+// surrogate U+FFFD) never matches a lone surrogate. The JS binding (mrt_js.cpp ArgDOMString and
+// NewString) uses the same form; mrt-api's JSON lines (B161) always double ESC.
+
+/// The private form's escape character.
+pub const PRIVATE_ESC: char = '\u{10FFFF}';
+const PRIVATE_BASE: u32 = 0x10F000;
+
+/// Append UTF-16 `units` to `out` as UTF-8 in the private form.
+pub fn push_private_form(out: &mut Vec<u8>, units: &[u16]) {
+    let mut buf = [0u8; 4];
+    let mut push = |out: &mut Vec<u8>, c: char| out.extend_from_slice(c.encode_utf8(&mut buf).as_bytes());
+    let mut chars = char::decode_utf16(units.iter().copied()).peekable();
+    while let Some(r) = chars.next() {
+        match r {
+            Ok(PRIVATE_ESC) => {
+                push(out, PRIVATE_ESC);
+                // doubled only where an escape could follow
+                if matches!(chars.peek(), Some(Err(_)) | Some(Ok(PRIVATE_ESC)))
+                    || matches!(chars.peek(), Some(Ok(c)) if (PRIVATE_BASE..PRIVATE_BASE + 0x800).contains(&(*c as u32)))
+                {
+                    push(out, PRIVATE_ESC);
+                }
+            }
+            Ok(c) => push(out, c),
+            Err(e) => {
+                push(out, PRIVATE_ESC);
+                push(out, char::from_u32(PRIVATE_BASE + (e.unpaired_surrogate() as u32 - 0xD800)).unwrap());
+            }
+        }
+    }
+}
+
+/// The surrogate that these 8 bytes (an ESC and the next character) stand for, if they are one.
+fn private_surrogate(bytes: &[u8]) -> Option<u16> {
+    let s = std::str::from_utf8(bytes).ok()?;
+    let mut chars = s.chars();
+    match (chars.next(), chars.next()) {
+        (Some(PRIVATE_ESC), Some(c)) if (PRIVATE_BASE..PRIVATE_BASE + 0x800).contains(&(c as u32)) => Some((0xD800 + (c as u32 - PRIVATE_BASE)) as u16),
+        _ => None,
+    }
+}
+
+/// `s` in the private form as the UTF-16 it stands for: each escape gives back its lone surrogate
+/// (or U+10FFFF); an ESC followed by anything else stays as it is.
+pub fn private_form_to_utf16(s: &str) -> Vec<u16> {
+    if !s.contains(PRIVATE_ESC) {
+        return s.encode_utf16().collect();
+    }
+    let mut out = Vec::with_capacity(s.len());
+    let mut chars = s.chars().peekable();
+    let mut buf = [0u16; 2];
+    while let Some(c) = chars.next() {
+        if c == PRIVATE_ESC {
+            match chars.peek().copied() {
+                Some(PRIVATE_ESC) => {
+                    chars.next();
+                }
+                Some(n) if (PRIVATE_BASE..PRIVATE_BASE + 0x800).contains(&(n as u32)) => {
+                    chars.next();
+                    out.push((0xD800 + (n as u32 - PRIVATE_BASE)) as u16);
+                    continue;
+                }
+                _ => {}
+            }
+        }
+        out.extend_from_slice(c.encode_utf16(&mut buf));
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -2507,6 +2597,37 @@ mod tests {
         }
         fn text_changed(&mut self, _: NodeId) {}
         fn attributes_added(&mut self, _: NodeId, _: &[String]) {}
+    }
+
+    #[test]
+    fn lone_surrogates_in_the_private_form() {
+        // UTF-16 to the private form and back: lone surrogates, a pair, a real U+10FFFF, an ESC
+        // followed by another character (left as it is when read)
+        let units: Vec<u16> = vec![0x61, 0xD83D, 0x62, 0xDD11, 0xD83C, 0xDF20, 0xDBFF, 0xDFFF, 0xDFFF, 0xD800];
+        let mut bytes = Vec::new();
+        push_private_form(&mut bytes, &units);
+        let s = std::str::from_utf8(&bytes).unwrap();
+        assert_eq!(s, "a\u{10FFFF}\u{10F03D}b\u{10FFFF}\u{10F511}\u{1F320}\u{10FFFF}\u{10FFFF}\u{10FFFF}\u{10F7FF}\u{10FFFF}\u{10F000}");
+        // a real U+10FFFF alone where no escape follows
+        let mut bytes = Vec::new();
+        push_private_form(&mut bytes, &[0xDBFF, 0xDFFF, 0x30, 0xDBFF, 0xDFFF, 0xDBFF, 0xDFFF]);
+        assert_eq!(std::str::from_utf8(&bytes).unwrap(), "\u{10FFFF}0\u{10FFFF}\u{10FFFF}\u{10FFFF}");
+        assert_eq!(private_form_to_utf16(std::str::from_utf8(&bytes).unwrap()), vec![0xDBFF, 0xDFFF, 0x30, 0xDBFF, 0xDFFF, 0xDBFF, 0xDFFF]);
+        assert_eq!(private_form_to_utf16(s), units);
+        assert_eq!(private_form_to_utf16("x\u{10FFFF}y"), "x\u{10FFFF}y".encode_utf16().collect::<Vec<_>>());
+        assert_eq!(private_form_to_utf16("plain é"), "plain é".encode_utf16().collect::<Vec<_>>());
+        // the parser keeps them in text and attribute values (input in the private form), and
+        // keeps a page's own U+10FFFF
+        let d = Dom::parse("<p title='\u{10FFFF}\u{10F511}'>\u{10FFFF}\u{10F03D}x\u{10FFFF}</p>");
+        let p = d.children(body(&d)).next().unwrap();
+        assert_eq!(d.attr_value(&d.attrs_of(p)[0]), "\u{10FFFF}\u{10F511}");
+        let t = d.children(p).next().unwrap();
+        assert_eq!(private_form_to_utf16(d.text_of(t)), vec![0xD83D, 0x78, 0xDBFF, 0xDFFF]);
+        // a pair delivered in two parts is one character again
+        let mut d = Dom::new();
+        let t = d.new_text(&[0x61, 0xD83C]);
+        d.extend_text(t, &[0xDF20, 0x62]);
+        assert_eq!(d.text_of(t), "a\u{1F320}b");
     }
 
     #[test]

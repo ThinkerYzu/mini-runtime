@@ -3379,10 +3379,31 @@
     }
     return out;
   };
+  // A class name with a lone surrogate in the arena's private form (GAPS B280, mrt_js.cpp
+  // ArgDOMString): ESC (U+10FFFF) and U+10F000 plus the surrogate's offset, a real U+10FFFF twice
+  // where an escape could follow it.
+  // The selector then matches the class the arena stores, as Gecko's UTF-16 class atoms match; a
+  // selector the page writes is converted with U+FFFD as in Gecko.
+  const privateForm = (token) => {
+    let out = "";
+    for (let i = 0; i < token.length; i++) {
+      const c = token.charCodeAt(i), n = i + 1 < token.length ? token.charCodeAt(i + 1) : 0;
+      if (c === 0xDBFF && n === 0xDFFF) {
+        i++;
+        const a = i + 1 < token.length ? token.charCodeAt(i + 1) : 0, b = i + 2 < token.length ? token.charCodeAt(i + 2) : 0;
+        const next = a >= 0xD800 && a <= 0xDBFF && b >= 0xDC00 && b <= 0xDFFF ? 0x10000 + ((a - 0xD800) << 10) + (b - 0xDC00) : -1;
+        out += (a >= 0xD800 && a <= 0xDFFF && next < 0) || next === 0x10FFFF || (next >= 0x10F000 && next < 0x10F800) ? "\u{10FFFF}\u{10FFFF}" : "\u{10FFFF}";
+      }
+      else if (c >= 0xD800 && c <= 0xDBFF && n >= 0xDC00 && n <= 0xDFFF) out += token[i] + token[++i];
+      else if (c >= 0xD800 && c <= 0xDFFF) out += "\u{10FFFF}" + stringFromCharCode(0xDBC0 + ((c - 0xD800 + 0xF000) >> 10), 0xDC00 + ((c - 0xD800) & 0x3FF));
+      else out += token[i];
+    }
+    return out;
+  };
   // the class selector for getElementsByClassName's names, split on ASCII whitespace ("" for none)
   const classSelector = (names) => {
     let selector = "";
-    for (const token of names.split(/[ \t\n\f\r]+/)) if (token !== "") selector += "." + cssIdent(token);
+    for (const token of names.split(/[ \t\n\f\r]+/)) if (token !== "") selector += "." + cssIdent(privateForm(token));
     return selector;
   };
   if (!isWorker) for (const proto of [Element.prototype, Document.prototype, DocumentFragment.prototype]) {

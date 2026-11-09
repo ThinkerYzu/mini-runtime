@@ -716,16 +716,137 @@ static void SweepCache(JSTracer* trc, void* data) {
 
 // ---- strings ----
 
+// Lone surrogates in the arena (GAPS B280): the arena holds UTF-8, which has no form for a UTF-16
+// surrogate without its pair, so DOM data keeps one in a private form that is still valid UTF-8
+// (Rust reads the arena as str): ESC (the noncharacter U+10FFFF) followed by U+10F000 plus the
+// surrogate's offset from U+D800. A real U+10FFFF is ESC twice where an escape could follow it
+// (before ESC, a lone surrogate or U+10F000 to U+10F7FF), else itself, so a selector naming it
+// matches. mrt-dom's parser sink writes the same form (mrt_dom::push_private_form); B161's JSON
+// lines (mrt-api/src/surrogates.rs) always double ESC, and read it back the same way.
+static const char kPrivateEsc[] = "\xF4\x8F\xBF\xBF";
+static const uint32_t kPrivateBase = 0x10F000;
+
+static void AppendUTF8(std::string& out, uint32_t cp) {
+  if (cp < 0x80) {
+    out += char(cp);
+  } else if (cp < 0x800) {
+    out += char(0xC0 | (cp >> 6));
+    out += char(0x80 | (cp & 0x3F));
+  } else if (cp < 0x10000) {
+    out += char(0xE0 | (cp >> 12));
+    out += char(0x80 | ((cp >> 6) & 0x3F));
+    out += char(0x80 | (cp & 0x3F));
+  } else {
+    out += char(0xF0 | (cp >> 18));
+    out += char(0x80 | ((cp >> 12) & 0x3F));
+    out += char(0x80 | ((cp >> 6) & 0x3F));
+    out += char(0x80 | (cp & 0x3F));
+  }
+}
+
+// A JS string from UTF-8 that may hold the private form: its escapes become the code units they
+// stand for (a lone surrogate, or U+10FFFF), so every read of the arena gives the page back what it
+// stored. An ESC followed by anything else stays as it is.
 static bool NewString(JSContext* cx, const char* s, size_t len, JS::MutableHandleValue rval) {
-  JSString* str = JS_NewStringCopyUTF8N(cx, JS::UTF8Chars(s, len));
+  JSString* str;
+  if (!memmem(s, len, kPrivateEsc, 4)) {
+    str = JS_NewStringCopyUTF8N(cx, JS::UTF8Chars(s, len));
+  } else {
+    std::u16string u;
+    u.reserve(len);
+    auto next = [&](size_t& i) -> uint32_t {
+      unsigned char c = s[i++];
+      if (c < 0x80) return c;
+      int extra = c >= 0xF0 ? 3 : c >= 0xE0 ? 2 : 1;
+      uint32_t cp = c & (0x3F >> extra);
+      while (extra-- && i < len) cp = (cp << 6) | (s[i++] & 0x3F);
+      return cp;
+    };
+    auto push = [&](uint32_t cp) {
+      if (cp < 0x10000) {
+        u += char16_t(cp);
+      } else {
+        u += char16_t(0xD800 + ((cp - 0x10000) >> 10));
+        u += char16_t(0xDC00 + ((cp - 0x10000) & 0x3FF));
+      }
+    };
+    for (size_t i = 0; i < len;) {
+      uint32_t cp = next(i);
+      if (cp == 0x10FFFF && i < len) {
+        size_t j = i;
+        uint32_t n = next(j);
+        if (n == 0x10FFFF) {
+          push(n);
+          i = j;
+          continue;
+        }
+        if (n >= kPrivateBase && n < kPrivateBase + 0x800) {
+          u += char16_t(0xD800 + (n - kPrivateBase));
+          i = j;
+          continue;
+        }
+      }
+      push(cp);
+    }
+    str = JS_NewUCStringCopyN(cx, u.data(), u.size());
+  }
   if (!str) return false;
   rval.setString(str);
   return true;
 }
 
+// A DOMString argument that the arena stores as DOM data (text, attribute values), as UTF-8 in the
+// private form: a lone surrogate is kept (Gecko stores UTF-16), as is an embedded U+0000. Names,
+// URLs, CSS text and selectors take ArgUTF8 instead, as Gecko converts those to UTF-8 with U+FFFD.
+static bool ArgDOMString(JSContext* cx, JS::HandleValue v, std::string& out) {
+  JS::RootedString str(cx, JS::ToString(cx, v));
+  if (!str) return false;
+  JSLinearString* linear = JS_EnsureLinearString(cx, str);
+  if (!linear) return false;
+  if (!JS::LinearStringHasLatin1Chars(linear)) {
+    JS::AutoCheckCannotGC nogc;
+    const char16_t* p = JS::GetTwoByteLinearStringChars(nogc, linear);
+    size_t n = JS::GetLinearStringLength(linear);
+    // only a surrogate (lone, or U+10FFFF's pair) needs the slow path
+    bool special = false;
+    for (size_t i = 0; i < n && !special; i++) special = p[i] >= 0xD800 && p[i] <= 0xDFFF;
+    if (special) {
+      out.clear();
+      out.reserve(n * 3);
+      for (size_t i = 0; i < n; i++) {
+        uint32_t c = p[i];
+        if (c >= 0xD800 && c <= 0xDBFF && i + 1 < n && p[i + 1] >= 0xDC00 && p[i + 1] <= 0xDFFF) {
+          uint32_t cp = 0x10000 + ((c - 0xD800) << 10) + (p[++i] - 0xDC00);
+          AppendUTF8(out, cp);
+          // a real U+10FFFF is doubled only where an escape could follow it: before another
+          // U+10FFFF, a lone surrogate or U+10F000 to U+10F7FF
+          if (cp == 0x10FFFF && i + 1 < n) {
+            char16_t a = p[i + 1], b = i + 2 < n ? p[i + 2] : 0;
+            bool pair = a >= 0xD800 && a <= 0xDBFF && b >= 0xDC00 && b <= 0xDFFF;
+            uint32_t next = pair ? 0x10000 + ((a - 0xD800) << 10) + (b - 0xDC00) : a;
+            if ((!pair && a >= 0xD800 && a <= 0xDFFF) || next == 0x10FFFF || (next >= kPrivateBase && next < kPrivateBase + 0x800)) {
+              AppendUTF8(out, cp);
+            }
+          }
+        } else if (c >= 0xD800 && c <= 0xDFFF) {
+          AppendUTF8(out, 0x10FFFF);
+          AppendUTF8(out, kPrivateBase + (c - 0xD800));
+        } else {
+          AppendUTF8(out, c);
+        }
+      }
+      return true;
+    }
+  }
+  out.resize(JS::GetDeflatedUTF8StringLength(linear));
+  out.resize(JS::DeflateStringToUTF8Buffer(linear, mozilla::Span<char>(out.data(), out.size())));
+  return true;
+}
+
 // The argument as UTF-8, converted as the WebIDL DOMString conversion does (ToString).
 // A DOMString argument as UTF-8, all of it: an embedded U+0000 is kept (a C string would end there).
-// Lone surrogates become U+FFFD (the arena holds UTF-8).
+// Lone surrogates become U+FFFD, as in Gecko's UTF-16 to UTF-8 conversions; DOM data the arena
+// stores takes ArgDOMString.
 static bool ArgUTF8(JSContext* cx, JS::HandleValue v, std::string& out) {
   JS::RootedString str(cx, JS::ToString(cx, v));
   if (!str) return false;
@@ -1632,7 +1753,7 @@ NATIVE(CharacterData_set_data) {
   THIS_NODE;
   AutoCEReaction ceReaction(cx);
   std::string text;
-  if (!args.get(0).isNull() && !ArgUTF8(cx, args.get(0), text)) return false;
+  if (!args.get(0).isNull() && !ArgDOMString(cx, args.get(0), text)) return false;
   SetTextContent(cx, self, text);
   args.rval().setUndefined();
   return true;
@@ -1642,7 +1763,7 @@ NATIVE(Node_set_textContent) {
   AutoCEReaction ceReaction(cx);
   std::string text;
   // (DOMString?: undefined is null too)
-  if (!args.get(0).isNullOrUndefined() && !ArgUTF8(cx, args.get(0), text)) return false;
+  if (!args.get(0).isNullOrUndefined() && !ArgDOMString(cx, args.get(0), text)) return false;
   SetTextContent(cx, self, text);
   args.rval().setUndefined();
   return true;
@@ -3059,7 +3180,7 @@ static bool Global_mrtSetDataRanged(JSContext* cx, unsigned argc, JS::Value* vp)
   AutoCEReaction ceReaction(cx);
   uint32_t node;
   std::string text;
-  if (!ArgNode(cx, args, 0, &node) || !ArgUTF8(cx, args.get(1), text)) return false;
+  if (!ArgNode(cx, args, 0, &node) || !ArgDOMString(cx, args.get(1), text)) return false;
   int kind = mrt_dom_kind(tJs->host, node);
   if (kind == KIND_TEXT || kind == KIND_COMMENT) {
     NotifyCharacterDataWillChange(node);
@@ -3678,7 +3799,7 @@ NATIVE(Element_setAttributeNS) {
   if (!args.requireAtLeast(cx, "Element.setAttributeNS", 3)) return false;
   std::string ns, qname, value, local;
   std::optional<std::string> prefix;
-  if (!NamespaceArg(cx, args[0], ns) || !ArgUTF8(cx, args[1], qname) || !ArgUTF8(cx, args[2], value)) return false;
+  if (!NamespaceArg(cx, args[0], ns) || !ArgUTF8(cx, args[1], qname) || !ArgDOMString(cx, args[2], value)) return false;
   if (!ValidateAndExtractAttr(cx, ns, qname, prefix, local) || !SetAttrNS(cx, self, ns, prefix, local, value)) return false;
   args.rval().setUndefined();
   return true;
@@ -3746,7 +3867,7 @@ NATIVE(Global_mrtSetAttrNS) {
     prefix.emplace();
     if (!ArgUTF8(cx, args.get(2), *prefix)) return false;
   }
-  return ArgUTF8(cx, args.get(3), local) && ArgUTF8(cx, args.get(4), value) && SetAttrNS(cx, el, ns, prefix, local, value);
+  return ArgUTF8(cx, args.get(3), local) && ArgDOMString(cx, args.get(4), value) && SetAttrNS(cx, el, ns, prefix, local, value);
 }
 
 // __mrtValidateAttrName(namespace, qualifiedName): DOM #validate-and-extract for an attribute, as
@@ -3814,7 +3935,7 @@ NATIVE(Element_setAttribute) {
   AutoCEReaction ceReaction(cx);
   if (!args.requireAtLeast(cx, "Element.setAttribute", 2)) return false;
   std::string name, value;
-  if (!ArgUTF8(cx, args[0], name) || !ArgUTF8(cx, args[1], value)) return false;
+  if (!ArgUTF8(cx, args[0], name) || !ArgDOMString(cx, args[1], value)) return false;
   // DOM #dom-element-setattribute step 1
   if (!IsValidAttributeLocalName(name)) return ThrowNamedDOMException(cx, "InvalidCharacterError", "String contains an invalid character");
   AttrNameForElement(self, name);
@@ -3852,7 +3973,7 @@ static bool Reflect(JSContext* cx, unsigned argc, JS::Value* vp, const char* att
   if (!set) return GetAttr(cx, args, self, name, false);
   AutoCEReaction ceReaction(cx);
   std::string value;
-  if (!ArgUTF8(cx, args.get(0), value)) return false;
+  if (!ArgDOMString(cx, args.get(0), value)) return false;
   SetAttr(self, name, value);
   args.rval().setUndefined();
   return true;
@@ -4303,7 +4424,7 @@ NATIVE(Document_contentType) {
 NATIVE(Document_getElementById) {
   THIS_NODE;
   std::string id;
-  if (!ArgUTF8(cx, args.get(0), id)) return false;
+  if (!ArgDOMString(cx, args.get(0), id)) return false;
   return Wrap(cx, mrt_dom_get_element_by_id(tJs->host, self, id.data(), id.size()), args.rval());
 }
 // NS_NewHTMLElement from script: NewXULOrHTMLElement step 5.1, a defined name is constructed at
@@ -4419,14 +4540,14 @@ NATIVE(Document_createElementNS) {
 NATIVE(Document_createTextNode) {
   THIS_NODE;
   std::string text;
-  if (!ArgUTF8(cx, args.get(0), text)) return false;
+  if (!ArgDOMString(cx, args.get(0), text)) return false;
   return Wrap(cx, OwnedBy(self, mrt_dom_create_text(tJs->host, text.data(), text.size())), args.rval());
 }
 
 NATIVE(Document_createComment) {
   THIS_NODE;
   std::string text;
-  if (!ArgUTF8(cx, args.get(0), text)) return false;
+  if (!ArgDOMString(cx, args.get(0), text)) return false;
   return Wrap(cx, OwnedBy(self, mrt_dom_create_node(tJs->host, 3, text.data(), text.size())), args.rval());
 }
 NATIVE(Document_createDocumentFragment) {
@@ -4469,7 +4590,7 @@ NATIVE(Document_createCDATASection) {
   THIS_NODE;
   if (!args.requireAtLeast(cx, "Document.createCDATASection", 1)) return false;
   std::string data;
-  if (!ArgUTF8(cx, args.get(0), data)) return false;
+  if (!ArgDOMString(cx, args.get(0), data)) return false;
   if (IsHTMLDocument(self)) return ThrowNamedDOMException(cx, "NotSupportedError", "Operation is not supported");
   if (data.find("]]>") != std::string::npos) {
     return ThrowNamedDOMException(cx, "InvalidCharacterError", "String contains an invalid character");
@@ -4482,7 +4603,7 @@ NATIVE(Document_createProcessingInstruction) {
   THIS_NODE;
   if (!args.requireAtLeast(cx, "Document.createProcessingInstruction", 2)) return false;
   std::string target, data;
-  if (!ArgUTF8(cx, args.get(0), target) || !ArgUTF8(cx, args.get(1), data)) return false;
+  if (!ArgUTF8(cx, args.get(0), target) || !ArgDOMString(cx, args.get(1), data)) return false;
   if (!IsXMLName(target) || data.find("?>") != std::string::npos) {
     return ThrowNamedDOMException(cx, "InvalidCharacterError", "String contains an invalid character");
   }
@@ -4504,7 +4625,7 @@ static bool NodeConstructor(JSContext* cx, unsigned argc, JS::Value* vp, int aTy
   JS::CallArgs args = JS::CallArgsFromVp(argc, vp);
   if (!args.isConstructing()) return ThrowTypeError(cx, (std::string(aName) + " constructor: 'new' is required").c_str());
   std::string data;
-  if ((aType == 3 || aType == 8) && !args.get(0).isUndefined() && !ArgUTF8(cx, args.get(0), data)) return false;
+  if ((aType == 3 || aType == 8) && !args.get(0).isUndefined() && !ArgDOMString(cx, args.get(0), data)) return false;
   JS::RootedObject newTarget(cx, &args.newTarget().toObject());
   JS::RootedValue protoVal(cx);
   if (!JS_GetProperty(cx, newTarget, "prototype", &protoVal)) return false;
@@ -4606,7 +4727,7 @@ NATIVE(Element_getAttributeNames) {
 NATIVE(Global_mrtParseFragment) {
   JS::CallArgs args = JS::CallArgsFromVp(argc, vp);
   std::string html;
-  if (!ArgUTF8(cx, args.get(0), html)) return false;
+  if (!ArgDOMString(cx, args.get(0), html)) return false;
   uint32_t context = 0;
   if (args.get(1).isObject() && !ArgNode(cx, args, 1, &context)) return false;
   uint32_t fragment = mrt_dom_parse_fragment(tJs->host, html.data(), html.size(), context);
@@ -5306,7 +5427,7 @@ NATIVE(Global_mrtLinkSheet) {
 NATIVE(Global_mrtParseDocument) {
   JS::CallArgs args = JS::CallArgsFromVp(argc, vp);
   std::string html;
-  if (!ArgUTF8(cx, args.get(0), html)) return false;
+  if (!ArgDOMString(cx, args.get(0), html)) return false;
   // with `true`, as a document whose scripts run (document.write's), else as DOMParser does
   if (JS::ToBoolean(args.get(1))) return Wrap(cx, mrt_dom_parse_frame_document(tJs->host, html.data(), html.size()), args.rval());
   return Wrap(cx, mrt_dom_parse_document(tJs->host, html.data(), html.size()), args.rval());
