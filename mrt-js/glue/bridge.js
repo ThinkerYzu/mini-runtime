@@ -6815,6 +6815,222 @@
     };
     op(Document.prototype, "createNodeIterator", docOps.createNodeIterator, 1);
     op(Document.prototype, "createTreeWalker", docOps.createTreeWalker, 1);
+
+    // ---- XPath (DOM #xpath; DESIGN "XPath") ----
+    //
+    // XPathEvaluator, XPathExpression and XPathResult as Gecko's dom/xslt/xpath bindings. Gecko's
+    // engine itself parses and evaluates, in the runtime (glue/xpath: __mrtXPathCompile,
+    // __mrtXPathEvaluate); here are the bindings' argument conversions and checks, XPathNSResolver as
+    // a callback interface, and XPathResult's state. An iterator result watches its first node's
+    // document in the runtime (__mrtXPathWatch), as Gecko's XPathResult is that document's mutation
+    // observer. The states are shared by the windows, so one window's XPathResult can be reused by
+    // another's evaluate.
+    const xpathCompile = __mrtXPathCompile, xpathEvaluate = __mrtXPathEvaluate;
+    const xpathWatch = __mrtXPathWatch, xpathInvalid = __mrtXPathInvalid, reportXPathException = __mrtReportException;
+    const xpathEvaluators = share("xpathEvaluators", () => new WeakMap());    // XPathEvaluator -> true
+    const xpathExpressions = share("xpathExpressions", () => new WeakMap());  // XPathExpression -> { holder, document }
+    const xpathResults = share("xpathResults", () => new WeakMap());          // XPathResult -> its state
+    const toDOMString = v => `${v}`;
+    const isHTMLDocument = doc => !(__mrtNodeFlags(doc) & 1);
+    const notSupported = () => domError("NotSupportedError", "Operation is not supported");
+    // Web IDL's conversion to a callback interface (XPathNSResolver?) and to object?
+    const toResolver = (v, what, i) => {
+      if (v === undefined || v === null) return null;
+      if (typeof v !== "object" && typeof v !== "function") throw new TypeError(`${what}: Argument ${i} is not an object.`);
+      return v;
+    };
+    const toObjectOrNull = (v, what, i) => {
+      if (v === undefined || v === null) return null;
+      if (typeof v !== "object" && typeof v !== "function") throw new TypeError(`${what}: Argument ${i} is not an object.`);
+      return v;
+    };
+    // XPathNSResolver.lookupNamespaceURI as the parser calls it (Web IDL's call a user object's
+    // operation, Gecko's CallbackInterface with eReportExceptions): a callable resolver is called,
+    // otherwise its lookupNamespaceURI, read at each call; what it throws is reported at the
+    // resolver's window and the prefix is unknown (null).
+    const nsResolve = resolver => resolver === null ? null : prefix => {
+      try {
+        let f = resolver, thisArg;
+        if (typeof resolver !== "function") {
+          f = resolver.lookupNamespaceURI;
+          if (typeof f !== "function") throw new TypeError("'lookupNamespaceURI' member of XPathNSResolver is not callable.");
+          thisArg = resolver;
+        }
+        const uri = reflectApply(f, thisArg, [prefix]);
+        return uri === null || uri === undefined ? null : toDOMString(uri);
+      } catch (e) {
+        reportXPathException(resolver, e, "uncaught exception in an XPathNSResolver:");
+        return null;
+      }
+    };
+    // XPathEvaluator::CreateExpression: `document` is the evaluator's (null for a constructed one)
+    const createXPathExpression = (expression, resolver, document) => {
+      const holder = xpathCompile(expression, nsResolve(resolver), document === null || !isHTMLDocument(document));
+      if (holder === 1) throw domError("SyntaxError", "The expression is not a legal expression");
+      if (holder === 2) throw domError("NamespaceError", "An attempt was made to create or change an object in a way which is incorrect with regard to namespaces");
+      const e = objectCreate(XPathExpression.prototype);
+      xpathExpressions.set(e, { holder, document: document === null ? null : new WeakRef(document) });
+      return e;
+    };
+    const isSnapshotType = t => t === 6 || t === 7, isIteratorType = t => t === 4 || t === 5, isNodeType = t => t === 8 || t === 9;
+    // XPathExpression::EvaluateWithContext, and XPathResult::SetExprResult on a new or reused result
+    const evaluateXPathExpression = (st, contextNode, type, inResult, what) => {
+      const reused = inResult !== null && xpathResults.has(inResult) ? inResult : null;
+      if (type > 9) throw notSupported();
+      if (st.document !== null && st.document.deref() !== documentOf(contextNode)) throw wrongDocument();
+      const nodeType = typeOf(contextNode);
+      if (nodeType === 3 || nodeType === 4) {
+        if (dataOf(contextNode).length === 0) throw notSupported();
+      } else if (nodeType !== 9 && nodeType !== 1 && nodeType !== 2 && nodeType !== 8 && nodeType !== 7) {
+        throw notSupported();
+      }
+      // txXPathNativeNode::createXPathNode: an Attr is its element and its index there
+      let node = contextNode, attrIndex = -1;
+      if (nodeType === 2) {
+        const a = attrStates.get(contextNode);
+        if (a.element) attrIndex = attrInfos(a.element).findIndex(i => i[0] === a.namespace && i[2] === a.localName);
+        if (attrIndex < 0) throw geckoException("NS_ERROR_FAILURE", 0x80004005, "Failure");
+        node = a.element;
+      }
+      const r = xpathEvaluate(st.holder, node, attrIndex, type);
+      if (r[0] === -2) throw new TypeError(`${what}: Result type mismatch`);
+      if (r[0] === -1) throw geckoException(r[1] === 0x80004005 ? "NS_ERROR_FAILURE" : "", r[1], r[1] === 0x80004005 ? "Failure" : "<unknown>");
+      const result = reused ?? objectCreate(XPathResult.prototype);
+      const resultType = r[0];
+      let nodes = [];
+      if (r[1] !== null && typeof r[1] === "object") {
+        nodes = r[1];
+        const indexes = r[2];
+        if (indexes !== null) for (let i = 0; i < nodes.length; i++) if (indexes[i] !== undefined) nodes[i] = attrAt(nodes[i], indexes[i]);
+      }
+      const res = { resultType, booleanResult: resultType === 3 ? r[1] : false, numberResult: resultType === 1 ? r[1] : 0,
+                    stringResult: resultType === 2 ? r[1] : "", nodes, currentPos: 0, watch: null };
+      if (isIteratorType(resultType) && nodes.length > 0) {
+        // If we support the document() function in DOM-XPath we need to observe all documents that
+        // we have resultnodes in (Gecko's comment).
+        res.watch = xpathWatch(documentOf(nodes[0]), nodeType === 2 ? null : contextNode);
+      }
+      xpathResults.set(result, res);
+      return result;
+    };
+
+    // XPathResult (XPathResult.webidl)
+    const XPathResult = illegalConstructor("XPathResult");
+    {
+      const P = XPathResult.prototype;
+      constants([XPathResult, P], { ANY_TYPE: 0, NUMBER_TYPE: 1, STRING_TYPE: 2, BOOLEAN_TYPE: 3, UNORDERED_NODE_ITERATOR_TYPE: 4,
+        ORDERED_NODE_ITERATOR_TYPE: 5, UNORDERED_NODE_SNAPSHOT_TYPE: 6, ORDERED_NODE_SNAPSHOT_TYPE: 7, ANY_UNORDERED_NODE_TYPE: 8,
+        FIRST_ORDERED_NODE_TYPE: 9 });
+      const rs = (o, what) => {
+        const st = xpathResults.get(o);
+        if (st === undefined) throw new TypeError(`'${what}' called on an object that does not implement interface XPathResult.`);
+        return st;
+      };
+      const invalid = st => st.watch !== null && xpathInvalid(st.watch);
+      attribute(P, "resultType", function () { return rs(this, "get resultType").resultType; });
+      attribute(P, "numberValue", function () {
+        const st = rs(this, "get numberValue");
+        if (st.resultType !== 1) throw new TypeError("XPathResult.numberValue getter: Result is not a number");
+        return st.numberResult;
+      });
+      attribute(P, "stringValue", function () {
+        const st = rs(this, "get stringValue");
+        if (st.resultType !== 2) throw new TypeError("XPathResult.stringValue getter: Result is not a string");
+        return st.stringResult;
+      });
+      attribute(P, "booleanValue", function () {
+        const st = rs(this, "get booleanValue");
+        if (st.resultType !== 3) throw new TypeError("XPathResult.booleanValue getter: Result is not a boolean");
+        return st.booleanResult;
+      });
+      attribute(P, "singleNodeValue", function () {
+        const st = rs(this, "get singleNodeValue");
+        if (!isNodeType(st.resultType)) throw new TypeError("XPathResult.singleNodeValue getter: Result is not a node");
+        return st.nodes[0] ?? null;
+      });
+      attribute(P, "invalidIteratorState", function () {
+        const st = rs(this, "get invalidIteratorState");
+        return isIteratorType(st.resultType) && invalid(st);
+      });
+      attribute(P, "snapshotLength", function () {
+        const st = rs(this, "get snapshotLength");
+        if (!isSnapshotType(st.resultType)) throw new TypeError("XPathResult.snapshotLength getter: Result is not a snapshot");
+        return st.nodes.length;
+      });
+      op(P, "iterateNext", function iterateNext() {
+        const st = rs(this, "iterateNext");
+        if (!isIteratorType(st.resultType)) throw new TypeError("XPathResult.iterateNext: Result is not an iterator");
+        if (invalid(st)) throw domError("InvalidStateError", "The document has been mutated since the result was returned");
+        return st.nodes[st.currentPos++] ?? null;
+      }, 0);
+      op(P, "snapshotItem", function snapshotItem(index) {
+        const st = rs(this, "snapshotItem");
+        requireArgs(1, arguments.length, "XPathResult.snapshotItem");
+        index = toUint32(index);
+        if (!isSnapshotType(st.resultType)) throw new TypeError("XPathResult.snapshotItem: Result is not a snapshot");
+        return st.nodes[index] ?? null;
+      }, 1);
+    }
+    finishInterface(XPathResult, "XPathResult", null);
+
+    // XPathExpression (XPathExpression.webidl; evaluateWithContext is ChromeOnly)
+    const XPathExpression = illegalConstructor("XPathExpression");
+    op(XPathExpression.prototype, "evaluate", function evaluate(contextNode, type = 0, result = null) {
+      const st = xpathExpressions.get(this);
+      if (st === undefined) throw new TypeError("'evaluate' called on an object that does not implement interface XPathExpression.");
+      requireArgs(1, arguments.length, "XPathExpression.evaluate");
+      toNode(contextNode, "XPathExpression.evaluate", 1);
+      type = toUint16(type);
+      result = toObjectOrNull(result, "XPathExpression.evaluate", 3);
+      return evaluateXPathExpression(st, contextNode, type, result, "XPathExpression.evaluate");
+    }, 1);
+    finishInterface(XPathExpression, "XPathExpression", null);
+
+    // XPathEvaluatorMixin, on XPathEvaluator and on Document (Document::XPathEvaluator: the
+    // document's own evaluator, which checks that the context node is in it)
+    const xpathMixin = (proto, iface, evaluatorDocument) => {
+      op(proto, "createExpression", function createExpression(expression, resolver = null) {
+        const document = evaluatorDocument(this, "createExpression");
+        requireArgs(1, arguments.length, `${iface}.createExpression`);
+        expression = toDOMString(expression);
+        resolver = toResolver(resolver, `${iface}.createExpression`, 2);
+        return createXPathExpression(expression, resolver, document);
+      }, 1);
+      op(proto, "createNSResolver", function createNSResolver(nodeResolver) {
+        evaluatorDocument(this, "createNSResolver");
+        requireArgs(1, arguments.length, `${iface}.createNSResolver`);
+        return toNode(nodeResolver, `${iface}.createNSResolver`, 1);
+      }, 1);
+      op(proto, "evaluate", function evaluate(expression, contextNode, resolver = null, type = 0, result = null) {
+        const document = evaluatorDocument(this, "evaluate");
+        requireArgs(2, arguments.length, `${iface}.evaluate`);
+        expression = toDOMString(expression);
+        toNode(contextNode, `${iface}.evaluate`, 2);
+        resolver = toResolver(resolver, `${iface}.evaluate`, 3);
+        type = toUint16(type);
+        result = toObjectOrNull(result, `${iface}.evaluate`, 5);
+        const e = createXPathExpression(expression, resolver, document);
+        return evaluateXPathExpression(xpathExpressions.get(e), contextNode, type, result, `${iface}.evaluate`);
+      }, 2);
+    };
+
+    // XPathEvaluator (XPathEvaluator.webidl)
+    const XPathEvaluator = { XPathEvaluator: function () {
+      if (new.target === undefined) throw new TypeError("XPathEvaluator constructor: 'new' is required");
+      const proto = new.target.prototype;
+      const o = objectCreate(proto !== null && (typeof proto === "object" || typeof proto === "function") ? proto : XPathEvaluator.prototype);
+      xpathEvaluators.set(o, true);
+      return o;
+    } }.XPathEvaluator;
+    xpathMixin(XPathEvaluator.prototype, "XPathEvaluator", (o, what) => {
+      if (!xpathEvaluators.has(o)) throw new TypeError(`'${what}' called on an object that does not implement interface XPathEvaluator.`);
+      return null;
+    });
+    finishInterface(XPathEvaluator, "XPathEvaluator", null);
+    xpathMixin(Document.prototype, "Document", (o, what) => {
+      if (nodeTypeOf(o) !== 9) throw new TypeError(`'${what}' called on an object that does not implement interface Document.`);
+      return o;
+    });
   }
 
   // TextMetrics (CanvasRenderingContext2D.webidl), its members in Gecko's order, all of them on in

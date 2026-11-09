@@ -64,6 +64,7 @@
 
 #include "mrt_js.h"
 #include "html_interfaces.h"
+#include "xpath/mrt_xpath.h"
 
 // Prototype slots of the global, after the ones SpiderMonkey reserves (JSCLASS_GLOBAL_SLOT_COUNT),
 // one per kind of reflector (Firefox has one prototype per WebIDL
@@ -428,6 +429,9 @@ struct MrtJs {
   // The live ranges and node iterators of every window (DESIGN "Ranges and traversal"): each record
   // is owned by its holder object (kLiveBoundaryClass) and knows its index here.
   std::vector<struct LiveBoundary*> ranges;
+  // The XPathResults of every window that are node iterators, each owned by its holder object
+  // (kXPathResultWatchClass): XPathResult's nsIMutationObserver (DESIGN "XPath").
+  std::vector<struct XPathResultWatch*> xpathResults;
   ModuleLoader modules;
   MutationObservers mo;
   // HTML's post-connection steps of an insertion that prelude.js runs (__mrtDeferFrames): the
@@ -2244,20 +2248,28 @@ static void NotifyMutationObservers(uint32_t aNode, F&& aNotify) {
   LeaveMutationHandling();
 }
 
+// (the iterator XPathResults, the other observers of these notifications: below)
+static void InvalidateXPathResults(uint32_t aNode);
+
 static void NotifyAttributeWillChange(uint32_t aElement, const std::string& aNamespace, const std::string& aAttribute) {
   NotifyMutationObservers(aElement, [&](nsMutationReceiver* r) { Receiver_AttributeWillChange(r, aElement, aNamespace, aAttribute); });
+  InvalidateXPathResults(aElement);
 }
 static void NotifyCharacterDataWillChange(uint32_t aContent) {
   NotifyMutationObservers(aContent, [&](nsMutationReceiver* r) { Receiver_CharacterDataWillChange(r, aContent); });
+  InvalidateXPathResults(aContent);
 }
 static void NotifyContentAppended(uint32_t aContainer, uint32_t aFirstNewContent) {
   NotifyMutationObservers(aContainer, [&](nsMutationReceiver* r) { Receiver_ContentAppended(r, aFirstNewContent); });
+  InvalidateXPathResults(aContainer);
 }
 static void NotifyContentInserted(uint32_t aContainer, uint32_t aChild) {
   NotifyMutationObservers(aContainer, [&](nsMutationReceiver* r) { Receiver_ContentInserted(r, aChild); });
+  InvalidateXPathResults(aContainer);
 }
 static void NotifyContentWillBeRemoved(uint32_t aContainer, uint32_t aChild) {
   NotifyMutationObservers(aContainer, [&](nsMutationReceiver* r) { Receiver_ContentWillBeRemoved(r, aChild); });
+  InvalidateXPathResults(aContainer);
 }
 
 // nsINode::InsertChildBefore's notification: children of a document and insertions before a node
@@ -6731,6 +6743,213 @@ static bool NewUTF16(JSContext* cx, const std::u16string& s, JS::MutableHandleVa
   return true;
 }
 
+// ---- XPath (Gecko's dom/xslt/xpath in glue/xpath; the interfaces are bridge.js's) ----
+//
+// An XPathExpression's parsed expression is owned by its holder object (kXPathExpressionClass). An
+// iterator XPathResult observes its first node's document as Gecko's XPathResult does (an
+// nsIMutationObserver from SetExprResult until the first change): its watch record is in
+// tJs->xpathResults while its holder lives, and the DOM's notifications (Notify* above) mark it
+// invalid. Nothing is walked while the table is empty.
+
+struct XPathResultWatch {
+  uint32_t document;     // the observed document (mDocument), 0 once invalidated
+  uint32_t contextNode;  // the context node (mContextNode), 0 for an Attr
+  bool invalid;          // mInvalidIteratorState
+  size_t index;
+};
+
+// XPathResult's mutation notifications for a change at aNode (an element whose attribute changes, a
+// character data node, or the parent of a child added or removed): XPathResult::Invalidate with
+// aNode as the change root (none for a child of a document, which nsIContent::GetParent does not
+// give), for each result whose document observes aNode (its shadow-including root).
+static void InvalidateXPathResults(uint32_t aNode) {
+  if (tJs->xpathResults.empty()) return;
+  uint32_t root = aNode;
+  for (;;) {
+    uint32_t parent = ParentNode(root);
+    if (!parent && mrt_dom_kind(tJs->host, root) == KIND_SHADOW_ROOT) parent = mrt_dom_link(tJs->host, root, LINK_HOST);
+    if (!parent) break;
+    root = parent;
+  }
+  uint32_t changeRoot = mrt_dom_kind(tJs->host, aNode) == KIND_DOCUMENT ? 0 : aNode;
+  for (XPathResultWatch* w : tJs->xpathResults) {
+    if (!w->document || w->document != root) continue;
+    // If the changes are happening in a different anonymous trees, no invalidation should happen
+    // (nsContentUtils::IsInSameAnonymousTree: the same GetContainingShadow).
+    if (changeRoot && ContainingShadow(w->contextNode) != ContainingShadow(changeRoot)) continue;
+    w->invalid = true;
+    w->document = 0;
+  }
+}
+
+static void XPathResultWatch_finalize(JS::GCContext* gcx, JSObject* obj) {
+  auto* w = JS::GetMaybePtrFromReservedSlot<XPathResultWatch>(obj, 0);
+  if (!w) return;
+  if (tJs) {
+    std::vector<XPathResultWatch*>& table = tJs->xpathResults;
+    XPathResultWatch* last = table.back();
+    table[w->index] = last;
+    last->index = w->index;
+    table.pop_back();
+  }
+  delete w;
+}
+static const JSClassOps kXPathResultWatchOps = {nullptr, nullptr, nullptr, nullptr, nullptr,
+                                                nullptr, XPathResultWatch_finalize, nullptr, nullptr, nullptr};
+static const JSClass kXPathResultWatchClass = {"XPathResultWatch", JSCLASS_HAS_RESERVED_SLOTS(1) | JSCLASS_FOREGROUND_FINALIZE,
+                                               &kXPathResultWatchOps};
+
+static void XPathExpression_finalize(JS::GCContext* gcx, JSObject* obj) {
+  mrt_xpath::Free(JS::GetMaybePtrFromReservedSlot<mrt_xpath::Expression>(obj, 0));
+}
+static const JSClassOps kXPathExpressionOps = {nullptr, nullptr, nullptr, nullptr, nullptr,
+                                               nullptr, XPathExpression_finalize, nullptr, nullptr, nullptr};
+static const JSClass kXPathExpressionClass = {"XPathExpressionHolder", JSCLASS_HAS_RESERVED_SLOTS(1) | JSCLASS_FOREGROUND_FINALIZE,
+                                              &kXPathExpressionOps};
+
+// The resolver of one compile: the JS function bridge.js made of the XPathNSResolver (prefix in,
+// a string or null out), and whether calling it failed (an exception is pending).
+struct XPathResolverCall {
+  JSContext* cx;
+  JS::HandleValue resolve;
+  bool failed;
+};
+static bool XPathResolve(void* aClosure, const std::u16string* aPrefix, std::u16string& aURI) {
+  auto* call = static_cast<XPathResolverCall*>(aClosure);
+  if (call->failed) return false;
+  JSContext* cx = call->cx;
+  JS::RootedValue prefix(cx), rval(cx);
+  if (!NewUTF16(cx, *aPrefix, &prefix) || !JS::Call(cx, JS::UndefinedHandleValue, call->resolve, JS::HandleValueArray(prefix), &rval)) {
+    call->failed = true;
+    return false;
+  }
+  if (rval.isNullOrUndefined()) return false;
+  if (!ArgUTF16(cx, rval, aURI)) {
+    call->failed = true;
+    return false;
+  }
+  return true;
+}
+
+// __mrtXPathCompile(expression, resolve, caseSensitive): XPathEvaluator::CreateExpression. `resolve`
+// is null or bridge.js's function for the XPathNSResolver. Returns the expression's holder, or 1
+// for an expression that does not parse (SyntaxError) and 2 for a prefix the resolver does not know
+// (NamespaceError), which bridge.js throws.
+static bool Global_mrtXPathCompile(JSContext* cx, unsigned argc, JS::Value* vp) {
+  JS::CallArgs args = JS::CallArgsFromVp(argc, vp);
+  std::u16string expression;
+  if (!ArgUTF16(cx, args.get(0), expression)) return false;
+  XPathResolverCall call{cx, args.get(1), false};
+  bool hasResolver = args.get(1).isObject();
+  mrt_xpath::SetHost(tJs->host);
+  mrt_xpath::CompileError error;
+  mrt_xpath::Expression* compiled =
+      mrt_xpath::Compile(expression, hasResolver ? XPathResolve : nullptr, &call, JS::ToBoolean(args.get(2)), &error);
+  if (call.failed) {
+    mrt_xpath::Free(compiled);
+    return false;
+  }
+  if (!compiled) {
+    args.rval().setInt32(error);
+    return true;
+  }
+  JS::RootedObject holder(cx, JS_NewObject(cx, &kXPathExpressionClass));
+  if (!holder) {
+    mrt_xpath::Free(compiled);
+    return false;
+  }
+  JS::SetReservedSlot(holder, 0, JS::PrivateValue(compiled));
+  args.rval().setObject(*holder);
+  return true;
+}
+
+// __mrtXPathEvaluate(holder, node, attrIndex, type): XPathExpression::EvaluateWithContext on a
+// context node bridge.js checked (an Attr as its element and the attribute's index, else attrIndex
+// -1). Returns [resultType, value, attrIndexes]: the boolean, number or string, or for a node-set
+// its nodes in order, an Attr as its element with its index at the same place of attrIndexes (null
+// when there is none). On failure [-1, nsresult] (an XPCOM Exception) or [-2] (TypeError: Result
+// type mismatch).
+static bool Global_mrtXPathEvaluate(JSContext* cx, unsigned argc, JS::Value* vp) {
+  JS::CallArgs args = JS::CallArgsFromVp(argc, vp);
+  JSObject* holder = args.get(0).isObject() ? &args.get(0).toObject() : nullptr;
+  if (!holder || JS::GetClass(holder) != &kXPathExpressionClass) return ThrowTypeError(cx, "not an XPath expression");
+  auto* expression = JS::GetMaybePtrFromReservedSlot<mrt_xpath::Expression>(holder, 0);
+  uint32_t node;
+  if (!ArgNode(cx, args, 1, &node)) return false;
+  double attrIndex = args.get(2).isNumber() ? args.get(2).toNumber() : -1;
+  mrt_xpath::Node context{node, attrIndex >= 0 ? uint32_t(attrIndex)
+                                : mrt_dom_kind(tJs->host, node) == KIND_DOCUMENT ? mrt_xpath::kDocument
+                                                                                : mrt_xpath::kContent};
+  mrt_xpath::SetHost(tJs->host);
+  mrt_xpath::Result result;
+  mrt_xpath::EvaluateError error;
+  JS::RootedObject out(cx, JS::NewArrayObject(cx, 0));
+  if (!out) return false;
+  JS::RootedValue v(cx);
+  if (!mrt_xpath::Evaluate(expression, context, ArgUint32(args, 3), result, error)) {
+    v.setInt32(error.mTypeMismatch ? -2 : -1);
+    if (!JS_SetElement(cx, out, 0, v)) return false;
+    v.setNumber(error.mResult);
+    if (!error.mTypeMismatch && !JS_SetElement(cx, out, 1, v)) return false;
+    args.rval().setObject(*out);
+    return true;
+  }
+  v.setInt32(result.mResultType);
+  if (!JS_SetElement(cx, out, 0, v)) return false;
+  switch (result.mResultType) {
+    case mrt_xpath::NUMBER_TYPE: v.setNumber(result.mNumberResult); break;
+    case mrt_xpath::STRING_TYPE: if (!NewUTF16(cx, result.mStringResult, &v)) return false; break;
+    case mrt_xpath::BOOLEAN_TYPE: v.setBoolean(result.mBooleanResult); break;
+    default: v.setNull(); break;
+  }
+  if (result.mResultType >= mrt_xpath::UNORDERED_NODE_ITERATOR_TYPE) {
+    JS::RootedObject nodes(cx, JS::NewArrayObject(cx, result.mResultNodes.size()));
+    JS::RootedObject indexes(cx);
+    if (!nodes) return false;
+    JS::RootedValue n(cx);
+    for (size_t i = 0; i < result.mResultNodes.size(); i++) {
+      const mrt_xpath::Node& r = result.mResultNodes[i];
+      if (!Wrap(cx, r.mNode, &n) || !JS_SetElement(cx, nodes, i, n)) return false;
+      if (r.mIndex < mrt_xpath::kContent) {
+        if (!indexes && !(indexes = JS::NewArrayObject(cx, result.mResultNodes.size()))) return false;
+        n.setNumber(r.mIndex);
+        if (!JS_SetElement(cx, indexes, i, n)) return false;
+      }
+    }
+    v.setObject(*nodes);
+    if (!JS_SetElement(cx, out, 1, v)) return false;
+    v.setObjectOrNull(indexes);
+    if (!JS_SetElement(cx, out, 2, v)) return false;
+  } else if (!JS_SetElement(cx, out, 1, v)) {
+    return false;
+  }
+  args.rval().setObject(*out);
+  return true;
+}
+
+// __mrtXPathWatch(document, contextNode): an iterator result's watch on `document` (the first
+// result node's), with the context node (null for an Attr). __mrtXPathInvalid(watch): whether the
+// document changed since.
+static bool Global_mrtXPathWatch(JSContext* cx, unsigned argc, JS::Value* vp) {
+  JS::CallArgs args = JS::CallArgsFromVp(argc, vp);
+  uint32_t document, context;
+  if (!ArgNode(cx, args, 0, &document) || !ArgNode(cx, args, 1, &context, true)) return false;
+  JS::RootedObject holder(cx, JS_NewObject(cx, &kXPathResultWatchClass));
+  if (!holder) return false;
+  auto* w = new XPathResultWatch{document, context, false, tJs->xpathResults.size()};
+  tJs->xpathResults.push_back(w);
+  JS::SetReservedSlot(holder, 0, JS::PrivateValue(w));
+  args.rval().setObject(*holder);
+  return true;
+}
+static bool Global_mrtXPathInvalid(JSContext* cx, unsigned argc, JS::Value* vp) {
+  JS::CallArgs args = JS::CallArgsFromVp(argc, vp);
+  JSObject* holder = args.get(0).isObject() ? &args.get(0).toObject() : nullptr;
+  if (!holder || JS::GetClass(holder) != &kXPathResultWatchClass) return ThrowTypeError(cx, "not an XPath result watch");
+  args.rval().setBoolean(JS::GetMaybePtrFromReservedSlot<XPathResultWatch>(holder, 0)->invalid);
+  return true;
+}
+
 // __mrtSessionStorage(origin, op, key, value): SessionStorage's methods over the origin's cache.
 // op: "length", "key" (key is the index), "getItem", "setItem" (false if the quota is exceeded:
 // the caller throws QuotaExceededError), "removeItem", "clear", "names" (GetSupportedNames).
@@ -6923,6 +7142,10 @@ static bool InitGlobal(JSContext* cx, JS::HandleObject global, uint32_t doc = 1)
       !JS_DefineFunction(cx, global, "__mrtFrameInserted", Global_mrtFrameInserted, 1, 0) ||
       !JS_DefineFunction(cx, global, "__mrtFlushFrames", Global_mrtFlushFrames, 0, 0) ||
       !JS_DefineFunction(cx, global, "__mrtLiveBoundary", Global_mrtLiveBoundary, 5, 0) ||
+      !JS_DefineFunction(cx, global, "__mrtXPathCompile", Global_mrtXPathCompile, 3, 0) ||
+      !JS_DefineFunction(cx, global, "__mrtXPathEvaluate", Global_mrtXPathEvaluate, 4, 0) ||
+      !JS_DefineFunction(cx, global, "__mrtXPathWatch", Global_mrtXPathWatch, 2, 0) ||
+      !JS_DefineFunction(cx, global, "__mrtXPathInvalid", Global_mrtXPathInvalid, 1, 0) ||
       !JS_DefineFunction(cx, global, "__mrtBoundarySet", Global_mrtBoundarySet, 5, 0) ||
       !JS_DefineFunction(cx, global, "__mrtBoundaryGet", Global_mrtBoundaryGet, 2, 0) ||
       !JS_DefineFunction(cx, global, "__mrtSetDataRanged", Global_mrtSetDataRanged, 5, 0) ||

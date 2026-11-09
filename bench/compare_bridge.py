@@ -134,6 +134,9 @@ from a local server, and the two logs it writes to `window.__log` are diffed. Th
                 legacy webkit event types, initKeyboardEvent, a disconnected form, onbeforeunload's result
   compare-position  Node.compareDocumentPosition (task 9caa0): siblings, ancestors, text and comment nodes,
                 a shadow tree, nodes of another tree
+  xpath         XPath (GAPS B129, task 59913): Google Maps' preload lookup, every result type, attributes
+                and an Attr context, iterator invalidation, a reused result, the core functions and
+                number formatting, an XML document with a resolver, the errors, the interfaces' shape
   create-event  document.createEvent over Gecko's table, initEvent, initCustomEvent, initUIEvent,
                 initMouseEvent, the events' hierarchy, a UIEvent's view, defaultView, and the image's
                 reflected attributes (longDesc and the others; GAPS B38, task 135a)

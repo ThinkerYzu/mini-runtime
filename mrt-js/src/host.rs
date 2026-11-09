@@ -2883,6 +2883,14 @@ extern "C" fn mrt_dom_assigned_nodes(h: *mut c_void, slot: u32) -> i32 {
     h.results.len() as i32
 }
 
+/// nsUnicharUtils' ToLowerCase of one character: Unicode's simple lowercase mapping (the first
+/// character of the full one, which is the simple mapping where they differ), for Gecko's XPath
+/// engine (glue/xpath: lang()'s case-insensitive comparison).
+#[unsafe(no_mangle)]
+extern "C" fn mrt_to_lower_case(c: u32) -> u32 {
+    char::from_u32(c).and_then(|ch| ch.to_lowercase().next()).map_or(c, |l| l as u32)
+}
+
 /// Whether `name` is a valid custom element name (`nsContentUtils::IsCustomElementName`).
 #[unsafe(no_mangle)]
 extern "C" fn mrt_dom_is_custom_element_name(s: *const c_char, len: usize) -> i32 {

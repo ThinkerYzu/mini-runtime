@@ -49,9 +49,32 @@ fn main() {
         .status()
         .expect("run the C++ compiler");
     assert!(status.success(), "compiling glue/mrt_js.cpp failed");
+    // Gecko's XPath engine (glue/xpath, PROVENANCE.md): its own files, with the shim's headers in
+    // place of Gecko's; nothing of SpiderMonkey's
+    let xpath = dir.join("glue/xpath");
+    println!("cargo:rerun-if-changed=glue/xpath");
+    let mut objects = vec![obj.clone()];
+    let mut sources: Vec<PathBuf> = std::fs::read_dir(&xpath)
+        .expect("glue/xpath")
+        .map(|e| e.unwrap().path())
+        .filter(|p| p.extension().is_some_and(|x| x == "cpp"))
+        .collect();
+    sources.sort();
+    for src in sources {
+        let o = out.join(format!("xpath_{}.o", src.file_stem().unwrap().to_string_lossy()));
+        let status = Command::new(compiler())
+            .args(["-std=gnu++20", "-O2", "-fPIC", "-fno-exceptions", "-fno-rtti", "-Wall", "-Wno-unused-parameter"])
+            .arg(format!("-I{}", xpath.display()))
+            .arg(format!("-I{}", xpath.join("shim").display()))
+            .arg("-c").arg(&src).arg("-o").arg(&o)
+            .status()
+            .expect("run the C++ compiler");
+        assert!(status.success(), "compiling {} failed", src.display());
+        objects.push(o);
+    }
     let archive = out.join("libmrt_js_glue.a");
     let _ = std::fs::remove_file(&archive);
-    assert!(Command::new("ar").arg("crs").arg(&archive).arg(&obj).status().expect("ar").success());
+    assert!(Command::new("ar").arg("crs").arg(&archive).args(&objects).status().expect("ar").success());
 
     println!("cargo:rustc-link-search=native={}", out.display());
     println!("cargo:rustc-link-lib=static=mrt_js_glue");

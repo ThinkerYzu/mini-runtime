@@ -1,0 +1,111 @@
+<!doctype html>
+<!-- XPath (DOM #xpath; GAPS B129, task 59913: Gecko's dom/xslt/xpath in glue/xpath) against release
+     Firefox: bench/compare_bridge.py xpath. Google Maps' lookup of its preload link, every result
+     type, ANY_TYPE, attributes and an Attr context node, an iterator invalidated by a change of its
+     document (not of another document, not of a shadow tree that is not the context node's), a
+     reused result, the core functions and number formatting, an XML document with a namespace
+     resolver, HTML name tests, the errors and the interfaces' shape. -->
+<html><head><meta charset="utf-8"><title>xpath</title>
+<link rel="preload" as="fetch" href="data:,x" id="pre"></head><body>
+<div id=a class="one two" title="T"><p id=p lang="en-US">Hello <b id=b>big</b> world</p><!--c--><i id=i>3</i><i>4.5</i></div>
+<script>
+(function () {
+  const log = window.__log = [];
+  const L = (...a) => log.push(a.join(" "));
+  const J = v => JSON.stringify(v);
+  // an XPCOM Exception's nsresult (a DOMException's, which only Gecko has, is GAPS B304)
+  const E = e => e ? (e.constructor ? e.constructor.name : "?") + " " + e.name + (!(e instanceof DOMException) && e.result !== undefined ? " " + e.result : "") : "null";
+  const N = n => n === null ? "null" : n.nodeType === 2 ? "@" + n.name + "=" + n.value : n.nodeType === 1 ? n.localName + (n.id ? "#" + n.id : "") : n.nodeName + ":" + (n.nodeValue || "");
+  const T = (what, f) => { try { L(what, "ok", J(f())); } catch (e) { L(what, "throws", E(e)); } };
+  const $ = id => document.getElementById(id);
+  const ev = (x, ctx = document, type = 0, resolver = null) => document.evaluate(x, ctx, resolver, type, null);
+  const nodes = r => { const out = []; for (let i = 0; i < r.snapshotLength; i++) out.push(N(r.snapshotItem(i))); return out; };
+  const iter = r => { const out = []; for (let n; (n = r.iterateNext());) out.push(N(n)); return out; };
+
+  T("maps preload", () => N(document.evaluate("//link[@as='fetch' and @rel='preload']", document.head, null, XPathResult.FIRST_ORDERED_NODE_TYPE, null).singleNodeValue));
+  T("number string boolean", () => [ev("count(//i)").numberValue, ev("string(//p)").stringValue, ev("//b = 'big'").booleanValue,
+    ev("count(//i)").resultType, ev("'s'").resultType, ev("true()").resultType]);
+  T("any type node-set", () => { const r = ev("//i"); return [r.resultType, iter(r)]; });
+  T("snapshots", () => [nodes(ev("//*[@id]", document, 7)), nodes(ev("//p/node()", document, 6)), nodes(ev("/html/body/div/i[last()]", document, 7))]);
+  T("first and any", () => [N(ev("//i", document, 9).singleNodeValue), N(ev("//nope", document, 8).singleNodeValue)]);
+  T("axes", () => [nodes(ev("ancestor::*", $("b"), 7)), nodes(ev("preceding-sibling::node()", $("i"), 7)), nodes(ev("following::*", $("p"), 7)),
+    nodes(ev("../@*", $("p"), 7)), nodes(ev("descendant-or-self::text()", $("p"), 7)), nodes(ev("//comment()", document, 7))]);
+  T("attributes", () => { const r = ev("//div/@*", document, 7); return [nodes(r), r.snapshotItem(0) === $("a").getAttributeNode("id")]; });
+  T("attr context", () => [ev("name(.)", $("a").getAttributeNode("class")).stringValue, ev("count(..)", $("a").getAttributeNode("class")).numberValue,
+    nodes(ev("parent::*", $("a").getAttributeNode("title"), 7))]);
+  T("detached attr context", () => ev(".", document.createAttribute("x")));
+  T("functions", () => ["concat('a', 1, true())", "substring('12345', 1.5, 2.6)", "substring-before('1999/04/01', '/')", "substring-after('1999/04/01', '/')",
+    "translate('--aaa--', 'abc-', 'ABC')", "normalize-space('  a   b ')", "string-length('héllo')", "starts-with('abc', 'ab')", "contains('abc', 'd')",
+    "local-name(//p)", "name(//p)", "namespace-uri(//p)", "lang('en')", "count(id('p b nope'))", "sum(//i)", "floor(-1.5)", "ceiling(-1.5)", "round(-0.5)",
+    "round(2.5)", "number('  12 ')", "number('1e3')", "boolean('')", "not(0)"].map(x => { const r = ev(x, $("p")); return x + "=" + J(r.resultType === 1 ? r.numberValue : r.resultType === 2 ? r.stringValue : r.booleanValue); }));
+  T("number formatting", () => ["1 div 3", "1 div 0", "-1 div 0", "0 div 0", "-0", "1000000 * 1000000 * 1000000 * 1000", "0.1 + 0.2", "5 mod -3", "-5 mod 3", "0.000001"]
+    .map(x => ev("string(" + x + ")").stringValue));
+  T("iterator invalidation", () => {
+    const out = [];
+    let r = ev("//i");
+    out.push(r.invalidIteratorState, N(r.iterateNext()));
+    $("i").setAttribute("data-x", "1");
+    out.push(r.invalidIteratorState);
+    try { r.iterateNext(); } catch (e) { out.push(E(e)); }
+    r = ev("//i");
+    const other = document.implementation.createHTMLDocument("");
+    other.body.appendChild(other.createElement("p"));
+    out.push(r.invalidIteratorState);
+    const host = $("a").appendChild(document.createElement("span"));
+    const root = host.attachShadow({ mode: "open" });
+    r = ev("//i");
+    out.push(r.invalidIteratorState);
+    root.appendChild(document.createElement("em"));
+    out.push(r.invalidIteratorState);
+    $("p").firstChild.data = "Hi ";
+    out.push(r.invalidIteratorState);
+    host.remove();
+    r = ev("//nope");
+    $("a").appendChild(document.createElement("u")).remove();
+    out.push(r.invalidIteratorState, N(r.iterateNext()));
+    return out;
+  });
+  T("reused result", () => {
+    const r = ev("//i", document, 7);
+    const s = document.evaluate("count(//i)", document, null, 1, r);
+    return [s === r, r.resultType, r.numberValue];
+  });
+  T("reuse mismatch", () => { const r = ev("//i", document, 7); try { document.evaluate("1", document, null, 7, r); } catch (e) { return [E(e), r.resultType, r.snapshotLength]; } });
+  T("expression", () => {
+    const x = document.createExpression("count(*)");
+    return [x.evaluate($("a")).numberValue, x.evaluate($("p"), 1).numberValue, typeof x.evaluate, x instanceof XPathExpression];
+  });
+  T("evaluator", () => {
+    const e = new XPathEvaluator();
+    const doc = document.implementation.createHTMLDocument("");
+    doc.body.innerHTML = "<DIV><span></span></DIV>";
+    return [e.evaluate("count(//DIV)", doc, null, 1, null).numberValue, document.evaluate("count(//DIV)", document, null, 1, null).numberValue,
+      e.createNSResolver(doc) === doc, e.createExpression("/").evaluate(doc).resultType];
+  });
+  T("wrong document", () => document.createExpression("1").evaluate(document.implementation.createHTMLDocument("").body));
+  T("xml with resolver", () => {
+    const doc = new DOMParser().parseFromString('<r xmlns="urn:a" xmlns:b="urn:b"><x b:y="1"/><b:x/><X/></r>', "application/xml");
+    const resolver = { lookupNamespaceURI: p => ({ a: "urn:a", b: "urn:b" })[p] ?? null };
+    return [nodes(doc.evaluate("//a:x | //b:x | //a:X", doc, resolver, 7, null)), doc.evaluate("count(//x)", doc, null, 1, null).numberValue,
+      doc.evaluate("string(//a:x/@b:y)", doc, resolver, 2, null).stringValue, doc.evaluate("namespace-uri(/*)", doc, null, 2, null).stringValue];
+  });
+  T("resolver function", () => { const seen = []; ev("//p:x", document, 1, p => { seen.push(p); return "urn:p"; }); return seen; });
+  T("resolver throws", () => ev("//p:x", document, 0, () => { throw new Error("no"); }));
+  T("syntax error", () => ev("//["));
+  T("unknown function", () => ev("foo()"));
+  T("no prefix", () => ev("//q:x"));
+  T("type mismatch", () => ev("1", document, 4));
+  T("bad type", () => ev("1", document, 10));
+  T("empty text context", () => ev(".", document.createTextNode("")));
+  T("fragment context", () => ev(".", document.createDocumentFragment()));
+  T("count of a number", () => ev("count(1)"));
+  T("errors on getters", () => { const r = ev("1"); const out = []; for (const k of ["stringValue", "booleanValue", "singleNodeValue", "snapshotLength"]) { try { r[k]; out.push("ok"); } catch (e) { out.push(E(e)); } } try { r.iterateNext(); } catch (e) { out.push(E(e)); } try { r.snapshotItem(0); } catch (e) { out.push(E(e)); } return out; });
+  T("missing arguments", () => { const out = []; for (const f of [() => document.evaluate("1"), () => document.createExpression(), () => document.createNSResolver(), () => ev("1").snapshotItem(), () => document.createExpression("1").evaluate(), () => document.evaluate("1", {}), () => document.evaluate("1", document, 3)]) { try { f(); out.push("ok"); } catch (e) { out.push(E(e) + " " + e.message); } } return out; });
+  T("interfaces", () => [typeof XPathNSResolver, XPathResult.ORDERED_NODE_SNAPSHOT_TYPE, XPathResult.prototype.FIRST_ORDERED_NODE_TYPE,
+    Document.prototype.evaluate.length, XPathEvaluator.prototype.evaluate.length, XPathEvaluator.prototype.createExpression.length,
+    XPathExpression.prototype.evaluate.length, XPathResult.prototype.snapshotItem.length, String(ev("1")), String(new XPathEvaluator()),
+    Object.keys(XPathResult.prototype).length]);
+  T("illegal constructors", () => { const out = []; for (const C of [XPathResult, XPathExpression]) { try { new C(); out.push("ok"); } catch (e) { out.push(E(e)); } } try { XPathEvaluator(); } catch (e) { out.push(E(e)); } return out; });
+})();
+</script>
+</body></html>
