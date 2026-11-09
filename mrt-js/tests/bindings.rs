@@ -1254,6 +1254,26 @@ setTimeout(() => { for (const k of Object.keys(out).sort()) console.log(k, out[k
         ],
     ),
     (
+        "class strings of the window, documents and nodes (GAPS B141)",
+        // every interface prototype has its @@toStringTag; an HTML document is an HTMLDocument, as in
+        // Firefox; the window's chain ends at its own Object.prototype (release Firefox 160's lines; no
+        // WindowProperties object here, which bridge.js adds)
+        r#"<script>
+        const t = o => Object.prototype.toString.call(o);
+        console.log(t(window), t(Window.prototype), t(document), t(document.body), t(document.createTextNode("")), t(document.doctype));
+        console.log(t(document.implementation.createHTMLDocument("")), t(document.implementation.createDocument(null, "x")), t(new Document()), t(customElements), t(document.createElement("x-y")));
+        console.log(Object.getPrototypeOf(EventTarget.prototype) === Object.prototype, Object.getPrototypeOf(HTMLDocument.prototype) === Document.prototype, document.constructor === HTMLDocument);
+        const d = Object.getOwnPropertyDescriptor(Node.prototype, Symbol.toStringTag);
+        console.log(d.value, d.writable, d.enumerable, d.configurable);
+        </script>"#,
+        &[
+            "[object Window] [object Window] [object HTMLDocument] [object HTMLBodyElement] [object Text] [object DocumentType]",
+            "[object HTMLDocument] [object XMLDocument] [object Document] [object CustomElementRegistry] [object HTMLElement]",
+            "true true true",
+            "Node false false true",
+        ],
+    ),
+    (
         "two scripts in order",
         r#"<script>var shared = 1; document.body.appendChild(document.createElement("i"));</script>
         <script>console.log(shared + 1, document.querySelectorAll("i").length);</script>"#,

@@ -211,7 +211,8 @@ def run_one(test, port, work):
     env.update(NO_FIREFOX="1", FIREFOX_BIN="/nonexistent/firefox",
                REALSITES_PROFILE=str(work / "empty-profile"), ONLY=case,
                EXTRA_SITES=json.dumps({case: url}), MINI_OUT=str(out), MINI_DIR=str(logs),
-               REALSITE_ARGS="--console", WALL_LIMIT=str(TIMEOUT))
+               REALSITE_ARGS="--console", WALL_LIMIT=str(TIMEOUT),
+               MISSING_LOG="0")   # its proxies would sit in the prototype chains the tests walk
     t0 = time.time()
     # Its own process group, so a timeout also ends the realsite and mrt-api it started.
     proc = subprocess.Popen([sys.executable, "-S", str(HERE / "mini_realsites.py")], env=env,

@@ -145,6 +145,8 @@ from a local server, and the two logs it writes to `window.__log` are diffed. Th
   text-selection  a text control's selection (GAPS B214, task 36009): selectionStart, selectionEnd and
                 selectionDirection, setSelectionRange, select() and its focus, the caret after a value is
                 set, the types with no text selection, the select and selectionchange events
+  class-strings Object.prototype.toString of the window, documents and nodes (GAPS B141, task e57cb): each
+                interface prototype's @@toStringTag, the window's chain to Object.prototype, HTMLDocument
   tag-names     getElementsByTagName by qualified name (GAPS B233, task 90edc): names that are not CSS type
                 selectors ('yt:player', YouTube's iframe API) never throw, HTML names lowercased, others exact
   node-namespaces  Node.lookupNamespaceURI, lookupPrefix and isDefaultNamespace, Node's constants on its
@@ -242,6 +244,10 @@ def make_profile(spec, path):
 
 CASE_PROFILES = {"permissions-profile": PERMISSIONS_PROFILE}
 
+# environment for the runtime's side of a case (class-strings: no missing-API log, whose proxies sit
+# in the prototype chains the case walks)
+CASE_ENVS = {"class-strings": {"MISSING_LOG": "0"}}
+
 # a case whose profile Firefox makes by running a page (<case>-seed.html) on a fresh one: what that page
 # stores (idb-profile: IndexedDB databases) is then in each side's copy
 CASE_SEEDS = ("idb-profile",)
@@ -301,7 +307,7 @@ def run(case, tmp):
     open(after, "w").write('(function(){ console.log("CASELOG " + JSON.stringify(window.__log)); })();')
     subprocess.run([sys.executable, os.path.join(HERE, "mini_realsites.py")], capture_output=True,
                    env=dict(os.environ, **mini_profile, EXTRA_SITES=json.dumps({case: url}), ONLY=case, MINI_OUT=os.path.join(tmp, "mini.json"),
-                            MRT_EVAL_AFTER=after, REALSITE_ARGS="--console", WALL_LIMIT="300",
+                            MRT_EVAL_AFTER=after, REALSITE_ARGS="--console", WALL_LIMIT="300", **CASE_ENVS.get(case, {}),
                             **(dict(with_input, INTERACTIVE="1", INTERACTIVE_S=INTERACTIVE_SECONDS.get(case, "8")) if with_input else {})))
     mini = lines(open(os.path.join(HERE, "realsites-mini", case + ".log"), errors="replace").read(), "CASELOG ")
     # whether the runtime's side had a bridge tab (with API_PROCESS, a run may need none)

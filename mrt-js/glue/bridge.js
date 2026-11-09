@@ -13913,12 +13913,13 @@
     objectAssign(global.__mrt, {
       // worker.rs, once the global is set up: the worker's config (the Worker constructor's JSON), its
       // script loaded in a task at `at` and run when its response comes (SPEC decision 20)
-      workerStart(json, at) {
-        // the missing-API log (as installMissingLog's for a window) against Firefox's worker names.
+      workerStart(json, at, missingLog) {
+        // the missing-API log (as installMissingLog's for a window, and like it only on a measurement
+        // run, MRT_MISSING_LOG) against Firefox's worker names.
         // Not on the navigator: a proxy after WorkerNavigator.prototype would be seen by a script
         // that walks the chain to Object.prototype (the worker-names case does), where the global's
         // stands in Object.prototype's place with its names.
-        logMissingAt(EventTarget.prototype, [["WorkerGlobalScope", global, [...(isShared ? SHARED_WORKER_GLOBAL_NAMES : WORKER_GLOBAL_NAMES), ...WORKER_GLOBAL_SCOPE_MEMBERS], r => r === global]]);
+        if (missingLog) logMissingAt(EventTarget.prototype, [["WorkerGlobalScope", global, [...(isShared ? SHARED_WORKER_GLOBAL_NAMES : WORKER_GLOBAL_NAMES), ...WORKER_GLOBAL_SCOPE_MEMBERS], r => r === global]]);
         config = jsonParse(json);
         portPrefix = config.portTag;
         blobURLOwner = config.portTag;

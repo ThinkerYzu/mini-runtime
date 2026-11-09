@@ -71,6 +71,8 @@ VIEWER_FRONTEND=asgi  serve the viewer on the ASGI frontend (bench/viewer_asgi.p
 VIEWER_MEDIA_REPLAY_UNLIMITED=1  disable HTTP MSE replay byte/command retention quotas.
                     Retained memory can grow without bound; live transport and decoder limits still apply.
                     Startup option; absent or any value other than 1 keeps the bounded default.
+MISSING_LOG=0      no missing-API log (missing_apis): realsite installs it (MRT_MISSING_LOG=1) on every run but the
+                    HTTP viewer's, since its proxies show in the page's prototype chains (GAPS B141); wpt_run.py sets 0.
 NO_FIREFOX=1       run with mrt-api only: no Firefox, Marionette, display or ./mach needed. Defaults to
                     API_PROCESS=all; incompatible with interactive/rendered/phone runs and API_ENV_CHECK.
                     API_ENV=/path/to/env.json selects an optional comparison environment recording (otherwise the
@@ -146,6 +148,9 @@ def viewport_override(name):
 
 
 VIEWER_HTTP = os.environ.get("VIEWER_HTTP")
+# the missing-API log of every realsite this starts (they inherit the environment), not the viewer's
+if os.environ.get("MISSING_LOG") != "0" and not VIEWER_HTTP:
+    os.environ.setdefault("MRT_MISSING_LOG", "1")
 NO_FIREFOX = os.environ.get("NO_FIREFOX") == "1" or bool(VIEWER_HTTP)
 if NO_FIREFOX and any(os.environ.get(k) == "1" for k in ("INTERACTIVE", "RENDER", "MRT_ADB", "API_ENV_CHECK")):
     sys.exit("NO_FIREFOX=1 cannot use INTERACTIVE, RENDER, MRT_ADB or API_ENV_CHECK")

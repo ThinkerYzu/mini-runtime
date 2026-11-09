@@ -688,7 +688,11 @@ fn run(html: String, url: String, content_type: Option<String>, global: GlobalOp
     page.enable_bridge();
     page.set_max_flushes(max_flushes);
     assert!(page.load_bridge(&url), "bridge.js threw");
-    page.eval("__mrt.installMissingLog()", "driver");
+    // the missing-API log only for a measurement run (bench/mini_realsites.py): its proxies sit in the
+    // prototype chains, after EventTarget.prototype and navigator, where a script sees them (GAPS B141)
+    if std::env::var_os("MRT_MISSING_LOG").is_some() {
+        page.eval("__mrt.installMissingLog()", "driver");
+    }
     // interactive: the page loads and runs on the real clock, the wall clock's time since now
     if interactive {
         page.eval("__mrt.useRealClock()", "driver");

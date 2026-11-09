@@ -1,0 +1,67 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>class-strings</title>
+<!-- Object.prototype.toString of the window, documents and nodes (GAPS B141, task e57cb): each
+     interface prototype's @@toStringTag (Web IDL #js-interface-prototype-object), the window's
+     prototype chain down to Object.prototype, and HTMLDocument (Firefox's interface; the HTML
+     Standard makes it an alias of Document). Run with MISSING_LOG=0 (compare_bridge.py's CASE_ENVS):
+     the missing-API log's proxies sit in the chains. SVG and MathML elements are left out: their
+     own interfaces are B281. -->
+<iframe id="f"></iframe>
+<div id="host"></div>
+<script>
+window.__log = [];
+const log = s => window.__log.push(s);
+const tag = o => Object.prototype.toString.call(o);
+const parser = new DOMParser();
+const xml = document.implementation.createDocument(null, "x");
+const items = [
+  ["window", () => window], ["Window.prototype", () => Window.prototype],
+  ["named properties object", () => Object.getPrototypeOf(Window.prototype)],
+  ["EventTarget.prototype", () => EventTarget.prototype], ["frames[0]", () => frames[0]], ["window.frames", () => window.frames],
+  ["document", () => document], ["createHTMLDocument", () => document.implementation.createHTMLDocument("")],
+  ["createDocument null", () => xml], ["createDocument xhtml", () => document.implementation.createDocument("http://www.w3.org/1999/xhtml", "html")],
+  ["new Document", () => new Document()], ["DOMParser text/html", () => parser.parseFromString("<p>", "text/html")],
+  ["DOMParser text/xml", () => parser.parseFromString("<x/>", "text/xml")],
+  ["DOMParser xhtml", () => parser.parseFromString('<html xmlns="http://www.w3.org/1999/xhtml"/>', "application/xhtml+xml")],
+  ["frame document", () => frames[0].document],
+  ["Text", () => document.createTextNode("t")], ["Comment", () => document.createComment("c")],
+  ["CDATASection", () => xml.createCDATASection("d")], ["ProcessingInstruction", () => document.createProcessingInstruction("a", "b")],
+  ["DocumentType", () => document.doctype], ["DocumentFragment", () => document.createDocumentFragment()],
+  ["ShadowRoot", () => document.getElementById("host").attachShadow({ mode: "open" })],
+  ["Attr", () => document.createAttribute("a")],
+  ["html", () => document.documentElement], ["head", () => document.head], ["body", () => document.body],
+  ["iframe", () => document.getElementById("f")], ["unknown", () => document.createElement("foo")],
+  ["custom", () => document.createElement("x-y")], ["no namespace", () => document.createElementNS(null, "x")],
+  ["customElements", () => customElements], ["MutationObserver", () => new MutationObserver(() => {})],
+  ["Node.prototype", () => Node.prototype], ["Element.prototype", () => Element.prototype],
+  ["HTMLElement.prototype", () => HTMLElement.prototype], ["CharacterData.prototype", () => CharacterData.prototype],
+  ["Document.prototype", () => Document.prototype], ["HTMLDocument.prototype", () => HTMLDocument.prototype],
+];
+for (const name of ["a", "img", "input", "table", "td", "select", "option", "video", "canvas", "template", "slot", "dialog", "span", "p"]) {
+  items.push([name, () => document.createElement(name)]);
+}
+for (const [name, get] of items) {
+  try { log(`${name}: ${tag(get())}`); } catch (e) { log(`${name}: threw ${e.name}`); }
+}
+// the window's chain: each prototype's class string, ending at this window's Object.prototype
+const chain = [];
+for (let p = Object.getPrototypeOf(window); p; p = Object.getPrototypeOf(p)) chain.push(p === Object.prototype ? "Object.prototype" : tag(p));
+log("window chain: " + chain.join(" > "));
+log("EventTarget.prototype's prototype is Object.prototype: " + (Object.getPrototypeOf(EventTarget.prototype) === Object.prototype));
+log("navigator's chain ends at Object.prototype: " + (() => { let p = navigator; while (Object.getPrototypeOf(p)) p = Object.getPrototypeOf(p); return p === Object.prototype; })());
+// the tag's property: on the prototype only, non-writable, non-enumerable, configurable
+for (const C of [EventTarget, Window, Node, Document, HTMLDocument, HTMLDivElement, Text]) {
+  const d = Object.getOwnPropertyDescriptor(C.prototype, Symbol.toStringTag);
+  log(`${C.name} tag: ${d && d.value} w=${d && d.writable} e=${d && d.enumerable} c=${d && d.configurable}`);
+}
+log("document own tag: " + Object.prototype.hasOwnProperty.call(document, Symbol.toStringTag));
+// HTMLDocument: an interface after Document, not constructible (the interface objects' own
+// [[Prototype]], Function.prototype here, is stage 2's, c73d1)
+log(`HTMLDocument: ${typeof HTMLDocument} ${HTMLDocument === Document} ${Object.getPrototypeOf(HTMLDocument.prototype) === Document.prototype} ${document.constructor === HTMLDocument} ${document instanceof HTMLDocument} ${new Document() instanceof HTMLDocument} ${HTMLDocument.name} ${HTMLDocument.length}`);
+try { new HTMLDocument(); log("new HTMLDocument: no throw"); } catch (e) { log("new HTMLDocument: " + e.name); }
+log("HTMLDocument own names: " + Object.getOwnPropertyNames(HTMLDocument.prototype).sort().join(","));
+log("in window: " + ("HTMLDocument" in window) + " " + JSON.stringify(Object.getOwnPropertyDescriptor(window, "HTMLDocument") && Object.keys(Object.getOwnPropertyDescriptor(window, "HTMLDocument")).map(k => k + "=" + (k === "value" ? typeof Object.getOwnPropertyDescriptor(window, "HTMLDocument")[k] : Object.getOwnPropertyDescriptor(window, "HTMLDocument")[k]))));
+// a script's own tag wins, and a frame's objects name their own interfaces
+log("frame body: " + tag(frames[0].document.createElement("div")) + " " + (Object.getPrototypeOf(frames[0].document) === frames[0].HTMLDocument.prototype));
+</script>

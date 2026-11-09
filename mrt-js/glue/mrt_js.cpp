@@ -86,6 +86,7 @@ enum ProtoSlot {
   SLOT_CDATA_SECTION,
   SLOT_PROCESSING_INSTRUCTION,
   SLOT_XML_DOCUMENT,
+  SLOT_HTML_DOCUMENT,
   SLOT_MUTATION_OBSERVER,
   SLOT_MUTATION_RECORD,
   // a worker's global (DESIGN, "Workers: the build plan"): WorkerGlobalScope's prototype, and its own
@@ -764,7 +765,13 @@ static int ElementProtoSlot(uint32_t id) {
 
 static int ProtoSlotOf(uint32_t id) {
   switch (mrt_dom_kind(tJs->host, id)) {
-    case KIND_DOCUMENT: return mrt_dom_node_flags(tJs->host, id) & DOC_XML_INTERFACE ? SLOT_XML_DOCUMENT : SLOT_DOCUMENT;
+    // an HTML document is an HTMLDocument, as Gecko's nsHTMLDocument (a parsed text/html document,
+    // createHTMLDocument's, DOMParser's text/html); an XML one is a plain Document (new Document())
+    // unless it has the XMLDocument interface
+    case KIND_DOCUMENT: {
+      const uint8_t flags = mrt_dom_node_flags(tJs->host, id);
+      return flags & DOC_XML_INTERFACE ? SLOT_XML_DOCUMENT : flags & DOC_XML ? SLOT_DOCUMENT : SLOT_HTML_DOCUMENT;
+    }
     case KIND_ELEMENT: return ElementProtoSlot(id);
     case KIND_TEXT: return mrt_dom_node_flags(tJs->host, id) & TEXT_CDATA ? SLOT_CDATA_SECTION : SLOT_TEXT;
     case KIND_COMMENT: return mrt_dom_node_flags(tJs->host, id) & COMMENT_PI ? SLOT_PROCESSING_INSTRUCTION : SLOT_COMMENT;
@@ -6250,6 +6257,13 @@ static bool DefineInterface(JSContext* cx, JS::HandleObject global, const char* 
       !JS_DefineProperty(cx, proto, "constructor", ctor, 0) || !JS_DefineProperty(cx, global, name, ctor, 0)) {
     return false;
   }
+  // its class string for Object.prototype.toString (Web IDL #js-interface-prototype-object:
+  // non-writable, non-enumerable, configurable)
+  JS::RootedId tag(cx, JS::PropertyKey::Symbol(JS::GetWellKnownSymbol(cx, JS::SymbolCode::toStringTag)));
+  JS::RootedValue tagValue(cx);
+  if (!NewString(cx, name, strlen(name), &tagValue) || !JS_DefinePropertyById(cx, proto, tag, tagValue, JSPROP_READONLY)) {
+    return false;
+  }
   JS_SetReservedSlot(global, slot, JS::ObjectValue(*proto));
   return true;
 }
@@ -6437,6 +6451,8 @@ static bool InitGlobal(JSContext* cx, JS::HandleObject global, uint32_t doc = 1)
       !DefineInterface(cx, global, "Document", SLOT_DOCUMENT, SLOT_NODE, kDocumentProps, kDocumentFns,
                        kParentNodeProps, kParentNodeFns, Document_constructor) ||
       !DefineInterface(cx, global, "XMLDocument", SLOT_XML_DOCUMENT, SLOT_DOCUMENT, nullptr, nullptr) ||
+      // Gecko's HTMLDocument.webidl, without its named getter (the document's named access is not built)
+      !DefineInterface(cx, global, "HTMLDocument", SLOT_HTML_DOCUMENT, SLOT_DOCUMENT, nullptr, nullptr) ||
       !DefineInterface(cx, global, "DocumentType", SLOT_DOCUMENT_TYPE, SLOT_NODE, kDocumentTypeProps, nullptr) ||
       !DefineInterface(cx, global, "DocumentFragment", SLOT_DOCUMENT_FRAGMENT, SLOT_NODE, kParentNodeProps,
                        kParentNodeFns, nullptr, nullptr, DocumentFragment_constructor) ||
@@ -6448,15 +6464,6 @@ static bool InitGlobal(JSContext* cx, JS::HandleObject global, uint32_t doc = 1)
       !DefineInterface(cx, global, "CustomElementRegistry", SLOT_CUSTOM_ELEMENT_REGISTRY, -1, nullptr,
                        kCustomElementRegistryFns)) {
     return false;
-  }
-  // Symbol.toStringTag of the interfaces whose objects script inspects that way (the WebIDL
-  // bindings give every prototype one)
-  for (auto [slot, name] : {std::pair{SLOT_EVENT_TARGET, "EventTarget"}, std::pair{SLOT_MUTATION_OBSERVER, "MutationObserver"},
-                            std::pair{SLOT_MUTATION_RECORD, "MutationRecord"}}) {
-    JS::RootedObject proto(cx, &JS::GetReservedSlot(global, slot).toObject());
-    JS::RootedId tag(cx, JS::PropertyKey::Symbol(JS::GetWellKnownSymbol(cx, JS::SymbolCode::toStringTag)));
-    JS::RootedValue value(cx);
-    if (!NewString(cx, name, strlen(name), &value) || !JS_DefinePropertyById(cx, proto, tag, value, JSPROP_READONLY)) return false;
   }
   // the HTML element interfaces are made on first use (EnsureHTMLInterface)
   if (!JS_DefineFunction(cx, global, "__mrtRejectionTask", Global_mrtRejectionTask, 1, 0) ||
@@ -7420,14 +7427,6 @@ static bool InitWorkerGlobal(JSContext* cx, JS::HandleObject global, const char*
       !DefineInterface(cx, global, "WorkerGlobalScope", SLOT_WORKER_GLOBAL_SCOPE, SLOT_EVENT_TARGET, nullptr, nullptr) ||
       !DefineInterface(cx, global, kind, SLOT_WORKER_KIND_SCOPE, SLOT_WORKER_GLOBAL_SCOPE, nullptr, nullptr)) {
     return false;
-  }
-  // each prototype names its interface for Object.prototype.toString, as the WebIDL bindings do
-  for (auto [slot, name] : {std::pair{SLOT_EVENT_TARGET, "EventTarget"}, std::pair{SLOT_WORKER_GLOBAL_SCOPE, "WorkerGlobalScope"},
-                            std::pair{SLOT_WORKER_KIND_SCOPE, kind}}) {
-    JS::RootedObject proto(cx, &JS::GetReservedSlot(global, slot).toObject());
-    JS::RootedId tag(cx, JS::PropertyKey::Symbol(JS::GetWellKnownSymbol(cx, JS::SymbolCode::toStringTag)));
-    JS::RootedValue value(cx);
-    if (!NewString(cx, name, strlen(name), &value) || !JS_DefinePropertyById(cx, proto, tag, value, JSPROP_READONLY)) return false;
   }
   if (!JS_DefineFunction(cx, global, "__mrtRejectionTask", Global_mrtRejectionTask, 1, 0) ||
       !JS_DefineFunction(cx, global, "__mrtEnterCallback", Global_mrtEnterCallback, 0, 0) ||

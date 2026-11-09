@@ -135,7 +135,9 @@ fn worker_main(config: String, global: GlobalOptions, shared: bool, at: f64, ech
     page.enable_bridge();
     page.echo_console(echo);
     page.load_worker_bridge();
-    page.eval(&format!("__mrt.workerStart({}, {at})", crate::js_string(&config)), "worker");
+    // (the missing-API log only with MRT_MISSING_LOG, as realsite's for a window)
+    let missing_log = std::env::var_os("MRT_MISSING_LOG").is_some();
+    page.eval(&format!("__mrt.workerStart({}, {at}, {missing_log})", crate::js_string(&config)), "worker");
     let mut info = String::new();
     let reply = |page: &mut Page, info: String| {
         let out = std::mem::take(&mut page.host_mut().worker_out);
