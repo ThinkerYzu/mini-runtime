@@ -1274,6 +1274,19 @@ setTimeout(() => { for (const k of Object.keys(out).sort()) console.log(k, out[k
         ],
     ),
     (
+        "functions the runtime writes in JS stringify as native (B148)",
+        r#"<script>
+        const t = Function.prototype.toString, d = (o, k) => Object.getOwnPropertyDescriptor(o, k);
+        console.log(JSON.stringify([t.call(Document.prototype.createElement), t.call(d(Node.prototype, "textContent").get), t.call(d(Element.prototype, "id").set), t.call(Event), t.call(Event.prototype.preventDefault)]));
+        function page(a) { return a; }
+        console.log(JSON.stringify([t.call(page), t.call(eval("(x => x)")), t.call(page.bind(null)), String(t), t.name, t.length]));
+        </script>"#,
+        &[
+            r#"["function createElement() {\n    [native code]\n}","function textContent() {\n    [native code]\n}","function id() {\n    [native code]\n}","function Event() {\n    [native code]\n}","function preventDefault() {\n    [native code]\n}"]"#,
+            r#"["function page(a) { return a; }","x => x","function() {\n    [native code]\n}","function toString() {\n    [native code]\n}","toString",0]"#,
+        ],
+    ),
+    (
         "two scripts in order",
         r#"<script>var shared = 1; document.body.appendChild(document.createElement("i"));</script>
         <script>console.log(shared + 1, document.querySelectorAll("i").length);</script>"#,

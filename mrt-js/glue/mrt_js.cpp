@@ -6442,6 +6442,22 @@ static bool Global_mrtDebuggerEval(JSContext* cx, unsigned argc, JS::Value* vp);
 
 static bool Global_mrtImplements(JSContext* cx, unsigned argc, JS::Value* vp);
 
+// __mrtFunctionName(f): the name the engine gave function `f` when it was made, with an accessor's
+// "get " or "set " ("" for none), or undefined for anything else (a bound function, a proxy). Reading
+// it does not resolve f's lazy `name` property, which reading f.name does: prelude.js's nameMembers
+// asks this first and so leaves the functions it does not rename as they were (most are the C++
+// layer's accessors; resolving their names was about 0.07 MB per window, GAPS B148).
+static bool Global_mrtFunctionName(JSContext* cx, unsigned argc, JS::Value* vp) {
+  JS::CallArgs args = JS::CallArgsFromVp(argc, vp);
+  args.rval().setUndefined();
+  if (!args.get(0).isObject() || !JS_ObjectIsFunction(&args[0].toObject())) return true;
+  JS::RootedFunction fun(cx, JS_GetObjectFunction(&args[0].toObject()));
+  JS::RootedString name(cx);
+  if (!JS_GetFunctionId(cx, fun, &name)) return false;
+  args.rval().setString(name ? name.get() : JS_GetEmptyString(cx));
+  return true;
+}
+
 static bool InitGlobal(JSContext* cx, JS::HandleObject global, uint32_t doc = 1) {
   // No JS::InitRealmStandardClasses: the built-in classes are made on first use by the resolve hook
   // of JS::DefaultGlobalClassOps, as on a Firefox window. Making all of them up front left about
@@ -6538,15 +6554,20 @@ static bool InitGlobal(JSContext* cx, JS::HandleObject global, uint32_t doc = 1)
       !JS_DefineFunction(cx, global, "__mrtRangesMergeText", Global_mrtRangesMergeText, 3, 0) ||
       !JS_DefineFunction(cx, global, "__mrtSessionStorage", Global_mrtSessionStorage, 4, 0) ||
       !JS_DefineFunction(cx, global, "__mrtWindows", Global_mrtWindows, 3, 0) ||
-      !JS_DefineFunction(cx, global, "__mrtPostMessage", Global_mrtPostMessage, 1, 0) ||
       !JS_DefineFunction(cx, global, "__mrtWithIncumbent", Global_mrtWithIncumbent, 3, 0) ||
       !JS_DefineFunction(cx, global, "__mrtEmulateUndefined", Global_mrtEmulateUndefined, 1, 0) ||
       !JS_DefineFunction(cx, global, "__mrtWorker", Global_mrtWorker, 6, 0) ||
       !JS_DefineFunction(cx, global, "__mrtBlobURL", Global_mrtBlobURL, 6, 0) ||
       !JS_DefineFunction(cx, global, "__mrtCompression", Global_mrtCompression, 4, 0) ||
-      !JS_DefineFunction(cx, global, "__mrtImplements", Global_mrtImplements, 2, 0)) {
+      !JS_DefineFunction(cx, global, "__mrtImplements", Global_mrtImplements, 2, 0) ||
+      !JS_DefineFunction(cx, global, "__mrtFunctionName", Global_mrtFunctionName, 1, 0)) {
     return false;
   }
+  // window.postMessage, which bridge.js puts in place: named "postMessage", the name its native form
+  // shows (Function.prototype.toString, GAPS B148)
+  JSFunction* postMessage = JS_NewFunction(cx, Global_mrtPostMessage, 1, 0, "postMessage");
+  JS::RootedValue postMessageValue(cx, postMessage ? JS::ObjectValue(*JS_GetFunctionObject(postMessage)) : JS::UndefinedValue());
+  if (!postMessage || !JS_DefineProperty(cx, global, "__mrtPostMessage", postMessageValue, 0)) return false;
   // the window is a Window: its prototype chain is Window.prototype, EventTarget.prototype (bridge.js
   // puts the named properties object, WindowProperties, between them)
   JS::RootedObject windowProto(cx, &JS::GetReservedSlot(global, SLOT_WINDOW).toObject());
@@ -6757,6 +6778,79 @@ static JS::RealmCreationOptions& SelectZone(JSContext* aCx, MrtPrincipals* aPrin
   return aOptions.setNewCompartmentInExistingZone(aAncestor);
 }
 
+// Whether `fun` was compiled from the runtime's own scripts, prelude.js or bridge.js (a window's,
+// a frame's or a worker's copy). Code a page hands to eval or Function has another filename ("...
+// line N > eval"), so it never counts. A lazy function is compiled here to read its script.
+static bool IsRuntimeFunction(JSContext* cx, JS::HandleFunction fun) {
+  JSScript* script = JS_GetFunctionScript(cx, fun);
+  const char* filename = script ? JS_GetScriptFilename(script) : nullptr;
+  return filename && (strcmp(filename, "prelude.js") == 0 || strcmp(filename, "bridge.js") == 0);
+}
+
+// Function.prototype.toString of every realm (ECMAScript #sec-function.prototype.tostring, GAPS B148).
+// The platform's functions the runtime writes in JS are built-ins to the page, as Gecko's natives
+// are: for those it returns the NativeFunction form in SpiderMonkey's spelling (js::FunctionToString),
+// "function <name>() {\n    [native code]\n}", or "function() {...}" with no name.
+//
+// The name is the function's own `name` value (the runtime sets it to the interface member's
+// name, which its wrappers' own names do not always match), a leading "get " or "set " taken off as
+// the engine does for a native accessor. Any other `this` goes to the engine's own toString, kept in
+// reserved slot 0, so page functions keep their source and errors are the engine's. A
+// cross-compartment wrapper of a function (another window's) is looked through, as the engine's does.
+static bool FunctionPrototype_toString(JSContext* cx, unsigned argc, JS::Value* vp) {
+  JS::CallArgs args = JS::CallArgsFromVp(argc, vp);
+  if (args.thisv().isObject()) {
+    JS::RootedObject obj(cx, &args.thisv().toObject());
+    if (js::IsCrossCompartmentWrapper(obj)) obj = js::CheckedUnwrapStatic(obj);
+    if (obj && JS_ObjectIsFunction(obj)) {
+      std::string name;
+      bool runtime;
+      {
+        JSAutoRealm ar(cx, obj);
+        JS::RootedFunction fun(cx, JS_GetObjectFunction(obj));
+        runtime = IsRuntimeFunction(cx, fun);
+        if (runtime) {
+          JS::Rooted<mozilla::Maybe<JS::PropertyDescriptor>> desc(cx);
+          if (!JS_GetOwnPropertyDescriptor(cx, obj, "name", &desc)) return false;
+          JS::RootedString str(cx, desc.isSome() && desc->isDataDescriptor() && desc->value().isString()
+                                       ? desc->value().toString()
+                                       : nullptr);
+          if (!str && !JS_GetFunctionId(cx, fun, &str)) return false;
+          if (str) {
+            JS::UniqueChars utf8 = JS_EncodeStringToUTF8(cx, str);
+            if (!utf8) return false;
+            name = utf8.get();
+          }
+        }
+      }
+      if (runtime) {
+        if (name.compare(0, 4, "get ") == 0 || name.compare(0, 4, "set ") == 0) name.erase(0, 4);
+        std::string text = "function" + (name.empty() ? "" : " " + name) + "() {\n    [native code]\n}";
+        JSString* str = JS_NewStringCopyUTF8N(cx, JS::UTF8Chars(text.data(), text.size()));
+        if (!str) return false;
+        args.rval().setString(str);
+        return true;
+      }
+    }
+  }
+  JS::RootedValue original(cx, js::GetFunctionNativeReserved(&args.callee(), 0));
+  return JS::Call(cx, args.thisv(), original, JS::HandleValueArray::empty(), args.rval());
+}
+
+// Puts FunctionPrototype_toString in place of the engine's Function.prototype.toString in `global`'s
+// realm, with the same name, length and attributes (writable, configurable, not enumerable).
+static bool DefineFunctionToString(JSContext* cx, JS::HandleObject global) {
+  JSAutoRealm ar(cx, global);
+  JS::RootedObject proto(cx, JS::GetRealmFunctionPrototype(cx));
+  JS::RootedValue original(cx);
+  if (!proto || !JS_GetProperty(cx, proto, "toString", &original)) return false;
+  JSFunction* fun = js::NewFunctionWithReserved(cx, FunctionPrototype_toString, 0, 0, "toString");
+  if (!fun) return false;
+  js::SetFunctionNativeReserved(JS_GetFunctionObject(fun), 0, original);
+  JS::RootedValue value(cx, JS::ObjectValue(*JS_GetFunctionObject(fun)));
+  return JS_DefineProperty(cx, proto, "toString", value, 0);
+}
+
 // A page's global with the options Gecko's CreateNativeGlobalForInner gives a content window:
 // the zone from SelectZone, the SharedArrayBuffer constructor only when the page is cross-origin
 // isolated (bug 1624266), the prefable options, and xpc::InitGlobalObjectOptions for a content principal (the secure
@@ -6782,6 +6876,7 @@ static JSObject* CreateNativeGlobal(JSContext* aCx, const MrtGlobalOptions* aGlo
       JS_HoldPrincipals(principal);
       JS_SetCompartmentPrivate(compartment, principal);
     }
+    if (!DefineFunctionToString(aCx, global)) global = nullptr;
   }
   JS_DropPrincipals(aCx, principal);
   return global;
@@ -7570,7 +7665,8 @@ static bool InitWorkerGlobal(JSContext* cx, JS::HandleObject global, const char*
       !JS_DefineFunction(cx, global, "__mrtDebuggerEval", Global_mrtDebuggerEval, 1, 0) ||
       !JS_DefineFunction(cx, global, "__mrtBlobURL", Global_mrtBlobURL, 6, 0) ||
       !JS_DefineFunction(cx, global, "__mrtCompression", Global_mrtCompression, 4, 0) ||
-      !JS_DefineFunction(cx, global, "__mrtImplements", Global_mrtImplements, 2, 0)) {
+      !JS_DefineFunction(cx, global, "__mrtImplements", Global_mrtImplements, 2, 0) ||
+      !JS_DefineFunction(cx, global, "__mrtFunctionName", Global_mrtFunctionName, 1, 0)) {
     return false;
   }
   JS::RootedObject scope(cx, JS_NewPlainObject(cx));

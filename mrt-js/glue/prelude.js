@@ -12,7 +12,7 @@
   // constructors themselves (GAPS B261).
   const objectAssign = Object.assign, objectCreate = Object.create, objectDefineProperty = Object.defineProperty,
     objectEntries = Object.entries,
-    objectGetOwnPropertyDescriptor = Object.getOwnPropertyDescriptor,
+    objectGetOwnPropertyDescriptor = Object.getOwnPropertyDescriptor, objectGetOwnPropertyNames = Object.getOwnPropertyNames,
     objectGetOwnPropertyDescriptors = Object.getOwnPropertyDescriptors, objectIs = Object.is,
     objectGetPrototypeOf = Object.getPrototypeOf, objectSetPrototypeOf = Object.setPrototypeOf;
   const arrayFrom = Array.from.bind(Array), arrayIsArray = Array.isArray;
@@ -198,26 +198,27 @@
   const guards = new WeakSet();
   const isGuardable = (f, key) => typeof f === "function" && !nativeMembers.has(f) && !guards.has(f) &&
     !(typeof key !== "symbol" && f === arrayMembers[key]) && !(key === Symbol.iterator && f === arrayMembers.values);
-  // f with the receiver check of interface `iface` in front: a function of the same name and length
-  // (`label` is the member's name in the TypeError: "canPlayType", "get paused", "set src"). A member of
-  // EventTarget, which the global implements, called with an undefined or null `this` runs on the
-  // global (Web IDL #dfn-create-operation-function step 2.1).
-  function guardMember(f, iface, label, mode, has) {
+  // f with the receiver check of interface `iface` in front: a function of f's length named `name`,
+  // the member's Web IDL name (GAPS B148), by default `label`, the member's name in the TypeError:
+  // "canPlayType", "get paused", "set src". The name is the method's computed key, so the engine's
+  // own name for it is right and no `name` property is added. A member of EventTarget, which the
+  // global implements, called with an undefined or null `this` runs on the global (Web IDL
+  // #dfn-create-operation-function step 2.1).
+  function guardMember(f, iface, label, mode, has, name = label) {
     const fail = () => new TypeError(`'${label}' called on an object that does not implement interface ${iface}.`);
     const onGlobal = iface === "EventTarget";
     const g = mode === "promise"
-      ? { [f.name](...args) { return has(this, iface) ? reflectApply(f, this, args) : promiseReject(fail()); } }[f.name]
+      ? { [name](...args) { return has(this, iface) ? reflectApply(f, this, args) : promiseReject(fail()); } }[name]
       : mode === "lenient"
-      ? { [f.name](...args) { return has(this, iface) ? reflectApply(f, this, args) : undefined; } }[f.name]
+      ? { [name](...args) { return has(this, iface) ? reflectApply(f, this, args) : undefined; } }[name]
       : onGlobal
-      ? { [f.name](...args) {
+      ? { [name](...args) {
         const self = this === undefined || this === null ? global : this;
         if (!has(self, iface)) throw fail();
         return reflectApply(f, self, args);
-      } }[f.name]
-      : { [f.name](...args) { if (!has(this, iface)) throw fail(); return reflectApply(f, this, args); } }[f.name];
+      } }[name]
+      : { [name](...args) { if (!has(this, iface)) throw fail(); return reflectApply(f, this, args); } }[name];
     defineOwn(g, "length", { value: f.length, configurable: true });
-    defineOwn(g, "name", { value: f.name, configurable: true });
     guards.add(g);
     return g;
   }
@@ -227,10 +228,12 @@
   // C++ layer's members are left as they are. `has(o, iface)` tells whether `o` implements it: by
   // default implementsInterface, or the interface's own table of its objects. Runs once the
   // interface's members are written (the end of bridge.js; a lazy global's maker); running it again
-  // wraps only members added since.
+  // wraps only members added since. Web IDL's aliases, one function under two keys (@@iterator or a
+  // setlike's keys after values or entries), stay one function, named for the first key.
   function guardInterface(proto, iface, has = implementsInterface) {
     interfaceOfPrototype.set(proto, iface);
     const promises = PROMISE_MEMBERS[iface];
+    const wrapped = new Map();
     for (const key of reflectOwnKeys(proto)) {
       if (key === "constructor" || key === Symbol.toStringTag || (typeof key === "string" && key[0] === "_")) continue;
       const d = objectGetOwnPropertyDescriptor(proto, key);
@@ -240,7 +243,11 @@
       const lenient = LENIENT_THIS[iface];
       let changed = false;
       if (isGuardable(d.value, key)) {
-        d.value = guardMember(d.value, iface, name, promise || objectGetPrototypeOf(d.value) === asyncFunctionProto ? "promise" : "", has);
+        const alias = (typeof key === "symbol" || key === "keys") ? wrapped.get(d.value) : undefined;
+        const f = d.value;
+        d.value = alias !== undefined ? alias
+          : guardMember(f, iface, name, promise || objectGetPrototypeOf(f) === asyncFunctionProto ? "promise" : "", has);
+        if (typeof key === "string") wrapped.set(f, d.value);
         changed = true;
       }
       const lenientGet = lenient !== undefined && lenient.includes(" get " + name + " ");
@@ -249,6 +256,82 @@
       if (isGuardable(d.set, key)) { d.set = guardMember(d.set, iface, "set " + name, lenientSet ? "lenient" : "", has); changed = true; }
       if (changed) defineOwn(proto, key, d);
     }
+  }
+
+  // ---- function names (Web IDL #dfn-create-operation-function, #dfn-attribute-getter, GAPS B148) ----
+  //
+  // An operation's function is named by its identifier, an attribute's getter "get <name>" and its
+  // setter "set <name>"; Function.prototype.toString (the C++ layer's) spells a member's native form
+  // from that name. nameMembers gives them to the functions on `owner` (an interface object, its
+  // prototype, the global) that the runtime wrote with none or another one. An anonymous function or
+  // a shorthand accessor's "get" or "set" is renamed; one with another name ("check" for both
+  // checkValidity and reportValidity, "scrollBy_", or a member's that another key also holds) is
+  // replaced by a copy of the right name and length that calls it, so no member's name changes under
+  // it, in this pass or a later one. Left as they are: the runtime's own `_` members, and Web IDL's
+  // aliases, which are one function under two keys (@@iterator and @@asyncIterator are entries or
+  // values, a setlike's keys is values, Array.prototype's members on an indexed interface).
+  //
+  // A function's name is read with __mrtFunctionName first, the engine's: a function already named
+  // right (most of them) is not touched, as reading its `name` would add that property to it.
+  const functionName = global.__mrtFunctionName;
+  delete global.__mrtFunctionName;
+  function namedMember(owner, key, f, name) {
+    if (functionName(f) === name || f.name === name) return f;
+    const own = k => { const d = objectGetOwnPropertyDescriptor(owner, k); return d !== undefined ? d.value : undefined; };
+    if ((typeof key === "symbol" || key === "keys") && (f === own("values") || f === own("entries"))) return f;
+    if ((typeof key !== "symbol" && f === arrayMembers[key]) || (key === Symbol.iterator && f === arrayMembers.values)) return f;
+    const was = f.name;
+    if (was === "" || was === "get" || was === "set") {
+      defineOwn(f, "name", { value: name, configurable: true });
+      return f;
+    }
+    const g = objectGetPrototypeOf(f) === asyncFunctionProto
+      ? { async [name](...args) { return reflectApply(f, this, args); } }[name]
+      : { [name](...args) { return reflectApply(f, this, args); } }[name];
+    defineOwn(g, "length", { value: f.length, configurable: true });
+    if (nativeMembers.has(f)) nativeMembers.add(g);
+    return g;
+  }
+  // (the engine's name first: reading an ordinary function's `prototype` would make one)
+  const isInterfaceObject = f => typeof f === "function" && /^[A-Z]/.test(functionName(f)) && typeof f.prototype === "object" &&
+    f.prototype !== null && f.prototype.constructor === f;
+  // Names the functions on `owner`. `operationsOnly`: only those under a lowercase key that are not
+  // an interface object (the global's operations; an interface object keeps its own name, and
+  // webkitURL is URL)
+  function nameMembers(owner, operationsOnly = false) {
+    for (const key of reflectOwnKeys(owner)) {
+      if (key === "constructor" || key === "prototype" || (typeof key === "string" && key[0] === "_")) continue;
+      if (operationsOnly && (typeof key !== "string" || /^[A-Z]/.test(key))) continue;
+      const d = objectGetOwnPropertyDescriptor(owner, key);
+      if (operationsOnly && (typeof d.value !== "function" || isInterfaceObject(d.value))) continue;
+      const id = typeof key === "symbol" ? `[${key.description}]` : key;
+      let changed = false;
+      for (const [field, name] of [["value", id], ["get", "get " + id], ["set", "set " + id]]) {
+        const f = d[field];
+        if (typeof f !== "function") continue;
+        const g = namedMember(owner, key, f, name);
+        if (g !== f) { d[field] = g; changed = true; }
+      }
+      if (changed && d.configurable) defineOwn(owner, key, d);
+    }
+  }
+  // An interface object `C` and its prototype, named
+  function nameInterface(C) {
+    nameMembers(C);
+    if (C.prototype !== null && typeof C.prototype === "object") nameMembers(C.prototype);
+  }
+  // ECMAScript's own constructors, whose names and aliases are the language's (String.prototype's
+  // trimLeft is its trimStart)
+  const ES_CONSTRUCTORS = /^(Aggregate|Eval|Range|Reference|Syntax|Type|URI|Suppressed|Internal)?Error$|^(Big)?(Int|Uint|Float)(8|16|32|64)(Clamped)?Array$|^Big(Int|Uint)64Array$|^(Array|ArrayBuffer|SharedArrayBuffer|AsyncDisposableStack|DisposableStack|BigInt|Boolean|DataView|Date|FinalizationRegistry|Function|Iterator|Map|Number|Object|Promise|Proxy|RegExp|Set|String|Symbol|WeakMap|WeakRef|WeakSet)$/;
+  // Names every interface this global has made (not a lazy global's accessor) and the global's
+  // operations. Runs at the end of bridge.js, after guardInterface, whose wrappers are named already.
+  function nameGlobal() {
+    for (const name of objectGetOwnPropertyNames(global)) {
+      if (!/^[A-Z]/.test(name) || ES_CONSTRUCTORS.test(name)) continue;
+      const d = objectGetOwnPropertyDescriptor(global, name);
+      if (d !== undefined && typeof d.value === "function") nameInterface(d.value);
+    }
+    nameMembers(global, true);
   }
 
   // Read-only attributes of interface `iface` on its prototype, each reading the record's member of
@@ -1631,6 +1714,8 @@
       for (const name of names) {
         const C = GUARDED_LAZY_INTERFACES[name] === true ? global[name] : undefined;
         if (typeof C === "function" && C.prototype) guardInterface(C.prototype, name);
+        const d = objectGetOwnPropertyDescriptor(global, name);
+        if (d !== undefined && typeof d.value === "function") nameInterface(d.value);
       }
     };
     for (const name of names) {
@@ -3540,7 +3625,7 @@
   define(global, "__mrt", {
     elementsByTagName: (root, name, html) => elementsByTagName(root, name, html),
     // the receiver checks (bridge.js registers its objects and guards its interfaces)
-    brands: { brand, implementsInterface, guardInterface },
+    brands: { brand, implementsInterface, guardInterface, nameMembers, nameGlobal },
     makeDeclaration,
     setTransitionPrototype(proto) { transitionPrototypes.set(global, proto); },
     // an event's record and the helpers over it (bridge.js's event interfaces)

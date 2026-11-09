@@ -32,7 +32,7 @@
   const trustEvent = global.__mrt.events.trust;
   // Registers a platform object this file makes with the interfaces of its prototype, for the members'
   // receiver checks (prelude.js, "receiver checks"; guarded at the end of this file)
-  const { brand, implementsInterface, guardInterface } = global.__mrt.brands;
+  const { brand, implementsInterface, guardInterface, nameMembers, nameGlobal } = global.__mrt.brands;
   const mathAbs = Math.abs, mathCeil = Math.ceil, mathCos = Math.cos, mathExp = Math.exp,
     mathFloor = Math.floor, mathFround = Math.fround, mathMax = Math.max, mathMin = Math.min,
     mathRandom = Math.random, mathRound = Math.round, mathSin = Math.sin, mathSqrt = Math.sqrt,
@@ -14028,12 +14028,14 @@
     });
   }
 
-  // ---- receiver checks (GAPS B147) ----
+  // ---- function names (GAPS B148) and receiver checks (GAPS B147) ----
   //
   // The members this file and prelude.js write in JS check `this` first, as Firefox's bindings do
   // (prelude.js, "receiver checks"): every node interface's (and EventTarget's), and those of the
   // interfaces below, whose objects are registered where they are made (brand). A lazy global's
-  // members are guarded when it is made (prelude.js's lazyGlobals).
+  // members are guarded when it is made (prelude.js's lazyGlobals). Each member is also named as
+  // Web IDL names it, which Function.prototype.toString shows: guardInterface's wrappers by their
+  // labels, then prelude.js's nameGlobal for the rest.
   const GUARDED_INTERFACES = [
     "Attr", "BroadcastChannel", "CSSRule", "CSSGroupingRule", "CSSConditionRule", "CSSMediaRule", "CSSSupportsRule",
     "CSSContainerRule", "CSSLayerBlockRule", "CSSStyleRule", "CSSImportRule", "CSSNamespaceRule", "CSSKeyframesRule",
@@ -14062,5 +14064,8 @@
     }
     for (const name of GUARDED_INTERFACES) { const C = made(name); if (C !== null) guarded.push([name, C]); }
     for (const [name, C] of guarded) guardInterface(C.prototype, name);
+    // then every member not named so (GAPS B148)
+    nameGlobal();
+    if (!isWorker) nameMembers(location);
   }
 })(this);

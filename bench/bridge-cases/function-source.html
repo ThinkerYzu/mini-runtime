@@ -1,0 +1,125 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>function-source</title>
+<!-- Function.prototype.toString of the platform's functions (GAPS B148, task 8e12b; ECMAScript
+     #sec-function.prototype.tostring: a built-in function gives the NativeFunction form, which
+     SpiderMonkey writes "function <name>() {\n    [native code]\n}", the name without a "get "
+     or "set " prefix). Every own function, getter and setter of every interface prototype and
+     interface object on the window and the window's own functions are checked; one that gives
+     anything else is logged with its first 40 characters. Left out: the runtime's own `_` members
+     (Firefox has none). Then samples, Function.prototype.toString's own shape, a frame's functions
+     through this window's toString and back, and the page's own functions, which keep their
+     source. -->
+<iframe id="f"></iframe>
+<script>
+window.__log = [];
+const log = s => window.__log.push(s);
+const toString = Function.prototype.toString;
+const g = (o, k) => Object.getOwnPropertyDescriptor(o, k);
+const show = s => JSON.stringify(s);
+const native = f => "function " + f.name.replace(/^[gs]et /, "") + "() {\n    [native code]\n}";
+// ECMAScript's own constructors (the engine's built-ins either way)
+const ES = /^(Aggregate|Eval|Range|Reference|Syntax|Type|URI|Suppressed|Internal)?Error$|^(Big)?(Int|Uint|Float)(8|16|32|64)(Clamped)?Array$|^Big(Int|Uint)64Array$|^(Array|ArrayBuffer|SharedArrayBuffer|AsyncDisposableStack|DisposableStack|BigInt|Boolean|DataView|Date|FinalizationRegistry|Function|Iterator|Map|Number|Object|Promise|Proxy|RegExp|Set|String|Symbol|WeakMap|WeakRef|WeakSet)$/;
+// logs what is not native in window `w`, leaving out the lines in `known`; returns its lines
+function check(w, label, known = new Set()) {
+  const bad = [];
+  let checked = 0;
+  // `name`: what Web IDL makes the function's name (the identifier, "get "/"set " before an
+  // attribute's), checked too, as the native form is spelled from it
+  const visit = (what, f, name) => {
+    if (typeof f !== "function") return;
+    checked++;
+    let s;
+    try { s = toString.call(f); } catch (e) { s = "threw " + e.name; }
+    if (s !== native(f)) bad.push(`${what}: ${show(s.slice(0, 40))}`);
+    if (f.name !== name) bad.push(`${what}: name ${show(f.name)}`);
+  };
+  const members = (owner, prefix) => {
+    for (const k of Reflect.ownKeys(owner)) {
+      if (k === "constructor" || k === "prototype" || (typeof k === "string" && k[0] === "_")) continue;
+      const d = Object.getOwnPropertyDescriptor(owner, k);
+      const key = typeof k === "symbol" ? "[" + k.description + "]" : k;
+      // Web IDL's aliases are one function under two keys: @@iterator and @@asyncIterator are
+      // entries or values (an indexed interface's is Array.prototype.values), a setlike's keys is values
+      const alias = (typeof k === "symbol" || k === "keys") && (["values", "entries"].find(a => k !== a && g(owner, a) && g(owner, a).value === d.value) ||
+        (d.value === w.Array.prototype.values && "values"));
+      visit(prefix + key, d.value, alias || key);
+      visit("get " + prefix + key, d.get, "get " + key);
+      visit("set " + prefix + key, d.set, "set " + key);
+    }
+  };
+  const seen = new Set();
+  for (const name of Object.getOwnPropertyNames(w).sort()) {
+    if (name[0] === "_" || ES.test(name)) continue;
+    let v;
+    try { v = Object.getOwnPropertyDescriptor(w, name).value; } catch (e) { continue; }
+    if (typeof v !== "function") continue;
+    if (/^[A-Z]/.test(name) && v.prototype && !seen.has(v.prototype)) {
+      seen.add(v.prototype);
+      visit(name, v, name);
+      members(v, name + ".");
+      members(v.prototype, name + ".prototype.");
+    } else if (!/^[A-Z]/.test(name) && !(v.prototype && w[v.name] === v)) {
+      // (a legacy alias of an interface object, webkitURL, keeps the interface's name)
+      visit("window." + name, v, name);
+    }
+  }
+  for (const k of ["location", "document"]) members(w[k], k + ".");
+  const lines = bad.filter(line => !known.has(line)).sort();
+  log(`${label}: ${lines.length} not native${known.size ? " (beyond the window's)" : ""}, of ${checked > 1000 ? "over 1000" : checked}`);
+  for (const line of lines) log("  " + line);
+  return new Set(bad);
+}
+check(frames[0], "frame", check(window, "window"));
+
+// samples
+const samples = [
+  ["Node", Node], ["Event", Event], ["EventTarget", EventTarget], ["HTMLElement", HTMLElement], ["DOMParser", DOMParser],
+  ["URL", URL], ["Image", Image], ["document.createElement", document.createElement],
+  ["Node.prototype.appendChild", Node.prototype.appendChild], ["get Node.prototype.nodeName", g(Node.prototype, "nodeName").get],
+  ["set Element.prototype.id", g(Element.prototype, "id").set], ["get Event.prototype.type", g(Event.prototype, "type").get],
+  ["NodeList.prototype[Symbol.iterator]", NodeList.prototype[Symbol.iterator]],
+  ["EventTarget.prototype.addEventListener", EventTarget.prototype.addEventListener],
+  ["window.setTimeout", setTimeout], ["window.fetch", fetch], ["window.getComputedStyle", getComputedStyle],
+  ["get Document.prototype.title", g(Document.prototype, "title").get],
+  ["URL.createObjectURL", URL.createObjectURL], ["AbortSignal.timeout", AbortSignal.timeout],
+  ["frame document.querySelector", frames[0].document.querySelector],
+];
+for (const [what, f] of samples) {
+  try { log(`${what}: ${show(toString.call(f))}`); } catch (e) { log(`${what}: threw ${e.name}`); }
+}
+log("String(document.querySelector): " + show(String(document.querySelector)));
+log("document.querySelector + '': " + show(document.querySelector + ""));
+log("frame's toString on this window's: " + show(frames[0].Function.prototype.toString.call(document.querySelector)));
+log("this toString on the frame's Event: " + show(toString.call(frames[0].Event)));
+
+// Function.prototype.toString itself
+const d = g(Function.prototype, "toString");
+log(`toString: name=${toString.name} length=${toString.length} w=${d.writable} e=${d.enumerable} c=${d.configurable} ${show(toString.call(toString))}`);
+log("toString per window: " + (toString === frames[0].Function.prototype.toString) + " " + (Object.getPrototypeOf(toString) === Function.prototype));
+log("toString has prototype: " + ("prototype" in toString) + " own keys " + Reflect.ownKeys(toString).join(","));
+try { new toString(); log("new toString: no throw"); } catch (e) { log("new toString: " + e.name); }
+for (const [what, v] of [["{}", {}], ["null", null], ["1", 1], ["Symbol", Symbol()]]) {
+  try { log(`toString on ${what}: ${show(toString.call(v))}`); } catch (e) { log(`toString on ${what}: ${e.name}: ${e.message}`); }
+}
+
+// the page's functions keep their source; the engine's own natives and wrappers are as the engine has them
+function declared(a, b) { return a + b; }
+class Klass { method() { return 1; } get prop() { return 2; } static s() {} }
+const pageFns = [
+  ["declaration", declared], ["class", Klass], ["arrow", (x) => x * 2], ["method", Klass.prototype.method],
+  ["getter", g(Klass.prototype, "prop").get], ["static", Klass.s], ["async", async function af() {}],
+  ["generator", function* gen() {}], ["new Function", new Function("a", "return a")],
+  ["bound page", declared.bind(null)], ["bound DOM", document.createElement.bind(document)],
+  ["Proxy of a DOM function", new Proxy(document.createElement, {})], ["Proxy of a page function", new Proxy(declared, {})],
+  ["Math.max", Math.max], ["Array.prototype.values", Array.prototype.values],
+  ["a subclass of EventTarget", class Sub extends EventTarget { constructor() { super(); } }],
+];
+for (const [what, f] of pageFns) {
+  try { log(`${what}: ${show(toString.call(f))}`); } catch (e) { log(`${what}: threw ${e.name}`); }
+}
+// a function made by eval keeps its source too
+log("eval: " + show(toString.call(eval("(function ev(q) { return q; })"))));
+const wrapper = Object.getOwnPropertyDescriptor(Element.prototype, "onclick");
+log("handler accessor: " + show(toString.call((wrapper || g(HTMLElement.prototype, "onclick")).get)));
+</script>
