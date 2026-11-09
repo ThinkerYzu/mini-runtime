@@ -91,3 +91,21 @@ fn selectors_in_shadow_and_frame_documents() {
     assert_eq!(query(&mut dom, quirks, "#upper.case", 1), Some(vec![upper]));
     assert_eq!(matches(&mut dom, upper, "#upper.case", false), Some(upper));
 }
+
+#[test]
+fn first_line_parses_and_matches_nothing_and_has_works_in_selector_apis() {
+    // B278: DOM's "match a selectors string" parses ::first-line and matches no element with it;
+    // :has() parses for the selector APIs even with Stylo's pref off.
+    let mut dom = Dom::parse("<!doctype html><div id=x><p id=y><i id=z></i></p></div>");
+    let (x, y, z) = (by_id(&dom, "x"), by_id(&dom, "y"), by_id(&dom, "z"));
+    for sel in ["#x:first-line", "#x::first-line", "#x::FIRST-LINE"] {
+        assert_eq!(query(&mut dom, DOCUMENT, sel, 0), Some(vec![]), "{sel}");
+        assert_eq!(matches(&mut dom, x, sel, false), Some(NONE), "{sel}");
+    }
+    assert_eq!(query(&mut dom, DOCUMENT, "#x::first-line, #y", 0), Some(vec![y]));
+    assert_eq!(query(&mut dom, DOCUMENT, "div:has(i)", 0), Some(vec![x]));
+    assert_eq!(query(&mut dom, DOCUMENT, ":has(> i)", 0), Some(vec![y]));
+    assert_eq!(matches(&mut dom, z, ":has(> :scope)", true), Some(y));
+    assert_eq!(matches(&mut dom, x, "div:has(+ p)", false), Some(NONE));
+    assert_eq!(query(&mut dom, DOCUMENT, ":has(", 0), None);
+}

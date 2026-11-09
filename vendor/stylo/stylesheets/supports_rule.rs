@@ -382,6 +382,7 @@ impl RawSelector {
                     stylesheet_origin: context.stylesheet_origin,
                     url_data: context.url_data,
                     for_supports_rule: true,
+                    for_dom_apis: false,
                 };
 
                 Selector::<SelectorImpl>::parse(&parser, input)

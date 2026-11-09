@@ -50,6 +50,9 @@ pub struct SelectorParser<'a> {
     pub url_data: &'a UrlExtraData,
     /// Whether we're parsing selectors for `@supports`
     pub for_supports_rule: bool,
+    /// Whether we're parsing selectors for a DOM API (`querySelector`, `matches`, `closest`).
+    /// The Servo build then parses `:has()` even with its pref off (mini runtime).
+    pub for_dom_apis: bool,
 }
 
 impl<'a> SelectorParser<'a> {
@@ -67,6 +70,7 @@ impl<'a> SelectorParser<'a> {
             namespaces: &namespaces,
             url_data,
             for_supports_rule: false,
+            for_dom_apis: true,
         };
         SelectorList::parse(&parser, &mut CssParser::new(input), ParseRelative::No)
     }

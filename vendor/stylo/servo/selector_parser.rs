@@ -45,8 +45,6 @@ pub enum PseudoElement {
     Selection,
     // If/when :first-letter is added, update is_first_letter accordingly.
 
-    // If/when :first-line is added, update is_first_line accordingly.
-
     // If/when ::first-letter or ::first-line are added, adjust our
     // property_restriction implementation to do property filtering for them.
     // Also, make sure the UA sheet has the !important rules some of the
@@ -57,6 +55,9 @@ pub enum PseudoElement {
     Backdrop,
     DetailsContent,
     Marker,
+    // Parsed so that rules and selector APIs naming it are not dropped (mini runtime,
+    // tab-hibernation B278). Layout never asks for its style.
+    FirstLine,
 
     // Implemented pseudos. These pseudo elements are representing the
     // elements within an UA shadow DOM, and matching the elements with
@@ -99,6 +100,7 @@ impl ToCss for PseudoElement {
             Backdrop => "::backdrop",
             DetailsContent => "::details-content",
             Marker => "::marker",
+            FirstLine => "::first-line",
             ColorSwatch => "::color-swatch",
             FileSelectorButton => "::file-selector-button",
             Placeholder => "::placeholder",
@@ -201,7 +203,7 @@ impl PseudoElement {
     /// Whether the current pseudo element is :first-line
     #[inline]
     pub fn is_first_line(&self) -> bool {
-        false
+        *self == PseudoElement::FirstLine
     }
 
     /// Whether this pseudo-element is representing the color swatch
@@ -259,6 +261,7 @@ impl PseudoElement {
             | PseudoElement::ColorSwatch
             | PseudoElement::FileSelectorButton
             | PseudoElement::Marker
+            | PseudoElement::FirstLine
             | PseudoElement::Placeholder
             | PseudoElement::DetailsContent
             | PseudoElement::SliderFill
@@ -292,6 +295,7 @@ impl PseudoElement {
     pub fn property_restriction(&self) -> Option<PropertyFlags> {
         Some(match self {
             PseudoElement::FirstLetter => PropertyFlags::APPLIES_TO_FIRST_LETTER,
+            PseudoElement::FirstLine => PropertyFlags::APPLIES_TO_FIRST_LINE,
             PseudoElement::Marker if crate::pref!("layout.css.marker.restricted") => {
                 PropertyFlags::APPLIES_TO_MARKER
             },
@@ -596,7 +600,9 @@ impl<'a, 'i> ::selectors::Parser<'i> for SelectorParser<'a> {
 
     #[inline]
     fn parse_has(&self) -> bool {
-        crate::pref!("layout.css.has-selector.enabled")
+        // The selector APIs take :has() even with the pref off: they match directly and need no
+        // invalidation, which style rules would (mini runtime, tab-hibernation B278 and B76).
+        self.for_dom_apis || crate::pref!("layout.css.has-selector.enabled")
     }
 
     #[inline]
@@ -695,6 +701,7 @@ impl<'a, 'i> ::selectors::Parser<'i> for SelectorParser<'a> {
             "selection" => Selection,
             "file-selector-button" => FileSelectorButton,
             "first-letter" => FirstLetter,
+            "first-line" => FirstLine,
             "marker" => Marker,
             "details-content" => DetailsContent,
             "color-swatch" => ColorSwatch,

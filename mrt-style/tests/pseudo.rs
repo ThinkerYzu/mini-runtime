@@ -52,3 +52,15 @@ fn stats_count_elements_with_pseudos() {
     let sd = styled("<p>x</p><p>y</p><div>z</div>", "p::before{content:'a'} p::after{content:'b'}");
     assert_eq!(sd.eager_pseudo_stats(), (2, 2, 2));
 }
+
+#[test]
+fn first_line_rules_parse_but_style_nothing_and_has_stays_off_in_sheets() {
+    // B278: a list naming ::first-line (or legacy :first-line) is no longer dropped whole, as in
+    // Firefox; layout never asks for the ::first-line style. :has() stays off in style rules (B76).
+    let sd = styled("<p>x</p><div>y</div><span><i></i></span>",
+        "p::first-line, p { color: rgb(1, 2, 3) } div:first-line, div { color: rgb(4, 5, 6) } span:has(i), span { color: rgb(7, 8, 9) }");
+    let color = |tag| sd.computed(find(&sd, tag)).unwrap().get_inherited_text().clone_color().to_css_string();
+    assert_eq!(color("p"), "rgb(1, 2, 3)");
+    assert_eq!(color("div"), "rgb(4, 5, 6)");
+    assert_eq!(color("span"), "rgb(0, 0, 0)");
+}
