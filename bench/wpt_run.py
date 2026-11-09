@@ -19,6 +19,9 @@ usage:
   WPT_JOBS=N        tests run at once (default 8)
   WPT_TIMEOUT=S     wall seconds per test file (default 60)
   WPT_FILTER=re     only test files whose path matches
+  WPT_HIBERNATE=1   the hibernate/wake pass: each page hibernates and wakes before its first task
+                    after load (realsite MRT_HIBERNATE_AT=0 MRT_WAKE_AT=0), so every test's
+                    asynchronous part runs on a woken page; compare with a run without it
 The task: 3ac91 (DOM and Web IDL conformance), stage 11 df66f; TESTING-GUIDE "DOM and Web IDL conformance".
 """
 import concurrent.futures
@@ -40,6 +43,7 @@ OUT = Path(os.environ.get("WPT_OUT", HERE / "wpt" / "results.json"))
 JOBS = int(os.environ.get("WPT_JOBS", "8"))
 TIMEOUT = int(os.environ.get("WPT_TIMEOUT", "60"))
 FILTER = re.compile(os.environ.get("WPT_FILTER", ""))
+HIBERNATE = os.environ.get("WPT_HIBERNATE") == "1"
 # wptserve's python: any python3 with its site packages (the tree brings its own third-party modules)
 SERVE_PYTHON = os.environ.get("WPT_SERVE_PYTHON", "/usr/bin/python3")
 
@@ -164,6 +168,8 @@ def run_one(test, port, work, timeout=None):
                EXTRA_SITES=json.dumps({case: url}), MINI_OUT=str(out), MINI_DIR=str(logs),
                REALSITE_ARGS=f"--console --timer-limit {TIMER_LIMIT_MS.get(timeout, 15_000)}", WALL_LIMIT=str(TIMEOUT), API_ENV=str(work / "wpt-env.json"), TESTDRIVER="1",
                MISSING_LOG="0")   # its proxies would sit in the prototype chains the tests walk
+    if HIBERNATE:
+        env.update(MRT_HIBERNATE_AT="0", MRT_WAKE_AT="0")
     t0 = time.time()
     # Its own process group, so a timeout also ends the realsite and mrt-api it started.
     proc = subprocess.Popen([sys.executable, "-S", str(HERE / "mini_realsites.py")], env=env,
@@ -182,6 +188,9 @@ def run_one(test, port, work, timeout=None):
              "duration": round(time.time() - t0, 2)}
     logfile = logs / (case + ".log")
     log = logfile.read_text(errors="replace") if logfile.exists() else ""
+    if HIBERNATE:
+        # (a page with no task after its load never hibernates: its whole test ran during the load)
+        entry["hibernated"] = "woken before the task" in log
     m = None
     for line in log.splitlines():
         if "WPTRESULT " in line:
@@ -224,7 +233,7 @@ def main():
     results.sort(key=lambda r: r["test"])
     rev = subprocess.run(["git", "-C", str(HERE.parent), "rev-parse", "--short", "HEAD"], capture_output=True, text=True).stdout.strip()
     OUT.parent.mkdir(parents=True, exist_ok=True)
-    OUT.write_text(json.dumps({"run_info": {"product": "mini-runtime realsite (NO_FIREFOX=1)", "revision": rev, "server": "wptserve", "host": HOST,
+    OUT.write_text(json.dumps({"run_info": {"product": "mini-runtime realsite (NO_FIREFOX=1)", "revision": rev, "server": "wptserve", "host": HOST, "hibernate_wake": HIBERNATE,
                                             "wpt_root": str(WPT_ROOT), "paths": paths,
                                             "date": time.strftime("%Y-%m-%dT%H:%M:%S%z")},
                                "results": results}, indent=1) + "\n")
