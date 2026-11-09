@@ -1171,7 +1171,9 @@
     if (diagHead > 512) { apply(splice, diag, [0, diagHead]); diagHead = 0; }
   }
   // An error event at the window, waiting for its console line (reportOn writes it just after
-  // dispatch unless the event was cancelled): the line is not recorded twice
+  // dispatch unless the event was cancelled): the line is not recorded twice. The runtime's line for
+  // an uncaught exception (led by "uncaught exception in a ...:", the error its second argument)
+  // gives the record its message.
   let reported = null;
   // A frame window's URL (the getter of its document's class, not a property the page set on it)
   const documentURL = win => {
@@ -1187,6 +1189,7 @@
         reported.lined = true;
         return;
       }
+      const leadOf = uncaught && level === "error" && reported !== null && args.length > 1 && args[1] === reported.error ? reported : null;
       let kind = "console", stack;
       const parts = [];
       for (let i = 0; i < args.length; i++) {
@@ -1198,6 +1201,12 @@
       }
       let message = "";
       for (let i = 0; i < parts.length; i++) message += (i ? " " : "") + parts[i];
+      if (leadOf !== null) {
+        leadOf.message = message;
+        if (leadOf.stack === undefined && stack !== undefined) leadOf.stack = stack;
+        leadOf.lined = true;
+        return;
+      }
       if (uncaught) kind = "uncaught_error";
       const rec = makeRecord(kind, message);
       if (kind === "console") rec.level = level;
@@ -1232,7 +1241,7 @@
         const message = toStr(apply(errMessage, event, []) ?? "");
         const err = apply(errError, event, []);
         const entry = { message, filename: toStr(apply(errFilename, event, []) ?? ""), line: apply(errLineno, event, []) | 0,
-                        column: apply(errColno, event, []) | 0, stack: stackOf(err), lined: false };
+                        column: apply(errColno, event, []) | 0, stack: stackOf(err), error: err, lined: false };
         reported = entry;
         // (after the dispatch and its console line: recorded unless the page cancelled the event)
         apply(queueMicrotask_, global, [() => {

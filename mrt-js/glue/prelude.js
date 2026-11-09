@@ -838,14 +838,33 @@
     const i = find(list, String(type), callback, captureOf(options));
     if (i >= 0) list.splice(i, STRIDE);
   }
-  // An exception a callback threw and nobody caught (a listener's, a timer's). In a window it goes to
-  // the console (no error event at the window yet, GAPS B31); in a worker, bridge.js's worker section
+  // An exception a callback threw and nobody caught (a listener's, a timer's). In a window it is
+  // reported at the window of `where`'s realm: the callback function, the listener object, or a
+  // window (Web IDL's "invoke a callback function" with "report", Gecko's CallSetup with
+  // eReportExceptions): its ErrorEvent, then unless cancelled the console line led by `what`
+  // (__mrtReportException, bridge.js's reportUncaught). In a worker, bridge.js's worker section
   // reports it as Gecko does (setWorkerErrorReport: an ErrorEvent at the worker's global, then at its
   // Worker in the parent, WorkerErrorReport).
   let workerErrorReport = null;
-  function reportException(e, what, win = global) {
+  const nativeReportException = __mrtReportException;
+  // The C++ layer's calls of a page's callback that report what it throws (at the callback's realm's
+  // window, with the place of a thrown value that is not an Error, which a JS catch loses): a
+  // listener's, in the listener's realm (Web IDL's call a user object's operation), and any other
+  // (invoke a callback function). Each returns REPORTED when the callback threw.
+  const callListener = __mrtCallListener, nativeInvoke = __mrtInvoke, REPORTED = objectCreate(null);
+  const invokeReporting = (where, f, thisArg, args, what) =>
+    workerErrorReport ? invokeCatching(where, f, thisArg, args, what) : nativeInvoke(where, f, thisArg, args, what, REPORTED);
+  function invokeCatching(where, f, thisArg, args, what) {
+    try {
+      return reflectApply(f, thisArg, args);
+    } catch (e) {
+      reportException(e, what, where);
+      return REPORTED;
+    }
+  }
+  function reportException(e, what, where = global) {
     if (workerErrorReport) workerErrorReport(e);
-    else report("uncaught", "error", [what, e, e && e.stack], win);
+    else nativeReportException(where, e, what);
   }
   // The runtime's own console reports (an uncaught exception, a failed load, a navigation not made):
   // written with this window's console methods as the C++ layer made them, not through the page's
@@ -910,14 +929,8 @@
       const swap = win && win[SWAP_EVENT];
       const old = swap && swap(event);
       enterCallback();
-      try {
-        if (typeof callback === "function") callback.call(target, event);
-        else callback.handleEvent(event);
-      } catch (e) {
-        // WidgetEvent::mFlags.mExceptionWasRaised: IndexedDB aborts a transaction on it
-        s._exceptionWasRaised = true;
-        reportException(e, "uncaught exception in a listener:", now[i + 2] || global);
-      }
+      // WidgetEvent::mFlags.mExceptionWasRaised: IndexedDB aborts a transaction on it
+      if (callListener(callback, target, event, "uncaught exception in a listener:", REPORTED) === REPORTED) s._exceptionWasRaised = true;
       // the checkpoint with window.event still this event (nsAutoMicroTask's scope ends before
       // HandleEventSingleListener puts the old one back)
       leaveCallback();
@@ -939,18 +952,13 @@
     const swap = !isWorker && !inShadowTree(target) && global[SWAP_EVENT];
     const old = swap && swap(event);
     enterCallback();
-    try {
-      // an ErrorEvent at a global calls its onerror with the error's parts, and true cancels it
-      // (OnErrorEventHandlerNonNull, JSEventHandler::HandleEvent); every other handler gets the event,
-      // and false cancels it
-      const parts = s._onErrorArgs;
-      if (parts && s.type === "error") {
-        if (handler.call(target, ...parts) === true) event.preventDefault();
-      } else if (handler.call(target, event) === false) event.preventDefault();
-    } catch (e) {
-      s._exceptionWasRaised = true;
-      reportException(e, "uncaught exception in a listener:");
-    }
+    // an ErrorEvent at a global calls its onerror with the error's parts, and true cancels it
+    // (OnErrorEventHandlerNonNull, JSEventHandler::HandleEvent); every other handler gets the event,
+    // and false cancels it
+    const parts = s._onErrorArgs, onError = parts && s.type === "error";
+    const result = invokeReporting(handler, handler, target, onError ? parts : [event], "uncaught exception in a listener:");
+    if (result === REPORTED) s._exceptionWasRaised = true;
+    else if (onError ? result === true : result === false) event.preventDefault();
     leaveCallback();
     if (swap) swap(old);
   }
@@ -1340,10 +1348,14 @@
     if (!isWorker) {
       const caller = String(new Error().stack).split("\n").map(f => /@(.*):(\d+):\d+$/.exec(f))
         .find(at => at && at[1] !== "bridge.js" && at[1] !== "prelude.js");
-      return () => __mrtClassicScript(code, caller ? caller[1] : "", caller ? +caller[2] : 1, 0);
+      return () => __mrtClassicScript(code, caller ? caller[1] : "", caller ? +caller[2] : 1, 0, undefined, undefined, "uncaught exception in a timer:");
     }
     return () => { global.__mrt.trustedTypes.exemptNextEval(); (0, eval)(code); };
   };
+  // Where a timer's uncaught exception is reported: a page's callback at its realm's window (an
+  // animation frame's: the callback its task calls, `reportAt`), a string's or the runtime's own
+  // task at the timer's window
+  const timerRealm = t => t.reportAt ?? (t.page && typeof t.callback === "function" ? t.callback : t.win || global);
   // a timer that calls page code (runTimers and runNextTimer count it as a callback)
   const pageTimer = id => {
     timers.get(id).page = true;
@@ -1357,6 +1369,7 @@
   define(global, "requestAnimationFrame", callback => {
     const id = pageTimer(addTimer(() => callback(clock.now), 16, [], false));
     timers.get(id).frame = true;
+    if (callback !== null && (typeof callback === "object" || typeof callback === "function")) timers.get(id).reportAt = callback;
     return id;
   });
   define(global, "cancelAnimationFrame", id => { timers.delete(id); });
@@ -1404,11 +1417,7 @@
       const outer = clock.nesting;
       clock.nesting = t.timeout ? nesting : 0;
       if (t.page) enterCallback();
-      try {
-        if (typeof t.callback === "function") t.callback(...t.args);
-      } catch (e) {
-        reportException(e, "uncaught exception in a timer:", t.win || global);
-      }
+      if (typeof t.callback === "function") invokeReporting(timerRealm(t), t.callback, undefined, t.args, "uncaught exception in a timer:");
       if (t.page) leaveCallback();
       clock.nesting = outer;
     }
@@ -1433,11 +1442,7 @@
     // with the checkpoint, before nsGlobalWindowInner::RunTimeoutHandler puts the level back), so
     // a timeout set in one is nested one deeper.
     if (t.page) enterCallback();
-    try {
-      if (typeof t.callback === "function") t.callback(...t.args);
-    } catch (e) {
-      reportException(e, "uncaught exception in a timer:", t.win || global);
-    }
+    if (typeof t.callback === "function") invokeReporting(timerRealm(t), t.callback, undefined, t.args, "uncaught exception in a timer:");
     if (t.page) leaveCallback();
     clock.nesting = outer;
     return 1;

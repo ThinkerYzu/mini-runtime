@@ -1014,25 +1014,128 @@ static void NotifyReported(JSContext* cx, const std::string& aWhat, JS::HandleVa
   if (!JS_CallFunctionValue(cx, mrtObj, fn, args, &rval)) JS_ClearPendingException(cx);
 }
 
-// An exception from a reaction or a custom element constructor goes to the console and not to the
-// caller, as Gecko reports it (AutoEntryScript::ReportException).
-static void ReportCustomElementException(JSContext* cx, const char* aWhere) {
-  JS::RootedValue exn(cx);
-  if (!JS_GetPendingException(cx, &exn)) {
-    JS_ClearPendingException(cx);
-    return;
-  }
-  JS_ClearPendingException(cx);
-  std::string line = std::string("uncaught exception in a custom element ") + aWhere + ": ", part;
-  if (ArgUTF8(cx, exn, part)) line += part;
+// The runtime's console line for an uncaught exception it could not report at a window (no bridge,
+// a worker, a closed window): `aWhat` and the value, with its stack.
+static void ConsoleReport(JSContext* cx, const std::string& aWhat, JS::HandleValue aExn) {
+  std::string line = aWhat + " ", part;
+  if (ArgUTF8(cx, aExn, part)) line += part;
   JS::RootedValue stack(cx);
-  if (exn.isObject()) {
-    JS::RootedObject obj(cx, &exn.toObject());
+  if (aExn.isObject()) {
+    JS::RootedObject obj(cx, &aExn.toObject());
     if (JS_GetProperty(cx, obj, "stack", &stack) && stack.isString() && ArgUTF8(cx, stack, part)) line += "\n" + part;
   }
   JS_ClearPendingException(cx);
   mrt_console(tJs->host, line.data(), line.size());
-  NotifyReported(cx, std::string("uncaught exception in a custom element ") + aWhere + ":", exn);
+  NotifyReported(cx, aWhat, aExn);
+}
+
+// Whether `v` is an Error object (ErrorObject, through a wrapper)
+static bool IsErrorValue(JSContext* cx, JS::HandleValue v) {
+  if (!v.isObject()) return false;
+  JS::RootedObject obj(cx, &v.toObject());
+  js::ESClass cls;
+  if (!JS::GetBuiltinClass(cx, obj, &cls)) {
+    JS_ClearPendingException(cx);
+    return false;
+  }
+  return cls == js::ESClass::Error;
+}
+
+// Reports `aExn`, an exception a callback of the page's threw that nobody caught, at the window of
+// `aWhere`'s realm (the callback function, the listener object; null: the current window), as
+// Gecko's CallbackObject::CallSetup (eReportExceptions) and AutoEntryScript report it: that window's
+// __mrt.reportUncaught (bridge.js) fires the ErrorEvent and writes the console line led by `aWhat`
+// unless the event is cancelled. `aStack`, the exception's stack when the C++ layer caught it, gives
+// the place of a thrown value that is not an Error (JS::ErrorReportBuilder's, as Gecko's report
+// takes it); with `aNoPlace` there is none (the builder's empty file, line 0, column 1). A worker's goes to the worker's error report; a closed window's, or one of a window
+// without a bridge, to the console.
+static void ReportExceptionAt(JSContext* cx, JS::HandleObject aWhere, JS::HandleValue aExn, JS::HandleObject aStack,
+                              const std::string& aWhat, bool aNoPlace = false) {
+  JS::RootedObject global(cx, JS::CurrentGlobalOrNull(cx));
+  if (aWhere) {
+    // (a revoked proxy's is the realm it was made in)
+    global = JS::GetNonCCWObjectGlobal(js::ToWindowIfWindowProxy(js::UncheckedUnwrap(aWhere)));
+  }
+  MrtJs::FrameWindow* w = global ? FrameWindowOf(global) : nullptr;
+  if (tJs->worker) {
+    // the worker's error report (bridge.js: an ErrorEvent at its global, then its Worker)
+    JS::RootedObject current(cx, JS::CurrentGlobalOrNull(cx));
+    JS::RootedValue mrt(cx), fn(cx), rval(cx);
+    if (current && JS_GetProperty(cx, current, "__mrt", &mrt) && mrt.isObject()) {
+      JS::RootedObject mrtObj(cx, &mrt.toObject());
+      if (JS_GetProperty(cx, mrtObj, "workerError", &fn) && fn.isObject() &&
+          JS_CallFunctionValue(cx, mrtObj, fn, JS::HandleValueArray(aExn), &rval)) {
+        return;
+      }
+    }
+    JS_ClearPendingException(cx);
+    return ConsoleReport(cx, aWhat, aExn);
+  }
+  if (!global || (w && w->closed)) return ConsoleReport(cx, aWhat, aExn);
+  JS::RootedValue at(cx);
+  if (aNoPlace && !IsErrorValue(cx, aExn)) {
+    JS::RootedValueArray<3> parts(cx);
+    parts[0].setString(JS_GetEmptyString(cx));
+    parts[1].setInt32(0);
+    parts[2].setInt32(1);
+    if (JSObject* array = JS::NewArrayObject(cx, parts)) at.setObject(*array);
+    JS_ClearPendingException(cx);
+  } else if (aStack && !IsErrorValue(cx, aExn)) {
+    JS::ExceptionStack exnStack(cx, aExn, aStack);
+    JS::ErrorReportBuilder builder(cx);
+    if (builder.init(cx, exnStack, JS::ErrorReportBuilder::NoSideEffects) && builder.report() &&
+        builder.report()->filename) {
+      const JSErrorReport* r = builder.report();
+      JS::RootedValueArray<3> parts(cx);
+      if (JSString* file = JS_NewStringCopyZ(cx, r->filename.c_str())) {
+        parts[0].setString(file);
+        parts[1].setNumber(r->lineno);
+        parts[2].setNumber(r->column.oneOriginValue());
+        if (JSObject* array = JS::NewArrayObject(cx, parts)) at.setObject(*array);
+      }
+    }
+    JS_ClearPendingException(cx);
+  }
+  {
+    JSAutoRealm ar(cx, global);
+    JS::RootedValue mrt(cx), fn(cx), rval(cx);
+    JS::RootedValueArray<3> args(cx);
+    args[0].set(aExn);
+    args[2].set(at);
+    JSString* what = JS_NewStringCopyN(cx, aWhat.data(), aWhat.size());
+    if (what && JS_WrapValue(cx, args[0]) && JS_WrapValue(cx, args[2]) && JS_GetProperty(cx, global, "__mrt", &mrt) &&
+        mrt.isObject()) {
+      args[1].setString(what);
+      JS::RootedObject mrtObj(cx, &mrt.toObject());
+      if (JS_GetProperty(cx, mrtObj, "reportUncaught", &fn) && fn.isObject() &&
+          JS_CallFunctionValue(cx, mrtObj, fn, args, &rval)) {
+        return;
+      }
+    }
+    JS_ClearPendingException(cx);
+  }
+  ConsoleReport(cx, aWhat, aExn);
+}
+
+// The pending exception, thrown by a callback the C++ layer called (`aWhere`: the callback, at whose
+// realm's window it is reported; null: the current window), reported as ReportExceptionAt does and
+// cleared. `aWhat` is the console line's lead ("uncaught exception in a MutationObserver callback:").
+static void ReportPendingException(JSContext* cx, const std::string& aWhat, JS::HandleObject aWhere = nullptr) {
+  JS::ExceptionStack exnStack(cx);
+  if (!JS::StealPendingExceptionStack(cx, &exnStack)) {
+    JS_ClearPendingException(cx);
+    return;
+  }
+  JS::RootedValue exn(cx, exnStack.exception());
+  JS::RootedObject stack(cx, exnStack.stack());
+  ReportExceptionAt(cx, aWhere, exn, stack, aWhat, !stack);
+}
+
+// An exception from a reaction or a custom element constructor goes to the window of the callback's
+// realm (`aCallback`; null: the current window) and not to the caller, as Gecko reports it
+// (CallbackObject, AutoEntryScript::ReportException).
+static void ReportCustomElementException(JSContext* cx, const char* aWhere, JS::HandleObject aCallback = nullptr) {
+  ReportPendingException(cx, std::string("uncaught exception in a custom element ") + aWhere + ":", aCallback);
 }
 
 static void InvokeBackupQueue(JSContext* cx);
@@ -1272,7 +1375,12 @@ static void InvokeReactions(JSContext* cx, QueueOf aQueue) {
       if (!reaction.mDefinition) continue;
       bool ok = reaction.mIsUpgrade ? Upgrade(cx, element, reaction.mDefinition)
                                     : CallCustomElementCallback(cx, element, reaction);
-      if (!ok) ReportCustomElementException(cx, reaction.mIsUpgrade ? "upgrade" : "callback");
+      if (!ok) {
+        // a callback's at its realm's window (CallbackFunction's eReportExceptions); an upgrade's at
+        // the current one (InvokeReactions' AutoEntryScript)
+        JS::RootedObject callback(cx, reaction.mIsUpgrade ? nullptr : CallbackOf(reaction.mDefinition, reaction.mType));
+        ReportCustomElementException(cx, reaction.mIsUpgrade ? "upgrade" : "callback", callback);
+      }
     }
     ce.mReactionQueue.erase(element);
   }
@@ -1684,24 +1792,10 @@ struct SlotChangeWatch {
   }
 };
 
-// An exception thrown by a callback the runtime calls (Gecko's CallbackObject reports it).
-static void ReportCallbackException(JSContext* cx, const char* aWhat) {
-  JS::RootedValue exn(cx);
-  if (!JS_GetPendingException(cx, &exn)) {
-    JS_ClearPendingException(cx);
-    return;
-  }
-  JS_ClearPendingException(cx);
-  std::string line = std::string("uncaught exception in a ") + aWhat + ": ", part;
-  if (ArgUTF8(cx, exn, part)) line += part;
-  JS::RootedValue stack(cx);
-  if (exn.isObject()) {
-    JS::RootedObject obj(cx, &exn.toObject());
-    if (JS_GetProperty(cx, obj, "stack", &stack) && stack.isString() && ArgUTF8(cx, stack, part)) line += "\n" + part;
-  }
-  JS_ClearPendingException(cx);
-  mrt_console(tJs->host, line.data(), line.size());
-  NotifyReported(cx, std::string("uncaught exception in a ") + aWhat + ":", exn);
+// An exception thrown by a callback the runtime calls (Gecko's CallbackObject reports it, at the
+// window of the callback's realm: `aCallback`, or the current window)
+static void ReportCallbackException(JSContext* cx, const char* aWhat, JS::HandleObject aCallback = nullptr) {
+  ReportPendingException(cx, std::string("uncaught exception in a ") + aWhat + ":", aCallback);
 }
 
 // ---- mutation observers (dom/base/nsDOMMutationObserver.cpp, MutationObservers.cpp) ----
@@ -2346,7 +2440,10 @@ static void HandleMutation(JSContext* cx, nsDOMMutationObserver* o) {
   argv[0].setObject(*records);
   argv[1].setObject(*observer);
   JS::RootedValue rval(cx), thisv(cx, JS::ObjectValue(*observer));
-  if (!JS::Call(cx, thisv, callback, argv, &rval)) ReportCallbackException(cx, "MutationObserver callback");
+  if (!JS::Call(cx, thisv, callback, argv, &rval)) {
+    JS::RootedObject callbackObj(cx, o->mCallback);
+    ReportCallbackException(cx, "MutationObserver callback", callbackObj);
+  }
 }
 
 // Fires `slotchange` (bubbles, not composed, trusted) at each slot of the signal slot list, in
@@ -2842,6 +2939,80 @@ static bool Global_mrtCallFilter(JSContext* cx, unsigned argc, JS::Value* vp) {
   }
   if (!JS_WrapValue(cx, &rval)) return false;
   args.rval().set(rval);
+  return true;
+}
+
+// __mrtCallListener(listener, target, event, what, reported): an event listener's callback called as
+// Web IDL calls a callback interface's operation (#call-a-user-objects-operation), in the realm of the
+// listener object: a callable one with `target` as this, otherwise its handleEvent with the listener
+// as this. So the TypeError of an uncallable handleEvent, or of a revoked proxy, is that realm's
+// (Gecko's CallSetup enters the callback's realm first), and the page's Function.prototype.call is
+// not used. What it throws is reported at the listener's realm's window, led by `what` on the console
+// (ReportPendingException, with the place of a thrown value that is not an Error), and `reported` is
+// returned; otherwise undefined.
+static bool Global_mrtCallListener(JSContext* cx, unsigned argc, JS::Value* vp) {
+  JS::CallArgs args = JS::CallArgsFromVp(argc, vp);
+  if (!args.get(0).isObject()) return ThrowTypeError(cx, "EventListener: not an object");
+  JS::RootedObject listener(cx, &args[0].toObject());
+  JSObject* target = js::IsCrossCompartmentWrapper(listener) ? js::UncheckedUnwrap(listener) : listener.get();
+  JS::RootedObject global(cx, JS::GetNonCCWObjectGlobal(target));
+  std::string what;
+  if (!ArgUTF8(cx, args.get(3), what)) return false;
+  JS::RootedValue rval(cx);
+  bool ok;
+  {
+    JSAutoRealm ar(cx, global);
+    JS::RootedValue f(cx, JS::ObjectValue(*listener)), thisv(cx, args.get(1)), event(cx, args.get(2));
+    if (!JS_WrapValue(cx, &f) || !JS_WrapValue(cx, &thisv) || !JS_WrapValue(cx, &event)) return false;
+    if (JS::IsCallable(&f.toObject())) {
+      ok = JS::Call(cx, thisv, f, JS::HandleValueArray(event), &rval);
+    } else {
+      JS::RootedObject object(cx, &f.toObject());
+      JS::RootedValue handleEvent(cx);
+      ok = JS_GetProperty(cx, object, "handleEvent", &handleEvent);
+      if (ok && (!handleEvent.isObject() || !JS::IsCallable(&handleEvent.toObject()))) {
+        ok = ThrowTypeError(cx, "Property 'handleEvent' is not callable.");
+      }
+      if (ok) ok = JS::Call(cx, f, handleEvent, JS::HandleValueArray(event), &rval);
+    }
+  }
+  if (ok) {
+    args.rval().setUndefined();
+    return true;
+  }
+  if (!JS_IsExceptionPending(cx)) return false;  // (uncatchable)
+  ReportPendingException(cx, what, listener);
+  args.rval().set(args.get(4));
+  return true;
+}
+
+// __mrtInvoke(where, f, thisArg, args, what, reported): f called with thisArg and the array args, as
+// Web IDL invokes a callback function with "report": its result, or, when it throws, `reported`,
+// the exception reported at the window of `where`'s realm (the callback; the window of a string
+// timer) led by `what` on the console, with the place of a thrown value that is not an Error
+// (ReportPendingException).
+static bool Global_mrtInvoke(JSContext* cx, unsigned argc, JS::Value* vp) {
+  JS::CallArgs args = JS::CallArgsFromVp(argc, vp);
+  if (!args.get(1).isObject() || !args.get(3).isObject()) return ThrowTypeError(cx, "__mrtInvoke: (where, f, this, args)");
+  JS::RootedObject where(cx, args.get(0).isObject() ? &args[0].toObject() : nullptr);
+  std::string what;
+  if (!ArgUTF8(cx, args.get(4), what)) return false;
+  JS::RootedObject array(cx, &args[3].toObject());
+  uint32_t length = 0;
+  if (!JS::GetArrayLength(cx, array, &length)) return false;
+  JS::RootedValueVector callArgs(cx);
+  if (!callArgs.resize(length)) return false;
+  for (uint32_t i = 0; i < length; i++) {
+    if (!JS_GetElement(cx, array, i, callArgs[i])) return false;
+  }
+  JS::RootedValue f(cx, args[1]), rval(cx);
+  if (JS::Call(cx, args.get(2), f, JS::HandleValueArray(callArgs), &rval)) {
+    args.rval().set(rval);
+    return true;
+  }
+  if (!JS_IsExceptionPending(cx)) return false;  // (uncatchable)
+  ReportPendingException(cx, what, where);
+  args.rval().set(args.get(5));
   return true;
 }
 
@@ -6064,7 +6235,9 @@ static bool HostPopulateImportMeta(JSContext* cx, JS::HandleObject aModuleRecord
 }
 
 // An exception the engine reports by itself: a module whose evaluation threw (OnRootModuleRejected)
-// or an uncatchable job. Gecko's preparer reports it through an AutoEntryScript; here on the console.
+// or an uncatchable job. Gecko's preparer reports it through an AutoEntryScript: at the current
+// window (ReportExceptionAt), or in a worker through the worker's error report (bridge.js: an
+// ErrorEvent at its global, then its parent).
 static void ReportModuleException(JSContext* cx) {
   JS::RootedValue exn(cx);
   if (!JS_GetPendingException(cx, &exn)) {
@@ -6072,29 +6245,19 @@ static void ReportModuleException(JSContext* cx) {
     return;
   }
   JS_ClearPendingException(cx);
-  // in a worker, the worker's error report (bridge.js: an ErrorEvent at its global, then its parent)
-  if (tJs->worker) {
-    JS::RootedObject global(cx, JS::CurrentGlobalOrNull(cx));
-    JS::RootedValue mrt(cx), fn(cx), rval(cx);
-    if (global && JS_GetProperty(cx, global, "__mrt", &mrt) && mrt.isObject()) {
-      JS::RootedObject mrtObj(cx, &mrt.toObject());
-      if (JS_GetProperty(cx, mrtObj, "workerError", &fn) && fn.isObject() &&
-          JS_CallFunctionValue(cx, mrtObj, fn, JS::HandleValueArray(exn), &rval)) {
-        return;
-      }
+  // (Gecko's report of a module's error has no place for a thrown value that is not an Error)
+  if (!tJs->worker) return ReportExceptionAt(cx, nullptr, exn, nullptr, "uncaught exception in a module script:", true);
+  JS::RootedObject global(cx, JS::CurrentGlobalOrNull(cx));
+  JS::RootedValue mrt(cx), fn(cx), rval(cx);
+  if (global && JS_GetProperty(cx, global, "__mrt", &mrt) && mrt.isObject()) {
+    JS::RootedObject mrtObj(cx, &mrt.toObject());
+    if (JS_GetProperty(cx, mrtObj, "workerError", &fn) && fn.isObject() &&
+        JS_CallFunctionValue(cx, mrtObj, fn, JS::HandleValueArray(exn), &rval)) {
+      return;
     }
-    JS_ClearPendingException(cx);
-  }
-  std::string line = "uncaught exception in a module script: ", part;
-  if (ArgUTF8(cx, exn, part)) line += part;
-  JS::RootedValue stack(cx);
-  if (exn.isObject()) {
-    JS::RootedObject obj(cx, &exn.toObject());
-    if (JS_GetProperty(cx, obj, "stack", &stack) && stack.isString() && ArgUTF8(cx, stack, part)) line += "\n" + part;
   }
   JS_ClearPendingException(cx);
-  mrt_console(tJs->host, line.data(), line.size());
-  NotifyReported(cx, "uncaught exception in a module script:", exn);
+  ConsoleReport(cx, "uncaught exception in a module script:", exn);
 }
 
 // CycleCollectedJSRuntime::EnvironmentPreparer
@@ -6180,14 +6343,17 @@ NATIVE(Global_mrtModuleScript) {
   return true;
 }
 
-// __mrtClassicScript(text, url, line, column[, callerURL, callerLine]): a window's classic script
+// __mrtClassicScript(text, url, line, column[, callerURL, callerLine[, report]]): a window's classic script
 // compiled and run in this global, as ScriptLoader's FillCompileOptionsForRequest and EvaluateScript
 // do: named `url` (the script's own for an external one, the document's for an inline one) from
 // `line`, and from `column` (one-based) when it is not 0, which is a parser-made inline script's. An
 // inline script that page script inserted names its caller's place too, as
 // setIntroductionInfoToCaller's "injectedScript" does: "<callerURL> line <callerLine> >
 // injectedScript". Its errors and stacks name that place, and its top-level declarations are the
-// global's, shared with the other scripts. What it throws, a SyntaxError included, is thrown.
+// global's, shared with the other scripts. What it throws, a SyntaxError included, is thrown; with
+// `report`, a string, it is instead reported at this window led by `report` on the console
+// (ReportPendingException, with the place it was thrown, as ScriptLoader's AutoEntryScript reports
+// it), and the result is whether it threw.
 NATIVE(Global_mrtClassicScript) {
   JS::CallArgs args = JS::CallArgsFromVp(argc, vp);
   std::string url, callerURL;
@@ -6208,8 +6374,22 @@ NATIVE(Global_mrtClassicScript) {
     return false;
   }
   JS::RootedValue rval(cx);
-  if (!JS::Evaluate(cx, options, source, &rval)) return false;
-  args.rval().setUndefined();
+  bool ok = JS::Evaluate(cx, options, source, &rval);
+  if (!args.get(6).isString()) {
+    args.rval().setUndefined();
+    return ok;
+  }
+  if (!ok) {
+    std::string what;
+    JS::RootedValue lead(cx, args[6]);
+    JS::ExceptionStack exnStack(cx);
+    if (!JS::StealPendingExceptionStack(cx, &exnStack)) return false;  // (uncatchable)
+    if (!ArgUTF8(cx, lead, what)) return false;
+    JS::RootedValue exn(cx, exnStack.exception());
+    JS::RootedObject stack(cx, exnStack.stack());
+    ReportExceptionAt(cx, nullptr, exn, stack, what);
+  }
+  args.rval().setBoolean(!ok);
   return true;
 }
 
@@ -6612,6 +6792,9 @@ size_t mrt_js_session_storage_bytes(MrtJs* js) {
 static bool Global_mrtWindows(JSContext* cx, unsigned argc, JS::Value* vp);
 static bool Global_mrtPostMessage(JSContext* cx, unsigned argc, JS::Value* vp);
 static bool Global_mrtWithIncumbent(JSContext* cx, unsigned argc, JS::Value* vp);
+static bool Global_mrtReportException(JSContext* cx, unsigned argc, JS::Value* vp);
+static bool Global_mrtCallListener(JSContext* cx, unsigned argc, JS::Value* vp);
+static bool Global_mrtInvoke(JSContext* cx, unsigned argc, JS::Value* vp);
 static bool Global_mrtEmulateUndefined(JSContext* cx, unsigned argc, JS::Value* vp);
 
 // `doc`: the window's document (1, the page's, for the page's window). A frame's `document` can be
@@ -6751,6 +6934,9 @@ static bool InitGlobal(JSContext* cx, JS::HandleObject global, uint32_t doc = 1)
       !JS_DefineFunction(cx, global, "__mrtSessionStorage", Global_mrtSessionStorage, 4, 0) ||
       !JS_DefineFunction(cx, global, "__mrtWindows", Global_mrtWindows, 3, 0) ||
       !JS_DefineFunction(cx, global, "__mrtWithIncumbent", Global_mrtWithIncumbent, 3, 0) ||
+      !JS_DefineFunction(cx, global, "__mrtReportException", Global_mrtReportException, 3, 0) ||
+      !JS_DefineFunction(cx, global, "__mrtCallListener", Global_mrtCallListener, 5, 0) ||
+      !JS_DefineFunction(cx, global, "__mrtInvoke", Global_mrtInvoke, 6, 0) ||
       !JS_DefineFunction(cx, global, "__mrtEmulateUndefined", Global_mrtEmulateUndefined, 1, 0) ||
       !JS_DefineFunction(cx, global, "__mrtWorker", Global_mrtWorker, 6, 0) ||
       !JS_DefineFunction(cx, global, "__mrtBlobURL", Global_mrtBlobURL, 6, 0) ||
@@ -7859,6 +8045,9 @@ static bool InitWorkerGlobal(JSContext* cx, JS::HandleObject global, const char*
       !JS_DefineFunction(cx, global, "__mrtModuleScript", Global_mrtModuleScript, 2, 0) ||
       !JS_DefineFunction(cx, global, "__mrtModuleStats", Global_mrtModuleStats, 0, 0) ||
       !JS_DefineFunction(cx, global, "__mrtWorkerOut", Global_mrtWorkerOut, 1, 0) ||
+      !JS_DefineFunction(cx, global, "__mrtReportException", Global_mrtReportException, 3, 0) ||
+      !JS_DefineFunction(cx, global, "__mrtCallListener", Global_mrtCallListener, 5, 0) ||
+      !JS_DefineFunction(cx, global, "__mrtInvoke", Global_mrtInvoke, 6, 0) ||
       !JS_DefineFunction(cx, global, "__mrtDebuggerEval", Global_mrtDebuggerEval, 1, 0) ||
       !JS_DefineFunction(cx, global, "__mrtBlobURL", Global_mrtBlobURL, 6, 0) ||
       !JS_DefineFunction(cx, global, "__mrtCompression", Global_mrtCompression, 4, 0) ||
@@ -8467,6 +8656,22 @@ static bool WithIncumbent_Call(JSContext* cx, unsigned argc, JS::Value* vp) {
   }
   return JS::Call(cx, args.thisv(), impl, JS::HandleValueArray(callArgs), args.rval());
 }
+// __mrtReportException(where, exn, what): `exn`, which a callback of the page's threw and the JS
+// layer caught (a listener's, a timer's, an observer's, a script element's), reported at the window
+// of `where`'s realm (the callback, the listener object, or a window), led by `what` on the console
+// (ReportExceptionAt). The place of a thrown value that is not an Error is lost here (the JS catch
+// has no exception stack).
+static bool Global_mrtReportException(JSContext* cx, unsigned argc, JS::Value* vp) {
+  JS::CallArgs args = JS::CallArgsFromVp(argc, vp);
+  JS::RootedObject where(cx, args.get(0).isObject() ? &args[0].toObject() : nullptr);
+  std::string what;
+  if (!ArgUTF8(cx, args.get(2), what)) return false;
+  JS::RootedValue exn(cx, args.get(1));
+  ReportExceptionAt(cx, where, exn, nullptr, what);
+  args.rval().setUndefined();
+  return true;
+}
+
 static bool Global_mrtWithIncumbent(JSContext* cx, unsigned argc, JS::Value* vp) {
   JS::CallArgs args = JS::CallArgsFromVp(argc, vp);
   if (!args.get(0).isObject() || !JS::IsCallable(&args[0].toObject()) || !args.get(1).isString()) {

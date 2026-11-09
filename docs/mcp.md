@@ -132,7 +132,7 @@ A successful call returns the outcome as `structuredContent`, with the same JSON
 | `kind` | Recorded when |
 |---|---|
 | `console` | The page calls `console.error` or `console.warn` (`level`); `console.log` and `console.info` are not recorded |
-| `uncaught_error` | A script, listener, timer, observer or custom element callback throws and nothing catches it, or `reportError` reports an error whose event the page did not cancel (with `filename`, `line`, `column` when known) |
+| `uncaught_error` | A script, listener, timer, observer or custom element callback throws and nothing catches it, or `reportError` reports an error, and the page did not cancel the window's `error` event (an `onerror` returning true cancels it, as in Firefox); with `filename`, `line`, `column` when known |
 | `unhandled_rejection` | A Promise is rejected with no handler (the `unhandledrejection` event) |
 | `request_failed` | A `fetch` or `XMLHttpRequest` ends in a network error or an HTTP status of 400 or more, an image does not load, a WebSocket does not open, or a top-level navigation's load fails (`resource`: `fetch`, `image`, `websocket`, `document`; `status` or `error`) |
 | `records_dropped` | A page made more records between two calls than its own buffer holds (500 records or 512 KiB); `count` of the oldest were dropped |

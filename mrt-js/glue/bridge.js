@@ -1807,20 +1807,20 @@
     // a callback of the page's: its microtasks run before its load event when nothing else of the
     // page's is on the stack (ScriptLoader::EvaluateScript's nsAutoMicroTask, after the exception
     // is reported)
+    // (what it throws is reported at this window by __mrtClassicScript, which knows the place a
+    // thrown value that is not an Error came from)
+    const lead = `uncaught exception in a script: ${name || "inline"}`;
     global.__mrt.enterCallback();
-    try {
-      if (name) __mrtClassicScript(text, name, 1, 0);
-      else if (position) __mrtClassicScript(text, pageURL.href, position[0], position[1]);
-      else {
-        const caller = String(new Error().stack).split("\n").map(f => /@(.*):(\d+):\d+$/.exec(f))
-          .find(at => at && at[1] !== "bridge.js" && at[1] !== "prelude.js");
-        if (caller) __mrtClassicScript(text, pageURL.href, 1, 0, caller[1], +caller[2]);
-        else __mrtClassicScript(text, pageURL.href, 1, 0);
-      }
-    } catch (e) {
-      scripts.failed++;
-      report("uncaught", "error", ["uncaught exception in a script:", name || "inline", e, e && e.stack]);
+    let threw;
+    if (name) threw = __mrtClassicScript(text, name, 1, 0, undefined, undefined, lead);
+    else if (position) threw = __mrtClassicScript(text, pageURL.href, position[0], position[1], undefined, undefined, lead);
+    else {
+      const caller = String(new Error().stack).split("\n").map(f => /@(.*):(\d+):\d+$/.exec(f))
+        .find(at => at && at[1] !== "bridge.js" && at[1] !== "prelude.js");
+      if (caller) threw = __mrtClassicScript(text, pageURL.href, 1, 0, caller[1], +caller[2], lead);
+      else threw = __mrtClassicScript(text, pageURL.href, 1, 0, undefined, undefined, lead);
     }
+    if (threw) scripts.failed++;
     global.__mrt.leaveCallback();
     currentScript = prev;
     if (src !== null) el.dispatchEvent(trustEvent(new Event("load")));
@@ -4539,7 +4539,7 @@
   // The parts of the error report Gecko builds for the value (JS::ErrorReportBuilder, NoSideEffects):
   // an Error (a DOMException is one here) gives "name: message" and the place it was made; any other
   // value "uncaught exception: " and its string, every object "Object", at the caller's place, the
-  // frame after reportError's own in `stack`.
+  // first frame after reportError's own in `stack` that is not the glue's.
   const GLUE_FILES = new Set(["prelude.js", "bridge.js"]);
   const reportedParts = (e, stack) => {
     if (Error.isError(e)) {
@@ -4547,8 +4547,9 @@
       const message = typeof e.message === "string" ? e.message : "";
       const parts = { message: `${name}: ${message}`, filename: String(e.fileName ?? ""), lineno: e.lineNumber | 0, colno: e.columnNumber | 0 };
       // one the runtime's own script made (a DOMException, an API's TypeError) is Firefox's binding's,
-      // which takes the page's place that called it: the first frame of its stack outside the glue
-      if (GLUE_FILES.has(parts.filename)) {
+      // which takes the page's place that called it: the first frame of its stack outside the glue (a
+      // DOMException has no fileName of its own)
+      if (GLUE_FILES.has(parts.filename) || !parts.filename) {
         for (const line of String(e.stack).split("\n")) {
           const at = /@(.*):(\d+):(\d+)$/.exec(line);
           if (at && !GLUE_FILES.has(at[1])) return { ...parts, filename: at[1], lineno: +at[2], colno: +at[3] };
@@ -4557,7 +4558,13 @@
       return parts;
     }
     const text = typeof e === "symbol" ? e.toString() : e !== null && (typeof e === "object" || typeof e === "function") ? "Object" : String(e);
-    const at = /@(.*):(\d+):(\d+)$/.exec(String(stack).split("\n")[1] || "");
+    // (the first frame outside the glue: the runtime's receiver-check wrapper may stand between)
+    let at = null;
+    for (const line of String(stack).split("\n").slice(1)) {
+      at = /@(.*):(\d+):(\d+)$/.exec(line);
+      if (at && !GLUE_FILES.has(at[1])) break;
+      at = null;
+    }
     return { message: "uncaught exception: " + text, filename: at ? at[1] : "", lineno: at ? +at[2] : 0, colno: at ? +at[3] : 0 };
   };
   // nsGlobalWindowInner::ReportError: DispatchScriptErrorEvent fires a trusted ErrorEvent at the window
@@ -4568,7 +4575,9 @@
     const reportWindows = share("reportWindows", () => new WeakSet());
     reportWindows.add(global);
     const handling = share("reportHandling", () => ({ now: false }));
-    const reportOn = (win, e, parts) => {
+    // `lead`: the runtime's console line for an uncaught exception ("uncaught exception in a
+    // listener:" and the value), written instead of the error's message when not cancelled
+    const reportOn = (win, e, parts, lead) => {
       let cancelled = false;
       if (!handling.now) {
         handling.now = true;
@@ -4581,8 +4590,23 @@
           handling.now = false;
         }
       }
-      if (!cancelled) report("uncaught", "error", [parts.message + (Error.isError(e) ? "\n" + e.stack : "")]);
+      if (cancelled) return;
+      if (lead) report("uncaught", "error", [lead, e, e && e.stack]);
+      else report("uncaught", "error", [parts.message + (Error.isError(e) ? "\n" + e.stack : "")]);
     };
+    // An exception a callback of the page's threw that nobody caught (a listener's, a timer's, an
+    // observer's, a script element's), reported at this window, the global of the callback's realm
+    // (Web IDL "invoke a callback function" with "report", CallbackObject::CallSetup's
+    // eReportExceptions; AutoEntryScript for a script): the trusted ErrorEvent, then unless cancelled
+    // the console line led by `what`. prelude.js's reportException and the C++ layer's
+    // ReportPendingException come here through __mrtReportException, in this window's realm. The
+    // place of a thrown value that is not an Error is the one `at` gives (the C++ layer's, from the
+    // exception's stack), or none.
+    define(global.__mrt, "reportUncaught", (e, what, at) => {
+      const parts = reportedParts(e, "");
+      if (!Error.isError(e) && at) objectAssign(parts, { filename: String(at[0]), lineno: at[1] | 0, colno: at[2] | 0 });
+      reportOn(global, e, parts, what);
+    });
     // nsIScriptGlobalObject::HandleScriptError: an error the browser reports at this window, with no
     // error value (ResizeObserver's loop limit); `parts` may set the event's bubbles and cancelable
     define(global.__mrt, "reportScriptError", parts => reportOn(global, undefined, parts));
@@ -7123,7 +7147,7 @@
         st.skipped = false;
         global.__mrt.enterCallback();
         try { st.callback.call(observer, entries, observer); }
-        catch (e) { report("uncaught", "error", ["uncaught exception in a ResizeObserver:", e]); }
+        catch (e) { __mrtReportException(st.callback, e, "uncaught exception in a ResizeObserver:"); }
         global.__mrt.leaveCallback();
       }
       return shallowest;
@@ -7383,7 +7407,7 @@
           st.queued = [];
           global.__mrt.enterCallback();
           try { st.callback.call(observer, entries, observer); }
-          catch (e) { report("uncaught", "error", ["uncaught exception in an IntersectionObserver:", e]); }
+          catch (e) { __mrtReportException(st.callback, e, "uncaught exception in an IntersectionObserver:"); }
           global.__mrt.leaveCallback();
         }
       });

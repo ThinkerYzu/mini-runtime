@@ -1,0 +1,144 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>callback-errors</title>
+<!-- GAPS B31 (task d023d): an exception in a callback the browser calls is reported at the window of
+     the callback's realm as a trusted ErrorEvent (Web IDL "invoke a callback function" with
+     "report", Gecko's CallbackObject::CallSetup with eReportExceptions; AutoEntryScript for a
+     script): listeners, a handleEvent object, handlers, timers (a function and a string),
+     animation frames, MutationObserver, custom element reactions, ResizeObserver,
+     IntersectionObserver, a script element (an Error, a thrown value that is not one, a syntax
+     error), a handler's compile error and a module script. Each report's event members and
+     onerror's arguments, a frame's function or object reporting in the frame, onerror returning
+     true, an exception in an error listener. Logged lines are compared with Firefox. -->
+<script>
+window.__log = [];
+const O = location.origin;
+const log = s => window.__log.push(String(s).split(O).join("ORIGIN"));
+const seen = [];
+// every error event at this window, until the page's checks end
+addEventListener("error", e => {
+  if (e.target !== window) return;
+  const err = e.error;
+  seen.push(`${e.constructor.name} trusted=${e.isTrusted} bubbles=${e.bubbles} cancelable=${e.cancelable} ` +
+            `message=${e.message} file=${e.filename.split("/").pop()} line=${e.lineno} col=${e.colno} ` +
+            `error=${err instanceof Error ? err.constructor.name + ":" + err.message : typeof err + ":" + String(err)}`);
+});
+let onerrorArgs = null;
+window.onerror = function (message, source, lineno, colno, error) {
+  onerrorArgs = `${arguments.length} ${typeof message} ${String(source).split("/").pop()} ${lineno} ${colno} ${error === undefined ? "undefined" : typeof error}`;
+};
+const flush = label => {
+  log(`${label}: ${seen.length ? seen.join(" || ") : "no error event"}${onerrorArgs ? " | onerror " + onerrorArgs : ""}`);
+  seen.length = 0;
+  onerrorArgs = null;
+};
+</script>
+<script>
+  throw new Error("parsed script");
+</script>
+<script>
+flush("script Error");
+</script>
+<script>
+  throw 42;
+</script>
+<script>
+flush("script throws 42");
+</script>
+<script>
+  let = = 1;
+</script>
+<script>
+flush("script syntax error");
+const t = new EventTarget();
+t.addEventListener("x", () => { throw new TypeError("listener"); });
+let after = false;
+t.addEventListener("x", () => { after = true; });
+t.dispatchEvent(new Event("x"));
+flush(`listener (later listener ran: ${after})`);
+t.addEventListener("y", { handleEvent() { throw "object listener"; } });
+t.dispatchEvent(new Event("y"));
+flush("handleEvent object");
+const d = document.createElement("div");
+d.onclick = () => { throw new RangeError("handler"); };
+d.click();
+flush("handler");
+d.setAttribute("onmouseover", "}");
+d.dispatchEvent(new Event("mouseover"));
+flush(`compile error (handler ${d.onmouseover})`);
+window.onerror = () => true;
+const prevented = [];
+const keep = e => prevented.push(e.defaultPrevented);
+addEventListener("error", keep);
+t.addEventListener("z", () => { throw new Error("cancelled"); });
+t.dispatchEvent(new Event("z"));
+removeEventListener("error", keep);
+log(`onerror true: defaultPrevented ${prevented.join()}`);
+seen.length = 0;
+window.onerror = function (message, source, lineno, colno, error) {
+  onerrorArgs = `${arguments.length} ${typeof message} ${String(source).split("/").pop()} ${lineno} ${colno} ${error === undefined ? "undefined" : typeof error}`;
+};
+const thrower = () => { throw new Error("inside an error listener"); };
+addEventListener("error", thrower);
+t.addEventListener("w", () => { throw new Error("first"); });
+t.dispatchEvent(new Event("w"));
+removeEventListener("error", thrower);
+flush("error listener throws");
+setTimeout(() => { throw new Error("timer"); }, 0);
+setTimeout(() => flush("timer"), 0);
+setTimeout("throw new SyntaxError('string timer')", 0);
+setTimeout(() => flush("string timer"), 0);
+setTimeout(() => {
+  requestAnimationFrame(() => { throw new Error("animation frame"); });
+  requestAnimationFrame(() => setTimeout(() => flush("animation frame"), 0));
+}, 0);
+setTimeout(() => {
+  const mo = new MutationObserver(() => { throw new Error("observer"); });
+  mo.observe(document.body, { childList: true });
+  document.body.append("x");
+  setTimeout(() => flush("MutationObserver"), 0);
+}, 50);
+setTimeout(() => {
+  customElements.define("err-el", class extends HTMLElement { connectedCallback() { throw new Error("reaction"); } });
+  document.body.append(document.createElement("err-el"));
+  flush("custom element reaction");
+  customElements.define("err-ctor", class extends HTMLElement { constructor() { super(); throw new Error("constructor"); } });
+  document.createElement("err-ctor");
+  flush("custom element constructor");
+}, 100);
+setTimeout(() => {
+  const target = document.createElement("div");
+  target.style.width = "10px";
+  target.style.height = "10px";
+  document.body.append(target);
+  new ResizeObserver(() => { throw new Error("resize"); }).observe(target);
+  new IntersectionObserver(() => { throw new Error("intersection"); }).observe(target);
+  setTimeout(() => flush("ResizeObserver and IntersectionObserver"), 200);
+}, 150);
+setTimeout(() => {
+  const s = document.createElement("script");
+  s.type = "module";
+  s.textContent = "throw 'module';";
+  document.body.append(s);
+  setTimeout(() => flush("module script"), 100);
+}, 500);
+setTimeout(() => {
+  const f = document.createElement("iframe");
+  f.src = "callback-errors-child.html";
+  f.onload = () => {
+    const w = f.contentWindow;
+    const inFrame = [];
+    w.addEventListener("error", e => inFrame.push(`${e.message} (error from the frame: ${e.error instanceof w.Error})`));
+    const target = new EventTarget();
+    target.addEventListener("a", w.frameListener);
+    target.addEventListener("b", w.frameObject);
+    target.addEventListener("c", w.frameNoHandleEvent);
+    target.dispatchEvent(new Event("a"));
+    target.dispatchEvent(new Event("b"));
+    target.dispatchEvent(new Event("c"));
+    log(`frame: ${inFrame.join(" || ")}`);
+    flush("top window, for the frame's callbacks");
+  };
+  document.body.append(f);
+}, 700);
+</script>
