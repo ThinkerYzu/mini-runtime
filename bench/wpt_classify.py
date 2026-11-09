@@ -3,6 +3,9 @@
 usage: python3 -S bench/wpt_classify.py [results.json] [summary.json]
   defaults: bench/wpt/results.json -> bench/wpt/summary.json; also prints a Markdown table by area.
   GECKO_META=...   Gecko's expectation tree (default: firefox-hibernate testing/web-platform/meta)
+  FIREFOX_RESULTS=...  a Firefox run of the same files with wptrunner (default: bench/wpt/firefox-160.json,
+                   task df66f); each subtest gets its result there ("firefox"), and the tables count
+                   the failures Firefox passes
 
 Each test file gets its scope from bench/wpt/applicability.json (first matching rule, else 'dom' or
 'webidl' by directory), its prerequisites ('needs': from the rule and from the scripts it includes),
@@ -120,6 +123,11 @@ def main():
     res_path = Path(sys.argv[1]) if len(sys.argv) > 1 else HERE / "wpt" / "results.json"
     out_path = Path(sys.argv[2]) if len(sys.argv) > 2 else HERE / "wpt" / "summary.json"
     app = json.loads((HERE / "wpt" / "applicability.json").read_text())
+    ff_path = Path(os.environ.get("FIREFOX_RESULTS", HERE / "wpt" / "firefox-160.json"))
+    firefox = {}
+    if ff_path.exists():
+        for x in json.loads(ff_path.read_text())["results"]:
+            firefox[x["test"]] = {None: x["status"], **{t["name"]: t["status"] for t in x["subtests"]}}
     data = json.loads(res_path.read_text())
     files = []
     for r in data["results"]:
@@ -131,26 +139,30 @@ def main():
         subs, excluded = [], []
         for s in r["subtests"]:
             g = exp.get(s["name"], "PASS")
+            ff = firefox.get(r["test"], {}).get(s["name"])
             if s["name"] in excluded_rules:
                 x = excluded_rules[s["name"]]
-                excluded.append({**s, "gecko": g, "scope": x["scope"], "reason": x["reason"]})
+                excluded.append({**s, "gecko": g, "firefox": ff, "scope": x["scope"], "reason": x["reason"]})
                 continue
-            subs.append({**s, "gecko": g})
+            subs.append({**s, "gecko": g, "firefox": ff})
         files.append({"test": r["test"], "status": r["status"], "message": r["message"], "scope": scope,
                       "needs": needs, "reason": reason, "gecko_file": exp.get(None, "OK"),
                       "pass": sum(s["status"] == "PASS" for s in subs), "total": len(subs),
                       "fail_gecko_pass": sum(s["status"] != "PASS" and s["gecko"] == "PASS" for s in subs),
+                      "firefox_file": firefox.get(r["test"], {}).get(None),
+                      "firefox_pass": sum(s["firefox"] == "PASS" for s in subs),
+                      "fail_firefox_pass": sum(s["status"] != "PASS" and s["firefox"] == "PASS" for s in subs),
                       "excluded": excluded, "subtests": subs})
     areas = {}
     for f in files:
         parts = f["test"].split("/")
         area = "/".join(parts[:3]) if len(parts) > 3 else "/".join(parts[:2]) + "/*"
         a = areas.setdefault((f["scope"], area), {"files": 0, "ok": 0, "pass": 0, "total": 0, "fail_gecko_pass": 0,
-                                                    "harness_not_ok": 0})
+                                                    "firefox_pass": 0, "fail_firefox_pass": 0, "harness_not_ok": 0})
         a["files"] += 1
         a["ok"] += f["status"] == "OK"
         a["harness_not_ok"] += f["status"] != "OK"
-        for k in ("pass", "total", "fail_gecko_pass"):
+        for k in ("pass", "total", "fail_gecko_pass", "firefox_pass", "fail_firefox_pass"):
             a[k] += f[k]
     sections = []
     for sec in app["sections"]:
@@ -162,15 +174,17 @@ def main():
     unmapped = [f["test"] for f in files if f["scope"] in ("dom", "webidl")
                 and not any(re.search(sec["tests"], f["test"]) for sec in app["sections"])]
     for f in files:
-        f["failing"] = [s["name"] for s in f.pop("subtests") if s["status"] != "PASS"]
+        subs = f.pop("subtests")
+        f["failing"] = [s["name"] for s in subs if s["status"] != "PASS"]
+        f["failing_firefox_pass"] = [s["name"] for s in subs if s["status"] != "PASS" and s["firefox"] == "PASS"]
     out_path.write_text(json.dumps({"run_info": data["run_info"], "sections": sections, "unmapped": unmapped,
                                     "files": files,
                                     "areas": [{"scope": s, "area": a, **v} for (s, a), v in sorted(areas.items())]},
                                    indent=1) + "\n")
-    print("| Scope | Area | Files | Harness OK | Subtests passed | Failing where Gecko passes |")
-    print("|---|---|---:|---:|---:|---:|")
+    print("| Scope | Area | Files | Harness OK | Subtests passed | Firefox 160 passes | Failing where Gecko's metadata passes | Failing where Firefox 160 passes |")
+    print("|---|---|---:|---:|---:|---:|---:|---:|")
     for (s, a), v in sorted(areas.items()):
-        print(f"| {s} | `{a}` | {v['files']} | {v['ok']} | {v['pass']}/{v['total']} | {v['fail_gecko_pass']} |")
+        print(f"| {s} | `{a}` | {v['files']} | {v['ok']} | {v['pass']}/{v['total']} | {v['firefox_pass']} | {v['fail_gecko_pass']} | {v['fail_firefox_pass']} |")
     print("\n| Standard section | Files | Harness OK | Subtests passed | Prerequisites |")
     print("|---|---:|---:|---:|---|")
     for sec in sections:
@@ -179,8 +193,9 @@ def main():
     tot = lambda key, sc: sum(v[key] for (s, _), v in areas.items() if s in sc)
     acc = ("dom", "webidl")
     print(f"\nacceptance set (dom+webidl): files {tot('files', acc)}, harness OK {tot('ok', acc)}, "
-          f"subtests {tot('pass', acc)}/{tot('total', acc)}; outside: "
-          f"{tot('files', ('tentative', 'other-standard'))} files")
+          f"subtests {tot('pass', acc)}/{tot('total', acc)} (Firefox 160 passes {tot('firefox_pass', acc)}; "
+          f"{tot('fail_firefox_pass', acc)} fail here and pass there); outside: "
+          f"{tot('files', ('tentative', 'other-standard', 'equivalent'))} files")
 
 
 if __name__ == "__main__":

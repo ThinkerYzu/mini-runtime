@@ -325,9 +325,11 @@ bench/viewer_windows.py
 bench/webgl_bridge.js
 bench/webgl_dummy.py
 bench/worker_census.js
+bench/wpt/firefox-160.json
 bench/wpt/results-hibernate.json
 bench/wpt/serve/testdriver-vendor.js
 bench/wpt/serve/testharnessreport.js
+bench/wpt/tests/EventListener-addEventListener-cross-origin-window.sub.html
 bench/wpt_serve.py
 bench/ws_echo.py
 bench/x-e2e.actions.json

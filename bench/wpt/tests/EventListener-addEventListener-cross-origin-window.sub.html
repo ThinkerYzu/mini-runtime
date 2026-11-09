@@ -1,0 +1,24 @@
+<!doctype html>
+<meta charset=utf-8>
+<title>addEventListener accepts a cross-origin WindowProxy as its callback</title>
+<!-- The runner's equivalent of dom/events/EventListener-addEventListener.sub.window.js (task df66f):
+     the same check with a frame of another origin of the same site (www1, the second port), which
+     a standalone run can load; the upstream file's frame is another site over https. DOM
+     #dom-eventtarget-addeventlistener: the callback is an EventListener (Web IDL callback
+     interface); converting a cross-origin WindowProxy must not throw. -->
+<script src="/resources/testharness.js"></script>
+<script src="/resources/testharnessreport.js"></script>
+<body>
+<script>
+async_test(function(t) {
+  let crossOriginFrame = document.createElement('iframe');
+  crossOriginFrame.src = 'http://{{domains[www1]}}:{{ports[http][1]}}/common/blank.html';
+  document.body.appendChild(crossOriginFrame);
+  crossOriginFrame.addEventListener('load', t.step_func_done(function() {
+    let crossOriginWindow = crossOriginFrame.contentWindow;
+    assert_throws_dom("SecurityError", () => crossOriginWindow.document, "the frame is cross-origin");
+    window.addEventListener('click', crossOriginWindow);
+    window.removeEventListener('click', crossOriginWindow);
+  }));
+}, "EventListener.addEventListener doesn't throw when a cross origin object is passed in.");
+</script>

@@ -1,5 +1,5 @@
 {
- "_doc": "Applicability of WPT dom/ and webidl/ files to task 3ac91's target: DOM Standard whatwg/dom 0300825b1a55d052677dee03f2ebc892dcfa876b and Web IDL whatwg/webidl cca1103c7095eca86af978cbe5d65fdb445017cf, WPT fb83e524cf722ecfbf87c0ea1af5a79e963f271f. The first matching rule (regular expression on the test URL path) wins; a file matching none is in scope as 'dom' or 'webidl' by its directory. Only 'tentative' and 'other-standard' leave the acceptance set, each with its reason; 'needs' marks a prerequisite that blocks the file's coverage, it never removes it.",
+ "_doc": "Applicability of WPT dom/ and webidl/ files to task 3ac91's target: DOM Standard whatwg/dom 0300825b1a55d052677dee03f2ebc892dcfa876b and Web IDL whatwg/webidl cca1103c7095eca86af978cbe5d65fdb445017cf, WPT fb83e524cf722ecfbf87c0ea1af5a79e963f271f. The first matching rule (regular expression on the test URL path) wins; a file matching none is in scope as 'dom' or 'webidl' by its directory. Only 'tentative' and 'other-standard' leave the acceptance set, each with its reason; 'needs' marks a prerequisite that blocks the file's coverage, it never removes it. Scope 'equivalent' also leaves the acceptance set: a file the standalone runner cannot run whose requirement another named test covers, which passes.",
  "rules": [
   {
    "match": "/tentative/|\\.tentative\\.",
@@ -52,11 +52,19 @@
   },
   {
    "match": "^/dom/events/EventListener-addEventListener\\.sub\\.window\\.html$",
-   "scope": "dom",
+   "scope": "equivalent",
    "needs": [
     "cross-site-https-frame"
    ],
-   "reason": "Loads a frame from the alt host over https (another site); the standalone runner has no certificate the runtime accepts for its hosts and runs another site's frame only with the HTTP viewer (task df66f)."
+   "reason": "Its frame is another site over https (hosts[alt]); a standalone run loads another site's frame only with the HTTP viewer (open_standalone). Its requirement, converting a cross-origin WindowProxy to an EventListener without throwing (DOM #dom-eventtarget-addeventlistener, Web IDL callback interfaces), is tested by bench/wpt/tests/EventListener-addEventListener-cross-origin-window.sub.html with a frame of another origin of the same site (www1, second port), which passes (bench/test_wpt_runner.py)."
+  },
+  {
+   "match": "^/dom/events/event-global-is-still-set-when-coercing-beforeunload-result\\.html$",
+   "scope": "equivalent",
+   "needs": [
+    "frame-navigation"
+   ],
+   "reason": "Navigates its frame (contentWindow.location.href = 'about:blank'); a frame window does not navigate in the runtime (gap B52 856ad, deferred: 'navigation is not supported'). Its requirement, window.event set while the onbeforeunload handler's result is converted to a string (DOM #ref-for-window-current-event, Web IDL #call-a-user-objects-operation), is checked against Firefox by the bridge case event-dispatch (its 'beforeunload handler' lines) and by test_runtime_control.py's refused navigation (task 8e05e)."
   },
   {
    "match": "^/dom/nodes/moveBefore/(continue-css-|css-animation-|css-transition-)",
@@ -405,7 +413,8 @@
   "selectors": "Selector-engine coverage (Stylo).",
   "real-clock": "Needs time to pass while script runs: the runtime's virtual clock (gap B56 a0351).",
   "document-domain": "Needs the document.domain setter (gap B300 ef984).",
-  "cross-site-https-frame": "Needs an https frame of another site: a certificate the runtime accepts for the runner's hosts, and another site's frame without the HTTP viewer (task df66f)."
+  "cross-site-https-frame": "Needs an https frame of another site; https works since task df66f (wptserve's own CA, API_CA), another site's frame needs the HTTP viewer in a standalone run.",
+  "frame-navigation": "Needs a frame window to navigate (gap B52 856ad)."
  },
  "sections": [
   {

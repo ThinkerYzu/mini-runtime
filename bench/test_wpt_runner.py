@@ -27,7 +27,8 @@ class WptRunner(unittest.TestCase):
     def setUpClass(cls):
         cls.work = Path(tempfile.mkdtemp(prefix="mrt-wpt-check-"))
         wpt_run.write_environment(cls.work)
-        cls.server, cls.port = wpt_run.start_server(cls.work)
+        cls.server, http_port, https_port = wpt_run.start_server(cls.work)
+        cls.port = (http_port, https_port)
 
     @classmethod
     def tearDownClass(cls):
@@ -94,6 +95,17 @@ class WptRunner(unittest.TestCase):
                      "passive-touchstart-event-listener-on-div", "non-passive-touchmove-event-listener-on-body"):
             r = self.run_test(base + name + ".html")
             self.assertEqual((r["status"], len(passed(r))), ("OK", 1), (name, r))
+
+    def test_https(self):
+        """An .https. file loads over https with wptserve's own certificate (API_CA)."""
+        r = self.run_test("/dom/nodes/Document-createEvent.https.html")
+        self.assertEqual(r["status"], "OK", r)
+        self.assertGreaterEqual(len(passed(r)), 261, r)
+
+    def test_cross_origin_listener_equivalent(self):
+        """bench/wpt/tests' equivalent of EventListener-addEventListener.sub.window.js (www1)."""
+        r = self.run_test("/mrt-tests/EventListener-addEventListener-cross-origin-window.sub.html")
+        self.assertEqual((r["status"], len(passed(r))), ("OK", 1), r)
 
 
 if __name__ == "__main__":

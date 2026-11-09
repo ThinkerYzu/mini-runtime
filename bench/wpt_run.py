@@ -70,10 +70,11 @@ def free_ports(n):
 
 
 def start_server(work):
-    """wptserve over WPT_ROOT; returns (process, its HTTP port). Its config: the hosts above, two
-    ports per scheme that tests name (`ports[http][1]`, get-host-info.sub.js's https ports; the
-    https servers use the tree's web-platform.test certificate, which the runtime does not accept
-    for these hosts), and the reporter alias."""
+    """wptserve over WPT_ROOT; returns (process, its HTTP port, its HTTPS port). Its config: the
+    hosts above, two ports per scheme that tests name (`ports[http][1]`, get-host-info.sub.js's
+    https ports), the reporter and testdriver aliases, and certificates for the hosts that wptserve
+    makes with openssl (its `openssl` mode: a CA of its own in the work dir, which the runtime's
+    API process trusts through API_CA)."""
     p = free_ports(10)
     config = {
         "browser_host": HOST, "alternate_hosts": {"alt": ALT_HOST}, "server_host": "127.0.0.1",
@@ -82,8 +83,13 @@ def start_server(work):
                   "https-local": [p[6]], "https-public": [p[7]], "ws": [p[8]], "wss": [p[9]],
                   "webtransport-h3": [], "dns": []},
         "aliases": [{"url-path": "/resources/testharnessreport.js", "local-dir": str(HERE / "wpt" / "serve")},
-                    {"url-path": "/resources/testdriver-vendor.js", "local-dir": str(HERE / "wpt" / "serve")}],
+                    {"url-path": "/resources/testdriver-vendor.js", "local-dir": str(HERE / "wpt" / "serve")},
+                    # the runner's own equivalents of upstream files it cannot run (bench/wpt/tests)
+                    {"url-path": "/mrt-tests/", "local-dir": str(HERE / "wpt" / "tests")}],
         "logging": {"level": "warning", "suppress_handler_traceback": False},
+        "ssl": {"type": "openssl", "openssl": {"openssl_binary": "openssl", "base_path": str(work / "certs"),
+                                               "password": "web-platform-tests", "force_regenerate": True,
+                                               "duration": 30, "base_conf_path": None}},
     }
     cfg = work / "wptserve.json"
     cfg.write_text(json.dumps(config, indent=1))
@@ -96,7 +102,7 @@ def start_server(work):
             raise SystemExit(f"wptserve ended (exit {proc.returncode}); see {work / 'wptserve.log'}")
         try:
             urllib.request.urlopen(url, timeout=1).read()
-            return proc, p[0]
+            return proc, p[0], p[2]
         except OSError:
             time.sleep(0.1)
     stop_server(proc)
@@ -154,10 +160,12 @@ def test_list(paths):
 TIMER_LIMIT_MS = {None: 15_000, "long": 65_000}
 
 
-def run_one(test, port, work, timeout=None):
+def run_one(test, ports, work, timeout=None):
     """One test file in its own runtime; returns its result entry."""
     case = re.sub(r"[^A-Za-z0-9]+", "_", test).strip("_")[-150:]
-    url = f"http://{HOST}:{port}{test}"
+    # (an .https. file over https, as wptrunner loads it: its document is a secure context)
+    https = ".https." in test.split("?", 1)[0].rsplit("/", 1)[-1]
+    url = f"https://{HOST}:{ports[1]}{test}" if https else f"http://{HOST}:{ports[0]}{test}"
     out = work / (case + "-result.json")
     logs = work / "logs"
     env = {k: v for k, v in os.environ.items()
@@ -166,7 +174,7 @@ def run_one(test, port, work, timeout=None):
     env.update(NO_FIREFOX="1", FIREFOX_BIN="/nonexistent/firefox",
                REALSITES_PROFILE=str(work / "empty-profile"), ONLY=case,
                EXTRA_SITES=json.dumps({case: url}), MINI_OUT=str(out), MINI_DIR=str(logs),
-               REALSITE_ARGS=f"--console --timer-limit {TIMER_LIMIT_MS.get(timeout, 15_000)}", WALL_LIMIT=str(TIMEOUT), API_ENV=str(work / "wpt-env.json"), TESTDRIVER="1",
+               REALSITE_ARGS=f"--console --timer-limit {TIMER_LIMIT_MS.get(timeout, 15_000)}", WALL_LIMIT=str(TIMEOUT), API_ENV=str(work / "wpt-env.json"), API_CA=str(work / "certs" / "cacert.pem"), TESTDRIVER="1",
                MISSING_LOG="0")   # its proxies would sit in the prototype chains the tests walk
     if HIBERNATE:
         env.update(MRT_HIBERNATE_AT="0", MRT_WAKE_AT="0")
@@ -217,12 +225,12 @@ def main():
     timeouts = {t["url"]: t["timeout"] for t in listed}
     work = Path(tempfile.mkdtemp(prefix="mrt-wpt-"))
     write_environment(work)
-    server, port = start_server(work)
+    server, http_port, https_port = start_server(work)
     results = []
     print(f"{len(tests)} test files, {JOBS} at a time; work dir {work}", flush=True)
     try:
         with concurrent.futures.ThreadPoolExecutor(JOBS) as pool:
-            futures = {pool.submit(run_one, t, port, work, timeouts[t]): t for t in tests}
+            futures = {pool.submit(run_one, t, (http_port, https_port), work, timeouts[t]): t for t in tests}
             for i, fut in enumerate(concurrent.futures.as_completed(futures), 1):
                 r = fut.result()
                 results.append(r)
