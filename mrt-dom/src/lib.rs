@@ -266,6 +266,14 @@ pub struct Dom {
     /// The public and system ids of each doctype that has one (`DocumentType.publicId`, `systemId`);
     /// nearly every doctype is `<!DOCTYPE html>`, with neither, so `Node` keeps its 36 bytes.
     pub doctype_ids: HashMap<NodeId, (Box<str>, Box<str>)>,
+    /// Each slot's manually assigned nodes, in the order `slot.assign()` gave them (HTML
+    /// #manually-assigned-nodes, Gecko's `HTMLSlotElement::mManuallyAssignedNodes`). Only slots a
+    /// script called `assign()` on have an entry. Page state, kept through hibernation.
+    pub manual_slot_nodes: HashMap<NodeId, Vec<NodeId>>,
+    /// Each node's manual slot assignment (DOM #slottable-manual-slot-assignment, Gecko's
+    /// `nsIContent::GetManualSlotAssignment`): the slot whose `manual_slot_nodes` has it. Made from
+    /// `manual_slot_nodes`; not saved.
+    pub manual_slot_of: HashMap<NodeId, NodeId>,
 }
 
 /// A change a script made to a sheet's rules through the CSSOM, kept as the script gave it: replayed
@@ -381,6 +389,8 @@ impl Dom {
             document_modes: HashMap::new(),
             script_positions: HashMap::new(),
             doctype_ids: HashMap::new(),
+            manual_slot_nodes: HashMap::new(),
+            manual_slot_of: HashMap::new(),
         }
     }
 
@@ -1277,29 +1287,109 @@ impl Dom {
     }
 
     /// The slot `node` is assigned to, or `NONE` (`assignedSlot`, before the closed-root check;
-    /// `ShadowRoot::SlotInsertionPointFor`): for a child of a shadow host, with named slot assignment,
-    /// the first slot of the host's shadow tree whose name is the child's slot name. Only elements
-    /// and text are slottable. Manual assignment is not built (GAPS).
+    /// DOM #find-a-slot, `ShadowRoot::SlotInsertionPointFor`), for a child of a shadow host. With
+    /// named slot assignment, the first slot of the host's shadow tree whose name is the child's slot
+    /// name; with manual assignment, the node's manual slot assignment if that slot is in the host's
+    /// shadow tree. Only elements and text are slottable.
     pub fn assigned_slot(&self, node: NodeId) -> NodeId {
         if !matches!(self.node(node).kind, Kind::Element | Kind::Text) {
             return NONE;
         }
         let root = self.shadow_root(self.node(node).parent);
-        if root == NONE || self.node(root).flags & SR_MANUAL_SLOTS != 0 {
+        if root == NONE {
             return NONE;
+        }
+        if self.node(root).flags & SR_MANUAL_SLOTS != 0 {
+            return match self.manual_slot_of.get(&node) {
+                Some(&slot) if self.containing_shadow(slot) == root => slot,
+                _ => NONE,
+            };
         }
         let name = self.slot_name(node);
         self.slots(root).into_iter().find(|&s| self.slot_element_name(s) == name).unwrap_or(NONE)
     }
 
-    /// A slot's assigned nodes in tree order (`HTMLSlotElement::AssignedNodes`, not flattened).
+    /// A slot's assigned nodes (`HTMLSlotElement::AssignedNodes`, not flattened; DOM
+    /// #find-slotables): with named assignment the host's children that take it, in tree order; with
+    /// manual assignment its manually assigned nodes that are children of the host, in the order
+    /// `assign()` gave them.
     pub fn assigned_nodes(&self, slot: NodeId) -> Vec<NodeId> {
         let root = self.containing_shadow(slot);
         if root == NONE || !self.is_slot(slot) {
             return Vec::new();
         }
         let host = self.node(root).data;
+        if self.node(root).flags & SR_MANUAL_SLOTS != 0 {
+            let Some(nodes) = self.manual_slot_nodes.get(&slot) else {
+                return Vec::new();
+            };
+            return nodes.iter().copied().filter(|&n| self.node(n).parent == host).collect();
+        }
         self.children(host).filter(|&c| self.assigned_slot(c) == slot).collect()
+    }
+
+    /// `slot.assign(...nodes)` (HTML #dom-slot-assign, translated from Gecko's
+    /// `HTMLSlotElement::Assign`); `nodes` are elements and text. The slot's manually assigned nodes
+    /// become `nodes` without repeats (the first one wins), each taken from the slot that had it.
+    /// Returns the slots to signal a slot change for, in Gecko's order: those of the slot's shadow
+    /// tree in tree order, then the others. As in Gecko, the slot is among them whenever a node
+    /// changed its manual slot assignment, assigned or not, and nothing changes when `nodes` begins
+    /// with the slot's assigned nodes in their order and has no other node.
+    pub fn assign_slot(&mut self, slot: NodeId, nodes: &[NodeId]) -> Vec<NodeId> {
+        let assigned = self.assigned_nodes(slot);
+        if !assigned.is_empty() && nodes.len() >= assigned.len() {
+            // Gecko's test: as many distinct nodes as assigned ones, and assigned node i first at index i
+            let mut distinct: Vec<NodeId> = nodes.to_vec();
+            distinct.sort_unstable();
+            distinct.dedup();
+            if distinct.len() == assigned.len() && assigned.iter().enumerate().all(|(i, a)| nodes.iter().position(|n| n == a) == Some(i)) {
+                return Vec::new();
+            }
+        }
+        // step 1: the old nodes lose their manual slot assignment
+        for n in self.manual_slot_nodes.remove(&slot).unwrap_or_default() {
+            self.manual_slot_of.remove(&n);
+        }
+        let root = self.containing_shadow(slot);
+        let mut changed: Vec<NodeId> = Vec::new();
+        if root != NONE && self.node(root).flags & SR_MANUAL_SLOTS != 0 && !assigned.is_empty() {
+            changed.push(slot);
+        }
+        let mut list = Vec::new();
+        for &n in nodes {
+            if self.manual_slot_of.get(&n) == Some(&slot) {
+                continue;
+            }
+            // step 3.1: out of the slot that had it; that slot changes if the node was slotted there
+            if let Some(prev) = self.manual_slot_of.remove(&n) {
+                let was_assigned = self.assigned_nodes(prev).contains(&n);
+                if was_assigned && self.containing_shadow(prev) != NONE && !changed.contains(&prev) {
+                    changed.push(prev);
+                }
+                if let Some(v) = self.manual_slot_nodes.get_mut(&prev) {
+                    v.retain(|&m| m != n);
+                    if v.is_empty() {
+                        self.manual_slot_nodes.remove(&prev);
+                    }
+                }
+            }
+            // steps 3.2 and 3.3
+            self.manual_slot_of.insert(n, slot);
+            list.push(n);
+            if !changed.contains(&slot) {
+                changed.push(slot);
+            }
+        }
+        if !list.is_empty() {
+            self.manual_slot_nodes.insert(slot, list);
+        }
+        if root == NONE {
+            return changed;
+        }
+        let mut ordered: Vec<NodeId> = self.slots(root).into_iter().filter(|s| changed.contains(s)).collect();
+        let rest: Vec<NodeId> = changed.into_iter().filter(|s| !ordered.contains(s)).collect();
+        ordered.extend(rest);
+        ordered
     }
 
     /// The children in the flattened tree (Gecko's `FlattenedChildIterator`): a host's are its shadow
@@ -1981,6 +2071,17 @@ impl Dom {
             string(&mut out, public_id);
             string(&mut out, system_id);
         }
+        // the slots' manually assigned nodes (format 10): slot, count, nodes
+        let mut manual: Vec<_> = self.manual_slot_nodes.iter().collect();
+        manual.sort_by_key(|&(&s, _)| s);
+        u32s(&mut out, manual.len() as u32);
+        for (&slot, nodes) in manual {
+            u32s(&mut out, slot);
+            u32s(&mut out, nodes.len() as u32);
+            for &n in nodes {
+                u32s(&mut out, n);
+            }
+        }
         out
     }
 
@@ -2091,6 +2192,26 @@ impl Dom {
             }
             doctype_ids.insert(node, (r.string()?.into_boxed_str(), r.string()?.into_boxed_str()));
         }
+        let nmanual = r.u32()? as usize;
+        let mut manual_slot_nodes = HashMap::with_capacity(nmanual.min(1 << 16));
+        let mut manual_slot_of = HashMap::new();
+        let slottable = |n: u32| (n as usize) < nn && matches!(nodes[n as usize].kind, Kind::Element | Kind::Text);
+        for _ in 0..nmanual {
+            let slot = r.u32()?;
+            let count = r.u32()? as usize;
+            if !slottable(slot) || nodes[slot as usize].kind != Kind::Element || count == 0 {
+                return None;
+            }
+            let mut list = Vec::with_capacity(count.min(1 << 16));
+            for _ in 0..count {
+                let n = r.u32()?;
+                if !slottable(n) || manual_slot_of.insert(n, slot).is_some() {
+                    return None;
+                }
+                list.push(n);
+            }
+            manual_slot_nodes.insert(slot, list);
+        }
         if element_prefix_pairs.len() % 2 != 0
             || element_prefix_pairs.chunks(2).any(|p| p[0] as usize >= nn || nodes[p[0] as usize].kind != Kind::Element || p[1] == 0 || p[1] as usize > prefixes.len())
         {
@@ -2154,7 +2275,7 @@ impl Dom {
         {
             return None;
         }
-        Some(Dom { nodes, attrs, text, names, namespaces, prefixes, element_prefixes, target_elements, template_contents, shadow_roots, mode: mode as i32, constructed_sheets, owner_sheets, adopted_sheets, node_documents, document_modes, script_positions: HashMap::new(), doctype_ids })
+        Some(Dom { nodes, attrs, text, names, namespaces, prefixes, element_prefixes, target_elements, template_contents, shadow_roots, mode: mode as i32, constructed_sheets, owner_sheets, adopted_sheets, node_documents, document_modes, script_positions: HashMap::new(), doctype_ids, manual_slot_nodes, manual_slot_of })
     }
 
     // ---- inspection ----
@@ -2252,7 +2373,9 @@ impl Dom {
                 + self.owner_sheets.values().map(|s| 64 + s.base.as_ref().map_or(0, |b| b.capacity()) + ops_bytes(&s.ops)).sum::<usize>()
                 + self.adopted_sheets.values().map(|v| v.capacity() * 4 + 48).sum::<usize>()
                 + self.node_documents.capacity() * 9
-                + self.doctype_ids.values().map(|(p, s)| p.len() + s.len() + 48).sum::<usize>(),
+                + self.doctype_ids.values().map(|(p, s)| p.len() + s.len() + 48).sum::<usize>()
+                + self.manual_slot_nodes.values().map(|v| v.capacity() * 4 + 48).sum::<usize>()
+                + self.manual_slot_of.capacity() * 9,
         }
     }
 }
@@ -2267,7 +2390,7 @@ fn ops_bytes(ops: &Vec<RuleOp>) -> usize {
 }
 
 /// The first bytes of a saved DOM (`Dom::to_bytes`): a name and a format version.
-const SAVE_MAGIC: &[u8; 8] = b"MRTDOM09";
+const SAVE_MAGIC: &[u8; 8] = b"MRTDOM10";
 
 struct Reader<'a> {
     b: &'a [u8],
@@ -2639,6 +2762,49 @@ mod tests {
         assert_eq!(back.dump(), d.dump());
         assert!(back.dump().contains("#shadow-root (closed)"));
         assert_eq!(back.shadow_roots, d.shadow_roots);
+    }
+
+    // task d5d70 (B25): manual slot assignment (`slot.assign()`): order, moves between slots, first
+    // occurrence wins, nodes that are not the host's children, slots out of the tree, the slots to
+    // signal in Gecko's order, and the save format
+    #[test]
+    fn manual_slot_assignment() {
+        let mut d = Dom::parse("<!doctype html><body><div><b></b><i></i>t</div><p></p></body>");
+        let b = body(&d);
+        let host = d.node(b).first_child;
+        let other = d.node(b).last_child;
+        let kids: Vec<_> = d.children(host).collect();
+        let (c1, c2, t) = (kids[0], kids[1], kids[2]);
+        let root = d.attach_shadow(host, SR_MANUAL_SLOTS).unwrap();
+        let (s1, s2) = (d.create_element("slot"), d.create_element("slot"));
+        d.insert_child(root, s1, NONE);
+        d.insert_child(root, s2, NONE);
+        // nothing is assigned by name in a manual root
+        assert_eq!((d.assigned_slot(c1), d.assigned_nodes(s1)), (NONE, vec![]));
+        assert_eq!(d.assign_slot(s1, &[t, c2, c1, c2]), vec![s1]);
+        assert_eq!(d.assigned_nodes(s1), vec![t, c2, c1]);
+        assert_eq!((d.assigned_slot(t), d.flattened_parent(c1)), (s1, s1));
+        // the same nodes in the same order: no change
+        assert_eq!(d.assign_slot(s1, &[t, c2, c1, t]), vec![]);
+        // c2 moves to s2: both slots change, in tree order
+        assert_eq!(d.assign_slot(s2, &[c2]), vec![s1, s2]);
+        assert_eq!((d.assigned_nodes(s1), d.assigned_nodes(s2)), (vec![t, c1], vec![c2]));
+        // a node outside the host is kept and slotted once it is the host's child
+        assert_eq!(d.assign_slot(s2, &[other, c2]), vec![s2]);
+        assert_eq!(d.assigned_nodes(s2), vec![c2]);
+        d.insert_child(host, other, NONE);
+        assert_eq!(d.assigned_nodes(s2), vec![other, c2]);
+        // a slot out of the shadow tree has no assigned nodes, and gets them back when it returns
+        d.detach(s1);
+        assert_eq!((d.assigned_nodes(s1), d.assigned_slot(c1)), (vec![], NONE));
+        d.insert_child(root, s1, NONE);
+        assert_eq!(d.assigned_nodes(s1), vec![t, c1]);
+        let back = Dom::from_bytes(&d.to_bytes()).expect("restores");
+        assert_eq!((back.assigned_nodes(s1), back.assigned_nodes(s2), back.assigned_slot(c2)), (vec![t, c1], vec![other, c2], s2));
+        // an empty assign() clears the slot
+        assert_eq!(d.assign_slot(s1, &[]), vec![s1]);
+        assert_eq!((d.assigned_nodes(s1), d.assigned_slot(t)), (vec![], NONE));
+        assert!(!d.manual_slot_nodes.contains_key(&s1) && !d.manual_slot_of.contains_key(&t));
     }
 
     // task 299d9: an attribute's namespace and prefix (the parser's and a script's), the first by

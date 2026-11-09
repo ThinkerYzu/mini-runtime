@@ -1057,6 +1057,75 @@ console.log(h.attachShadow({mode: "open"}) === r, r.childNodes.length, span.assi
         ],
     ),
     (
+        "manual slot assignment",
+        // task d5d70 (B25): slot.assign() order and moves, nodes outside the host, argument types,
+        // a slot taken out and put back, layout without the fallback, the slots signalled (tree
+        // order, none for the same list), a renamed slot; the lines are Firefox 160's for the same
+        // page (bench/firefox_case.py)
+        r#"<div id=h><b id=c1>1</b><i id=c2>2</i>t</div><div id=g><span slot=a>A</span></div><p id=out>o</p>
+<script>
+const h = document.getElementById("h"), c1 = document.getElementById("c1"), c2 = document.getElementById("c2"), t = h.lastChild, out = document.getElementById("out");
+const r = h.attachShadow({mode: "open", slotAssignment: "manual"});
+const [s1, s2, s3] = ["s1", "s2", "s3"].map(id => { const s = document.createElement("slot"); s.setAttribute("id", id); return s; });
+s1.appendChild(document.createElement("u")).textContent = "fallback";
+r.appendChild(s1); r.appendChild(document.createElement("div")).appendChild(s2); r.appendChild(s3);
+const ids = list => list.map(n => n.id || n.nodeName).join(",") || "-";
+const log = [];
+for (const s of [s1, s2, s3]) s.addEventListener("slotchange", () => log.push(s.id));
+const before = h.offsetHeight;
+console.log(r.slotAssignment, c1.assignedSlot, ids(s1.assignedNodes()), ids(s1.assignedNodes({flatten: true})));
+s1.assign(t, c2, c1, c2);
+console.log(ids(s1.assignedNodes()), c1.assignedSlot === s1, ids(s1.assignedElements()), log.length);
+s2.assign(c2, out);
+console.log(ids(s1.assignedNodes()), ids(s2.assignedNodes()), out.assignedSlot);
+h.appendChild(out);
+console.log(ids(s2.assignedNodes()), out.assignedSlot === s2);
+s3.assign(c1, c2);
+const errs = [];
+for (const v of [document.createComment("x"), document.createDocumentFragment(), {nodeType: 1}, [c1], null]) {
+  try { s1.assign(v); errs.push("none"); } catch (e) { errs.push(e.name); }
+}
+console.log(errs.join(" "), ids(s1.assignedNodes()));
+r.removeChild(s1);
+console.log(c1.assignedSlot === s3, t.assignedSlot, ids(s1.assignedNodes()));
+r.insertBefore(s1, r.firstChild);
+console.log(t.assignedSlot === s1, ids(s1.assignedNodes()));
+s1.assign();
+console.log(t.assignedSlot, h.offsetHeight === before);
+Promise.resolve().then(() => {
+  console.log("signals", log.join(","));
+  log.length = 0;
+  s3.assign(c2, c1);
+  s3.assign(c2, c1, c2);
+  s3.setAttribute("name", "z");
+  const g = document.getElementById("g"), gr = g.attachShadow({mode: "open"});
+  const ga = gr.appendChild(document.createElement("slot"));
+  ga.setAttribute("name", "a");
+  ga.addEventListener("slotchange", () => log.push("ga"));
+  setTimeout(() => {
+    log.length = 0;
+    ga.setAttribute("name", "a");
+    s2.setAttribute("name", "q");
+    Promise.resolve().then(() => console.log("renames", log.join(",")));
+  }, 0);
+  Promise.resolve().then(() => console.log("reassign", log.join(",")));
+});
+</script>"#,
+        &[
+            "manual null - U",
+            "#text,c2,c1 true c2,c1 0",
+            "#text,c1 c2 null",
+            "c2,out true",
+            "TypeError TypeError TypeError TypeError TypeError #text",
+            "true null -",
+            "true #text",
+            "null false",
+            "signals s1,s2,s3",
+            "reassign s3,ga",
+            "renames s2",
+        ],
+    ),
+    (
         "module scripts",
         // static imports (one module evaluated once per URL), a JSON module, a namespace, module
         // scope and strictness, import.meta, top-level await, deferred order after the classic

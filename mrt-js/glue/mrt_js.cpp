@@ -1719,7 +1719,9 @@ NATIVE(Node_getRootNode) {
 // observer microtask. The mini runtime computes assignment when asked (mrt_dom_link
 // LINK_ASSIGNED_SLOT), so it finds the changed slots by comparing the slots of the shadow trees a
 // change can touch before and after it: the host's tree when a host's child or its `slot` attribute
-// changes, and the containing tree when a slot is inserted, removed or renamed.
+// changes, and the containing tree when a slot is inserted, removed or renamed (a walk of the tree's
+// slots per change, GAPS B309). `slot.assign()` signals the slots Gecko's HTMLSlotElement::Assign does
+// (mrt_dom_slot_assign).
 
 using SlotAssignments = std::vector<std::pair<uint32_t, std::vector<uint32_t>>>;
 
@@ -1765,6 +1767,22 @@ struct SlotChangeWatch {
   // its default content, so it signals a change (DOM #concept-node-insert step 7.4,
   // #concept-node-remove step 13, #concept-node-move steps 11 and 15)
   std::vector<uint32_t> mParentSlots;
+  // slots in a shadow tree whose `name` is set or removed, with that name before and whether they
+  // had assigned nodes: when the value changes, Gecko takes such a slot out of its tree's slot map
+  // and puts it back (HTMLSlotElement's BeforeSetAttr and AfterSetAttr, ShadowRoot::RemoveSlot and
+  // AddSlot), which signals it when it had assigned nodes or gets some, even the same ones
+  struct RenamedSlot {
+    uint32_t mSlot;
+    std::optional<std::string> mName;
+    bool mHadNodes;
+  };
+  std::vector<RenamedSlot> mRenamedSlots;
+  static std::optional<std::string> SlotName(uint32_t aSlot) {
+    const char* s;
+    size_t len;
+    if (!mrt_dom_get_attr_ns(tJs->host, aSlot, "", 0, "name", 4, &s, &len)) return std::nullopt;
+    return std::string(s, len);
+  }
   void Watch(uint32_t aShadowRoot) {
     if (!aShadowRoot) return;
     for (auto& t : mTrees) {
@@ -1792,6 +1810,10 @@ struct SlotChangeWatch {
     }
     for (uint32_t slot : mParentSlots) {
       if (ContainingShadow(slot) && mrt_dom_assigned_nodes(tJs->host, slot) == 0) SignalSlotChange(cx, slot);
+    }
+    for (auto& r : mRenamedSlots) {
+      if (SlotName(r.mSlot) == r.mName) continue;
+      if (r.mHadNodes || mrt_dom_assigned_nodes(tJs->host, r.mSlot) > 0) SignalSlotChange(cx, r.mSlot);
     }
   }
 };
@@ -3496,7 +3518,10 @@ static void WatchAttrSlots(SlotChangeWatch& aWatch, uint32_t self, const std::st
   if (name == "slot") {
     if (uint32_t parent = mrt_dom_link(tJs->host, self, LINK_PARENT)) aWatch.Watch(mrt_dom_link(tJs->host, parent, LINK_SHADOW_ROOT));
   } else if (name == "name" && IsSlot(self)) {
-    aWatch.Watch(ContainingShadow(self));
+    if (uint32_t root = ContainingShadow(self)) {
+      aWatch.Watch(root);
+      aWatch.mRenamedSlots.push_back({self, SlotChangeWatch::SlotName(self), mrt_dom_assigned_nodes(tJs->host, self) > 0});
+    }
   }
 }
 
@@ -4689,7 +4714,7 @@ NATIVE(ShadowRoot_slotAssignment) {
 NATIVE(ShadowRoot_clonable) { return ShadowFlag(cx, argc, vp, SR_CLONABLE); }
 NATIVE(ShadowRoot_serializable) { return ShadowFlag(cx, argc, vp, SR_SERIALIZABLE); }
 NATIVE(ShadowRoot_delegatesFocus) { return ShadowFlag(cx, argc, vp, SR_DELEGATES_FOCUS); }
-// No focus in the mini runtime: nothing is ever active.
+// The runtime's focus knows only the document (GAPS B307): nothing in a shadow tree is active.
 NATIVE(ShadowRoot_activeElement) {
   THIS_NODE;
   args.rval().setNull();
@@ -4754,9 +4779,24 @@ static bool AssignedNodes(JSContext* cx, unsigned argc, JS::Value* vp, bool aEle
 }
 NATIVE(HTMLSlotElement_assignedNodes) { return AssignedNodes(cx, argc, vp, false); }
 NATIVE(HTMLSlotElement_assignedElements) { return AssignedNodes(cx, argc, vp, true); }
-// Manual slot assignment is not built (GAPS B25): assign() keeps nothing.
+// HTMLSlotElement.assign(...nodes), each an Element or a Text (HTMLSlotElement::Assign, in
+// mrt_dom_slot_assign): the slots whose assignment changed get their slotchange, in Gecko's order.
 NATIVE(HTMLSlotElement_assign) {
   THIS_NODE;
+  std::vector<uint32_t> nodes;
+  for (unsigned i = 0; i < args.length(); i++) {
+    uint32_t node = NodeOf(args[i]);
+    int kind = node ? mrt_dom_kind(tJs->host, node) : -1;
+    if (kind != KIND_ELEMENT && kind != KIND_TEXT) {
+      ThrowTypeError(cx, "HTMLSlotElement.assign: Argument %u could not be converted to any of: Element, Text.", i + 1);
+      return false;
+    }
+    nodes.push_back(node);
+  }
+  int32_t n = mrt_dom_slot_assign(tJs->host, self, nodes.data(), nodes.size());
+  std::vector<uint32_t> changed;
+  for (int32_t i = 0; i < n; i++) changed.push_back(mrt_dom_result(tJs->host, i));
+  for (uint32_t slot : changed) SignalSlotChange(cx, slot);
   args.rval().setUndefined();
   return true;
 }

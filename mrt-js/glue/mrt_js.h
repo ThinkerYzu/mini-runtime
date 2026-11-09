@@ -108,6 +108,8 @@ int32_t mrt_dom_shadow_flags(void* host, uint32_t id);
 int32_t mrt_dom_slots(void* host, uint32_t root);
 // A slot's assigned nodes, read with mrt_dom_result; returns the count.
 int32_t mrt_dom_assigned_nodes(void* host, uint32_t slot);
+// slot.assign(...nodes): the slots to signal into the result list; returns their count.
+int32_t mrt_dom_slot_assign(void* host, uint32_t slot, const uint32_t* nodes, size_t n);
 // Nodes matching a selector below `root`, in tree order, at most `max` (0: all). Ids go to a list the
 // caller reads with mrt_dom_result. Returns the count, or -1 for a selector that does not parse.
 int32_t mrt_dom_query(void* host, uint32_t root, const char* sel, size_t len, uint32_t max);

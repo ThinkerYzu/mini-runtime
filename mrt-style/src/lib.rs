@@ -1043,7 +1043,7 @@ impl StyleDom {
         let mut out = Vec::new();
         for root in roots {
             let mut sheets = Vec::new();
-            // links in shadow trees are not loaded (GAPS B25)
+            // links in shadow trees are not loaded (GAPS B305)
             for id in Self::style_elements(&self.tree.dom, root) {
                 if !self.tree.dom.owner_sheet_disabled(id) {
                     sheets.push(self.owner_sheet(id));

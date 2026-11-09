@@ -2133,7 +2133,7 @@
   //   for a request without user activation), mozRequestFullScreen, requestPointerLock (no lock:
   //   pointerlockerror), setCapture/releaseCapture/hasPointerCapture (no capture), checkVisibility
   //   (rendered boxes, with the options' visibility and opacity checks), mozMatchesSelector (matches),
-  //   getHTML/setHTMLUnsafe (the innerHTML serializer and parser), setHTML (scripts, handlers and
+  //   getHTML/setHTMLUnsafe (the innerHTML serializer and parser; no shadow roots, GAPS B306), setHTML (scripts, handlers and
   //   javascript: URLs dropped first), ariaNotify (nothing to announce)
   // - prefix, part (a DOMTokenList), scrollTopMax/scrollLeftMax, currentCSSZoom (1),
   //   customElementRegistry (the window's), onfullscreenchange/onfullscreenerror, and ARIAMixin:

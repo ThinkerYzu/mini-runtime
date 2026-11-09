@@ -461,6 +461,12 @@ impl RestyleRecorder {
         }
     }
 
+    /// Call after `slot.assign()` changed the slots of `host`'s shadow tree: the host's children move
+    /// in the flattened tree, as when the root was attached.
+    pub fn slot_assignment_changed(&mut self, host: NodeId) {
+        self.shadow_attached(host);
+    }
+
     fn is_everything(&self) -> bool {
         matches!(self.ops.as_slice(), [RestyleOp::Everything])
     }

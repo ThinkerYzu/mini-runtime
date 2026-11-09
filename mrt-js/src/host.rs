@@ -2883,6 +2883,37 @@ extern "C" fn mrt_dom_assigned_nodes(h: *mut c_void, slot: u32) -> i32 {
     h.results.len() as i32
 }
 
+/// `slot.assign(...nodes)` (`Dom::assign_slot`; `nodes` are elements and text): the slots to signal
+/// a slot change for go to the result list (`mrt_dom_result`); returns their count. The hosts of
+/// those slots' shadow trees are restyled and reframed: their flattened children changed.
+#[unsafe(no_mangle)]
+extern "C" fn mrt_dom_slot_assign(h: *mut c_void, slot: u32, nodes: *const u32, n: usize) -> i32 {
+    let h = unsafe { host(h) };
+    let nodes = if n == 0 { &[][..] } else { unsafe { std::slice::from_raw_parts(nodes, n) } };
+    if !valid(h, slot) || !h.dom.is_slot(slot) || nodes.iter().any(|&c| !valid(h, c)) {
+        h.results = Vec::new();
+        return 0;
+    }
+    let changed = h.dom.assign_slot(slot, nodes);
+    let mut hosts: Vec<NodeId> = Vec::new();
+    for &s in &changed {
+        let root = h.dom.containing_shadow(s);
+        if root != NONE && !hosts.contains(&h.dom.host(root)) {
+            hosts.push(h.dom.host(root));
+        }
+    }
+    for &host_el in &hosts {
+        h.restyle(host_el, |r, _| r.slot_assignment_changed(host_el));
+        h.frame_op(host_el, FrameOp::Reframe(host_el));
+        h.mirror_touch(host_el);
+    }
+    if !hosts.is_empty() {
+        h.changed();
+    }
+    h.results = changed;
+    h.results.len() as i32
+}
+
 /// nsUnicharUtils' ToLowerCase of one character: Unicode's simple lowercase mapping (the first
 /// character of the full one, which is the simple mapping where they differ), for Gecko's XPath
 /// engine (glue/xpath: lang()'s case-insensitive comparison).

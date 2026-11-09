@@ -397,7 +397,7 @@ impl<'a> TElement for H<'a> {
     fn as_node(&self) -> H<'a> {
         *self
     }
-    // `@scope` without a prelude in a shadow tree's sheet: NOT PORTED (no scope root).
+    // `@scope` without a prelude in a shadow tree's sheet: NOT PORTED (no scope root, GAPS B308).
     fn implicit_scope_for_sheet_in_shadow_root(_host: OpaqueElement, _sheet_index: usize) -> Option<ImplicitScopeRoot> {
         None
     }
