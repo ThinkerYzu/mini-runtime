@@ -1,0 +1,79 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>event-attributes</title>
+<!-- GAPS B40 (task 5330b): event handler content attributes. The parser's and setAttribute's
+     handlers compiled on first use, with the element, its form owner and the document on the scope
+     chain (@@unscopables honored); the function's name, length and source; setAttribute after an
+     IDL set, removal, clones, innerHTML, toggleAttribute, an Attr's value; SVG's `evt`; a body that
+     does not parse; <body> and a created <body> forwarding to the window, a window's onerror
+     arguments, a windowless document's handlers. Logged lines are compared with Firefox. -->
+<body onload="window.__log.push(`body onload: ${typeof event} ${this === window}`)">
+<form id="f" title="formtitle"><input id="i" title="inputtitle" onclick="window.__log.push(`input: ${[typeof elements, title, this.id, typeof createElement, event.type].join()}`)"><fieldset><legend id="lg" onclick="window.__log.push(`legend: ${typeof elements}`)"></legend></fieldset><img id="im" alt="" onclick="window.__log.push(`img: ${typeof elements}`)"></form>
+<input id="o" form="f" onclick="window.__log.push(`form attribute: ${typeof elements}`)">
+<div id="d" onclick="window.__log.push(`div: ${typeof elements} ${typeof before} ${typeof title}`)"></div>
+<svg id="sv" onclick="window.__log.push(`svg: ${typeof evt} ${arguments.length} ${arguments[0] === evt}`)"></svg>
+<div id="bad" onclick="}{"></div>
+<script>
+window.__log = [];
+const log = s => window.__log.push(s);
+window.elements = "global";
+const $ = id => document.getElementById(id);
+const i = $("i");
+log(`compiled: ${typeof i.onclick} ${i.onclick.name} ${i.onclick.length} ${i.onclick === i.onclick} ${JSON.stringify(String($("d").onclick))}`);
+for (const id of ["i", "lg", "im", "o", "d"]) $(id).click();
+$("sv").dispatchEvent(new MouseEvent("click"));
+log(`syntax error: ${$("bad").onclick} ${$("bad").onclick} ${$("bad").getAttribute("onclick")}`);
+
+const seq = [];
+const e = document.createElement("div");
+e.seq = seq;
+e.setAttribute("onclick", "this.seq.push('attr1')");
+e.click();
+e.onclick = () => seq.push("idl");
+e.click();
+e.setAttribute("onclick", "this.seq.push('attr2')");
+e.click();
+const c = e.cloneNode();
+c.seq = seq;
+c.click();
+e.removeAttribute("onclick");
+e.click();
+log(`order: ${seq.join()} ${e.onclick} ${typeof c.onclick}`);
+e.onclick = () => seq.push("idl2");
+e.removeAttribute("onclick");
+log(`remove after idl: ${typeof e.onclick}`);
+e.toggleAttribute("onclick");
+log(`toggle: ${typeof e.onclick} ${JSON.stringify(String(e.onclick))}`);
+const host = document.createElement("div");
+host.innerHTML = "<span onclick='window.__log.push(`innerHTML: ${this.localName}`)'></span>";
+host.firstChild.click();
+const a = document.createAttribute("onclick");
+a.value = "window.__log.push('attr node 1')";
+e.setAttributeNode(a);
+e.click();
+a.value = "window.__log.push('attr node 2')";
+e.click();
+e.setAttribute("onmouseover", "1");
+e.setAttribute("onnotanevent", "1");
+log(`names: ${typeof e.onmouseover} ${e.onnotanevent} ${"onnotanevent" in e}`);
+
+log(`window from body: ${typeof window.onload} ${document.body.onload === window.onload}`);
+document.body.setAttribute("onhashchange", "2");
+log(`hashchange: ${typeof window.onhashchange} ${document.body.onhashchange === window.onhashchange} ${document.body.hasOwnProperty("onhashchange")}`);
+document.body.setAttribute("onerror", "return 1");
+log(`window onerror: ${window.onerror.length} ${JSON.stringify(String(window.onerror))}`);
+document.body.setAttribute("onclick", "3");
+log(`body onclick stays: ${typeof document.body.onclick} ${window.onclick}`);
+const b = document.createElement("body");
+b.setAttribute("onfocus", "4");
+log(`created body: ${typeof window.onfocus} ${b.onfocus === window.onfocus}`);
+window.onfocus = null;
+b.onblur = () => 5;
+log(`created body idl: ${typeof window.onblur} ${b.hasOwnProperty("onblur")}`);
+const doc = document.implementation.createHTMLDocument("");
+doc.body.setAttribute("onload", "6");
+doc.body.setAttribute("onclick", "6");
+doc.body.onblur = () => 7;
+log(`windowless: ${doc.body.onload} ${doc.body.onclick} ${doc.body.onblur} ${typeof window.onblur}`);
+window.onblur = null;
+</script>

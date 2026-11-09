@@ -12,6 +12,7 @@
 #include <js/CompilationAndEvaluation.h>
 #include <js/Debug.h>
 #include <js/Conversions.h>
+#include <js/EnvironmentChain.h>
 #include <js/ErrorReport.h>
 #include <js/Exception.h>
 #include <js/friend/ErrorMessages.h>
@@ -3332,6 +3333,25 @@ static std::pair<std::string, std::string> AttrKeyOf(uint32_t self, const std::s
   return {ns, local};
 }
 
+static bool CallMrtHook(JSContext* cx, const char* aName, const JS::HandleValueArray& aArgs, JS::MutableHandleValue aRval);
+// An event handler content attribute set (its value) or removed (nullopt): the window's
+// __mrt.eventAttrChanged keeps the handler uncompiled, or removes it (Gecko's AfterSetAttr calling
+// Element::SetEventHandler, and EventListenerManager::RemoveEventHandler). prelude.js decides
+// which names and elements have one; the C++ layer passes every `on` name in no namespace.
+static void EventAttrChanged(JSContext* cx, uint32_t self, const std::string& ns, const std::string& name,
+                             const std::optional<std::string>& value) {
+  if (!ns.empty() || name.size() <= 2 || name[0] != 'o' || name[1] != 'n') return;
+  JS::RootedValueArray<3> args(cx);
+  if (!Wrap(cx, self, args[0]) || !NewString(cx, name.data(), name.size(), args[1]) ||
+      (value && !NewString(cx, value->data(), value->size(), args[2]))) {
+    JS_ClearPendingException(cx);
+    return;
+  }
+  if (!value) args[2].setNull();
+  JS::RootedValue rval(cx);
+  if (!CallMrtHook(cx, "eventAttrChanged", args, &rval)) JS_ClearPendingException(cx);
+}
+
 // The hooks of a change of an attribute in no namespace: the frame's and image's loads.
 static void AttrChangedHooks(uint32_t self, const std::string& name) {
   if ((name == "src" || name == "srcdoc" || name == "name") && !tJs->windows.empty()) FrameAttributeChanged(self, name);
@@ -3350,6 +3370,7 @@ static void SetAttr(uint32_t self, const std::string& name, const std::string& v
   slotWatch.Finish(tJs->cx);
   EnqueueAttributeChanged(self, ns, local, std::move(old), value);
   if (ns.empty()) AttrChangedHooks(self, local);
+  EventAttrChanged(tJs->cx, self, ns, local, value);
 }
 
 // The same for setAttributeNS, with names validate-and-extract checked: false when the arena cannot
@@ -3370,6 +3391,7 @@ static bool SetAttrNS(JSContext* cx, uint32_t self, const std::string& ns, const
   slotWatch.Finish(cx);
   EnqueueAttributeChanged(self, ns, local, std::move(old), value);
   if (ns.empty()) AttrChangedHooks(self, local);
+  EventAttrChanged(cx, self, ns, local, value);
   return true;
 }
 
@@ -3470,6 +3492,7 @@ NATIVE(Element_removeAttributeNS) {
     slotWatch.Finish(cx);
     EnqueueAttributeChanged(self, ns, local, std::move(old), std::nullopt);
     if (ns.empty()) AttrChangedHooks(self, local);
+    EventAttrChanged(cx, self, ns, local, std::nullopt);
   }
   args.rval().setUndefined();
   return true;
@@ -3589,6 +3612,7 @@ NATIVE(Element_removeAttribute) {
   if (old) EnqueueAttributeChanged(self, ns, local, std::move(old), std::nullopt);
   if (old && ns.empty() && local == "src") ImageSrcChanged(self);
   if (old && ns.empty() && local == "name" && !tJs->windows.empty()) FrameAttributeChanged(self, local);
+  if (old) EventAttrChanged(cx, self, ns, local, std::nullopt);
   args.rval().setUndefined();
   return true;
 }
@@ -6454,6 +6478,72 @@ static bool ArgUTF16(JSContext* cx, JS::HandleValue v, std::u16string& out) {
   return JS_CopyStringChars(cx, mozilla::Range<char16_t>(out.data(), out.size()), str);
 }
 
+// __mrtCompileEventHandler(element, scope, name, argNames, body, url): the function of an event
+// handler content attribute (EventListenerManager::CompileEventHandlerInternal), compiled in the
+// realm of the element's document's window, or null when that document has no window.
+//
+// `scope` lists the objects the body sees as `with` environments, innermost first (Gecko's
+// GetEnvironmentChainForElement: the element, its form, the document), honoring @@unscopables; it is
+// empty for a handler forwarded from <body> to the window. The function is named `name` (onclick),
+// takes `argNames`, and its body starts on line 1 of `url` (Gecko compiles from line 0, whose line
+// is the generated function header). A SyntaxError is thrown in the caller's realm.
+NATIVE(Global_mrtCompileEventHandler) {
+  JS::CallArgs args = JS::CallArgsFromVp(argc, vp);
+  uint32_t el = NodeOf(args.get(0));
+  JSObject* winObj = el ? WindowGlobalForDoc(mrt_dom_node_document(tJs->host, el)) : nullptr;
+  if (!winObj || !args.get(1).isObject() || !args.get(3).isObject()) {
+    args.rval().setNull();
+    return true;
+  }
+  JS::RootedObject win(cx, winObj);
+  std::string name, url;
+  std::u16string body;
+  if (!ArgUTF8(cx, args.get(2), name) || !ArgUTF16(cx, args.get(4), body) || !ArgUTF8(cx, args.get(5), url)) return false;
+  JS::RootedObject scopeList(cx, &args.get(1).toObject()), nameList(cx, &args.get(3).toObject());
+  uint32_t scopeCount = 0, nameCount = 0;
+  if (!JS::GetArrayLength(cx, scopeList, &scopeCount) || !JS::GetArrayLength(cx, nameList, &nameCount)) return false;
+  JS::RootedObjectVector scopes(cx);
+  JS::RootedValue v(cx);
+  for (uint32_t i = 0; i < scopeCount; i++) {
+    if (!JS_GetElement(cx, scopeList, i, &v)) return false;
+    if (v.isObject() && !scopes.append(&v.toObject())) return false;
+  }
+  std::vector<std::string> names(nameCount);
+  for (uint32_t i = 0; i < nameCount; i++) {
+    if (!JS_GetElement(cx, nameList, i, &v) || !ArgUTF8(cx, v, names[i])) return false;
+  }
+  std::vector<const char*> argNames;
+  for (const std::string& n : names) argNames.push_back(n.c_str());
+
+  JS::RootedValue result(cx), error(cx);
+  bool ok;
+  {
+    JSAutoRealm ar(cx, win);
+    JS::EnvironmentChain envChain(cx, JS::SupportUnscopables::Yes);
+    for (size_t i = 0; i < scopes.length(); i++) {
+      JS::RootedObject scope(cx, scopes[i]);
+      if (!JS_WrapObject(cx, &scope) || !envChain.append(scope)) return false;
+    }
+    JS::CompileOptions options(cx);
+    options.setIntroductionType("eventHandler").setFileAndLine(url.c_str(), 0);
+    JS::SourceText<char16_t> source;
+    JSFunction* fun = nullptr;
+    ok = source.init(cx, body.data(), body.size(), JS::SourceOwnership::Borrowed) &&
+         (fun = JS::CompileFunction(cx, envChain, options, name.c_str(), unsigned(argNames.size()), argNames.data(), source));
+    if (ok) result.setObject(*JS_GetFunctionObject(fun));
+    else if (!JS_GetPendingException(cx, &error)) return false;
+    else JS_ClearPendingException(cx);
+  }
+  if (!ok) {
+    if (!JS_WrapValue(cx, &error)) return false;
+    JS_SetPendingException(cx, error);
+    return false;
+  }
+  if (!JS_WrapValue(cx, &result)) return false;
+  args.rval().set(result);
+  return true;
+}
+
 static bool NewUTF16(JSContext* cx, const std::u16string& s, JS::MutableHandleValue rval) {
   JSString* str = JS_NewUCStringCopyN(cx, s.data(), s.size());
   if (!str) return false;
@@ -6611,6 +6701,7 @@ static bool InitGlobal(JSContext* cx, JS::HandleObject global, uint32_t doc = 1)
       !JS_DefineFunction(cx, global, "__mrtBridge", Global_mrtBridge, 1, 0) ||
       !JS_DefineFunction(cx, global, "__mrtMirrorTake", Global_mrtMirrorTake, 0, 0) ||
       !JS_DefineFunction(cx, global, "__mrtAttrAt", Global_mrtAttrAt, 2, 0) ||
+      !JS_DefineFunction(cx, global, "__mrtCompileEventHandler", Global_mrtCompileEventHandler, 6, 0) ||
       !JS_DefineFunction(cx, global, "__mrtSetTarget", Global_mrtSetTarget, 2, 0) ||
       !JS_DefineFunction(cx, global, "__mrtSetAttrNS", Global_mrtSetAttrNS, 5, 0) ||
       !JS_DefineFunction(cx, global, "__mrtValidateAttrName", Global_mrtValidateAttrName, 2, 0) ||

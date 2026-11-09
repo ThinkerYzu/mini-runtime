@@ -111,7 +111,122 @@
   // target, which dispatch reads after the listeners, as it reads a handler set as an own property.
   // EventHandler is [LegacyTreatNonObjectAsNull]: a value that is not an object is stored as null.
   const eventHandlers = share("eventHandlers", () => new WeakMap());
-  const eventHandlerOf = (target, name) => { const m = eventHandlers.get(target); return m ? m[name] : undefined; };
+  const setEventHandlerOf = (target, name, value) => {
+    let m = eventHandlers.get(target);
+    if (!m) eventHandlers.set(target, (m = objectCreate(null)));
+    m[name] = value;
+  };
+  // ---- event handler content attributes (`onclick="..."`, GAPS B40) ----
+  //
+  // An attribute's text is kept uncompiled in the table, as a raw handler record (HTML's "internal
+  // raw uncompiled handler"; Gecko's string listener, JSEventHandler with mHandlerIsString), and
+  // compiled when the handler is first read or run (EventListenerManager::CompileEventHandlerInternal).
+  // The C++ layer reports each set or removal (__mrt.eventAttrChanged); an attribute the parser or a
+  // clone gave, which no hook saw, is found when the target has no entry yet: an element reads its
+  // own attribute, a window its document's body. An entry of null (a handler removed or set to null)
+  // stops that lookup. The records are in a set all windows share, as the table is.
+  const rawHandlers = share("rawHandlers", () => new WeakSet());
+  const nativeCompileEventHandler = isWorker ? null : global.__mrtCompileEventHandler;
+  delete global.__mrtCompileEventHandler;
+  const getAttributeNative = isWorker ? null : Element.prototype.getAttribute;
+  const SVG_NS = "http://www.w3.org/2000/svg", MATHML_NS = "http://www.w3.org/1998/Math/MathML";
+  // The HTML elements whose form owner is on a handler's scope chain (GetScopeChainParent:
+  // nsGenericHTMLFormControlElement, HTMLImageElement, and HTMLLegendElement with its fieldset's)
+  const FORM_SCOPE_ELEMENTS = new Set(["button", "fieldset", "input", "object", "output", "select", "textarea", "img", "legend"]);
+  // its form owner (HTML #reset-the-form-owner, as bridge.js's formOwner): the element its form
+  // attribute names, else its nearest form ancestor; for a legend, its fieldset's. (Not the parser's
+  // form element pointer, nor form-associated custom elements.)
+  function formOwnerForScope(el, local) {
+    if (local === "legend") {
+      const p = el.parentElement;
+      return p && reflectApply(namespaceOf, p, []) === HTML_NS && reflectApply(localNameOf, p, []) === "fieldset" ? formOwnerForScope(p, "fieldset") : null;
+    }
+    if (local !== "img" && el.hasAttribute("form")) {
+      const f = reflectApply(ownerDocumentOf, el, []).getElementById(el.getAttribute("form"));
+      return f && reflectApply(localNameOf, f, []) === "form" && reflectApply(namespaceOf, f, []) === HTML_NS ? f : null;
+    }
+    return el.parentElement ? el.parentElement.closest("form") : null;
+  }
+  const rawHandler = (body, element) => { const r = { __proto__: null, body, element }; rawHandlers.add(r); return r; };
+  // Where element `el`'s content attribute `name` puts its handler: the element; the window of its
+  // document for a name an HTML <body> or <frameset> forwards (null when the document has none:
+  // GetEventListenerManagerForAttr); undefined when it is no event handler attribute (only HTML,
+  // SVG and MathML elements have them, for nsContentUtils::IsEventAttributeName's names).
+  function eventAttributeTarget(el, name) {
+    const type = name.slice(2);
+    if (!EVENT_ATTRIBUTE_NAMES.has(type)) return undefined;
+    const ns = reflectApply(namespaceOf, el, []);
+    if (ns === HTML_NS) {
+      const local = reflectApply(localNameOf, el, []);
+      if ((local === "body" || local === "frameset") && BODY_FORWARDED_EVENT_NAMES.has(type)) {
+        return reflectApply(ownerDocumentOf, el, []).defaultView ?? null;
+      }
+      return el;
+    }
+    return ns === SVG_NS || ns === MATHML_NS ? el : undefined;
+  }
+  // The C++ layer's hook: element `el`'s attribute `name` (no namespace, starting with "on") was set
+  // to `value`, or removed (null)
+  function eventAttrChanged(el, name, value) {
+    const target = eventAttributeTarget(el, name);
+    if (target) setEventHandlerOf(target, name, value === null ? null : rawHandler(value, el));
+  }
+  // The raw handler of an attribute no hook saw, for a target with no entry: undefined for none
+  function unseenAttributeHandler(target, name) {
+    let el = target;
+    if (target === global) {
+      if (!BODY_FORWARDED_EVENT_NAMES.has(name.slice(2)) || !EVENT_ATTRIBUTE_NAMES.has(name.slice(2))) return undefined;
+      el = document.body;
+      if (!el) return undefined;
+    } else if (!nativeImplements(target, "Element")) {
+      return undefined;
+    }
+    const body = reflectApply(getAttributeNative, el, [name]);
+    if (body === null || eventAttributeTarget(el, name) !== target) return undefined;
+    return rawHandler(body, el);
+  }
+  // HTML #getting-the-current-value-of-the-event-handler: the function of the raw handler `raw` of
+  // `target`'s `name`, compiled in the realm of its element's document's window, or null (no window,
+  // or a body that does not parse: the SyntaxError is reported at that window). The scope chain is
+  // the element, its form owner and its document, none for a window's handler from <body>; a
+  // window's onerror takes the error's parts, an SVG element's handler `evt` (GetEventArgNames).
+  function compileEventHandler(target, name, raw) {
+    // (a handler an element forwards is the window's)
+    const el = raw.element, forWindow = target !== el;
+    const doc = reflectApply(ownerDocumentOf, el, []);
+    const ns = reflectApply(namespaceOf, el, []);
+    const scope = [];
+    if (!forWindow) {
+      scope.push(el);
+      const local = ns === HTML_NS ? reflectApply(localNameOf, el, []) : "";
+      if (FORM_SCOPE_ELEMENTS.has(local)) {
+        const form = formOwnerForScope(el, local);
+        if (form) scope.push(form);
+      }
+      scope.push(doc);
+    }
+    const args = forWindow && name === "onerror" ? ["event", "source", "lineno", "colno", "error"] : ns === SVG_NS ? ["evt"] : ["event"];
+    let fn = null;
+    try {
+      fn = nativeCompileEventHandler(el, scope, name, args, raw.body, doc.URL);
+    } catch (e) {
+      reportException(e, "uncaught exception in an event handler attribute:", doc.defaultView || global);
+    }
+    return fn;
+  }
+  // The current value of `target`'s event handler `name`: a function or object, null, or undefined
+  // (never set); a raw handler is compiled, and the result kept
+  function eventHandlerOf(target, name) {
+    const m = eventHandlers.get(target);
+    let h = m ? m[name] : undefined;
+    if (h === undefined && !isWorker) h = unseenAttributeHandler(target, name);
+    if (h === undefined || h === null || !rawHandlers.has(h)) return h;
+    const fn = compileEventHandler(target, name, h);
+    const now = eventHandlers.get(target);
+    // (the compile reported an error, whose handlers may have set this one)
+    if (!now || now[name] === h || now[name] === undefined) setEventHandlerOf(target, name, fn);
+    return fn;
+  }
   // The refresh tick for the frames (see refreshWanted below): `at` when the next one runs (-1: none
   // queued), the DOM's generation at the last one's layout phase, how many times a frame window was
   // given a `resize` listener or handler, and the cross-origin frames waiting for the layout to give
@@ -134,10 +249,19 @@
   // On the global, a handler's accessors run on the global when `this` is undefined or null, and
   // throw for anything that is not a window (Web IDL #dfn-attribute-getter step 1.1.2: Object.create(
   // window).onerror throws).
-  function defineEventHandlers(obj, names) {
+  // With `forwardBody`, an HTML <body> or <frameset> forwards the names it forwards (all of `names`
+  // for "all") to its document's window, or to nothing when the document has none: the getter
+  // returns null and the setter does nothing (nsGenericHTMLElement's FORWARDED_EVENT accessors,
+  // HTMLBodyElement's WindowEventHandlers).
+  function defineEventHandlers(obj, names, forwardBody = false) {
     const onGlobal = obj === global;
     const globalInterface = isWorker ? "WorkerGlobalScope" : "Window";
     const targetOf = (self, label) => {
+      if (forwardBody && self !== null && typeof self === "object" && nativeImplements(self, "HTMLElement") &&
+          (forwardBody === "all" || BODY_FORWARDED_EVENT_NAMES.has(label.slice(6)))) {
+        const local = reflectApply(localNameOf, self, []);
+        if (local === "body" || local === "frameset") return reflectApply(ownerDocumentOf, self, []).defaultView ?? null;
+      }
       if (!onGlobal) return self;
       const t = self ?? global;
       if (t !== global && !implementsInterface(t, globalInterface)) {
@@ -147,13 +271,15 @@
     };
     for (const name of names) {
       defineOwn(obj, name, {
-        get() { return eventHandlerOf(targetOf(this, "get " + name), name) ?? null; },
+        get() {
+          const target = targetOf(this, "get " + name);
+          return target === null ? null : eventHandlerOf(target, name) ?? null;
+        },
         set(value) {
           const target = targetOf(this, "set " + name);
+          if (target === null) return;
           if (value !== null && value !== undefined) { watchResize(target, name.slice(2)); observeTransitions(name.slice(2)); }
-          let m = eventHandlers.get(target);
-          if (!m) eventHandlers.set(target, (m = objectCreate(null)));
-          m[name] = (typeof value === "object" || typeof value === "function") && value !== null ? value : null;
+          setEventHandlerOf(target, name, (typeof value === "object" || typeof value === "function") && value !== null ? value : null);
         },
         enumerable: true,
         configurable: true,
@@ -3893,6 +4019,7 @@
     clockNow,
     fireWindowLoad,
     defineEventHandlers,
+    eventAttrChanged,
     preventExecution,
     frameInserted,
     frameSrcChanged,
