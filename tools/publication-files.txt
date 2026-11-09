@@ -317,6 +317,7 @@ bench/test_mcp_service.py
 bench/test_no_firefox.py
 bench/test_recorded_tests.py
 bench/test_runtime_control.py
+bench/test_wpt_runner.py
 bench/textrun_profile.py
 bench/trivial.html
 bench/viewer_asgi.py
@@ -324,6 +325,8 @@ bench/viewer_windows.py
 bench/webgl_bridge.js
 bench/webgl_dummy.py
 bench/worker_census.js
+bench/wpt/serve/testharnessreport.js
+bench/wpt_serve.py
 bench/ws_echo.py
 bench/x-e2e.actions.json
 bench/x-hibernate.actions.json

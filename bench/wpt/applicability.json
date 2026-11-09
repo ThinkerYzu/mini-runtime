@@ -7,6 +7,35 @@
    "reason": "WPT marks tentative tests as not yet backed by a standard (web-platform-tests docs, 'Tentative tests'); the features (Observable: WICG proposal; OpaqueRange/createValueRange; moveBefore variants marked tentative) are not in the pinned DOM Standard text. Recorded and run, not acceptance."
   },
   {
+   "match": "\\.any\\.serviceworker\\.html$",
+   "scope": "other-standard",
+   "reason": "The service worker variant runs the file in a ServiceWorkerGlobalScope registered through navigator.serviceWorker, both defined by Service Workers (https://w3c.github.io/ServiceWorker/), not by DOM or Web IDL. The runtime implements no service workers (DESIGN: off on both sides in every replay, dom.serviceWorkers.enabled false), so its exposure set has no such global; the same subtests run in the window, dedicated worker and shared worker variants, which count."
+  },
+  {
+   "match": "^/dom/events/Event-timestamp-safe-resolution\\.html$",
+   "scope": "dom",
+   "needs": [
+    "real-clock"
+   ],
+   "reason": "Busy-waits for two events' timeStamp to differ; on the runtime's virtual clock (gap B56 a0351, a prerequisite of 3ac91) no time passes inside a task, so the loop never ends. DOM #dom-event-timestamp with HR Time's coarsened clock."
+  },
+  {
+   "match": "^/dom/events/(EventListener-incumbent-global-[12]\\.sub\\.html)$",
+   "scope": "dom",
+   "needs": [
+    "document-domain"
+   ],
+   "reason": "The subframe sets document.domain (HTML #relaxing-the-same-origin-restriction) to reach a same-site frame's document; the runtime has no setter (gap B300 ef984, a prerequisite of 3ac91). The DOM part, the incumbent global of an EventListener callback, is reached after that."
+  },
+  {
+   "match": "^/dom/events/EventListener-addEventListener\\.sub\\.window\\.html$",
+   "scope": "dom",
+   "needs": [
+    "cross-site-https-frame"
+   ],
+   "reason": "Loads a frame from the alt host over https (another site); the standalone runner has no certificate the runtime accepts for its hosts and runs another site's frame only with the HTTP viewer (task df66f)."
+  },
+  {
    "match": "^/dom/nodes/moveBefore/(continue-css-|css-animation-|css-transition-)",
    "scope": "dom",
    "needs": [
@@ -326,6 +355,18 @@
    "subtest": "[LegacyLenientSetter] setter called with undefined should behave in the same way as no arguments",
    "scope": "other-standard",
    "reason": "The [LegacyLenientSetter] attribute it uses, Document.fullscreenEnabled, is the Fullscreen API Standard's (https://fullscreen.spec.whatwg.org/#dom-document-fullscreenenabled); the runtime has no fullscreen. Web IDL's setter-argument rules are covered by the file's other subtests."
+  },
+  {
+   "test": "/dom/nodes/moveBefore/preserve-render-blocking-style.html",
+   "subtest": "A moved script should keep its render-blocking state",
+   "scope": "other-standard",
+   "reason": "Render-blocking (the blocking=render attribute and the document's render-blocking element set) is HTML (https://html.spec.whatwg.org/#render-blocking-mechanism); the runtime renders before a render-blocking sheet arrives. With wptserve's trickle(d1) pipe the sheet comes 1 s late, so the first animation frame sees no green; the small server before task df66f ignored pipes and passed by accident. DOM's part, a move without the removing steps, is covered by Node-moveBefore.html and stage 7's regression case."
+  },
+  {
+   "test": "/dom/nodes/insertion-removing-steps/Node-append-meta-referrer-and-script-from-fragment.html",
+   "subtest": "<meta name=referrer> gets processed and applied in the post-insertion steps",
+   "scope": "other-standard",
+   "reason": "Observed through the referrer a fetch sends under <meta name=referrer> (HTML https://html.spec.whatwg.org/#meta-referrer, Referrer Policy, Fetch); the runtime's fetch sends no Referer here. Gecko's metadata expects FAIL too. DOM's part, script and element post-insertion steps in fragment order, is covered by the directory's other files (Node-appendChild-script-and-style.html etc.)."
   }
  ],
  "needs_by_include": {
@@ -334,11 +375,14 @@
  },
  "needs_doc": {
   "testdriver": "Needs WebDriver-driven input (test_driver.click/send_keys/action_sequence); the standalone runner has no testdriver backend yet. Harness limitation: equivalent normative coverage or a testdriver backend required.",
-  "cross-origin": "Needs a second origin (get-host-info); the runner serves one origin on localhost.",
+  "cross-origin": "Needs a second origin (get-host-info). Since task df66f the runner serves WPT's hosts through wptserve: www/www1/www2.localhost.localdomain (same site) and the alt host localhost (another site), two HTTP ports.",
   "xml-documents": "Needs XML/XHTML/SVG documents and createDocument-made XML documents.",
   "css-animations": "Needs CSS animations/transitions (gap B81).",
   "html-activation": "Needs HTML element activation behaviors.",
-  "selectors": "Selector-engine coverage (Stylo)."
+  "selectors": "Selector-engine coverage (Stylo).",
+  "real-clock": "Needs time to pass while script runs: the runtime's virtual clock (gap B56 a0351).",
+  "document-domain": "Needs the document.domain setter (gap B300 ef984).",
+  "cross-site-https-frame": "Needs an https frame of another site: a certificate the runtime accepts for the runner's hosts, and another site's frame without the HTTP viewer (task df66f)."
  },
  "sections": [
   {

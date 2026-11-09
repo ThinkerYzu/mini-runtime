@@ -88,7 +88,8 @@ def gecko_expectations(test):
     """Gecko's expectations for a test URL path; {} when it has no .ini (everything passes)."""
     section = test.rsplit("/", 1)[-1]
     rel = test.split("?", 1)[0].lstrip("/")
-    for name in (rel, re.sub(r"\.(any|window)\.html$", r".\1.js", rel)):
+    for name in (rel, re.sub(r"\.(any|window)\.html$", r".\1.js", rel), re.sub(r"\.any\.[a-z-]+\.html$", ".any.js", rel),
+                 re.sub(r"\.worker\.html$", ".worker.js", rel)):
         ini = META / (name + ".ini")
         if ini.exists():
             return parse_ini(ini).get(section, {})
@@ -105,7 +106,9 @@ def classify(test, rules, includes_needs):
     rel = test.split("?", 1)[0].lstrip("/")
     src = WPT_ROOT / rel
     if not src.exists():
-        src = WPT_ROOT / re.sub(r"\.html$", ".js", rel)
+        src = WPT_ROOT / re.sub(r"\.any\.[a-z-]+\.html$", ".any.js", re.sub(r"\.html$", ".js", rel))
+    if not src.exists():
+        src = WPT_ROOT / re.sub(r"\.any\.[a-z-]+\.html$", ".any.js", rel)
     text = src.read_text(errors="replace") if src.exists() else ""
     for inc, need in includes_needs.items():
         if inc in text and need not in needs:
@@ -122,7 +125,9 @@ def main():
     for r in data["results"]:
         scope, needs, reason = classify(r["test"], app["rules"], app["needs_by_include"])
         exp = gecko_expectations(r["test"])
-        excluded_rules = {x["subtest"]: x for x in app.get("subtest_rules", []) if x["test"] == r["test"]}
+        # (a rule for an .any.html file holds for its worker variants too: the same subtests)
+        window_variant = re.sub(r"\.any\.[a-z-]+\.html", ".any.html", r["test"])
+        excluded_rules = {x["subtest"]: x for x in app.get("subtest_rules", []) if x["test"] in (r["test"], window_variant)}
         subs, excluded = [], []
         for s in r["subtests"]:
             g = exp.get(s["name"], "PASS")
