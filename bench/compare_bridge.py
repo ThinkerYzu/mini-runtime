@@ -125,6 +125,9 @@ from a local server, and the two logs it writes to `window.__log` are diffed. Th
   passive-listeners  addEventListener's passive option (GAPS B145): the options' reads, primitives as
                 capture, preventDefault in a passive listener, the default on the window, the document,
                 the root element and the body
+  listener-signal  addEventListener's signal option (GAPS B109): its read, bad signals' errors, an
+                aborted signal, an abort removing only its own listener, once, capture, an abort and a
+                removal during a dispatch, AbortSignal.any, Reddit's pagehide/visibilitychange
   compare-position  Node.compareDocumentPosition (task 9caa0): siblings, ancestors, text and comment nodes,
                 a shadow tree, nodes of another tree
   create-event  document.createEvent over Gecko's table, initEvent, initCustomEvent, initUIEvent,

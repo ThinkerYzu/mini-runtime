@@ -8721,6 +8721,10 @@
       if (i >= 0) st.followers.splice(i, 1);
     };
   };
+  // (prelude.js's addEventListener, which runs before this file: its signal option, GAPS B109)
+  shared.isAbortSignal = isAbortSignal;
+  shared.abortSignalAborted = s => abortSignals.get(s).aborted;
+  shared.followAbort = followAbort;
   const dispatchSignalEvent = EventTarget.prototype.dispatchEvent;
   // AbortSignal::RunAbortSteps: the abort algorithms (a follower removed by an earlier one does not
   // run), then a trusted `abort`

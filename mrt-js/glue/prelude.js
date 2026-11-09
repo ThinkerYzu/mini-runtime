@@ -753,6 +753,8 @@
   // 0.6 MB); Gecko keeps its listeners in C++ (EventListenerManager).
   const LISTENERS = share("LISTENERS", () => Symbol("listeners"));
   const CAPTURE = 1, ONCE = 2, HANDLER = 4, PASSIVE = 8, STRIDE = 4;
+  // (only in a dispatch's copy of the list: the entry was removed after the copy was made)
+  const REMOVED = 16;
   // An event handler's place in the list (GAPS B71): an entry with flag HANDLER and this marker as
   // its callback, which no page can pass to removeEventListener; dispatch runs the handler's
   // current value there. As Gecko's EventListenerManager::SetEventHandler, the first non-null value
@@ -805,14 +807,21 @@
   // The options argument, Web IDL's (AddEventListenerOptions or boolean): an object (a function
   // too) is the dictionary, undefined and null its defaults, anything else a boolean, the capture
   // flag. The dictionary's members are read in Web IDL's order, the inherited dictionary's first:
-  // capture, then once and passive (signal, also read by Firefox, is GAPS B109). `passive` is
-  // undefined when not given (Optional<bool> not passed).
+  // capture, then once, passive and signal. `passive` and `signal` are undefined when not given
+  // (Optional<bool> and Optional<AbortSignal> not passed); a signal that is not an AbortSignal, null
+  // too, is the binding's TypeError. The AbortSignal brand check is bridge.js's, which fills
+  // shared.isAbortSignal (it runs after this file).
   const isDictionary = v => (typeof v === "object" && v !== null) || typeof v === "function";
   const captureOf = options => (isDictionary(options) ? !!options.capture : !!options);
   function listenerOptionsOf(options) {
-    if (!isDictionary(options)) return { capture: !!options, once: false, passive: undefined };
-    const capture = !!options.capture, once = !!options.once, passive = options.passive;
-    return { capture, once, passive: passive === undefined ? undefined : !!passive };
+    if (!isDictionary(options)) return { capture: !!options, once: false, passive: undefined, signal: undefined };
+    const capture = !!options.capture, once = !!options.once, passive = options.passive, signal = options.signal;
+    if (signal !== undefined) {
+      const member = "EventTarget.addEventListener: 'signal' member of AddEventListenerOptions";
+      if (!isDictionary(signal)) throw new TypeError(`${member} is not an object.`);
+      if (typeof shared.isAbortSignal !== "function" || !shared.isAbortSignal(signal)) throw new TypeError(`${member} does not implement interface AbortSignal.`);
+    }
+    return { capture, once, passive: passive === undefined ? undefined : !!passive, signal };
   }
   // Gecko's MaybeMarkPassive (IsDefaultPassiveWhenOnRoot, IsRootEventTarget; DOM's "default
   // passive value"): a listener of these types without the passive option, and an event handler,
@@ -837,6 +846,39 @@
     }
     return -1;
   }
+  // The listeners added with a signal (GAPS B109): for a target's list, one record per such entry,
+  // { type, callback, capture, unfollow }, unfollow ending its follow of the signal
+  // (ListenerSignalFollower). Kept beside the list so the listeners without a signal cost nothing.
+  const signalFollowers = share("listenerSignalFollowers", () => new WeakMap());
+  // The dispatches in progress, innermost last: { target, type, now } with `now` invoke's copy of
+  // the target's listeners of `type`.
+  const dispatching = share("listenerDispatching", () => []);
+  // Removes the entry at `i` of `target`'s list `list`, as EventListenerManager's
+  // RemoveEventListenerInternal destroys a Listener:
+  //   - its signal follower is disconnected (Listener's destructor), so an abort later removes
+  //     nothing, not a listener added again with the same callback;
+  //   - a dispatch in progress that has not reached it does not call it (Gecko iterates the live
+  //     array; DOM's listener "removed" flag).
+  function removeEntry(target, list, i) {
+    const type = list[i], callback = list[i + 1], capture = !!(list[i + 2] & CAPTURE);
+    list.splice(i, STRIDE);
+    const followers = signalFollowers.get(list);
+    if (followers) {
+      const k = followers.findIndex(f => f.type === type && f.callback === callback && f.capture === capture);
+      if (k >= 0) {
+        followers[k].unfollow();
+        followers.splice(k, 1);
+        if (followers.length === 0) signalFollowers.delete(list);
+      }
+    }
+    for (const d of dispatching) {
+      if (d.target !== target || d.type !== type) continue;
+      const now = d.now;
+      for (let j = 0; j < now.length; j += 3) {
+        if (now[j] === callback && !!(now[j + 1] & CAPTURE) === capture) now[j + 1] |= REMOVED;
+      }
+    }
+  }
   // addEventListener. `this` is undefined for a bare call (`addEventListener(...)` in a script): the
   // window, as in a browser, where the global's own methods do not need a receiver. In a window it is
   // called through the C++ layer's __mrtWithIncumbent, which passes first the window whose script
@@ -856,8 +898,10 @@
     if (arguments.length < 3) throw notEnoughArguments("EventTarget.addEventListener", 2, arguments.length - 1);
     // (the binding converts every argument before the call: options are read for a null callback)
     type = String(type);
-    const { capture, once, passive } = listenerOptionsOf(options);
+    const { capture, once, passive, signal } = listenerOptionsOf(options);
     if (callback == null) return;
+    // (AddEventListenerInternal: an aborted signal adds nothing)
+    if (signal !== undefined && shared.abortSignalAborted(signal)) return;
     observeTransitions(type);
     const target = this ?? global;
     placeUnseenHandler(target, type);
@@ -865,6 +909,17 @@
     if (find(list, type, callback, capture) < 0) {
       const passiveFlag = (passive === undefined ? defaultPassive(target, type) : passive) ? PASSIVE : 0;
       list.push(type, callback, (capture ? CAPTURE : 0) | (once ? ONCE : 0) | passiveFlag, incumbent);
+      // ListenerSignalFollower: the abort removes this entry (removeEntry ends the follow first if
+      // the entry goes another way)
+      if (signal !== undefined) {
+        const unfollow = shared.followAbort(signal, () => {
+          const i = find(list, type, callback, capture);
+          if (i >= 0) removeEntry(target, list, i);
+        });
+        let followers = signalFollowers.get(list);
+        if (!followers) signalFollowers.set(list, (followers = []));
+        followers.push({ type, callback, capture, unfollow });
+      }
     }
     watchResize(this ?? global, type);
   }
@@ -876,7 +931,7 @@
     const list = listenersOf(target, false);
     if (!list) return;
     const i = find(list, type, callback, capture);
-    if (i >= 0) list.splice(i, STRIDE);
+    if (i >= 0) removeEntry(target, list, i);
   }
   // An exception a callback threw and nobody caught (a listener's, a timer's). In a window it is
   // reported at the window of `where`'s realm: the callback function, the listener object, or a
@@ -962,30 +1017,38 @@
     }
     s.currentTarget = target;
     let shadow;
-    for (let i = 0; i < now.length; i += 3) {
-      if (s._stopNow) break;
-      const callback = now[i], flags = now[i + 1];
-      if (flags & HANDLER) {
-        // (a handler runs in the bubbling and target phases only)
-        if (!capturePhase) runHandler(target, event, s, eventHandlerOf(target, "on" + s.type), !!(flags & PASSIVE));
-        continue;
+    // (removeEntry marks in `now` what an earlier listener removes)
+    const dispatch = { target, type: s.type, now };
+    dispatching.push(dispatch);
+    try {
+      for (let i = 0; i < now.length; i += 3) {
+        if (s._stopNow) break;
+        const callback = now[i], flags = now[i + 1];
+        if (flags & REMOVED) continue;
+        if (flags & HANDLER) {
+          // (a handler runs in the bubbling and target phases only)
+          if (!capturePhase) runHandler(target, event, s, eventHandlerOf(target, "on" + s.type), !!(flags & PASSIVE));
+          continue;
+        }
+        if (!!(flags & CAPTURE) !== capturePhase) continue;
+        if (flags & ONCE) removeEventListener.call(target, s.type, callback, !!(flags & CAPTURE));
+        // EventListenerManager::HandleEventSingleListener: the listener's window's event while it runs
+        const win = now[i + 2] && !(shadow ??= inShadowTree(target)) ? now[i + 2] : undefined;
+        const swap = win && win[SWAP_EVENT];
+        const old = swap && swap(event);
+        enterCallback();
+        // (HandleEventSingleListener sets mInPassiveListener around the call)
+        s._inPassiveListener = !!(flags & PASSIVE);
+        // WidgetEvent::mFlags.mExceptionWasRaised: IndexedDB aborts a transaction on it
+        if (callListener(callback, target, event, "uncaught exception in a listener:", REPORTED) === REPORTED) s._exceptionWasRaised = true;
+        s._inPassiveListener = false;
+        // the checkpoint with window.event still this event (nsAutoMicroTask's scope ends before
+        // HandleEventSingleListener puts the old one back)
+        leaveCallback();
+        if (swap) swap(old);
       }
-      if (!!(flags & CAPTURE) !== capturePhase) continue;
-      if (flags & ONCE) removeEventListener.call(target, s.type, callback, !!(flags & CAPTURE));
-      // EventListenerManager::HandleEventSingleListener: the listener's window's event while it runs
-      const win = now[i + 2] && !(shadow ??= inShadowTree(target)) ? now[i + 2] : undefined;
-      const swap = win && win[SWAP_EVENT];
-      const old = swap && swap(event);
-      enterCallback();
-      // (HandleEventSingleListener sets mInPassiveListener around the call)
-      s._inPassiveListener = !!(flags & PASSIVE);
-      // WidgetEvent::mFlags.mExceptionWasRaised: IndexedDB aborts a transaction on it
-      if (callListener(callback, target, event, "uncaught exception in a listener:", REPORTED) === REPORTED) s._exceptionWasRaised = true;
-      s._inPassiveListener = false;
-      // the checkpoint with window.event still this event (nsAutoMicroTask's scope ends before
-      // HandleEventSingleListener puts the old one back)
-      leaveCallback();
-      if (swap) swap(old);
+    } finally {
+      dispatching.splice(dispatching.lastIndexOf(dispatch), 1);
     }
     // A handler the runtime's own objects keep as an own data property (TextTrack's oncuechange),
     // which has no place in the list: after the listeners. Only an own property is read, so that the

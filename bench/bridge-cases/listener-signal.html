@@ -1,0 +1,232 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>listener-signal</title>
+<!-- GAPS B109 (task 8ca45): addEventListener's signal option. The options' reads with signal, the
+     errors of a signal that is not an AbortSignal (also with a null callback), an aborted signal
+     adding nothing, an abort removing exactly the listener it was given with (not one added again
+     after a removal), once and capture with a signal, several listeners on one signal, an abort and
+     a removeEventListener during a dispatch, AbortSignal.any and AbortSignal.abort(), the order of
+     the removal and the signal's abort listeners, Reddit's pagehide/visibilitychange pattern. Logged
+     lines are compared with Firefox. -->
+<body>
+<div id="div"></div>
+<script>
+window.__log = [];
+const log = s => window.__log.push(s);
+const errorOf = f => { try { f(); return "no error"; } catch (e) { return `${e.constructor.name}: ${e.message}`; } };
+
+// the members read, and how often
+{
+  const reads = [];
+  const ac = new AbortController();
+  const o = {};
+  for (const k of ["capture", "once", "passive", "signal"]) {
+    Object.defineProperty(o, k, { get() { reads.push(k); return k === "signal" ? ac.signal : undefined; } });
+  }
+  const t = new EventTarget();
+  t.addEventListener("x", () => {}, o);
+  log(`add reads: ${reads.join()}`);
+  reads.length = 0;
+  t.addEventListener("x", null, o);
+  log(`null callback reads: ${reads.join()}`);
+  reads.length = 0;
+  t.removeEventListener("x", () => {}, o);
+  log(`remove reads: ${reads.join()}`);
+}
+
+// a signal that is not an AbortSignal
+for (const [label, signal] of [["null", null], ["number", 1], ["string", "s"], ["object", {}], ["function", () => {}], ["controller", new AbortController()], ["EventTarget", new EventTarget()]]) {
+  const t = new EventTarget();
+  let calls = 0;
+  const e1 = errorOf(() => t.addEventListener("x", () => calls++, { signal }));
+  const e2 = errorOf(() => t.addEventListener("x", null, { signal }));
+  t.dispatchEvent(new Event("x"));
+  log(`signal ${label}: ${e1}; null callback: ${e2}; calls ${calls}`);
+}
+{
+  // the error comes after passive is read, before anything is added
+  const reads = [];
+  const o = { get capture() { reads.push("capture"); }, get passive() { reads.push("passive"); }, get signal() { reads.push("signal"); return null; } };
+  errorOf(() => document.getElementById("div").addEventListener("x", () => {}, o));
+  log(`reads before the error: ${reads.join()}`);
+}
+
+// an aborted signal adds nothing; an abort removes the listener
+{
+  const t = new EventTarget();
+  let calls = 0;
+  const f = () => calls++;
+  t.addEventListener("x", f, { signal: AbortSignal.abort() });
+  t.dispatchEvent(new Event("x"));
+  log(`aborted signal: ${calls}`);
+  const ac = new AbortController();
+  t.addEventListener("x", f, { signal: ac.signal });
+  t.dispatchEvent(new Event("x"));
+  ac.abort();
+  t.dispatchEvent(new Event("x"));
+  t.addEventListener("x", f, { signal: ac.signal });
+  t.dispatchEvent(new Event("x"));
+  log(`abort removes: ${calls}`);
+}
+
+// an abort removes only the listener it came with
+{
+  const t = document.createElement("div");
+  const seq = [];
+  const f = e => seq.push(e.eventPhase);
+  const ac = new AbortController();
+  t.addEventListener("x", f, { signal: ac.signal });
+  t.removeEventListener("x", f);
+  t.addEventListener("x", f);
+  ac.abort();
+  t.dispatchEvent(new Event("x"));
+  log(`removed then added again: ${seq.length}`);
+
+  // a second add of the same listener with another signal is ignored, the first signal stays
+  const ac1 = new AbortController(), ac2 = new AbortController();
+  const g = () => seq.push("g");
+  seq.length = 0;
+  t.addEventListener("y", g, { signal: ac1.signal });
+  t.addEventListener("y", g, { signal: ac2.signal });
+  ac2.abort();
+  t.dispatchEvent(new Event("y"));
+  ac1.abort();
+  t.dispatchEvent(new Event("y"));
+  log(`second add with another signal: ${seq.join()}`);
+
+  // capture and non-capture with one signal; capture with another
+  const ac3 = new AbortController(), ac4 = new AbortController();
+  const outer = document.createElement("div"), inner = document.createElement("div");
+  outer.append(inner);
+  seq.length = 0;
+  const h = e => seq.push(e.eventPhase);
+  outer.addEventListener("z", h, { capture: true, signal: ac3.signal });
+  outer.addEventListener("z", h, { signal: ac4.signal });
+  ac3.abort();
+  inner.dispatchEvent(new Event("z", { bubbles: true }));
+  ac4.abort();
+  inner.dispatchEvent(new Event("z", { bubbles: true }));
+  log(`capture and bubble on two signals: ${seq.join()}`);
+
+  // once: removed by its run, then the abort removes nothing that was added again
+  const ac5 = new AbortController();
+  seq.length = 0;
+  const k = () => seq.push("k");
+  t.addEventListener("o", k, { once: true, signal: ac5.signal });
+  t.dispatchEvent(new Event("o"));
+  t.addEventListener("o", k);
+  ac5.abort();
+  t.dispatchEvent(new Event("o"));
+  log(`once then added again: ${seq.join()}`);
+
+  // several listeners and types on one signal, also on another target
+  const ac6 = new AbortController();
+  seq.length = 0;
+  for (const type of ["a", "b"]) for (const target of [t, window, document]) target.addEventListener(type, () => seq.push(type), { signal: ac6.signal });
+  ac6.abort();
+  for (const type of ["a", "b"]) for (const target of [t, window, document]) target.dispatchEvent(new Event(type));
+  log(`several listeners: ${seq.length}`);
+}
+
+// during a dispatch: a listener removed by an earlier one does not run
+{
+  const t = new EventTarget();
+  const seq = [];
+  const ac = new AbortController();
+  t.addEventListener("x", () => { seq.push(1); ac.abort(); });
+  t.addEventListener("x", () => seq.push(2), { signal: ac.signal });
+  t.addEventListener("x", () => seq.push(3));
+  t.dispatchEvent(new Event("x"));
+  log(`abort in a listener: ${seq.join()}`);
+
+  seq.length = 0;
+  const later = () => seq.push("later");
+  t.addEventListener("y", () => { seq.push("first"); t.removeEventListener("y", later); t.addEventListener("y", later); });
+  t.addEventListener("y", later);
+  t.dispatchEvent(new Event("y"));
+  t.dispatchEvent(new Event("y"));
+  log(`removed and added again in a listener: ${seq.join()}`);
+
+  // along a path: removing the bubbling listener of an ancestor at the target
+  const outer = document.createElement("div"), inner = document.createElement("div");
+  outer.append(inner);
+  seq.length = 0;
+  const ac2 = new AbortController();
+  inner.addEventListener("z", () => { seq.push("inner"); ac2.abort(); });
+  outer.addEventListener("z", () => seq.push("outer"), { signal: ac2.signal });
+  inner.dispatchEvent(new Event("z", { bubbles: true }));
+  log(`abort before the ancestor: ${seq.join()}`);
+
+  // a nested dispatch whose listener aborts the outer dispatch's later listener
+  seq.length = 0;
+  const ac3 = new AbortController();
+  t.addEventListener("n", e => { seq.push(`n${e.detail}`); if (e.detail === 0) t.dispatchEvent(new CustomEvent("n", { detail: 1 })); });
+  t.addEventListener("n", e => { seq.push(`m${e.detail}`); ac3.abort(); }, { signal: ac3.signal });
+  t.addEventListener("n", e => seq.push(`o${e.detail}`));
+  t.dispatchEvent(new CustomEvent("n", { detail: 0 }));
+  log(`nested: ${seq.join()}`);
+
+  // a once listener reached by a nested dispatch runs once
+  seq.length = 0;
+  let depth = 0;
+  t.addEventListener("p", () => { seq.push(`a${depth}`); if (depth++ === 0) t.dispatchEvent(new Event("p")); });
+  t.addEventListener("p", () => seq.push(`once${depth}`), { once: true });
+  t.dispatchEvent(new Event("p"));
+  log(`once and nested: ${seq.join()}`);
+}
+
+// the order of the removal and the signal's own abort listener; AbortSignal.any
+{
+  const t = new EventTarget();
+  const seq = [];
+  const ac = new AbortController();
+  ac.signal.addEventListener("abort", () => { seq.push("abort event"); t.dispatchEvent(new Event("x")); });
+  t.addEventListener("x", () => seq.push("x"), { signal: ac.signal });
+  ac.abort();
+  log(`abort event after the removal: ${seq.join() || "none"}`);
+
+  seq.length = 0;
+  const a1 = new AbortController(), a2 = new AbortController();
+  const any = AbortSignal.any([a1.signal, a2.signal]);
+  t.addEventListener("y", () => seq.push("y"), { signal: any });
+  t.dispatchEvent(new Event("y"));
+  a2.abort();
+  t.dispatchEvent(new Event("y"));
+  log(`AbortSignal.any: ${seq.join()}, aborted ${any.aborted}`);
+
+  // the listener's own signal as the target, and abort from a listener on that signal
+  seq.length = 0;
+  const a3 = new AbortController();
+  a3.signal.addEventListener("abort", () => seq.push("self"), { signal: a3.signal });
+  a3.signal.addEventListener("abort", () => seq.push("other"));
+  a3.abort();
+  log(`listener on its own signal: ${seq.join() || "none"}`);
+}
+
+// Reddit's pattern (task 8cb6): pagehide and visibilitychange with one signal, aborted later
+{
+  const ac = new AbortController();
+  const seq = [];
+  window.addEventListener("pagehide", () => seq.push("pagehide"), { signal: ac.signal });
+  document.addEventListener("visibilitychange", () => seq.push("visibilitychange"), { signal: ac.signal, capture: true });
+  window.dispatchEvent(new Event("pagehide"));
+  ac.abort();
+  window.dispatchEvent(new Event("pagehide"));
+  document.dispatchEvent(new Event("visibilitychange"));
+  log(`reddit: ${seq.join()}`);
+}
+
+// a handler is not affected; a listener object with handleEvent
+{
+  const t = document.createElement("div");
+  const seq = [];
+  const ac = new AbortController();
+  t.onclick = () => seq.push("handler");
+  t.addEventListener("click", { handleEvent() { seq.push("object"); } }, { signal: ac.signal });
+  t.dispatchEvent(new Event("click"));
+  ac.abort();
+  t.dispatchEvent(new Event("click"));
+  log(`handler and object: ${seq.join()}`);
+}
+</script>
+</body>
