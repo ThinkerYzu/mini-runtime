@@ -7257,6 +7257,7 @@ static bool Global_mrtCompression(JSContext* cx, unsigned argc, JS::Value* vp);
 static bool Global_mrtDebuggerEval(JSContext* cx, unsigned argc, JS::Value* vp);
 
 static bool Global_mrtImplements(JSContext* cx, unsigned argc, JS::Value* vp);
+static bool Global_mrtRealmOf(JSContext* cx, unsigned argc, JS::Value* vp);
 
 // __mrtFunctionName(f): the name the engine gave function `f` when it was made, with an accessor's
 // "get " or "set " ("" for none), or undefined for anything else (a bound function, a proxy). Reading
@@ -7400,6 +7401,7 @@ static bool InitGlobal(JSContext* cx, JS::HandleObject global, uint32_t doc = 1)
       !JS_DefineFunction(cx, global, "__mrtBlobURL", Global_mrtBlobURL, 6, 0) ||
       !JS_DefineFunction(cx, global, "__mrtCompression", Global_mrtCompression, 4, 0) ||
       !JS_DefineFunction(cx, global, "__mrtImplements", Global_mrtImplements, 2, 0) ||
+      !JS_DefineFunction(cx, global, "__mrtRealmOf", Global_mrtRealmOf, 1, 0) ||
       !JS_DefineFunction(cx, global, "__mrtFunctionName", Global_mrtFunctionName, 1, 0) ||
       !JS_DefineFunction(cx, global, "__mrtImmutablePrototype", Global_mrtImmutablePrototype, 1, 0)) {
     return false;
@@ -8404,6 +8406,28 @@ static const char* SlotInterface(int slot, int* aParent) {
   }
 }
 
+// __mrtRealmOf(value): the Object.prototype of the realm `value` was made in (seen through the
+// engine's wrappers and a frame's WindowProxy), or null when that is the caller's realm or `value` is
+// not an object (GAPS B286). prelude.js keys each window's realm record by its Object.prototype, and
+// forwards an operation whose receiver belongs to another window to that window's member, so the
+// objects it makes are that window's, as Gecko wraps a result in its receiver's global.
+static bool Global_mrtRealmOf(JSContext* cx, unsigned argc, JS::Value* vp) {
+  JS::CallArgs args = JS::CallArgsFromVp(argc, vp);
+  args.rval().setNull();
+  if (!args.get(0).isObject()) return true;
+  JSObject* obj = js::ToWindowIfWindowProxy(js::UncheckedUnwrap(&args[0].toObject()));
+  JSObject* global = JS::GetNonCCWObjectGlobal(obj);
+  if (global == JS::CurrentGlobalOrNull(cx)) return true;
+  JS::RootedObject proto(cx);
+  {
+    JSAutoRealm ar(cx, global);
+    proto = JS::GetRealmObjectPrototype(cx);
+    if (!proto) return false;
+  }
+  args.rval().setObject(*proto);
+  return JS_WrapValue(cx, args.rval());
+}
+
 // __mrtImplements(value, name): whether `value` is a platform object the C++ layer made that
 // implements interface `name` (Web IDL #implements, the receiver check of the members bridge.js
 // writes, GAPS B147): a node of any window (its reflector's interface, by its kind and tag as
@@ -8510,6 +8534,7 @@ static bool InitWorkerGlobal(JSContext* cx, JS::HandleObject global, const char*
       !JS_DefineFunction(cx, global, "__mrtBlobURL", Global_mrtBlobURL, 6, 0) ||
       !JS_DefineFunction(cx, global, "__mrtCompression", Global_mrtCompression, 4, 0) ||
       !JS_DefineFunction(cx, global, "__mrtImplements", Global_mrtImplements, 2, 0) ||
+      !JS_DefineFunction(cx, global, "__mrtRealmOf", Global_mrtRealmOf, 1, 0) ||
       !JS_DefineFunction(cx, global, "__mrtFunctionName", Global_mrtFunctionName, 1, 0) ||
       !JS_DefineFunction(cx, global, "__mrtImmutablePrototype", Global_mrtImmutablePrototype, 1, 0)) {
     return false;

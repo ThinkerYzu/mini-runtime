@@ -398,6 +398,12 @@
    "subtest": "<meta name=referrer> gets processed and applied in the post-insertion steps",
    "scope": "other-standard",
    "reason": "Observed through the referrer a fetch sends under <meta name=referrer> (HTML https://html.spec.whatwg.org/#meta-referrer, Referrer Policy, Fetch); the runtime's fetch sends no Referer here. Gecko's metadata expects FAIL too. DOM's part, script and element post-insertion steps in fragment order, is covered by the directory's other files (Node-appendChild-script-and-style.html etc.)."
+  },
+  {
+   "test": "/webidl/current-realm.html",
+   "subtest": "FontFace's load()",
+   "scope": "other-standard",
+   "reason": "FontFace and its load() are the CSS Font Loading Module (https://drafts.csswg.org/css-font-loading/); the runtime has no FontFace interface (gap B318). Web IDL's part, the realm of the objects an operation returns, is covered by the file's other subtests."
   }
  ],
  "needs_by_include": {

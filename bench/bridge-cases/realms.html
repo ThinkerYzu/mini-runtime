@@ -1,0 +1,77 @@
+<!doctype html>
+<!-- The realm of the objects the bindings make, against release Firefox: bench/compare_bridge.py
+     realms (GAPS B286, task 2004b). A constructor of a frame's window makes its object in that
+     window (a DOMParser parses at the frame's URL), with the prototype NewTarget gives or, when
+     NewTarget's "prototype" is not an object, the interface's prototype of NewTarget's realm (bound
+     and proxied NewTargets included); the page's own interface prototypes' members called on a
+     frame's objects give objects of the frame's window (createRange, createEvent, the node lists and
+     their cache, getContext, createImageData); the same calls in one window are unchanged. -->
+<html><head><meta charset="utf-8"><title>realms</title></head><body><p>realms</p>
+<iframe id="f" srcdoc="<!doctype html><title>child</title><body><p class=c>x</p><script>window.badNewTarget = function () {}; badNewTarget.prototype = 8; window.Sub = class extends DOMParser {}; window.ForeignSub = class extends parent.DOMParser {};</script>"></iframe>
+<script>
+window.__log = [];
+const L = (...a) => window.__log.push(a.join(" "));
+const attempt = f => { try { return f(); } catch (e) { return "throws " + e.name; } };
+onload = () => {
+  const child = document.getElementById("f").contentWindow, cdoc = child.document;
+  // (the runtime's missing-API log, in these runs, puts a proxy above EventTarget.prototype)
+  const realm = o => o instanceof child.Object ? "child" : "page";
+  // the parent's parseFromString, on a parser of either window: the parser's window's URL
+  const where = dp => {
+    const url = DOMParser.prototype.parseFromString.call(dp, "x", "text/html").documentURI;
+    return url === cdoc.URL ? "child-url" : url === document.URL ? "page-url" : url;
+  };
+  const protoName = o => {
+    const p = Object.getPrototypeOf(o);
+    return p === DOMParser.prototype ? "page DOMParser" : p === child.DOMParser.prototype ? "child DOMParser"
+      : p === Object.prototype ? "page Object" : p === child.Object.prototype ? "child Object" : p === null ? "null" : "subclass";
+  };
+  const bad = function () {}; bad.prototype = 7;
+  const boundChild = Function.prototype.bind.call(new child.Function()); boundChild.prototype = 7;
+  const proxyChild = new Proxy(new child.Function(), {}); proxyChild.prototype = 7;
+  for (const [name, make] of [
+    ["page", () => new DOMParser()], ["child", () => new child.DOMParser()],
+    ["child, page NewTarget", () => Reflect.construct(child.DOMParser, [], DOMParser)],
+    ["page, child NewTarget", () => Reflect.construct(DOMParser, [], child.DOMParser)],
+    ["child Sub", () => new child.Sub()], ["child ForeignSub", () => new child.ForeignSub()],
+    ["child, bad page NewTarget", () => Reflect.construct(child.DOMParser, [], bad)],
+    ["page, bad child NewTarget", () => Reflect.construct(DOMParser, [], child.badNewTarget)],
+    ["page, bound child NewTarget", () => Reflect.construct(DOMParser, [], boundChild)],
+    ["page, proxied child NewTarget", () => Reflect.construct(DOMParser, [], proxyChild)],
+    ["URL, bad child NewTarget", () => Reflect.construct(URL, ["http://a/"], child.badNewTarget)],
+    ["TextEncoder, bad child NewTarget", () => Reflect.construct(TextEncoder, [], child.badNewTarget)],
+  ]) {
+    const o = attempt(make);
+    if (typeof o === "string") { L(name, o); continue; }
+    L(name, realm(o), o instanceof DOMParser || o instanceof child.DOMParser ? protoName(o) + " " + where(o) : (Object.getPrototypeOf(o) === child.URL.prototype || Object.getPrototypeOf(o) === child.TextEncoder.prototype ? "child proto" : "other proto"));
+  }
+  // the page's members on the frame's objects, and the frame's own
+  for (const [name, f] of [
+    ["querySelectorAll", d => Document.prototype.querySelectorAll.call(d, "p")],
+    ["getElementsByTagName", d => Document.prototype.getElementsByTagName.call(d, "p")],
+    ["getElementsByClassName", d => Document.prototype.getElementsByClassName.call(d, "c")],
+    ["element querySelectorAll", d => Element.prototype.querySelectorAll.call(d.body, "p")],
+    ["createEvent", d => Document.prototype.createEvent.call(d, "MouseEvent")],
+    ["createRange", d => Document.prototype.createRange.call(d)],
+    ["createNodeIterator", d => Document.prototype.createNodeIterator.call(d, d.body)],
+    ["createTreeWalker", d => Document.prototype.createTreeWalker.call(d, d.body)],
+    ["createElement", d => Document.prototype.createElement.call(d, "b")],
+    ["getContext 2d", d => HTMLCanvasElement.prototype.getContext.call(d.createElement("canvas"), "2d")],
+  ]) {
+    const a = attempt(() => f(cdoc)), b = attempt(() => f(document));
+    L(name, typeof a === "string" ? a : realm(a) + " " + Object.prototype.toString.call(a), typeof b === "string" ? b : realm(b));
+  }
+  L("list cached", Document.prototype.getElementsByTagName.call(cdoc, "p") === cdoc.getElementsByTagName("p"),
+    document.getElementsByTagName("p") === document.getElementsByTagName("p"));
+  const ctx = cdoc.createElement("canvas").getContext("2d");
+  const img = attempt(() => CanvasRenderingContext2D.prototype.createImageData.call(ctx, 2, 2));
+  L("createImageData", typeof img === "string" ? img : realm(img) + " " + realm(img.data) + " " + img.data.length);
+  L("fillRect on child context", attempt(() => { CanvasRenderingContext2D.prototype.fillRect.call(ctx, 0, 0, 1, 1); return "ok"; }));
+  L("lengths", Document.prototype.createRange.length, Document.prototype.querySelectorAll.length, HTMLCanvasElement.prototype.getContext.length,
+    Document.prototype.createTreeWalker.length, DOMParser.prototype.parseFromString.length);
+  L("names", Document.prototype.createEvent.name, String(Document.prototype.createRange).replace(/\s+/g, " "));
+  L("too few", attempt(() => Document.prototype.createEvent.call(cdoc)), attempt(() => document.createEvent()));
+  L("wrong this", attempt(() => Document.prototype.createRange.call(cdoc.body)), attempt(() => Document.prototype.createRange.call({})));
+  L("done");
+};
+</script></body></html>

@@ -36,7 +36,7 @@
   const trustEvent = global.__mrt.events.trust;
   // Registers a platform object this file makes with the interfaces of its prototype, for the members'
   // receiver checks (prelude.js, "receiver checks"; guarded at the end of this file)
-  const { brand, implementsInterface, guardInterface, nameMembers, nameGlobal } = global.__mrt.brands;
+  const { brand, implementsInterface, guardInterface, nameMembers, nameGlobal, forwardToReceiverRealm } = global.__mrt.brands;
   const mathAbs = Math.abs, mathCeil = Math.ceil, mathCos = Math.cos, mathExp = Math.exp,
     mathFloor = Math.floor, mathFround = Math.fround, mathMax = Math.max, mathMin = Math.min,
     mathRandom = Math.random, mathRound = Math.round, mathSin = Math.sin, mathSqrt = Math.sqrt,
@@ -266,7 +266,7 @@
   }
   class URLSearchParams {
     constructor(init = "") {
-      brand(this);
+      brand(this, URLSearchParams);
       this._list = [];
       if (typeof init === "string") {
         for (const part of init.replace(/^\?/, "").split("&")) {
@@ -305,7 +305,7 @@
   const SPECIAL_DEFAULT_PORTS = { "http:": 80, "https:": 443, "ws:": 80, "wss:": 443, "ftp:": 21 };
   class URL {
     constructor(input, base) {
-      brand(this);
+      brand(this, URL);
       const href = base === undefined ? String(input) : resolve(input, base instanceof URL ? base.href : resolve(String(base), "about:blank"));
       const m = URL_RE.exec(href.trim());
       if (!m) throw new TypeError("Invalid URL: " + href);
@@ -868,7 +868,7 @@
 
   class Headers {
     constructor(init) {
-      brand(this);
+      brand(this, Headers);
       this._map = new Map();
       if (init instanceof Headers) init.forEach((v, k) => this.append(k, v));
       else if (arrayIsArray(init)) for (const [k, v] of init) this.append(k, v);
@@ -987,7 +987,7 @@
   };
   class Response {
     constructor(body = null, init = {}) {
-      brand(this);
+      brand(this, Response);
       // a ReadableStream body (BodyExtractor's stream case): read when the body is consumed
       if (body !== null && typeof body === "object" && global.__mrt.isReadableStream(body)) {
         if (body._disturbed || body._reader) throw new TypeError("Response constructor: Body has already been consumed.");
@@ -1044,7 +1044,7 @@
     #request;
     static { internalRequest = r => r.#request; }
     constructor(input, init = {}) {
-      brand(this);
+      brand(this, Request);
       const inputReq = input instanceof Request ? input.#request : null;
       const from = (k, d) => (init[k] !== undefined ? init[k] : inputReq ? inputReq[k] : d);
       this.#request = {
@@ -1177,7 +1177,7 @@
     constructor(token) {
       if (token !== xhrToken) throw new TypeError("Illegal constructor.");
       super();
-      brand(this);
+      brand(this, XMLHttpRequestEventTarget);
     }
   }
   global.__mrt.defineEventHandlers(XMLHttpRequestEventTarget.prototype,
@@ -1458,7 +1458,7 @@
       // a message event's origin is the connection URL's (WebSocketImpl::mUTF16Origin)
       try { st.origin = new URL(r.url).origin; } catch (e) {}
       wsStates.set(this, st);
-      brand(this);
+      brand(this, WebSocketImpl);
       liveSockets.add(this);
       deliverWsEvents(this, r.events || []);
       scheduleWsPoll();
@@ -2529,7 +2529,7 @@
     }
   }
   class XMLSerializer {
-    constructor() { brand(this); }
+    constructor() { brand(this, XMLSerializer); }
     serializeToString(node) {
       if (!(node instanceof Node)) throw new TypeError("XMLSerializer.serializeToString: Argument 1 does not implement interface Node.");
       const out = [];
@@ -3146,7 +3146,7 @@
   // CSSRuleList: a live list over its owner's rule objects (`rules()`), indexed as Gecko's
   class CSSRuleList {
     constructor(token, rules) {
-      brand(this);
+      brand(this, CSSRuleList);
       if (token !== internal) illegal();
       this._rules = rules;
       // (the page holds the proxy, so it is registered too)
@@ -3183,7 +3183,7 @@
   const makeRule = (data, sheet, parent) => new (ruleClasses[data.i] || CSSRule)(internal, data, sheet, parent);
   class CSSRule {
     constructor(token, data, sheet, parent) {
-      brand(this);
+      brand(this, CSSRule);
       if (token !== internal) illegal();
       this._d = data;
       this._sheet = sheet;
@@ -3358,7 +3358,7 @@
     try { return new URL(href, pi.ownerDocument.baseURI || pageURL.href).href; } catch (e) { return null; }
   };
   class StyleSheet {
-    constructor(token) { brand(this); if (token !== internal) illegal(); }
+    constructor(token) { brand(this, StyleSheet); if (token !== internal) illegal(); }
     get type() { return "text/css"; }
     get href() {
       const o = this.ownerNode;
@@ -4994,7 +4994,7 @@
   let rangeBetween = null;
   class Selection {
     constructor(token) {
-      brand(this);
+      brand(this, Selection);
       if (token !== selectionToken) throw new TypeError("Illegal constructor.");
       this._s = { type: "None", text: "", anchor: null, anchorOffset: 0, focus: null, focusOffset: 0 };
       this._range = null;
@@ -5047,7 +5047,7 @@
     const proto = EventTarget.prototype;
     const ET = function EventTarget() {
       if (!new.target) throw new TypeError("EventTarget constructor: 'new' is required");
-      brand(this);
+      brand(this, ET);
     };
     ET.prototype = proto;
     define(proto, "constructor", ET);
@@ -5525,7 +5525,7 @@
   defineOwn(MessageChannel.prototype, Symbol.toStringTag, { value: "MessageChannel", configurable: true });
   define(global, "MessagePort", MessagePort);
   define(global, "MessageChannel", MessageChannel);
-  class BroadcastChannel { constructor(name) { brand(this); this.name = name; } postMessage() {} close() {} }
+  class BroadcastChannel { constructor(name) { brand(this, BroadcastChannel); this.name = name; } postMessage() {} close() {} }
   for (const m of ["addEventListener", "removeEventListener", "dispatchEvent"]) define(BroadcastChannel.prototype, m, EventTarget.prototype[m]);
   define(global, "BroadcastChannel", BroadcastChannel);
 
@@ -5584,7 +5584,7 @@
   // a dirty value: set, and whether it is empty
   const setDirtyValue = (el, v) => setFormState(el, FORM_VALUE_DIRTY | FORM_VALUE_EMPTY, FORM_VALUE_DIRTY | (v === "" ? FORM_VALUE_EMPTY : 0));
   class ValidityState {
-    constructor(el) { brand(this); define(this, "_el", el); }
+    constructor(el) { brand(this, ValidityState); define(this, "_el", el); }
     get customError() { return !!customValidity.get(this._el); }
     get valueMissing() { return valueMissing(this._el); }
     get typeMismatch() { return false; }
@@ -6001,7 +6001,7 @@
   class TextTrackCue extends EventTarget {
     constructor(token, startTime, endTime) {
       super();
-      brand(this);
+      brand(this, TextTrackCue);
       if (token !== cueToken) throw new TypeError("Illegal constructor.");
       objectAssign(this, { id: "", track: null, startTime: Number(startTime), endTime: Number(endTime), pauseOnExit: false, onenter: null, onexit: null });
     }
@@ -6020,7 +6020,7 @@
   // cue becomes active and the tab shows none; <track> elements make no track (GAPS B35).
   const trackToken = Symbol("track");
   class TextTrackCueList {
-    constructor(token) { brand(this); if (token !== trackToken) throw new TypeError("Illegal constructor."); this._cues = []; }
+    constructor(token) { brand(this, TextTrackCueList); if (token !== trackToken) throw new TypeError("Illegal constructor."); this._cues = []; }
     get length() { return this._cues.length; }
     getCueById(id) { return id === "" ? null : this._cues.find(c => c.id === String(id)) || null; }
     _sync() { for (let i = 0; i <= this._cues.length; i++) { if (i < this._cues.length) this[i] = this._cues[i]; else delete this[i]; } }
@@ -6030,7 +6030,7 @@
   class TextTrack extends EventTarget {
     constructor(token, kind, label, language) {
       super();
-      brand(this);
+      brand(this, TextTrack);
       if (token !== trackToken) throw new TypeError("Illegal constructor.");
       this._kind = kind; this._label = label; this._language = language; this._mode = "disabled";
       this._cues = new TextTrackCueList(trackToken); this._active = new TextTrackCueList(trackToken);
@@ -6070,7 +6070,7 @@
   class TextTrackList extends EventTarget {
     constructor(token) {
       super();
-      brand(this);
+      brand(this, TextTrackList);
       if (token !== trackToken) throw new TypeError("Illegal constructor.");
       this._tracks = [];
       this.onchange = this.onaddtrack = this.onremovetrack = null;
@@ -7168,7 +7168,8 @@
   // @WEBGL@
   // A canvas has one context, of the type first asked for: the same one again for that type, null
   // for another (CanvasRenderingContextHelper::GetOrCreateContext); WebGL's are forwarded (webgl.js)
-  if (!isWorker) define(HTMLCanvasElement.prototype, "getContext", function (type, attrs) {
+  if (!isWorker) define(HTMLCanvasElement.prototype, "getContext", function (type) {
+    const attrs = arguments[1];
     if (arguments.length < 1) throw new TypeError("HTMLCanvasElement.getContext: At least 1 argument required, but only 0 passed");
     type = String(type);
     const gl = type === "webgl" || type === "experimental-webgl" || type === "webgl2";
@@ -7810,7 +7811,7 @@
   // MediaError (dom/html/MediaError.cpp): what a media element's `error` is; nothing loads here, so
   // none is ever made, but its constants are read by players
   class MediaError {
-    constructor() { brand(this); throw new TypeError("Illegal constructor."); }
+    constructor() { brand(this, MediaError); throw new TypeError("Illegal constructor."); }
     get code() { return this._code; }
     get message() { return this._message || ""; }
   }
@@ -7833,14 +7834,14 @@
     : name === "NotFoundError" ? "The object can not be found here." : "Operation is not supported", name);
   const queueEvent = (target, type) => global.__mrt.queueTask(() => target.dispatchEvent(trustEvent(new Event(type))));
   class TimeRanges {
-    constructor(ranges = []) { brand(this); this._ranges = ranges; }
+    constructor(ranges = []) { brand(this, TimeRanges); this._ranges = ranges; }
     get length() { return this._ranges.length; }
     start(i) { if (i >= this._ranges.length) throw new DOMException(`TimeRanges.start: Index is out of range`, "IndexSizeError"); return this._ranges[i][0]; }
     end(i) { if (i >= this._ranges.length) throw new DOMException(`TimeRanges.end: Index is out of range`, "IndexSizeError"); return this._ranges[i][1]; }
   }
   define(global, "TimeRanges", TimeRanges);
   class SourceBufferList extends EventTarget {
-    constructor() { super(); brand(this); this._list = []; }
+    constructor() { super(); brand(this, SourceBufferList); this._list = []; }
     get length() { return this._list.length; }
     _append(sb) { this[this._list.length] = sb; this._list.push(sb); queueEvent(this, "addsourcebuffer"); }
     _remove(sb) {
@@ -7855,7 +7856,7 @@
   class SourceBuffer extends EventTarget {
     constructor(mediaSource, type) {
       super();
-      brand(this);
+      brand(this, SourceBuffer);
       this._ms = mediaSource; this._type = type; this._updating = false; this._appends = 0;
       this._mode = "segments"; this._timestampOffset = 0; this._appendWindowStart = 0; this._appendWindowEnd = Infinity;
     }
@@ -7984,7 +7985,7 @@
   class MediaSource extends EventTarget {
     constructor() {
       super();
-      brand(this);
+      brand(this, MediaSource);
       this._readyState = "closed"; this._duration = NaN; this._element = null;
       this._sourceBuffers = new SourceBufferList(); this._activeSourceBuffers = new SourceBufferList();
     }
@@ -8159,7 +8160,7 @@
       });
     }
   }
-  class PerformanceObserver { constructor() { brand(this); } observe() {} disconnect() {} takeRecords() { return []; } }
+  class PerformanceObserver { constructor() { brand(this, PerformanceObserver); } observe() {} disconnect() {} takeRecords() { return []; } }
   PerformanceObserver.supportedEntryTypes = [];
   define(global, "PerformanceObserver", PerformanceObserver);
   objectAssign(performance, {
@@ -10408,7 +10409,7 @@
     return impl.isFile ? value : blobToFile(value, "blob");
   };
   class FormData {
-    constructor() { brand(this); this._list = []; }
+    constructor() { brand(this, FormData); this._list = []; }
     append(k, v, filename) { this._list.push([toUSVString(k), formDataValue(v, filename)]); }
     set(k, v, filename) { this.delete(k); this.append(k, v, filename); }
     get(k) { const e = this._list.find(p => p[0] === k); return e ? e[1] : null; } getAll(k) { return this._list.filter(p => p[0] === k).map(p => p[1]); }
@@ -10468,7 +10469,7 @@
   class FileReader extends global.EventTarget {
     constructor() {
       super();
-      brand(this);
+      brand(this, FileReader);
       fileReaderStates.set(this, { readyState: EMPTY, result: null, error: null, read: 0, transferred: 0, total: 0 });
     }
     get readyState() { return readerState(this, "get readyState").readyState; }
@@ -10959,7 +10960,7 @@
 
   class DOMStringList {
     constructor(token, list) {
-      brand(this);
+      brand(this, DOMStringList);
       if (token !== INTERNAL) throw new TypeError("Illegal constructor.");
       this._list = list.slice();
       this._list.forEach((s, i) => { this[i] = s; });
@@ -10988,7 +10989,7 @@
     constructor(token, source, transaction) {
       if (token !== INTERNAL) throw new TypeError("Illegal constructor.");
       super();
-      brand(this);
+      brand(this, IDBRequest);
       this._source = source;
       this._transaction = transaction;
       this._readyState = "pending";
@@ -11013,7 +11014,7 @@
     constructor(token, db, id, mode, durability, stores) {
       if (token !== INTERNAL) throw new TypeError("Illegal constructor.");
       super();
-      brand(this);
+      brand(this, IDBTransaction);
       this._db = db;
       this._id = id;
       this._mode = mode;
@@ -11200,7 +11201,7 @@
 
   class IDBObjectStore {
     constructor(token, tx, info) {
-      brand(this);
+      brand(this, IDBObjectStore);
       if (token !== INTERNAL) throw new TypeError("Illegal constructor.");
       this._tx = tx;
       this._name = info.name;
@@ -11265,7 +11266,7 @@
 
   class IDBIndex {
     constructor(token, store, info) {
-      brand(this);
+      brand(this, IDBIndex);
       if (token !== INTERNAL) throw new TypeError("Illegal constructor.");
       this._store = store;
       this._name = info.name;
@@ -11300,7 +11301,7 @@
   // The cursor's position comes from Firefox at each step; its request fires again (IDBCursor.cpp)
   class IDBCursor {
     constructor(token) {
-      brand(this);
+      brand(this, IDBCursor);
       if (token !== INTERNAL) throw new TypeError("Illegal constructor.");
     }
     _init(request, source, tx, id, direction) {
@@ -11369,7 +11370,7 @@
     constructor(token, info) {
       if (token !== INTERNAL) throw new TypeError("Illegal constructor.");
       super();
-      brand(this);
+      brand(this, IDBDatabase);
       this._id = info.id;
       this._name = info.name;
       this._version = info.version;
@@ -11435,7 +11436,7 @@
 
   class IDBKeyRange {
     constructor(token, lower, upper, lowerOpen, upperOpen) {
-      brand(this);
+      brand(this, IDBKeyRange);
       if (token !== INTERNAL) throw new TypeError("Illegal constructor.");
       this._lower = lower;
       this._upper = upper;
@@ -11527,7 +11528,7 @@
 
   class IDBFactory {
     constructor(token) {
-      brand(this);
+      brand(this, IDBFactory);
       if (token !== INTERNAL) throw new TypeError("Illegal constructor.");
     }
     open(name, version) {
@@ -14438,7 +14439,7 @@
       workerOfTag.set(portTag, id);
       const st = { id, terminated: false, portTag };
       workerStates.set(this, st);
-      brand(this);
+      brand(this, Worker);
       // what the worker hands back, each a task of this loop at the worker's time
       shared.workers.set(id, items => {
         for (const item of items) {
@@ -14561,7 +14562,7 @@
       const portId = newPortId(), workerPortId = newPortId();
       const st = { port: makePort({ id: portId, other: workerPortId }) };
       sharedWorkerStates.set(this, st);
-      brand(this);
+      brand(this, SharedWorker);
       const key = resolved + "\n" + name;
       const found = sharedWorkers.get(key);
       if (found && (found.type !== type || found.credentials !== credentials)) {
@@ -14798,7 +14799,7 @@
       const { resolved, name, type, credentials } = workerArgs(arguments, scriptURL.href);
       const tag = config.portTag + "c" + ++nestedCount;
       nestedStates.set(this, { tag, terminated: false });
-      brand(this);
+      brand(this, NestedWorker);
       nestedWorkers.set(tag, this);
       out({ spawn: { config: objectAssign({ name, type, credentials, ctx: bridgeContext, owner: global.origin, portTag: tag }, workerScript(resolved)),
                      origin: workerOrigin(resolved) } });
@@ -14913,6 +14914,17 @@
     "TextTrackList", "TimeRanges", "URL", "URLSearchParams", "ValidityState", "WebSocket", "Worker",
     "XMLHttpRequestEventTarget", "XMLHttpRequest", "XMLHttpRequestUpload", "XMLSerializer",
   ];
+  // The operations whose objects belong to their receiver's window (Web IDL's [NewObject] results
+  // and the cached lists, made from this file's closures): called on another window's object, each
+  // goes to that window's member (prelude.js's forwardToReceiverRealm, GAPS B286). The C++ layer's
+  // own factories (createElement, cloneNode, ...) make their reflectors in the node's window already.
+  const PARENT_NODE_LISTS = ["querySelectorAll", "getElementsByTagName", "getElementsByTagNameNS", "getElementsByClassName"];
+  const REALM_FACTORIES = [
+    ["Document", ["createEvent", "createRange", "createNodeIterator", "createTreeWalker", "getElementsByName", ...PARENT_NODE_LISTS]],
+    ["Element", PARENT_NODE_LISTS], ["DocumentFragment", ["querySelectorAll"]],
+    ["HTMLCanvasElement", ["getContext"]], ["CanvasRenderingContext2D", ["createImageData", "getImageData"]],
+    ["DOMParser", ["parseFromString"]],
+  ];
   // ---- the window's own members (Web IDL #dfn-attribute-getter, #dfn-attribute-setter,
   // #dfn-create-operation-function, #Replaceable; HTML's Window interface) ----
   //
@@ -15011,6 +15023,8 @@
     }
     for (const name of GUARDED_INTERFACES) { const C = made(name); if (C !== null) guarded.push([name, C]); }
     for (const [name, C] of guarded) guardInterface(C.prototype, name);
+    // the operations that make objects, in their receiver's window (prelude.js, "realms", GAPS B286)
+    for (const [name, keys] of REALM_FACTORIES) { const C = made(name); if (C !== null) forwardToReceiverRealm(C.prototype, name, keys); }
     if (!isWorker) guardGlobal();
     if (isFrameWindow) lockPrototypes();
     // then every member not named so (GAPS B148)

@@ -50,7 +50,7 @@
   const C2D_COMPOSITE = new Set(["source-over", "source-in", "source-out", "source-atop", "destination-over", "destination-in",
     "destination-out", "destination-atop", "lighter", "copy", "xor", "multiply", "screen", "overlay", "darken", "lighten",
     "color-dodge", "color-burn", "hard-light", "soft-light", "difference", "exclusion", "hue", "saturation", "color", "luminosity"]);
-  const c2dState = new WeakMap();   // a context -> its state
+  const c2dState = share("c2dState", () => new WeakMap());   // a context -> its state (all windows: a frame's members accept the page's contexts)
   const c2dOn = () => !isWorker && !!env.httpViewer;
   const c2dFinalizer = typeof FinalizationRegistry === "undefined" ? null : new FinalizationRegistry(id => {
     const ref = c2d.ctxs.get(id);

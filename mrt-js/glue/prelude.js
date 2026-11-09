@@ -77,7 +77,74 @@
   const nativeImplements = global.__mrtImplements;
   // (not one of the window's names: Firefox has none of the kind)
   delete global.__mrtImplements;
-  const brand = o => { brands.set(o, objectGetPrototypeOf(o)); return o; };
+  // ---- realms (Web IDL #internally-create-a-new-object-implementing-the-interface, GAPS B286) ----
+  //
+  // Each window (and worker) has a realm record, shared by all windows and keyed by the realm's own
+  // Object.prototype, which __mrtRealmOf gives for any object: its interface prototypes by name (put
+  // there by guardInterface) and the members forwardToReceiverRealm (below) wrapped, by
+  // "Interface.key", and its lazy globals' makers by name. `realmCount` is how many windows have one: while it is 1, nothing is forwarded
+  // and no native is called.
+  const realmOfNative = global.__mrtRealmOf;
+  delete global.__mrtRealmOf;
+  const realms = share("realms", () => new WeakMap());
+  const realmCount = share("realmCount", () => ({ n: 0 }));
+  const ownRealm = { prototypes: objectCreate(null), members: objectCreate(null), lazy: objectCreate(null) };
+  realms.set(Object.prototype, ownRealm);
+  realmCount.n++;
+  // the realm record of `o`'s realm, or null for this window's (or an object of no known realm)
+  const realmOf = o => {
+    if (realmCount.n === 1) return null;
+    const p = realmOfNative(o);
+    return p === null ? null : realms.get(p) ?? null;
+  };
+  // Registers `o` (see "receiver checks" below) and, when `C` is given, applies Web IDL's prototype
+  // fallback: `o` is new, made by the constructor of class `C`. When NewTarget's "prototype" was not
+  // an object, the engine gave `o` NewTarget's realm's Object.prototype (ECMAScript's
+  // GetPrototypeFromConstructor); Web IDL wants that realm's prototype of the interface instead, as
+  // Firefox's bindings give. A runtime class that extends another and calls brand(this, C) after
+  // super() replaces its parent's choice; one that does not is left with its nearest ancestor's.
+  // (A NewTarget whose "prototype" is a realm's Object.prototype itself is taken for the fallback too.)
+  const fallbackRealms = share("fallbackRealms", () => new WeakMap());
+  const brand = (o, C) => {
+    if (C !== undefined) {
+      const p = objectGetPrototypeOf(o);
+      const r = fallbackRealms.get(o) ?? realms.get(p);
+      if (r !== undefined && (p === null || interfaceOfPrototype.get(p) !== interfaceOfPrototype.get(C.prototype))) {
+        const iface = interfaceOfPrototype.get(C.prototype);
+        // (a lazy global of that realm not made yet is made now)
+        if (iface !== undefined && r.prototypes[iface] === undefined && r.lazy[iface] !== undefined) r.lazy[iface]();
+        const proto = iface !== undefined ? r.prototypes[iface] : undefined;
+        if (proto !== undefined) {
+          objectSetPrototypeOf(o, proto);
+          fallbackRealms.set(o, r);
+        }
+      }
+    }
+    brands.set(o, objectGetPrototypeOf(o));
+    return o;
+  };
+  // The objects an operation makes belong to the realm of its receiver's window, as Gecko wraps a
+  // result in the global of the object it was called on: Document.prototype.createRange.call(a
+  // frame's document) gives a Range of the frame's window, with the frame's Range.prototype, and
+  // DOMParser.prototype.parseFromString.call(a frame's parser) parses at the frame's URL. The members
+  // written in JS make their objects from this window's closures, so each member named here is
+  // wrapped: when `this` belongs to another window, the call goes to that window's same member.
+  function forwardToReceiverRealm(proto, iface, keys) {
+    for (const key of keys) {
+      const d = objectGetOwnPropertyDescriptor(proto, key);
+      if (d === undefined || typeof d.value !== "function") continue;
+      const f = d.value, id = `${iface}.${key}`;
+      ownRealm.members[id] = f;
+      const g = { [key](...args) {
+        const r = this !== null && (typeof this === "object" || typeof this === "function") ? realmOf(this) : null;
+        const h = r !== null ? r.members[id] : undefined;
+        return reflectApply(h !== undefined ? h : f, this, args);
+      } }[key];
+      defineOwn(g, "length", { value: f.length, configurable: true });
+      guards.add(g);
+      defineOwn(proto, key, { value: g, writable: d.writable, enumerable: d.enumerable, configurable: d.configurable });
+    }
+  }
   // The functions the C++ layer put on its interface prototypes before this file ran, and the few of
   // this file's that check `this` themselves: they are never wrapped. The HTML element interfaces with native members are made here
   // for it (EnsureHTMLInterface makes the others on first use, with none).
@@ -412,6 +479,7 @@
   // setlike's keys after values or entries), stay one function, named for the first key.
   function guardInterface(proto, iface, has = implementsInterface) {
     interfaceOfPrototype.set(proto, iface);
+    ownRealm.prototypes[iface] = proto;
     const promises = PROMISE_MEMBERS[iface];
     const wrapped = new Map();
     for (const key of reflectOwnKeys(proto)) {
@@ -2196,7 +2264,7 @@
   // declarative shadow roots; the XML types into an XMLDocument by mrt-dom's XML parser (its error
   // document when the string is not well-formed, with the page's URL as its location).
   class DOMParser {
-    constructor() { brand(this); }
+    constructor() { brand(this, DOMParser); }
     parseFromString(str, type) {
       type = String(type);
       if (!["text/html", "text/xml", "application/xml", "application/xhtml+xml", "image/svg+xml"].includes(type)) {
@@ -2240,6 +2308,7 @@
       }
     };
     for (const name of names) {
+      ownRealm.lazy[name] = ensure;
       defineOwn(global, name, {
         configurable: true,
         enumerable: false,
@@ -2298,7 +2367,7 @@
 
     class ReadableStreamDefaultController {
       constructor(stream, source, strategy) {
-        brand(this);
+        brand(this, ReadableStreamDefaultController);
         this._stream = stream;
         this._source = source;
         this._queue = [];
@@ -2388,7 +2457,7 @@
 
     class ReadableStreamDefaultReader {
       constructor(stream) {
-        brand(this);
+        brand(this, ReadableStreamDefaultReader);
         if (!(stream instanceof ReadableStream)) throw streamError("ReadableStreamDefaultReader constructor: Argument 1 does not implement interface ReadableStream.");
         if (stream._reader) throw streamError("ReadableStreamDefaultReader constructor: Cannot create a new reader for a readable stream already locked by another reader.");
         this._stream = stream;
@@ -2430,7 +2499,7 @@
 
     class ReadableStream {
       constructor(source = undefined, strategy = {}) {
-        brand(this);
+        brand(this, ReadableStream);
         if (source === null) throw streamError("ReadableStream constructor: Value can't be converted to a dictionary.");
         source = source === undefined ? {} : source;
         if (source.type !== undefined && String(source.type) === "bytes") global.__mrt.stub("ReadableStream(bytes)");
@@ -2544,7 +2613,7 @@
 
     class WritableStreamDefaultController {
       constructor(stream, sink, strategy) {
-        brand(this);
+        brand(this, WritableStreamDefaultController);
         this._stream = stream;
         this._sink = sink;
         this._queue = [];
@@ -2597,7 +2666,7 @@
 
     class WritableStreamDefaultWriter {
       constructor(stream) {
-        brand(this);
+        brand(this, WritableStreamDefaultWriter);
         if (stream._writer) throw streamError("WritableStreamDefaultWriter constructor: Cannot create a new writer for a writable stream already locked by another writer.");
         this._stream = stream;
         stream._writer = this;
@@ -2666,7 +2735,7 @@
 
     class WritableStream {
       constructor(sink = undefined, strategy = {}) {
-        brand(this);
+        brand(this, WritableStream);
         if (sink === null) throw streamError("WritableStream constructor: Value can't be converted to a dictionary.");
         sink = sink === undefined ? {} : sink;
         this._state = "writable";
@@ -2692,7 +2761,7 @@
     }
 
     class TransformStreamDefaultController {
-      constructor(readableController, stream) { brand(this); this._rc = readableController; this._stream = stream; }
+      constructor(readableController, stream) { brand(this, TransformStreamDefaultController); this._rc = readableController; this._stream = stream; }
       get desiredSize() { return this._rc.desiredSize; }
       enqueue(chunk) { this._rc.enqueue(chunk); }
       error(e) { this._rc._error(e); writableStreamError(this._stream.writable, e); }
@@ -2735,11 +2804,11 @@
       }
     }
     class CountQueuingStrategy {
-      constructor({ highWaterMark: h }) { brand(this); this.highWaterMark = Number(h); }
+      constructor({ highWaterMark: h }) { brand(this, CountQueuingStrategy); this.highWaterMark = Number(h); }
       get size() { return () => 1; }
     }
     class ByteLengthQueuingStrategy {
-      constructor({ highWaterMark: h }) { brand(this); this.highWaterMark = Number(h); }
+      constructor({ highWaterMark: h }) { brand(this, ByteLengthQueuingStrategy); this.highWaterMark = Number(h); }
       get size() { return chunk => chunk.byteLength; }
     }
     // for bridge.js's Response, which takes a stream as its body (no stream exists before this runs)
@@ -2773,7 +2842,7 @@
       return new Uint8Array(out);
     };
     class TextEncoder {
-      constructor() { brand(this); }
+      constructor() { brand(this, TextEncoder); }
       get encoding() { return "utf-8"; }
       encode(s = "") { return utf8Encode(String(s)); }
       encodeInto(s, dest) {
@@ -2791,7 +2860,7 @@
     };
     class TextDecoder {
       constructor(label = "utf-8", options = {}) {
-        brand(this);
+        brand(this, TextDecoder);
         this._label = String(label).trim().toLowerCase();
         this.fatal = !!(options && options.fatal);
         this.ignoreBOM = !!(options && options.ignoreBOM);
@@ -2946,7 +3015,7 @@
     };
     class KeyframeEffect {
       constructor(target, keyframes, options) {
-        brand(this);
+        brand(this, KeyframeEffect);
         this.target = target;
         this._keyframes = keyframes;
         this._timing = timingOf(options);
@@ -2966,7 +3035,7 @@
     class Animation extends EventTarget {
       constructor(effect = null) {
         super();
-        brand(this);
+        brand(this, Animation);
         this.effect = effect;
         this.id = "";
         this.onfinish = null;
@@ -4198,7 +4267,7 @@
   define(global, "__mrt", {
     elementsByTagName: (root, name, html) => elementsByTagName(root, name, html),
     // the receiver checks (bridge.js registers its objects and guards its interfaces)
-    brands: { brand, implementsInterface, guardInterface, nameMembers, nameGlobal },
+    brands: { brand, implementsInterface, guardInterface, nameMembers, nameGlobal, forwardToReceiverRealm },
     makeDeclaration,
     setTransitionPrototype(proto) { transitionPrototypes.set(global, proto); },
     // an event's record and the helpers over it (bridge.js's event interfaces)
