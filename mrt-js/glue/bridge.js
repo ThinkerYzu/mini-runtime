@@ -8148,17 +8148,24 @@
   function noOpener(target, rel) {
     return rel.includes("noopener") || rel.includes("noreferrer") || ((target || "").toLowerCase() === "_blank" && !rel.includes("opener"));
   }
-  // The click's activation target: the first link or submit button from its target up, across
-  // shadow roots (EventDispatcher's activation, as for the elements whose default action the runtime
-  // makes; the event's path is gone once it is dispatched). `buttons`: submit buttons too (the HTTP
-  // viewer's frame has no forms; the bridge tab fires submit itself).
+  // Follow the link or submit the form a finished click asks for: the link its chain chose, else
+  // its activation target when that is a submit button (clickOutcome, below).
+  //
+  // Called after the click was dispatched. A click that went through clickDispatch has its outcome
+  // recorded there, from the path as it was at dispatch; any other click (the owner's input the tab
+  // replays, which made its own label clicks and toggles) is worked out here from the tree as it is
+  // now, with no label forwarding. `buttons`: submit buttons too (the HTTP viewer's frame has no
+  // forms; the bridge tab fires submit itself).
   function activate(target, e, user, buttons) {
     if (!navigable || e.defaultPrevented || e.button !== 0) return;
-    let el = target;
-    while (el && !(isLink(el) || (buttons && isSubmitButton(el)))) el = el.parentNode || el.host || null;
-    if (!el) return;
-    if (isLink(el)) return followHyperlink(el, user, e.ctrlKey || e.shiftKey || e.metaKey);
-    if (el.hasAttribute("disabled")) return;
+    let outcome = clickOutcome.get(e);
+    if (!outcome) {
+      const path = clickPath(target, e), chain = postHandleClick(path, e, null);
+      outcome = { link: chain.link, activation: chain.consumed ? null : activationTarget(path, e.isTrusted === true) };
+    }
+    if (outcome.link) return followHyperlink(outcome.link, user, e.ctrlKey || e.shiftKey || e.metaKey);
+    const el = outcome.activation;
+    if (!el || !buttons || !isSubmitButton(el) || el.hasAttribute("disabled")) return;
     const form = formOwner(el);
     if (form) submitForm(form, el, { request: true, user });
   }
@@ -8190,21 +8197,27 @@
     const legend = set.querySelector(":scope > legend");
     return !(legend && legend.contains(el));
   }
-  // ---- a click's activation of a checkbox, a radio and a label (GAPS B251) ----
-  // A left-button MouseEvent (or PointerEvent) click dispatched at an <input type=checkbox|radio>,
-  // by element.click(), dispatchEvent or a driver helper, toggles it first, as Gecko's
-  // HTMLInputElement::LegacyPreActivationBehavior does: a checkbox loses indeterminate and flips, a
-  // radio is checked (its group's checked one unchecked). If the click is cancelled the old state
-  // comes back (LegacyCanceledActivationBehavior); if not and it toggled, a connected box fires a
-  // trusted input (an Event, composed) then change (ActivationBehavior). Only the target itself:
-  // an input has no children for the click to start at. A trusted click at a disabled box does
-  // nothing (Gecko does not dispatch it there); an untrusted one toggles it all the same
-  // (IsElementDisabledForEvents lets untrusted events through).
-  // After an uncancelled click, the first <label> on its way up clicks its control
-  // (HTMLLabelElement::PostHandleEvent): not with a modifier key, not when the click started at
-  // interactive content inside the label, nor for a disabled control. The control is focused and
-  // gets a new click, as trusted as the first, which no label forwards again
-  // (mMultipleActionsPrevented); a link or submit button there is then activated.
+  // ---- a click's activation target and default actions (GAPS B251, B290) ----
+  // A left-button MouseEvent (or PointerEvent) click dispatched at a node, by
+  // element.click(), dispatchEvent or a driver helper, runs Gecko's click model (EventDispatcher's
+  // activation target, then each element's PostHandleEvent on the way up):
+  // - The activation target is the first <input> or <button> on the click's path, of any type, that
+  //   gets the event (not a disabled one for a trusted click: IsDisabledForEvents lets untrusted
+  //   events through). Only it is activated, so a type=button button or a text field inside a link,
+  //   a label or a submit button activates nothing above it.
+  // - A checkbox or radio target is toggled before dispatch (LegacyPreActivationBehavior: a checkbox
+  //   loses indeterminate and flips, a radio is checked and its group's checked one unchecked).
+  // - After dispatch, in bubbling order until the click is consumed (cancelled, or a link followed):
+  //   a checkbox, a radio, or a submit, image or reset control with a form owner marks the click
+  //   handled (mMultipleActionsPrevented); an unmarked <label> clicks its control (below) and marks
+  //   it; an unmarked <a> or <area> with href is the link to follow, which consumes the click.
+  // - Then the activation target: a consumed click restores the box (LegacyCanceledActivationBehavior),
+  //   otherwise a toggled, connected box fires a trusted input (composed) then change, and a submit
+  //   button's form is submitted (activate, above, which also follows the link).
+  // A label clicks its control (HTMLLabelElement::PostHandleEvent) only without a modifier key, when
+  // the click did not start at interactive content inside the label, and for an enabled control.
+  // The control is focused and gets a new click, as trusted as the first and already marked, so no
+  // label forwards it again and no link above follows it; its own activation target is activated.
   // The owner's own clicks, replayed from the tab (fireInput), are left alone: the tab has made the
   // toggle, the label's click and the box's input and change, and sends them.
   const replayedInput = new WeakSet(), labelForwarded = new WeakSet();
@@ -8225,8 +8238,9 @@
     const el = root.getElementById ? root.getElementById(f) : null;
     return el && isHTMLElement(el) && el.matches(LABELABLE_CONTROLS) ? el : null;
   }
+  // (any node but a document: a click at a text node inside a checkbox activates the checkbox)
   const clickActivates = (target, e) => !isWorker && e instanceof MouseEvent && e.type === "click" && e.button === 0 &&
-    !replayedInput.has(e) && isHTMLElement(target);
+    !replayedInput.has(e) && target.nodeType > 0 && target.nodeType !== 9;
   // the box's legacy-pre-activation; returns what undoes it, or null when it did not toggle
   function preActivate(box) {
     const checked = domCall(DOM_OWN.inputChecked, box);
@@ -8243,42 +8257,64 @@
     domCall(DOM_OWN.setInputChecked, box, true);
     return () => { if (was) domCall(DOM_OWN.setInputChecked, was, true); else domCall(DOM_OWN.setInputChecked, box, false); };
   }
-  // the label that forwards the click, and its control
-  function forwardingLabel(target, e) {
-    if (labelForwarded.has(e) || e.shiftKey || e.ctrlKey || e.altKey || e.metaKey) return null;
+  // The click's path as Gecko builds its chain before dispatch: the target, then (for a bubbling
+  // click) its ancestors, across shadow roots to their hosts when the click is composed.
+  function clickPath(target, e) {
     const path = [];
-    for (let n = target; n; n = n.parentNode || (e.composed ? n.host : null) || null) {
-      // (a click that does not bubble reaches no label but its target)
-      if ((n.nodeType !== 1 && n.nodeType !== 11) || (!e.bubbles && n !== target)) break;
-      if (isHTMLElement(n) && n.localName === "label") {
-        // (the click started at interactive content between the target and this label)
-        if (path.some(isInteractive)) return null;
-        const control = labelControl(n);
-        return control && !isDisabledControl(control) ? control : null;
-      }
+    for (let n = target; n && n.nodeType > 0 && n.nodeType !== 9; n = n.parentNode || (e.composed ? n.host : null) || null) {
       path.push(n);
+      if (!e.bubbles) break;
     }
-    return null;
+    return path;
   }
+  // (an <input> or <button> that gets the click: HTMLInputElement's and HTMLButtonElement's
+  // mWantsActivationBehavior)
+  const getsActivation = (el, trusted) => isHTMLElement(el) && (el.localName === "input" || el.localName === "button") &&
+    !(trusted && isDisabledControl(el));
+  // the click's activation target on `path`, or null
+  const activationTarget = (path, trusted) => path.find(el => getsActivation(el, trusted)) || null;
+  // Each element's default action after the click's dispatch, in bubbling order (PostHandleEvent).
+  // `forward(control)` clicks a label's control, or is null when the tab has made that click
+  // already. Returns the link to follow (or null) and whether the click is consumed.
+  function postHandleClick(path, e, forward) {
+    const trusted = e.isTrusted === true, modified = e.shiftKey || e.ctrlKey || e.altKey || e.metaKey;
+    let marked = labelForwarded.has(e), consumed = e.defaultPrevented, link = null;
+    for (let i = 0; i < path.length && !consumed; i++) {
+      const el = path[i];
+      if (!isHTMLElement(el)) continue;
+      const type = typeOf(el);
+      if (el.localName === "input" || el.localName === "button") {
+        if (!getsActivation(el, trusted)) continue;
+        const kind = el.localName === "button" ? (type === "reset" || type === "button" ? type : "submit") : type;
+        if (kind === "checkbox" || kind === "radio") marked = true;
+        else if ((kind === "submit" || kind === "reset" || kind === "image") && formOwner(el)) marked = true;
+      } else if (el.localName === "label") {
+        if (marked || modified || path.slice(0, i).some(isInteractive)) continue;
+        const control = labelControl(el);
+        if (!control || isDisabledControl(control)) continue;
+        if (forward) forward(control);
+        marked = true;
+      } else if (isLink(el) && !marked) {
+        // (a modified click opens the link elsewhere and leaves the click to the rest of the chain)
+        if (!link) link = el;
+        if (!modified) consumed = true;
+      }
+    }
+    return { link, consumed };
+  }
+  // what a click dispatched through clickDispatch left for activate: { link, activation }
+  const clickOutcome = new WeakMap();
   const ownDispatch = isWorker ? null : EventTarget.prototype.dispatchEvent;
   const ownFocus = isWorker ? null : Element.prototype.focus;
   function clickDispatch(event) {
     const target = this == null ? global : this;
     if (!(event instanceof Event) || !clickActivates(target, event)) return ownDispatch.call(target, event);
     // (whether this dispatch will be trusted: a page redispatching a trusted event makes it untrusted)
-    const box = isBox(target) && !(events.trustedDispatch(event) && isDisabledControl(target)) ? target : null;
+    const path = clickPath(target, event), activation = activationTarget(path, events.trustedDispatch(event));
+    const box = activation && isBox(activation) ? activation : null;
     const undo = box ? preActivate(box) : null;
     const result = ownDispatch.call(target, event);
-    if (box) {
-      if (event.defaultPrevented) { if (undo) undo(); return result; }
-      if (undo && box.isConnected) {
-        ownDispatch.call(box, trustEvent(new Event("input", { bubbles: true, composed: true })));
-        ownDispatch.call(box, trustEvent(new Event("change", { bubbles: true })));
-      }
-    }
-    if (event.defaultPrevented) return result;
-    const control = forwardingLabel(target, event);
-    if (control) {
+    const { link, consumed } = postHandleClick(path, event, control => {
       labelForwarded.add(event);
       if (!(event.detail > 1)) ownFocus.call(control);
       const click = newClick();
@@ -8286,6 +8322,14 @@
       labelForwarded.add(click);
       clickDispatch.call(control, click);
       activate(control, click, false, true);
+    });
+    clickOutcome.set(event, { link, activation: consumed ? null : activation });
+    if (box) {
+      if (consumed) { if (undo) undo(); }
+      else if (undo && box.isConnected) {
+        ownDispatch.call(box, trustEvent(new Event("input", { bubbles: true, composed: true })));
+        ownDispatch.call(box, trustEvent(new Event("change", { bubbles: true })));
+      }
     }
     return result;
   }

@@ -119,6 +119,9 @@ from a local server, and the two logs it writes to `window.__log` are diffed. Th
   click-activation  a script's click at a checkbox, a radio or a label (GAPS B251): click() and
                 dispatchEvent, the toggle before listeners, its undoing when cancelled, input and change,
                 indeterminate, disabled boxes, radio groups, a label's click and focus of its control
+  click-targets  which element a click activates when several on its path have activation behavior
+                (GAPS B290): every pair of WPT Event-dispatch-single-activation-behavior.html's
+                elements, links in and around buttons and labels, a shadow tree in a submit button
   compare-position  Node.compareDocumentPosition (task 9caa0): siblings, ancestors, text and comment nodes,
                 a shadow tree, nodes of another tree
   create-event  document.createEvent over Gecko's table, initEvent, initCustomEvent, initUIEvent,

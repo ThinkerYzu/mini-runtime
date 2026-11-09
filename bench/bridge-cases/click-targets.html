@@ -1,0 +1,85 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Click activation targets</title>
+<!-- Which element a click activates when several on its path have activation behavior (GAPS B290):
+     every pair of WPT dom/events/Event-dispatch-single-activation-behavior.html's elements, one
+     inside the other, and a few more paths. Each line lists what was activated. -->
+<div id="box"></div>
+<template id="t">
+<input data-k="cb" class="click container" type="checkbox">
+<input data-k="radio" class="click container" type="radio">
+<form data-k="submit"><input class="click container" type="submit"></form>
+<form data-k="image"><input class="click container" type="image"></form>
+<form data-k="reset"><input class="click container" type="reset"></form>
+<form data-k="bsubmit"><button class="click container" type="submit"></button></form>
+<form data-k="breset"><button class="click container" type="reset"></button></form>
+<a data-k="a" href="#a" class="click container"></a>
+<area data-k="area" href="#area" class="click container">
+<details data-k="details"><summary class="click container"></summary></details>
+<label data-k="label"><input type="checkbox"><span class="click container">label</span></label>
+<label data-k="lbutton" class="container"><button class="click" type="button"></button></label>
+</template>
+<script>
+window.__log = [];
+let acts = [];
+const k = el => el.closest("[data-k]") ? el.closest("[data-k]").dataset.k + (el.closest("[data-k]").dataset.n || "") : el.localName;
+addEventListener("input", e => acts.push("input:" + k(e.target) + ":" + e.target.checked), true);
+addEventListener("submit", e => { e.preventDefault(); acts.push("submit:" + k(e.target)); }, true);
+document.addEventListener("submit", e => { if (e.target.parentNode.closest("form")) acts.push("bubbled:" + k(e.target)); });
+addEventListener("reset", e => acts.push("reset:" + k(e.target)), true);
+addEventListener("toggle", e => acts.push("toggle:" + k(e.target)), true);
+addEventListener("hashchange", () => { acts.push("hash:" + location.hash); history.replaceState(null, "", "#"); });
+const sel = (root, c) => root.classList.contains(c) ? root : root.getElementsByClassName(c)[0];
+const tick = () => new Promise(r => setTimeout(() => setTimeout(r, 0), 0));
+async function run(name, build, clickAt) {
+  acts = [];
+  const box = document.getElementById("box");
+  box.textContent = "";
+  const target = build(box);
+  clickAt(target).click();
+  await tick();
+  await tick();
+  __log.push(name + ": " + acts.join(" "));
+}
+(async () => {
+  const kinds = Array.from(document.getElementById("t").content.children);
+  for (const inner of kinds) {
+    for (const outer of kinds) {
+      if (inner === outer) continue;
+      await run(inner.dataset.k + " in " + outer.dataset.k, box => {
+        const o = outer.cloneNode(true), i = inner.cloneNode(true);
+        o.dataset.n = "1"; i.dataset.n = "2";
+        for (const a of [o, i]) if (a.localName === "a" || a.localName === "area") a.href = "#" + a.dataset.k + a.dataset.n;
+        box.append(o);
+        sel(o, "container").append(i);
+        return i;
+      }, i => sel(i, "click"));
+    }
+  }
+  const html = s => box => { box.innerHTML = s; return box; };
+  await run("link in submit button", html('<form data-k="f"><button><a href="#l" id="x">x</a></button></form>'), b => b.querySelector("#x"));
+  await run("text input in submit button", html('<form data-k="f"><button><input id="x"></button></form>'), b => b.querySelector("#x"));
+  await run("span in submit button", html('<form data-k="f"><button><span id="x">s</span></button></form>'), b => b.querySelector("#x"));
+  await run("span in submit in link", html('<a href="#l"><form data-k="f"><button><span id="x">s</span></button></form></a>'), b => b.querySelector("#x"));
+  await run("span in reset in link", html('<a href="#l"><form data-k="f"><button type="reset"><span id="x">s</span></button></form></a>'), b => b.querySelector("#x"));
+  await run("span in formless submit in link", html('<a href="#l"><button><span id="x">s</span></button></a>'), b => b.querySelector("#x"));
+  await run("span in disabled button in form", html('<form data-k="f"><button disabled><span id="x">s</span></button></form>'), b => b.querySelector("#x"));
+  await run("checkbox in link", html('<a href="#l"><input type="checkbox" data-k="c" id="x"></a>'), b => b.querySelector("#x"));
+  await run("span in link in label", html('<label data-k="l"><input type="checkbox"><a href="#l"><span id="x">s</span></a></label>'), b => b.querySelector("#x"));
+  await run("label for submit in link", html('<a href="#l"><form data-k="f"><button id="b"></button></form><label id="x" for="b">l</label></a>'), b => b.querySelector("#x"));
+  await run("label for checkbox, span in link", html('<input type="checkbox" data-k="c" id="c"><label for="c"><a href="#l"><span id="x">s</span></a></label>'), b => b.querySelector("#x"));
+  await run("shadow button in form", box => {
+    box.innerHTML = '<form data-k="f"><button><div id="h"></div></button></form>';
+    const root = box.querySelector("#h").attachShadow({ mode: "open" });
+    root.innerHTML = '<button type="button" id="x">in</button>';
+    return root;
+  }, r => r.getElementById("x"));
+  await run("shadow span in form's submit host", box => {
+    box.innerHTML = '<form data-k="f"><button><div id="h"></div></button></form>';
+    const root = box.querySelector("#h").attachShadow({ mode: "open" });
+    root.innerHTML = '<span id="x">in</span>';
+    return root;
+  }, r => r.getElementById("x"));
+  __log.push("done");
+})();
+</script>
