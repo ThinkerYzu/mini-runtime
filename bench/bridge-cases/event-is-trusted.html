@@ -1,0 +1,124 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>event-is-trusted</title>
+<!-- Event's [LegacyUnforgeable] isTrusted (GAPS B72, task a5171): an own accessor of each event
+     with one getter for every event of an interface in a window, brand-checked for that interface;
+     false for events a page makes or dispatches, true for those the browser fires (load,
+     readystatechange, XHR, message, abort, slotchange, focus, a checkbox's input and change, invalid,
+     the submit event of requestSubmit and of a button's click()), false again once a page
+     redispatches a trusted event, and false for element.click()'s synthetic click. The asynchronous
+     results are logged sorted, after 2 s. (hashchange: the runtime runs this case without
+     navigation; history.html has it. The XHR handler is set after open(), GAPS B285.) -->
+<iframe id="f"></iframe>
+<form id="form" action="javascript:void 0"><input id="req" required><input id="box" type="checkbox"><button id="btn">go</button></form>
+<form id="form2" action="javascript:void 0"><button id="btn2">go</button></form>
+<div id="host"><span id="slotted">s</span></div>
+<input id="focusme">
+<script>
+window.__log = [];
+const log = s => window.__log.push(s);
+const late = [];
+const note = s => late.push(s);
+const err = f => { try { f(); return "no throw"; } catch (e) { return e.name + ": " + e.message; } };
+const desc = o => { const d = Object.getOwnPropertyDescriptor(o, "isTrusted"); return d ? `get=${typeof d.get} set=${typeof d.set} enumerable=${d.enumerable} configurable=${d.configurable}` : "none"; };
+
+// the property itself
+{
+  const a = new Event("a"), b = new CustomEvent("b"), m = new MouseEvent("click");
+  log("descriptor: " + desc(a));
+  const ga = Object.getOwnPropertyDescriptor(a, "isTrusted").get;
+  const g = (o) => Object.getOwnPropertyDescriptor(o, "isTrusted").get;
+  log(`getters: Event ${ga === g(new Event("c"))} MouseEvent ${g(m) === g(new MouseEvent("d"))} Event/CustomEvent ${ga === g(b)} Event/MouseEvent ${ga === g(m)} MouseEvent/PointerEvent ${g(m) === g(new PointerEvent("e"))} name=${ga.name} length=${ga.length}`);
+  log("MouseEvent's getter on an Event: " + err(() => g(m).call(a)).split(":")[0] + "; Event's on a MouseEvent: " + err(() => ga.call(m)));
+  class Mine extends KeyboardEvent {}
+  log(`subclass: ${g(new Mine("k")) === g(new KeyboardEvent("k"))} ${new Mine("k").isTrusted}`);
+  log(`own keys: [${Object.getOwnPropertyNames(a).join(",")}] [${Object.keys(m).join(",")}]`);
+  log(`prototype: ${desc(Event.prototype)} ${"isTrusted" in Event.prototype}`);
+  log("getter on a plain object: " + err(() => ga.call({})).split(":")[0]);
+  log("getter on an event: " + ga.call(m));
+  const fe = new frames[0].Event("x");
+  log(`frame event: ${fe.isTrusted} getter is ours: ${Object.getOwnPropertyDescriptor(fe, "isTrusted").get === ga}`);
+}
+// values a page sees for its own events
+{
+  const e = new Event("x");
+  log(`constructed: ${e.isTrusted} ${new CustomEvent("x").isTrusted} ${new KeyboardEvent("keydown").isTrusted} ${document.createEvent("Event").isTrusted} ${document.createEvent("MouseEvents").isTrusted}`);
+  e.isTrusted = true;
+  log("sloppy write: " + e.isTrusted);
+  log("strict write: " + err(() => { "use strict"; e.isTrusted = true; }).split(":")[0]);
+  log("redefine: " + err(() => Object.defineProperty(e, "isTrusted", { value: true })).split(":")[0] + " " + e.isTrusted);
+  log("delete: " + delete e.isTrusted + " " + e.isTrusted);
+  let seen;
+  document.body.addEventListener("mine", ev => { seen = ev.isTrusted; });
+  document.body.dispatchEvent(new Event("mine"));
+  log("page dispatch: " + seen);
+}
+// events the browser fires
+document.addEventListener("readystatechange", e => note(`readystatechange ${document.readyState}: ${e.isTrusted}`));
+document.addEventListener("DOMContentLoaded", e => note("DOMContentLoaded: " + e.isTrusted));
+let loadEvent;
+window.addEventListener("load", e => {
+  loadEvent = e;
+  note("load: " + e.isTrusted);
+  // a trusted event the page dispatches again is untrusted from then on
+  let again;
+  document.body.addEventListener("load", ev => { again = ev.isTrusted; }, { once: true });
+  setTimeout(() => {
+    document.body.dispatchEvent(loadEvent);
+    note(`redispatched load: listener ${again} after ${loadEvent.isTrusted}`);
+  }, 0);
+});
+{
+  const xhr = new XMLHttpRequest();
+  const states = [];
+  xhr.open("GET", location.pathname);
+  xhr.onreadystatechange = e => states.push(xhr.readyState + "=" + e.isTrusted);
+  xhr.onload = e => note(`xhr: readystatechange ${states.join(" ")} load ${e.isTrusted}`);
+  xhr.send();
+}
+window.addEventListener("message", e => note("window message: " + e.isTrusted));
+postMessage("hi", "*");
+{
+  const ch = new MessageChannel();
+  ch.port1.onmessage = e => note("port message: " + e.isTrusted);
+  ch.port2.postMessage(1);
+}
+{
+  const ac = new AbortController();
+  ac.signal.addEventListener("abort", e => log("abort: " + e.isTrusted));
+  ac.abort();
+}
+{
+  const root = document.getElementById("host").attachShadow({ mode: "open" });
+  root.innerHTML = "<slot></slot>";
+  root.firstChild.addEventListener("slotchange", e => note("slotchange: " + e.isTrusted));
+  document.getElementById("host").appendChild(document.createElement("b"));
+}
+{
+  const input = document.getElementById("focusme");
+  input.addEventListener("focus", e => log("focus(): " + e.isTrusted));
+  input.focus();
+}
+{
+  const box = document.getElementById("box");
+  const got = [];
+  for (const t of ["click", "input", "change"]) box.addEventListener(t, e => got.push(t + "=" + e.isTrusted));
+  box.click();
+  log("checkbox click(): " + got.join(" "));
+}
+{
+  const req = document.getElementById("req");
+  req.addEventListener("invalid", e => log("invalid: " + e.isTrusted));
+  req.checkValidity();
+  req.value = "x";
+  const form = document.getElementById("form");
+  form.addEventListener("submit", e => { log("requestSubmit: " + e.isTrusted); e.preventDefault(); });
+  form.requestSubmit();
+  const form2 = document.getElementById("form2"), got = [];
+  form2.addEventListener("click", e => got.push("click=" + e.isTrusted));
+  form2.addEventListener("submit", e => { got.push("submit=" + e.isTrusted); e.preventDefault(); });
+  document.getElementById("btn2").click();
+  log("button click(): " + got.join(" "));
+}
+setTimeout(() => { for (const s of late.sort()) log(s); log("done"); }, 2000);
+</script>

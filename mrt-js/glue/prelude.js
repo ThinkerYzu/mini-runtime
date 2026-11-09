@@ -14,7 +14,7 @@
     objectEntries = Object.entries,
     objectGetOwnPropertyDescriptor = Object.getOwnPropertyDescriptor,
     objectGetOwnPropertyDescriptors = Object.getOwnPropertyDescriptors, objectIs = Object.is,
-    objectSetPrototypeOf = Object.setPrototypeOf;
+    objectGetPrototypeOf = Object.getPrototypeOf, objectSetPrototypeOf = Object.setPrototypeOf;
   const arrayFrom = Array.from.bind(Array), arrayIsArray = Array.isArray;
   const numberIsNaN = Number.isNaN;
   const stringFromCharCode = String.fromCharCode, stringFromCodePoint = String.fromCodePoint;
@@ -126,6 +126,10 @@
   // Read-only attributes of interface `iface` on its prototype, each reading the record's member of
   // its name (Web IDL: enumerable, configurable, a getter named "get <name>" and no setter)
   function defineEventAttributes(proto, iface, names) {
+    if (!isTrustedGetters.has(proto)) {
+      const label = "get isTrusted";
+      isTrustedGetters.set(proto, { [label]() { return eventState(this, iface, label).isTrusted; } }[label]);
+    }
     for (let i = 0; i < names.length; i++) {
       const name = names[i], label = "get " + name;
       const get = { [label]() { return eventState(this, iface, label)[name]; } }[label];
@@ -139,11 +143,34 @@
   function setEventFields(e, fields) {
     const s = eventStates.get(e);
     for (const [k, v] of objectEntries(fields)) {
-      if (s && k[0] !== "_" && k !== "ifaces" && k !== "fixed" && k in s) s[k] = v;
-      else if (s && k !== "isTrusted" && k in e) (s.fixed ??= { __proto__: null })[k] = v;
+      if (k === "isTrusted") { if (s && v === true) trustEvent(e); }
+      else if (s && k[0] !== "_" && k !== "ifaces" && k !== "fixed" && k in s) s[k] = v;
+      else if (s && k in e) (s.fixed ??= { __proto__: null })[k] = v;
       else defineOwn(e, k, { value: v, writable: true, enumerable: true, configurable: true });
     }
     return e;
+  }
+  // Marks an event the runtime fires as the browser's: isTrusted true, kept through the dispatch
+  // that comes next (Gecko makes its own events with aIsTrusted). EventTarget.dispatchEvent makes
+  // any other dispatch untrusted (DOM "dispatchEvent" step 2: a script's dispatch, a page
+  // redispatching a trusted event), so mark an event just before dispatching it. Returns the event.
+  function trustEvent(e) {
+    const s = eventStates.get(e);
+    if (s !== undefined) s.isTrusted = s._trustedDispatch = true;
+    return e;
+  }
+  // [LegacyUnforgeable] readonly attribute isTrusted: an own accessor of each event, enumerable and
+  // not configurable. Its getter is the one of the event's interface (Gecko copies it from that
+  // interface's unforgeable holder: every MouseEvent of a window has one getter, Event's another),
+  // brand-checked for that interface: by interface prototype (defineEventAttributes makes them),
+  // in a table every window shares, as an event's prototype may be another window's.
+  const isTrustedGetters = share("isTrustedGetters", () => new WeakMap());
+  function isTrustedGetterOf(e) {
+    for (let p = objectGetPrototypeOf(e); p !== null; p = objectGetPrototypeOf(p)) {
+      const get = isTrustedGetters.get(p);
+      if (get !== undefined) return get;
+    }
+    return isTrustedGetters.get(Event.prototype);
   }
 
   class Event {
@@ -160,7 +187,9 @@
         defaultPrevented: false,
         composed: !!init.composed,
         timeStamp: clock.now,
+        isTrusted: false,
         fixed: null,
+        _trustedDispatch: false,
         _stop: false,
         _stopNow: false,
         _path: [],
@@ -168,6 +197,7 @@
         _exceptionWasRaised: false,
         _onErrorArgs: undefined,
       });
+      defineOwn(this, "isTrusted", { get: isTrustedGetterOf(this), enumerable: true, configurable: false });
     }
     // The path as the current target may see it: without the nodes of closed shadow trees it is not
     // in (Event::ComposedPath).
@@ -449,6 +479,8 @@
       throw new TypeError(arguments.length < 1 ? "EventTarget.dispatchEvent: At least 1 argument required, but only 0 passed"
         : "EventTarget.dispatchEvent: Argument 1 does not implement interface Event.");
     }
+    if (s._trustedDispatch) s._trustedDispatch = false;
+    else s.isTrusted = false;
     const target = this;
     const path = [target];
     if (isNode(target)) {
@@ -491,7 +523,7 @@
   function fireWindowLoad() {
     const event = new Event("load");
     eventStates.get(event)._legacyTarget = global.document;
-    global.dispatchEvent(event);
+    global.dispatchEvent(trustEvent(event));
   }
   // the window gets them through its prototype chain (Window.prototype, then EventTarget.prototype)
   // in a window the C++ layer's wrapper gives addEventListener its caller's window; a worker's
@@ -685,15 +717,18 @@
   function transitionEvent(record, type, elapsed) {
     const win = record.node.ownerDocument.defaultView || (record.node.ownerDocument === global.document ? global : null);
     if (!win || windowClosed(win)) return;
-    const event = new Event(type, { bubbles: true });
-    // TransitionEvent's prototype plus its native fields, without invoking a page constructor.
+    // TransitionEvent's prototype plus its native fields, without invoking a page constructor: Event
+    // constructed with a new.target whose prototype is the window's TransitionEvent.prototype (so its
+    // isTrusted getter is TransitionEvent's)
     const proto = transitionPrototypes.get(win);
+    const newTarget = function () {};
+    if (proto) newTarget.prototype = proto;
+    const event = proto ? reflectConstruct(Event, [type, { bubbles: true }], newTarget) : new Event(type, { bubbles: true });
     // (without bridge.js, as in the bindings tests, there is no TransitionEvent: own fields)
     const fields = { propertyName: record.property, elapsedTime: elapsed, pseudoElement: "" };
-    if (proto) { objectSetPrototypeOf(event, proto); objectAssign(eventStates.get(event), fields); eventStates.get(event).ifaces.TransitionEvent = true; }
+    if (proto) { objectAssign(eventStates.get(event), fields); eventStates.get(event).ifaces.TransitionEvent = true; }
     else setEventFields(event, fields);
-    // (the runtime's events have no isTrusted, GAPS B72; this one is the browser's)
-    defineOwn(event, "isTrusted", { value: true, writable: true, enumerable: true, configurable: true });
+    trustEvent(event);
     record.node.dispatchEvent(event);
   }
   function cancelTransition(record) {
@@ -2223,7 +2258,7 @@
         // reactions
         const init = { currentTime: this._held, timelineTime: clock.now };
         const event = global.AnimationPlaybackEvent ? new global.AnimationPlaybackEvent("finish", init) : setEventFields(new Event("finish"), init);
-        addTimer(() => this.dispatchEvent(event), 0, [], false);
+        addTimer(() => this.dispatchEvent(trustEvent(event)), 0, [], false);
       }
       cancel() {
         if (this._state === "idle") return;
@@ -2237,7 +2272,7 @@
         this._start = null;
         animations.delete(this);
         this._newFinished();
-        addTimer(() => this.dispatchEvent(new Event("cancel")), 0, [], false);
+        addTimer(() => this.dispatchEvent(trustEvent(new Event("cancel"))), 0, [], false);
       }
       reverse() { this.playbackRate = -this.playbackRate; }
       updatePlaybackRate(r) { this.playbackRate = Number(r); }
@@ -2850,8 +2885,8 @@
       const url = src.trim() === "" ? null : global.__mrt.resolveURL(src, global.__mrt.baseURL());
       result = url === null ? 1 : callPage(__mrtModuleScript, undefined, [url, null]);
     }
-    if (result === 1) el.dispatchEvent(new Event("error"));
-    else if (src !== null) el.dispatchEvent(new Event("load"));
+    if (result === 1) el.dispatchEvent(trustEvent(new Event("error")));
+    else if (src !== null) el.dispatchEvent(trustEvent(new Event("load")));
     return result;
   }
   // HTML's insertion steps after a script's insertion, as DOM's insert orders them
@@ -2990,7 +3025,7 @@
       global.__mrt.setReadyState("complete");
       fireWindowLoad();
       const frame = global.frameElement;
-      if (frame) frame.dispatchEvent(new Event("load"));
+      if (frame) frame.dispatchEvent(trustEvent(new Event("load")));
     });
   });
 
@@ -3014,7 +3049,7 @@
       const unblock = global.__mrt.blockOnload("frame " + (srcdoc !== null ? "srcdoc" : src));
       global.__mrt.queueTask(() => global.__mrt.loadFrame(el, null, src, unblock));
     } else {
-      el.dispatchEvent(new Event("load"));
+      el.dispatchEvent(trustEvent(new Event("load")));
     }
   }
   // A frame in the document whose src or srcdoc changed navigates, in a task (LoadSrc from
@@ -3058,7 +3093,7 @@
     if (!doc || !win) { unblock(); return; }
     win.__mrt.frameNavigated(url);
     win.__mrt.runDocument(() => {
-      el.dispatchEvent(new Event("load"));
+      el.dispatchEvent(trustEvent(new Event("load")));
       unblock();
     });
   }
@@ -3099,8 +3134,7 @@
     addTimer(() => {
       const C = global.SecurityPolicyViolationEvent;
       const e = C ? new C("securitypolicyviolation", { ...init, ...fields }) : setEventFields(new Event("securitypolicyviolation", init), fields);
-      // (the runtime's events have no isTrusted, GAPS B72; this one is the browser's)
-      defineOwn(e, "isTrusted", { value: true, writable: true, enumerable: true, configurable: true });
+      trustEvent(e);
       doc.dispatchEvent(e);
     }, 0, [], false);
     report("console", "error", [`Content-Security-Policy: The page's settings blocked the ${directive === "trusted-types" ? "creation of a Trusted Types policy" : "use of a string at a Trusted Types sink"} (${sample}).`]);
@@ -3339,7 +3373,10 @@
     makeDeclaration,
     setTransitionPrototype(proto) { transitionPrototypes.set(global, proto); },
     // an event's record and the helpers over it (bridge.js's event interfaces)
-    events: { state: eventState, recordOf: e => eventStates.get(e), defineAttributes: defineEventAttributes, setFields: setEventFields },
+    events: { state: eventState, recordOf: e => eventStates.get(e), defineAttributes: defineEventAttributes, setFields: setEventFields,
+      trust: trustEvent, trustedDispatch: e => eventStates.get(e)?._trustedDispatch === true },
+    // slotchange at a slot of the signal slot list (the C++ layer's FireSlotChangeEvents)
+    slotChange(slot) { return slot.dispatchEvent(trustEvent(new Event("slotchange", { bubbles: true }))); },
     // Before style data is discarded, preserve transition timing in the task queue.
     prepareTransitions() {
       if (transitionEvents.enabled && !visibility.background) { nativeComputed(5, null, "", ""); scheduleTransitions(); }
@@ -3453,7 +3490,7 @@
     rejectionEvent(type, promise, reason) {
       const init = { cancelable: type === "unhandledrejection", promise, reason };
       const event = global.PromiseRejectionEvent ? new global.PromiseRejectionEvent(type, init) : objectAssign(new Event(type, init), { promise, reason });
-      global.dispatchEvent(event);
+      global.dispatchEvent(trustEvent(event));
     },
     shared,
     // the real clock from now on, counting on from the virtual time reached (realsite --interactive)
@@ -3468,7 +3505,7 @@
     // a frame's window, after its document changed: its URL (bridge.js knows URLs)
     frameNavigated(url) {},
     // the resize steps reached this window (__mrtRefresh): Gecko's resize event, at the window
-    fireResize() { dispatchEvent.call(global, new Event("resize")); },
+    fireResize() { dispatchEvent.call(global, trustEvent(new Event("resize"))); },
     // The page hibernates (Page::hibernate) as its tab goes to the background: every window of the
     // runtime is in the background at once, and each document is told in a task of its own, in tree
     // order (nsDocShell::ActivenessMaybeChanged on each docshell: SetIsBackground, then
@@ -3497,7 +3534,7 @@
       visibility.gates.delete(global);
       addTimer(() => {
         documentHidden = false;
-        dispatchEvent.call(document, new Event("visibilitychange", { bubbles: true }));
+        dispatchEvent.call(document, trustEvent(new Event("visibilitychange", { bubbles: true })));
       }, 0, [], false);
     },
     // this window went to the background: its timeouts' executor is scheduled again, 1 s on
@@ -3507,7 +3544,7 @@
       visibility.gates.set(global, clock.now + BACKGROUND_TIMEOUT_MS);
       addTimer(() => {
         documentHidden = true;
-        dispatchEvent.call(document, new Event("visibilitychange", { bubbles: true }));
+        dispatchEvent.call(document, trustEvent(new Event("visibilitychange", { bubbles: true })));
       }, 0, [], false);
     },
     // a frame's document's scripts, then its load events, then `loaded` (bridge.js loads them in
@@ -3522,7 +3559,7 @@
     setReadyState() {},
     // DOMContentLoaded on the document, then load on the window, as after a page's last script
     fireLoadEvents() {
-      document.dispatchEvent(new Event("DOMContentLoaded", { bubbles: true }));
+      document.dispatchEvent(trustEvent(new Event("DOMContentLoaded", { bubbles: true })));
       fireWindowLoad();
     },
   });

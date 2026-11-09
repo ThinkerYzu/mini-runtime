@@ -54,6 +54,7 @@
   // (one document per runtime process: a navigation starts a new process, and a new copy of this)
   const ownDocument = global.document;
   const mrt = global.__mrt;
+  const trustEvent = mrt && mrt.events && mrt.events.trust ? mrt.events.trust : e => e;
   const exemptNextEval = mrt && mrt.trustedTypes && mrt.trustedTypes.exemptNextEval;
   const exempt = () => { if (exemptNextEval) apply(exemptNextEval, mrt.trustedTypes, []); };
 
@@ -569,12 +570,13 @@
   function fire(run, target, iface, type, init, fields) {
     const C = EventCtors[iface] || EventCtors.Event;
     const e = new C(type, init);
-    defineProperty(e, "isTrusted", { __proto__: null, value: true, writable: true, enumerable: true, configurable: true });
     if (fields) {
       const keys = ownKeys(fields);
       for (let i = 0; i < keys.length; i++) defineProperty(e, keys[i], { __proto__: null, value: fields[keys[i]], writable: true, enumerable: true, configurable: true });
     }
-    const cancelled = !call(prim.dispatch, target, e);
+    // (isTrusted is the event's own unforgeable accessor: the runtime marks it, just before the
+    // dispatch, as it does its own events)
+    const cancelled = !call(prim.dispatch, target, trustEvent(e));
     if (run.log.length < MAX_LOG) run.log[run.log.length] = { type, target: nodeName(target), cancelled };
     else run.logDropped++;
     run.dispatched = true;

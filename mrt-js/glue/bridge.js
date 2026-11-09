@@ -28,6 +28,8 @@
     reflectGet = Reflect.get, reflectGetOwnPropertyDescriptor = Reflect.getOwnPropertyDescriptor,
     reflectHas = Reflect.has, reflectOwnKeys = Reflect.ownKeys, reflectSet = Reflect.set;
   const jsonParse = JSON.parse, jsonStringify = JSON.stringify;
+  // Marks an event the runtime fires as trusted, just before its dispatch (prelude.js's trustEvent)
+  const trustEvent = global.__mrt.events.trust;
   const mathAbs = Math.abs, mathCeil = Math.ceil, mathCos = Math.cos, mathExp = Math.exp,
     mathFloor = Math.floor, mathFround = Math.fround, mathMax = Math.max, mathMin = Math.min,
     mathRandom = Math.random, mathRound = Math.round, mathSin = Math.sin, mathSqrt = Math.sqrt,
@@ -632,7 +634,7 @@
       // a WidgetGUIEvent: a UIEvent, cancelable; scrollend is not cancelable
       for (const [type, cancelable] of [["scroll", true], ["scrollend", false]]) {
         const e = new UIEvent(type, { bubbles: true, cancelable, view: global });
-        objectAssign(e, { isTrusted: true });
+        trustEvent(e);
         document.dispatchEvent(e);
       }
     });
@@ -703,7 +705,7 @@
       state.posted = false;
       for (const [type, cancelable] of [["scroll", true], ["scrollend", false]]) {
         const e = new UIEvent(type, { bubbles: false, cancelable, view: null });
-        objectAssign(e, { isTrusted: true });
+        trustEvent(e);
         el.dispatchEvent(e);
       }
     });
@@ -750,7 +752,7 @@
       }
       for (const [type, cancelable] of types) {
         const e = new UIEvent(type, { bubbles: false, cancelable, view: null });
-        objectAssign(e, { isTrusted: true });
+        trustEvent(e);
         el.dispatchEvent(e);
       }
     };
@@ -1207,10 +1209,10 @@
           this.responseURL = r.url;
           this._responseHeaders = new Headers(r.headers);
           this._rawHeaders = r.rawHeaders || null;
-          this.dispatchEvent(new Event("readystatechange"));
+          this.dispatchEvent(trustEvent(new Event("readystatechange")));
           if (this._aborted) return;
           this.readyState = 3;
-          this.dispatchEvent(new Event("readystatechange"));
+          this.dispatchEvent(trustEvent(new Event("readystatechange")));
           if (this._aborted) return;
         }
         this.readyState = 4;
@@ -1230,7 +1232,7 @@
           if (this.responseType === "") this.responseXML = this._documentResponse();
         }
         for (const type of ["readystatechange", r ? "load" : "error", "loadend"]) {
-          this.dispatchEvent(new Event(type));
+          this.dispatchEvent(trustEvent(new Event(type)));
         }
       };
       if (this._async) {
@@ -1328,7 +1330,7 @@
       st.protocol = e.protocol || "";
       st.extensions = e.extensions || "";
       if (st.readyState === CONNECTING) st.readyState = OPEN;
-      ws.dispatchEvent(new Event("open"));
+      ws.dispatchEvent(trustEvent(new Event("open")));
     } else if (e.type === "message") {
       // DoOnMessageAvailable: dispatched only while OPEN; dropped while CLOSING
       if (st.readyState !== OPEN) return;
@@ -1337,15 +1339,15 @@
         const bytes = fromBase64(e.data);
         data = st.binaryType === "arraybuffer" ? freshBuffer(bytes) : createBlob(new MemoryBlobImpl(bytes, ""));
       }
-      ws.dispatchEvent(new MessageEvent("message", { data, origin: st.origin }));
+      ws.dispatchEvent(trustEvent(new MessageEvent("message", { data, origin: st.origin })));
     } else if (e.type === "error") {
       // DispatchConnectionCloseEvents: CLOSED, then error (a failed connection), then close
       st.readyState = CLOSED;
-      ws.dispatchEvent(new Event("error"));
+      ws.dispatchEvent(trustEvent(new Event("error")));
     } else if (e.type === "close") {
       st.readyState = CLOSED;
       st.closeDispatched = true;
-      ws.dispatchEvent(new CloseEvent("close", { wasClean: !!e.wasClean, code: e.code | 0, reason: e.reason || "" }));
+      ws.dispatchEvent(trustEvent(new CloseEvent("close", { wasClean: !!e.wasClean, code: e.code | 0, reason: e.reason || "" })));
     }
   }
   // The bridge tab dropped (bridge()'s bridgeLost): its sockets went with it. Each live connection
@@ -1555,10 +1557,8 @@
   const notifyStorage = (receivers, key, oldValue, newValue) => {
     for (const w of receivers) {
       w.__mrt.queueTask(() => {
-        // (the runtime's events have no isTrusted, GAPS B72; this one is the browser's)
         const e = new w.StorageEvent("storage", { key, oldValue, newValue, url: storageURL, storageArea: w.localStorage });
-        e.isTrusted = true;
-        w.dispatchEvent(e);
+        w.dispatchEvent(trustEvent(e));
       });
     }
   };
@@ -1737,7 +1737,7 @@
       if (r && r.status >= 200 && r.status < 300 && r.body != null) text = r.body;
       if (text === null) {
         scripts.fetch_failed++;
-        el.dispatchEvent(new Event("error"));
+        el.dispatchEvent(trustEvent(new Event("error")));
         return;
       }
       if (dynamic) scripts.dynamic++;
@@ -1772,7 +1772,7 @@
     }
     global.__mrt.leaveCallback();
     currentScript = prev;
-    if (src !== null) el.dispatchEvent(new Event("load"));
+    if (src !== null) el.dispatchEvent(trustEvent(new Event("load")));
   }
   // A script element inserted by script (the prelude's appendChild and insertBefore call this once it
   // is in the document): with a src it loads and runs on a 0 ms timer, as an async script does; an
@@ -2156,7 +2156,7 @@
     method(HE, "attachInternals", function () {
       throw notSupported("HTMLElement.attachInternals: Cannot attach ElementInternals to a customized built-in or non-custom element.");
     }, 0);
-    const later = (target, type) => global.__mrt.queueTask(() => target.dispatchEvent(new Event(type, { bubbles: true, composed: true })));
+    const later = (target, type) => global.__mrt.queueTask(() => target.dispatchEvent(trustEvent(new Event(type, { bubbles: true, composed: true }))));
     method(EP, "requestFullscreen", function () {
       later(this, "fullscreenerror");
       return promiseReject(new TypeError("Fullscreen request denied"));
@@ -3404,7 +3404,7 @@
     const unblock = blockOnload("link " + el.getAttribute("href"));
     // fetched now; the sheet applies and its event fires when the answer arrives (SPEC decision 20)
     const f = fetchLinkSheet(el);
-    afterNetwork(f.r, () => { try { el.dispatchEvent(new Event(applyLinkSheet(el, f))); } finally { unblock(); } });
+    afterNetwork(f.r, () => { try { el.dispatchEvent(trustEvent(new Event(applyLinkSheet(el, f)))); } finally { unblock(); } });
   };
   // The document's own stylesheet links load in tree order with its scripts: a stylesheet blocks
   // the scripts after it until it loads (ScriptLoader's ReadyToExecuteParserBlockingScripts, the
@@ -3430,7 +3430,7 @@
   const fireParsedLinkEvents = () => {
     const events = parsedLinkEvents;
     parsedLinkEvents = [];
-    for (const [el, type] of events) el.dispatchEvent(new Event(type));
+    for (const [el, type] of events) el.dispatchEvent(trustEvent(new Event(type)));
   };
   if (!isWorker) getter(Document.prototype, "styleSheets", function () {
     const list = [];
@@ -4480,8 +4480,7 @@
         handling.now = true;
         try {
           const ev = new win.ErrorEvent("error", { bubbles: true, cancelable: true, ...parts, error: e });
-          // (the runtime's events have no isTrusted, GAPS B72; this one is the browser's)
-          ev.isTrusted = true;
+          trustEvent(ev);
           events.recordOf(ev)._onErrorArgs = [parts.message, parts.filename, parts.lineno, parts.colno, e];
           cancelled = !win.dispatchEvent(ev);
         } finally {
@@ -4720,7 +4719,7 @@
   // and focusin at the one gaining it, each naming the other (relatedTarget), at once and trusted
   const fireFocus = (el, type, related) => {
     const bubbles = type === "focusin" || type === "focusout";
-    el.dispatchEvent(objectAssign(new FocusEvent(type, { bubbles, composed: true, view: global, relatedTarget: related }), { isTrusted: true }));
+    el.dispatchEvent(trustEvent(new FocusEvent(type, { bubbles, composed: true, view: global, relatedTarget: related })));
   };
   const ownScrollIntoView = isWorker ? null : objectGetOwnPropertyDescriptor(Element.prototype, "scrollIntoView").value;
   const moveFocus = to => {
@@ -5204,10 +5203,10 @@
   const dispatchMessage = (target, env) => {
     let m;
     try { m = decodeEnvelope(env); } catch (e) {
-      target.dispatchEvent(new MessageEvent("messageerror"));
+      target.dispatchEvent(trustEvent(new MessageEvent("messageerror")));
       return;
     }
-    target.dispatchEvent(new MessageEvent("message", { data: m.value, ports: m.ports }));
+    target.dispatchEvent(trustEvent(new MessageEvent("message", { data: m.value, ports: m.ports })));
   };
   const deliverPortMessage = (port, msg) => dispatchMessage(port, msg);
 
@@ -5390,7 +5389,7 @@
     return { start: mathMin(s.start, length), end: mathMin(s.end, length), backward: s.backward };
   };
   const fireTextSelectionEvent = (el, type) =>
-    el.dispatchEvent(objectAssign(new Event(type, { bubbles: true }), { isTrusted: true }));
+    el.dispatchEvent(trustEvent(new Event(type, { bubbles: true })));
   const queueSelectionChange = el => {
     if (selectionChangePending.has(el)) return;
     selectionChangePending.add(el);
@@ -5718,7 +5717,7 @@
     });
     const check = function () {
       if (!willValidate(this) || new ValidityState(this).valid) return true;
-      this.dispatchEvent(new Event("invalid", { cancelable: true }));
+      this.dispatchEvent(trustEvent(new Event("invalid", { cancelable: true })));
       return false;
     };
     define(proto, "checkValidity", check);
@@ -5809,7 +5808,7 @@
       this[this._tracks.length] = track;
       this._tracks.push(track);
       global.__mrt.queueTask(() => {
-        this.dispatchEvent(new global.TrackEvent("addtrack", { track }));
+        this.dispatchEvent(trustEvent(new global.TrackEvent("addtrack", { track })));
       });
     }
     [Symbol.iterator]() { return this._tracks[Symbol.iterator](); }
@@ -7342,7 +7341,7 @@
   // Events are tasks (QueueAsyncSimpleEvent).
   const domError = name => new DOMException(name === "InvalidStateError" ? "An attempt was made to use an object that is not, or is no longer, usable"
     : name === "NotFoundError" ? "The object can not be found here." : "Operation is not supported", name);
-  const queueEvent = (target, type) => global.__mrt.queueTask(() => target.dispatchEvent(new Event(type)));
+  const queueEvent = (target, type) => global.__mrt.queueTask(() => target.dispatchEvent(trustEvent(new Event(type))));
   class TimeRanges {
     constructor(ranges = []) { this._ranges = ranges; }
     get length() { return this._ranges.length; }
@@ -7739,8 +7738,7 @@
         saveHistoryScroll();
         historyState.index = to;
         pageURL = new URL(entries[to].url);
-        // (the runtime's events have no isTrusted, GAPS B72; these are the browser's)
-        global.dispatchEvent(objectAssign(new PopStateEvent("popstate", { state: entries[to].state }), { isTrusted: true }));
+        global.dispatchEvent(trustEvent(new PopStateEvent("popstate", { state: entries[to].state })));
         if (historyState.scrollRestoration === "auto") {
           if (entries[to].scroll) pageScrollTo(...entries[to].scroll);
           else scrollToFragment(pageURL);
@@ -7748,7 +7746,7 @@
         const a = new URL(from.url), b = new URL(entries[to].url);
         a.hash = b.hash = "";
         if (a.href === b.href && from.url !== entries[to].url) {
-          global.dispatchEvent(objectAssign(new HashChangeEvent("hashchange", { oldURL: from.url, newURL: entries[to].url }), { isTrusted: true }));
+          global.dispatchEvent(trustEvent(new HashChangeEvent("hashchange", { oldURL: from.url, newURL: entries[to].url })));
         }
       });
     },
@@ -7919,7 +7917,7 @@
     scrollToFragment(url);
     if (old !== url.href) {
       global.__mrt.queueTask(() => {
-        global.dispatchEvent(objectAssign(new HashChangeEvent("hashchange", { oldURL: old, newURL: url.href }), { isTrusted: true }));
+        global.dispatchEvent(trustEvent(new HashChangeEvent("hashchange", { oldURL: old, newURL: url.href })));
       });
     }
   }
@@ -7932,7 +7930,7 @@
     if (!nav) return;
     // (no "Leave page?" prompt: a canceled beforeunload stops the navigation, and the viewer says so)
     // (BeforeUnloadEvent's own DOMString returnValue shadows Event's boolean one)
-    const before = defineOwn(objectAssign(new Event("beforeunload", { cancelable: true }), { isTrusted: true }), "returnValue",
+    const before = defineOwn(trustEvent(new Event("beforeunload", { cancelable: true })), "returnValue",
       { value: "", writable: true, enumerable: true, configurable: true });
     global.dispatchEvent(before);
     if (before.defaultPrevented || (typeof before.returnValue === "string" && before.returnValue !== "")) {
@@ -7955,8 +7953,8 @@
     if (!reply || !reply.committed) return;
     // the old document's unloading (nsDocumentViewer::PageHide, then Unload); a listener's
     // exception is reported by dispatchEvent
-    global.dispatchEvent(objectAssign(new PageTransitionEvent("pagehide", { persisted: false }), { isTrusted: true }));
-    global.dispatchEvent(objectAssign(new Event("unload"), { isTrusted: true }));
+    global.dispatchEvent(trustEvent(new PageTransitionEvent("pagehide", { persisted: false })));
+    global.dispatchEvent(trustEvent(new Event("unload")));
     bridge("navigateDone", {});
   }
   // window.stop() cancels a navigation that has not started
@@ -8009,8 +8007,7 @@
     if (isLink(el)) return followHyperlink(el, user, e.ctrlKey || e.shiftKey || e.metaKey);
     if (el.hasAttribute("disabled")) return;
     const form = formOwner(el);
-    // (the submit event is trusted as the click that activated was: Gecko's, not element.click()'s)
-    if (form) submitForm(form, el, { request: true, user, trusted: e.isTrusted === true });
+    if (form) submitForm(form, el, { request: true, user });
   }
   // Implicit submission (HTMLInputElement's Enter keypress, nsIFormControl::MaybeSubmitForm): the
   // form's default button is clicked, or with none and at most one field that blocks it, submitted
@@ -8023,11 +8020,11 @@
     const button = controls.find(isSubmitButton);
     if (button) {
       if (button.hasAttribute("disabled")) return;
-      const click = objectAssign(new MouseEvent("click", { bubbles: true, cancelable: true, composed: true, view: global }), { isTrusted: true });
+      const click = trustEvent(new MouseEvent("click", { bubbles: true, cancelable: true, composed: true, view: global }));
       button.dispatchEvent(click);
       activate(button, click, user, true);
     } else if (controls.filter(c => c.localName === "input" && IMPLICIT_TYPES.has(typeOf(c))).length <= 1) {
-      submitForm(form, null, { request: true, user, trusted: e.isTrusted === true });
+      submitForm(form, null, { request: true, user });
     }
   }
   // A form control that is disabled (Gecko's IsDisabled): its disabled attribute, or a disabled
@@ -8115,14 +8112,15 @@
   function clickDispatch(event) {
     const target = this == null ? global : this;
     if (!(event instanceof Event) || !clickActivates(target, event)) return ownDispatch.call(target, event);
-    const box = isBox(target) && !(event.isTrusted === true && isDisabledControl(target)) ? target : null;
+    // (whether this dispatch will be trusted: a page redispatching a trusted event makes it untrusted)
+    const box = isBox(target) && !(events.trustedDispatch(event) && isDisabledControl(target)) ? target : null;
     const undo = box ? preActivate(box) : null;
     const result = ownDispatch.call(target, event);
     if (box) {
       if (event.defaultPrevented) { if (undo) undo(); return result; }
       if (undo && box.isConnected) {
-        ownDispatch.call(box, objectAssign(new Event("input", { bubbles: true, composed: true }), { isTrusted: true }));
-        ownDispatch.call(box, objectAssign(new Event("change", { bubbles: true }), { isTrusted: true }));
+        ownDispatch.call(box, trustEvent(new Event("input", { bubbles: true, composed: true })));
+        ownDispatch.call(box, trustEvent(new Event("change", { bubbles: true })));
       }
     }
     if (event.defaultPrevented) return result;
@@ -8131,7 +8129,7 @@
       labelForwarded.add(event);
       if (!(event.detail > 1)) ownFocus.call(control);
       const click = newClick();
-      if (event.isTrusted === true) objectAssign(click, { isTrusted: true });
+      if (event.isTrusted === true) trustEvent(click);
       labelForwarded.add(click);
       clickDispatch.call(control, click);
       activate(control, click, false, true);
@@ -8176,18 +8174,18 @@
         : c.localName === "select" ? !arrayFrom(c.querySelectorAll("option")).some(o => o.selected && o.value !== "") : c.value === "";
       if (missing) bad.push(c);
     }
-    for (const c of bad) c.dispatchEvent(objectAssign(new Event("invalid", { cancelable: true }), { isTrusted: true }));
+    for (const c of bad) c.dispatchEvent(trustEvent(new Event("invalid", { cancelable: true })));
     return bad;
   }
   // Form submission (HTMLFormElement::SubmitSubmission): `request` is requestSubmit's path (validity,
-  // then the submit event), else form.submit()'s or a submit event that was not canceled
-  function submitForm(form, submitter, { request, user, trusted = user }) {
+  // then the submit event, trusted however the submission started: HTMLFormElement::MaybeSubmit),
+  // else form.submit()'s or a submit event that was not canceled
+  function submitForm(form, submitter, { request, user }) {
     const attr = (name, formName) => (submitter && submitter.hasAttribute(formName) ? submitter.getAttribute(formName) : form.getAttribute(name));
     if (request) {
       const novalidate = form.hasAttribute("novalidate") || (submitter && submitter.hasAttribute("formnovalidate"));
       if (!novalidate && invalidControls(form).length) return;
-      const submit = objectAssign(new SubmitEvent("submit", { bubbles: true, cancelable: true, submitter }), { isTrusted: !!trusted });
-      if (!form.dispatchEvent(submit)) return;
+      if (!form.dispatchEvent(trustEvent(new SubmitEvent("submit", { bubbles: true, cancelable: true, submitter })))) return;
     }
     if (!navigable) return;
     const action = attr("action", "formaction") || pageURL.href;
@@ -8533,8 +8531,7 @@
     st.followers = [];
     for (const f of followers) if (f.active) { f.active = false; f.fn(); }
     const e = new st.Event("abort");
-    // (the runtime's events have no isTrusted, GAPS B72; this one is the browser's)
-    e.isTrusted = true;
+    trustEvent(e);
     dispatchSignalEvent.call(s, e);
   };
   // AbortSignalImpl::SignalAbort with AbortSignal::SignalAbortWithDependents: the dependents not yet
@@ -8817,8 +8814,7 @@
         const previousPriority = d.priority;
         d.priority = priority;
         const e = new TaskPriorityChangeEvent("prioritychange", { previousPriority });
-        // (the runtime's events have no isTrusted, GAPS B72; this one is the browser's)
-        e.isTrusted = true;
+        trustEvent(e);
         signal.dispatchEvent(e);
         for (const dependent of d.dependents.slice()) signalPriorityChange(dependent, priority);
       } finally {
@@ -9549,8 +9545,7 @@
       let answer;
       try { answer = bridge("permissions", { call: "notification" }); } catch (e) { answer = { value: "denied", ms: 0 }; }
       if (!answer.error) permission = answer.value;
-      // (the runtime's events have no isTrusted, GAPS B72; this one is the browser's)
-      if (permission !== "granted") global.__mrt.queueAt(() => self.dispatchEvent(objectAssign(new Event("error"), { isTrusted: true })), clockNow() + mathMax(answer.ms || 0, 1));
+      if (permission !== "granted") global.__mrt.queueAt(() => self.dispatchEvent(trustEvent(new Event("error"))), clockNow() + mathMax(answer.ms || 0, 1));
       return self;
     };
     objectSetPrototypeOf(Notification, EventTarget);
@@ -9925,7 +9920,7 @@
     return st;
   };
   // FileReader::DispatchProgressEvent: not cancelable, the bytes read so far of the total
-  const progress = (reader, st, type) => reader.dispatchEvent(new global.ProgressEvent(type, { lengthComputable: true, loaded: st.transferred, total: st.total }));
+  const progress = (reader, st, type) => reader.dispatchEvent(trustEvent(new global.ProgressEvent(type, { lengthComputable: true, loaded: st.transferred, total: st.total })));
   class FileReader extends global.EventTarget {
     constructor() {
       super();
@@ -10089,7 +10084,7 @@
       objectAssign(request, { status: "loaded", width: cached.width, height: cached.height });
       st.pending = null;
       makeCurrent(st, request);
-      global.__mrt.queueTask(() => { if (st.current === request) el.dispatchEvent(new Event("load")); });
+      global.__mrt.queueTask(() => { if (st.current === request) el.dispatchEvent(trustEvent(new Event("load"))); });
       return;
     }
     // the new request is current unless the current one has its size (PrepareNextRequest)
@@ -10101,7 +10096,7 @@
     // an empty or invalid src fails, with an error event (LoadImage's empty URI)
     if (!url) {
       request.status = "broken";
-      global.__mrt.queueTask(() => { if (st.current === request) el.dispatchEvent(new Event("error")); });
+      global.__mrt.queueTask(() => { if (st.current === request) el.dispatchEvent(trustEvent(new Event("error"))); });
       return;
     }
     const unblock = blockOnload("image " + url);
@@ -10144,7 +10139,7 @@
       st.pending = null;
       makeCurrent(st, request);
     }
-    el.dispatchEvent(new Event(request.status === "loaded" ? "load" : "error"));
+    el.dispatchEvent(trustEvent(new Event(request.status === "loaded" ? "load" : "error")));
     if (st.current === request) settleDecodes(st, request.status === "loaded" ? null : "Invalid encoded image data.");
   }
   // QueueImageTask: at once when Firefox would load synchronously, else one microtask per element
@@ -10385,11 +10380,11 @@
       if (ev.type === "versionchange") versionChangeSent.add(db);
       queueTask(() => {
         if (ev.type === "versionchange") {
-          if (!db._closed) db.dispatchEvent(new IDBVersionChangeEvent("versionchange", { oldVersion: ev.oldVersion, newVersion: ev.newVersion }));
+          if (!db._closed) db.dispatchEvent(trustEvent(new IDBVersionChangeEvent("versionchange", { oldVersion: ev.oldVersion, newVersion: ev.newVersion })));
         } else if (ev.type === "close") {
           db._closePending();
           for (const tx of db._transactions) tx._abort(new DOMException(IDB_MSG.AbortError, "AbortError"));
-          db.dispatchEvent(new Event("close"));
+          db.dispatchEvent(trustEvent(new Event("close")));
         }
       });
     }
@@ -10556,7 +10551,7 @@
       if (this._aborted || reply.error) {
         request._setError(this._aborted ? new DOMException(IDB_MSG.AbortError, "AbortError") : idbException(reply.error));
         event = new Event("error", { bubbles: true, cancelable: true });
-        request.dispatchEvent(event);
+        request.dispatchEvent(trustEvent(event));
         // DispatchErrorEvent: an error nobody prevented aborts the transaction with it
         const raised = events.recordOf(event)._exceptionWasRaised;
         if (!this._aborted && (raised || !event.defaultPrevented)) {
@@ -10565,7 +10560,7 @@
       } else {
         apply(reply);
         event = new Event("success");
-        request.dispatchEvent(event);
+        request.dispatchEvent(trustEvent(event));
         // DispatchSuccessEvent: an exception in a listener aborts the transaction
         if (events.recordOf(event)._exceptionWasRaised && !this._finishedOrCommitting()) this._abort(new DOMException(IDB_MSG.AbortError, "AbortError"));
       }
@@ -10614,12 +10609,12 @@
       idbLiveTx.delete(this);
       if (this._mode === "versionchange") this._db._versionChange = null;
       if (result && result.complete && !this._aborted) {
-        this.dispatchEvent(new Event("complete"));
+        this.dispatchEvent(trustEvent(new Event("complete")));
       } else {
         this._aborted = true;
         if (!this._error && result && result.aborted) this._error = idbException(result.aborted);
         if (this._mode === "versionchange") this._db._revert();
-        this.dispatchEvent(new Event("abort", { bubbles: true }));
+        this.dispatchEvent(trustEvent(new Event("abort", { bubbles: true })));
       }
       if (this._onFinish) this._onFinish();
     }
@@ -10918,18 +10913,18 @@
           // it only when a connection is still open once the versionchange events have run
           const open = [...versionChangeSent].some(db => !db._closed);
           versionChangeSent.clear();
-          if (open) request.dispatchEvent(new IDBVersionChangeEvent("blocked", { oldVersion: state.oldVersion, newVersion: state.newVersion }));
+          if (open) request.dispatchEvent(trustEvent(new IDBVersionChangeEvent("blocked", { oldVersion: state.oldVersion, newVersion: state.newVersion })));
           openWait(request, fid, isDelete, waits);
           return;
         }
         case "error":
           request._setError(idbException(state.error));
-          request.dispatchEvent(new Event("error", { bubbles: true, cancelable: true }));
+          request.dispatchEvent(trustEvent(new Event("error", { bubbles: true, cancelable: true })));
           return;
         case "success":
           if (isDelete) {
             request._setResult(undefined);
-            request.dispatchEvent(new IDBVersionChangeEvent("success", { oldVersion: state.oldVersion, newVersion: null }));
+            request.dispatchEvent(trustEvent(new IDBVersionChangeEvent("success", { oldVersion: state.oldVersion, newVersion: null })));
           } else {
             let db = request._result;
             if (db instanceof IDBDatabase) {
@@ -10938,7 +10933,7 @@
             } else db = new IDBDatabase(INTERNAL, state.db);
             request._transaction = null;
             request._setResult(db);
-            request.dispatchEvent(new Event("success"));
+            request.dispatchEvent(trustEvent(new Event("success")));
           }
           return;
         case "upgradeneeded": {
@@ -10955,7 +10950,7 @@
             openWait(request, fid, false, 0);
           };
           const event = new IDBVersionChangeEvent("upgradeneeded", { oldVersion: state.oldVersion, newVersion: state.newVersion });
-          request.dispatchEvent(event);
+          request.dispatchEvent(trustEvent(event));
           if (events.recordOf(event)._exceptionWasRaised) tx._abort(new DOMException(IDB_MSG.AbortError, "AbortError"));
           return;
         }
@@ -12072,7 +12067,7 @@
           el._mediaAt = clockNow();
           if (quiet) return;
           const e = new Event(m.ev);
-          objectAssign(e, { isTrusted: true });
+          trustEvent(e);
           el.dispatchEvent(e);
         });
       } else if (m.k === "loss") {
@@ -12086,7 +12081,7 @@
         // the tab's source opened (attach): open here, its sourceopen fired now
         const ms = mediaLink.objs.get(m.ms);
         if (ms && ms._element && ms._readyState === "closed" && m.ev === "sourceopen") {
-          queueMedia(() => { ms._readyState = "open"; ms.dispatchEvent(new Event("sourceopen")); });
+          queueMedia(() => { ms._readyState = "open"; ms.dispatchEvent(trustEvent(new Event("sourceopen"))); });
         }
       } else if (m.k === "play") {
         const settle = mediaLink.plays.get(m.p);
@@ -12492,7 +12487,7 @@
     // bubbling), before the driver's DOMContentLoaded or load
     setReadyState(s) {
       readyState = s;
-      document.dispatchEvent(new Event("readystatechange"));
+      document.dispatchEvent(trustEvent(new Event("readystatechange")));
     },
     // The page's document is parsed at its scripts' pace (Page::parse_step): the parser stops after
     // each <script> it pops and calls parserScript, after parsedLink for each <link> it inserted
@@ -12543,10 +12538,10 @@
     domContentLoaded() {
       fireParsedLinkEvents();
       scrollInitialFragment();
-      document.dispatchEvent(new Event("DOMContentLoaded", { bubbles: true }));
+      document.dispatchEvent(trustEvent(new Event("DOMContentLoaded", { bubbles: true })));
       const deferred = deferredLinkEvents;
       deferredLinkEvents = [];
-      for (const [el, type] of deferred) el.dispatchEvent(new Event(type));
+      for (const [el, type] of deferred) el.dispatchEvent(trustEvent(new Event(type)));
     },
     installMissingLog() {
       const n = env.names;
@@ -12973,10 +12968,10 @@
     const source = auxiliaryWindow(m.from);
     let data;
     try { data = CODEC.decode(m.data, global); } catch (e) {
-      global.dispatchEvent(new global.MessageEvent("messageerror", { origin: m.origin, source }));
+      global.dispatchEvent(trustEvent(new global.MessageEvent("messageerror", { origin: m.origin, source })));
       return;
     }
-    global.dispatchEvent(new global.MessageEvent("message", { data, origin: m.origin, source, ports: [] }));
+    global.dispatchEvent(trustEvent(new global.MessageEvent("message", { data, origin: m.origin, source, ports: [] })));
   }
   // this window's opener and name, when the driver opened it for another window
   if (!isWorker && navigable && env.navigation && env.navigation.auxiliary) {
@@ -13023,7 +13018,7 @@
     win.__mrt.setBridgeContext(r.ctx, foreignAncestor);
     win.__mrt.frameNavigated(r.url);
     win.__mrt.runDocument(() => {
-      el.dispatchEvent(new Event("load"));
+      el.dispatchEvent(trustEvent(new Event("load")));
       unblock();
     });
   }
@@ -13328,7 +13323,7 @@
   function deliverFrameMessage(m) {
     if (m.kind === "load" || m.kind === "gone") {
       const el = crossFrames.get(m.from);
-      if (el && m.kind === "load") el.dispatchEvent(new Event("load"));
+      if (el && m.kind === "load") el.dispatchEvent(trustEvent(new Event("load")));
       // a frame runtime that ended before its load (the driver's "gone") unblocks it too
       const unblock = crossFrameUnblocks.get(m.from);
       crossFrameUnblocks.delete(m.from);
@@ -13337,7 +13332,7 @@
     }
     const source = m.from === "parent" ? crossOriginWindow("parent") : faceOf(crossOriginWindow(m.from));
     const data = CODEC.decode(m.data, global);
-    global.dispatchEvent(new global.MessageEvent("message", { data, origin: m.origin, source, ports: [] }));
+    global.dispatchEvent(trustEvent(new global.MessageEvent("message", { data, origin: m.origin, source, ports: [] })));
   }
   objectAssign(global.__mrt, {
     // the driver's answer to a step (realsite's take_turn): its messages queued as tasks at their
@@ -13385,10 +13380,10 @@
       const source = __mrtWindows(12, from);
       let m;
       try { m = decodeEnvelope(env); } catch (e) {
-        global.dispatchEvent(new global.MessageEvent("messageerror", { origin, source }));
+        global.dispatchEvent(trustEvent(new global.MessageEvent("messageerror", { origin, source })));
         return;
       }
-      global.dispatchEvent(new global.MessageEvent("message", { data: m.value, origin, source, ports: m.ports }));
+      global.dispatchEvent(trustEvent(new global.MessageEvent("message", { data: m.value, origin, source, ports: m.ports })));
     },
     setBridgeContext(ctx, ancestor) { bridgeContext = ctx; foreignAncestor = !!ancestor; },
     bridgeContext: () => bridgeContext,
@@ -13552,11 +13547,10 @@
               // WorkerErrorReport::ReportError at the parent: cancelable; not cancelled, the console
               const e = item.error;
               const ev = new ErrorEvent("error", { message: e.message, filename: e.filename, lineno: e.lineno, colno: e.colno, error: null, cancelable: true })
-              // (the runtime's events have no isTrusted, GAPS B72; this one is the browser's)
-              ev.isTrusted = true;
+              trustEvent(ev);
               if (this.dispatchEvent(ev)) report("uncaught", "error", [e.message]);
             } else if ("load" in item) {
-              this.dispatchEvent(new Event("error"));
+              this.dispatchEvent(trustEvent(new Event("error")));
             }
           }, item.at);
         }
@@ -13623,13 +13617,12 @@
               const e = item.error;
               for (const target of sw.clients.values()) {
                 const ev = new ErrorEvent("error", { message: e.message, filename: e.filename, lineno: e.lineno, colno: e.colno, cancelable: true })
-                // (the runtime's events have no isTrusted, GAPS B72; this one is the browser's)
-                ev.isTrusted = true;
+                trustEvent(ev);
                 if (target.dispatchEvent(ev)) report("uncaught", "error", [e.message]);
               }
             } else if ("load" in item) {
               // SharedWorker::ErrorPropagation: a plain error event
-              for (const target of sw.clients.values()) target.dispatchEvent(new Event("error"));
+              for (const target of sw.clients.values()) target.dispatchEvent(trustEvent(new Event("error")));
             }
           }, item.at);
         }
@@ -13672,7 +13665,7 @@
         // console, then a plain error event; this one connects to nothing
         global.__mrt.queueTask(() => {
           report("console", "error", ["Failed to connect an existing shared worker because the type or credentials given on the SharedWorker constructor do not match the existing shared worker's type or credentials"]);
-          this.dispatchEvent(new Event("error"));
+          this.dispatchEvent(trustEvent(new Event("error")));
         });
         return;
       }
@@ -13732,8 +13725,7 @@
       let cancelled = false;
       try {
         const ev = new ErrorEvent("error", { message: parts.message, filename: parts.filename, lineno: parts.lineno, colno: parts.colno, error: e, cancelable: true });
-        // (the runtime's events have no isTrusted, GAPS B72; this one is the browser's)
-        ev.isTrusted = true;
+        trustEvent(ev);
         events.recordOf(ev)._onErrorArgs = [parts.message, parts.filename, parts.lineno, parts.colno, e];
         cancelled = !global.dispatchEvent(ev);
       } finally {
@@ -13882,7 +13874,7 @@
     // connect event at the global
     const connect = env => {
       const ports = receivePorts(env);
-      global.dispatchEvent(new MessageEvent("connect", { data: "", source: ports[0], ports: objectFreeze(ports) }));
+      global.dispatchEvent(trustEvent(new MessageEvent("connect", { data: "", source: ports[0], ports: objectFreeze(ports) })));
     };
 
     // ---- a worker's side: nested workers (Worker in a worker; GAPS B82) ----
@@ -13914,10 +13906,9 @@
       else if ("error" in item) {
         const e = item.error;
         const ev = new ErrorEvent("error", { message: e.message, filename: e.filename, lineno: e.lineno, colno: e.colno, error: null, cancelable: true })
-        // (the runtime's events have no isTrusted, GAPS B72; this one is the browser's)
-        ev.isTrusted = true;
+        trustEvent(ev);
         if (w.dispatchEvent(ev)) out({ error: e });
-      } else if ("load" in item) w.dispatchEvent(new Event("error"));
+      } else if ("load" in item) w.dispatchEvent(trustEvent(new Event("error")));
     };
     objectSetPrototypeOf(NestedWorker, EventTarget);
     objectSetPrototypeOf(NestedWorker.prototype, EventTarget.prototype);

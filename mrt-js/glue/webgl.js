@@ -271,7 +271,7 @@
       if (reason === "manual") append(st, 0, "$drop", []);
       global.__mrt.queueTask(() => {
         const ev = new Event("webglcontextlost", { bubbles: true, cancelable: true });
-        st.canvas.dispatchEvent(ev);
+        st.canvas.dispatchEvent(trustEvent(ev));
         if (!ev.defaultPrevented) st.status = "LostForever";
         if (st.status === "Lost") restoreContext(st, "Lost");
       });
@@ -293,7 +293,7 @@
         if (!made) { st.lost = true; st.status = "LostForever"; return; }
         st.made = made;
         glStats.restored++;
-        st.canvas.dispatchEvent(new Event("webglcontextrestored", { bubbles: true, cancelable: true }));
+        st.canvas.dispatchEvent(trustEvent(new Event("webglcontextrestored", { bubbles: true, cancelable: true })));
       });
     }
     // HTTP attachment preserves contexts through command replay. Only actual

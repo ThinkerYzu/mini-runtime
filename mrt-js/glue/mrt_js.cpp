@@ -2349,27 +2349,17 @@ static void HandleMutation(JSContext* cx, nsDOMMutationObserver* o) {
   if (!JS::Call(cx, thisv, callback, argv, &rval)) ReportCallbackException(cx, "MutationObserver callback");
 }
 
-// Fires `slotchange` (bubbles, not composed) at each slot of the signal slot list, in signal order.
+// Fires `slotchange` (bubbles, not composed, trusted) at each slot of the signal slot list, in
+// signal order, through the prelude's __mrt.slotChange(slot).
 static void FireSlotChangeEvents(JSContext* cx, const std::vector<uint32_t>& aSlots) {
   JS::RootedObject global(cx, JS::CurrentGlobalOrNull(cx));
-  JS::RootedValue ctor(cx), evt(cx), target(cx), rval(cx);
+  JS::RootedValue mrt(cx), fn(cx), target(cx), rval(cx);
+  if (!JS_GetProperty(cx, global, "__mrt", &mrt) || !mrt.isObject()) return ReportCallbackException(cx, "slotchange event");
+  JS::RootedObject mrtObj(cx, &mrt.toObject());
+  if (!JS_GetProperty(cx, mrtObj, "slotChange", &fn) || !fn.isObject()) return ReportCallbackException(cx, "slotchange event");
   for (uint32_t slot : aSlots) {
-    if (!JS_GetProperty(cx, global, "Event", &ctor)) return ReportCallbackException(cx, "slotchange event");
-    JS::RootedObject initObj(cx, JS_NewPlainObject(cx));
-    if (!initObj || !JS_DefineProperty(cx, initObj, "bubbles", JS::TrueHandleValue, JSPROP_ENUMERATE)) {
-      return ReportCallbackException(cx, "slotchange event");
-    }
-    JS::RootedValueArray<2> ctorArgs(cx);
-    JS::RootedString type(cx, JS_NewStringCopyZ(cx, "slotchange"));
-    if (!type) return ReportCallbackException(cx, "slotchange event");
-    ctorArgs[0].setString(type);
-    ctorArgs[1].setObject(*initObj);
-    JS::RootedObject evtObj(cx);
-    if (!JS::Construct(cx, ctor, ctorArgs, &evtObj)) return ReportCallbackException(cx, "slotchange event");
-    evt.setObject(*evtObj);
     if (!Wrap(cx, slot, &target)) return ReportCallbackException(cx, "slotchange event");
-    JS::RootedObject targetObj(cx, &target.toObject());
-    if (!JS_CallFunctionName(cx, targetObj, "dispatchEvent", JS::HandleValueArray(evt), &rval)) {
+    if (!JS_CallFunctionValue(cx, mrtObj, fn, JS::HandleValueArray(target), &rval)) {
       ReportCustomElementException(cx, "slotchange listener");
     }
   }
