@@ -3998,6 +3998,8 @@
       const C = CREATE_EVENT[String(name).toLowerCase()];
       if (!C) throw new DOMException("Operation is not supported", "NotSupportedError");
       const e = new (eventInterfaces[C] ?? global[C])("");
+      // (not initialized: dispatching it before an init*Event call throws, EventDispatcher::Dispatch)
+      events.recordOf(e)._initialized = false;
       // a UIEvent's view is the window of the document's pres context (UIEvent::UIEvent)
       if (C !== "Event" && events.recordOf(e).ifaces.UIEvent) events.recordOf(e).view = this.defaultView ?? null;
       return e;
@@ -5022,7 +5024,7 @@
     define(global.UIEvent.prototype, "initUIEvent", function initUIEvent(type, bubbles = false, cancelable = false, view = null, detail = 0) {
       const s = events.state(this, "UIEvent", "initUIEvent");
       if (arguments.length < 1) throw new TypeError("UIEvent.initUIEvent: At least 1 argument required, but only 0 passed");
-      if (s._path.length) return;
+      if (s._dispatching) return;
       this.initEvent(type, bubbles, cancelable);
       s.view = view;
       s.detail = int32(detail);
@@ -5031,10 +5033,19 @@
       screenX = 0, screenY = 0, clientX = 0, clientY = 0, ctrlKey = false, altKey = false, shiftKey = false, metaKey = false, button = 0, relatedTarget = null) {
       const s = events.state(this, "MouseEvent", "initMouseEvent");
       if (arguments.length < 1) throw new TypeError("MouseEvent.initMouseEvent: At least 1 argument required, but only 0 passed");
-      if (s._path.length) return;
+      if (s._dispatching) return;
       global.UIEvent.prototype.initUIEvent.call(this, type, bubbles, cancelable, view, detail);
       objectAssign(s, { screenX: int32(screenX), screenY: int32(screenY), clientX: int32(clientX), clientY: int32(clientY),
         ctrlKey: !!ctrlKey, altKey: !!altKey, shiftKey: !!shiftKey, metaKey: !!metaKey, button: (Number(button) << 16) >> 16, relatedTarget });
+    });
+    // KeyboardEvent::InitKeyboardEventJS (the location an unsigned long: ToUint32)
+    define(global.KeyboardEvent.prototype, "initKeyboardEvent", function initKeyboardEvent(type, bubbles = false, cancelable = false, view = null, key = "",
+      location = 0, ctrlKey = false, altKey = false, shiftKey = false, metaKey = false) {
+      const s = events.state(this, "KeyboardEvent", "initKeyboardEvent");
+      if (arguments.length < 1) throw new TypeError("KeyboardEvent.initKeyboardEvent: At least 1 argument required, but only 0 passed");
+      if (s._dispatching) return;
+      global.UIEvent.prototype.initUIEvent.call(this, type, bubbles, cancelable, view, 0);
+      objectAssign(s, { key: `${key}`, location: Number(location) >>> 0, ctrlKey: !!ctrlKey, altKey: !!altKey, shiftKey: !!shiftKey, metaKey: !!metaKey });
     });
   }
 
@@ -8087,6 +8098,7 @@
     // (BeforeUnloadEvent's own DOMString returnValue shadows Event's boolean one)
     const before = defineOwn(trustEvent(new Event("beforeunload", { cancelable: true })), "returnValue",
       { value: "", writable: true, enumerable: true, configurable: true });
+    events.recordOf(before)._beforeUnload = true;
     global.dispatchEvent(before);
     if (before.defaultPrevented || (typeof before.returnValue === "string" && before.returnValue !== "")) {
       return refuseNavigation(nav.url, "beforeunload canceled");
@@ -8380,6 +8392,9 @@
   // then the submit event, trusted however the submission started: HTMLFormElement::MaybeSubmit),
   // else form.submit()'s or a submit event that was not canceled
   function submitForm(form, submitter, { request, user }) {
+    // (a form in no document submits nothing and fires no submit event: MaybeSubmit's and DoSubmit's
+    // GetComposedDoc check)
+    if (!form.isConnected) return;
     const attr = (name, formName) => (submitter && submitter.hasAttribute(formName) ? submitter.getAttribute(formName) : form.getAttribute(name));
     if (request) {
       const novalidate = form.hasAttribute("novalidate") || (submitter && submitter.hasAttribute("formnovalidate"));

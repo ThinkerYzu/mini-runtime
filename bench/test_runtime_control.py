@@ -402,6 +402,7 @@ document.getElementById('nofocus').addEventListener('mousedown', e => e.preventD
 document.getElementById('keep').addEventListener('pointerdown', () => setTimeout(() => log.push('timer'), 0));
 document.getElementById('f').addEventListener('submit', e => { if (window.cancelSubmit) e.preventDefault(); });
 window.addEventListener('beforeunload', e => { if (window.stay) e.preventDefault(); });
+window.onbeforeunload = () => window.stayText ? {toString: () => 'leave?'} : undefined;
 window.addEventListener('popstate', e => log.push('popstate:' + location.hash));
 </script>""",
     # page.diagnostics: console errors and warnings, uncaught errors and rejections, at load
@@ -1314,6 +1315,10 @@ class Actions(Evaluate):
         self.value(info, "() => { window.stay = true; }", "stay")
         self.assertEqual(self.fails(info, "page.navigate", "refused", action="goto", url=self.base + "second.html")["code"], "navigation_refused")
         self.value(info, "() => { window.stay = false; }", "go")
+        # (an onbeforeunload handler's result converted to a string refuses it too: task 8e05e)
+        self.value(info, "() => { window.stayText = true; }", "stay-text")
+        self.assertEqual(self.fails(info, "page.navigate", "refused-text", action="goto", url=self.base + "second.html")["code"], "navigation_refused")
+        self.value(info, "() => { window.stayText = false; }", "go-text")
         # another document: done once it is ready, with its identity
         out = self.done(info, "page.navigate", "to-second", action="goto", url=self.base + "second.html")
         self.assertEqual((out["navigation"]["kind"], out["previous_document_id"]), ("new_document", doc))

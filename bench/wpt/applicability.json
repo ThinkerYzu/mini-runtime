@@ -70,12 +70,33 @@
    "reason": "scrollend, scroll and wheel event timing are CSSOM View (https://drafts.csswg.org/cssom-view/#scrolling-events) and UI Events, not the DOM Standard; also need testdriver input. The runtime scroll model is gap B155."
   },
   {
-   "match": "^/dom/events/webkit-(animation|transition)-",
+   "match": "^/dom/events/webkit-animation-",
    "scope": "dom",
    "needs": [
     "css-animations"
    ],
-   "reason": "DOM Standard 'legacy event types' in dispatch (#concept-event-listener-inner-invoke step) applies, but the events come from CSS Animations/Transitions, not built (B81)."
+   "reason": "DOM Standard 'legacy event types' in dispatch (#concept-event-listener-inner-invoke step 8) applies, but animationstart/iteration/end come from CSS Animations, not built (B81). The webkit-transition-end file passes since stage 6 (8e05e): transitions fire transitionend (B81's completion timing)."
+  },
+  {
+   "match": "^/dom/events/EventListener-invoke-legacy\\.html$",
+   "scope": "dom",
+   "needs": [
+    "css-animations"
+   ],
+   "reason": "Legacy event types (#concept-event-listener-inner-invoke step 8): the transitionend subtests pass since stage 6 (8e05e); the four animationstart/animationend subtests need CSS animations to fire the events (B81)."
+  },
+  {
+   "match": "^/dom/events/EventListener-incumbent-global-[12]\\.sub\\.html$|^/dom/events/EventListener-addEventListener\\.sub\\.window\\.html$",
+   "scope": "dom",
+   "needs": [
+    "cross-origin"
+   ],
+   "reason": "The listener's incumbent global (#concept-event-listener-inner-invoke, Web IDL call a user object's operation) and a cross-origin listener object are observed through a frame on another origin ({{domains[www1]}}, {{hosts[alt]}}); the runner serves one origin (stage 11, df66f)."
+  },
+  {
+   "match": "^/dom/events/Event-timestamp-high-resolution\\.https\\.html$",
+   "scope": "other-standard",
+   "reason": "Its only subtest constructs a GamepadEvent, the Gamepad specification's interface (https://w3c.github.io/gamepad/#gamepadevent-interface), which the runtime does not have; Event.timeStamp itself is covered by Event-timestamp-high-resolution.html and Event-constructors."
   },
   {
    "match": "^/dom/events/Body-FrameSet-Event-Handlers\\.html$",

@@ -1,0 +1,228 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>event-dispatch</title>
+<!-- DOM/Web IDL stage 6 (task 8e05e): dispatch as Gecko's EventDispatcher does it. The dispatch and
+     initialized flags (InvalidStateError on a nested dispatch and on createEvent's events before an
+     init*Event call), the stop flags cleared after dispatch, a relatedTarget retargeted across shadow
+     trees and cleared with the target, the early return when the target is its own retargeted
+     relatedTarget, window.event when a node leaves a shadow tree during dispatch, the legacy webkit
+     event types (listeners, handlers, a real transition), initKeyboardEvent, a disconnected form's
+     submit button, and a window onbeforeunload handler's result conversion. Logged lines are compared
+     with Firefox. -->
+<style>
+  #box { width: 10px; transition: width 30ms; }
+  #box.wide { width: 20px; }
+</style>
+<body>
+<div id="host"><p id="slotted"></p></div>
+<input id="light">
+<div id="box"></div>
+<script>
+window.__log = [];
+const log = s => window.__log.push(s);
+const errorOf = f => { try { f(); return "no error"; } catch (e) { return `${e.name}: ${e.message}`; } };
+const name = n => n === null ? "null" : n === undefined ? "undefined" : n === window ? "window" : n === document ? "document"
+  : n.nodeType === 11 ? (n.host ? "shadow(" + name(n.host) + ")" : "fragment") : n.id ? "#" + n.id : n.nodeName ? n.nodeName.toLowerCase() : String(n);
+
+// the dispatch flag: a nested dispatch of the same event throws, and initEvent does nothing meanwhile
+{
+  const t = document.createElement("div");
+  const e = new Event("x", { bubbles: true });
+  let inner = "", init = "";
+  t.addEventListener("x", () => {
+    inner = errorOf(() => t.dispatchEvent(e));
+    e.initEvent("y", false, true);
+    init = `${e.type} ${e.bubbles} ${e.cancelable}`;
+  });
+  t.dispatchEvent(e);
+  log(`nested dispatch: ${inner}; initEvent while dispatching: ${init}`);
+  log(`after: dispatch again ${errorOf(() => t.dispatchEvent(e))}`);
+}
+
+// the initialized flag: createEvent's events before and after initEvent
+for (const iface of ["Event", "Events", "HTMLEvents", "UIEvent", "UIEvents", "MouseEvent", "MouseEvents", "KeyboardEvent", "CustomEvent", "FocusEvent", "MessageEvent", "StorageEvent", "HashChangeEvent"]) {
+  const e = document.createEvent(iface);
+  const before = errorOf(() => document.dispatchEvent(e));
+  e.initEvent("x");
+  log(`createEvent(${iface}): before init ${before}; after ${errorOf(() => document.dispatchEvent(e))}`);
+}
+log(`new Event(""): ${errorOf(() => document.dispatchEvent(new Event("")))}`);
+
+// the stop flags are cleared after dispatch
+for (const [label, stop] of [["stopPropagation", e => e.stopPropagation()], ["stopImmediatePropagation", e => e.stopImmediatePropagation()], ["cancelBubble", e => { e.cancelBubble = true; }]]) {
+  const parent = document.createElement("div"), child = parent.appendChild(document.createElement("span"));
+  const seen = [];
+  const e = new Event("x", { bubbles: true });
+  child.addEventListener("x", ev => { seen.push("child"); stop(ev); });
+  child.addEventListener("x", () => seen.push("child2"));
+  parent.addEventListener("x", () => seen.push("parent"));
+  child.dispatchEvent(e);
+  const after = e.cancelBubble;
+  parent.dispatchEvent(e);
+  log(`${label}: ${seen.join()}; cancelBubble after ${after}`);
+  // set before dispatch: nothing runs
+  const e2 = new Event("x", { bubbles: true });
+  stop(e2);
+  const seen2 = seen.length;
+  child.dispatchEvent(e2);
+  log(`${label} before dispatch: ${seen.length - seen2} listeners; cancelBubble after ${e2.cancelBubble}`);
+}
+
+// relatedTarget across shadow trees
+const host = document.getElementById("host");
+const shadow = host.attachShadow({ mode: "open" });
+const slot = shadow.appendChild(document.createElement("slot"));
+const inner = shadow.appendChild(document.createElement("i"));
+inner.id = "inner";
+{
+  const seen = [];
+  const record = ev => seen.push(`${name(ev.currentTarget)}:${name(ev.target)}/${name(ev.relatedTarget)}`);
+  for (const n of [window, document, host, shadow, inner, document.getElementById("light")]) n.addEventListener("rt", record, true);
+  const light = document.getElementById("light");
+  light.dispatchEvent(new FocusEvent("rt", { relatedTarget: inner, composed: true, bubbles: true }));
+  log(`light target, shadow related: ${seen.splice(0).join(" ")}`);
+  inner.dispatchEvent(new FocusEvent("rt", { relatedTarget: light, composed: true, bubbles: true }));
+  log(`shadow target, light related: ${seen.splice(0).join(" ")}`);
+  const e = new FocusEvent("rt", { relatedTarget: host, composed: true, bubbles: true });
+  inner.dispatchEvent(e);
+  log(`shadow target, host related: ${seen.splice(0).join(" ")}; after ${name(e.target)}/${name(e.relatedTarget)}`);
+  const e2 = new MouseEvent("rt", { relatedTarget: inner, bubbles: true });
+  inner.dispatchEvent(e2);
+  log(`same node: ${seen.splice(0).join(" ")}; after ${name(e2.target)}/${name(e2.relatedTarget)}`);
+  for (const n of [window, document, host, shadow, inner, light]) n.removeEventListener("rt", record, true);
+}
+for (const target of [shadow, slot]) {
+  for (const [label, related] of [["xhr", new XMLHttpRequest()], ["window", window], ["host", host]]) {
+    const e = new FocusEvent("demo", { relatedTarget: related });
+    target.dispatchEvent(e);
+    log(`target ${name(target)}, related ${label}: after ${name(e.target)}/${name(e.relatedTarget === related ? "same" : e.relatedTarget)}`);
+  }
+}
+for (const related of [shadow, slot]) {
+  for (const [label, target] of [["xhr", new XMLHttpRequest()], ["window", window], ["host", host]]) {
+    const e = new FocusEvent("demo", { relatedTarget: related });
+    let during = "";
+    target.addEventListener("demo", ev => { during = name(ev.relatedTarget); }, { once: true });
+    target.dispatchEvent(e);
+    log(`target ${label}, related ${name(related)}: during ${during}; after ${name(e.target === target ? "same" : e.target)}/${name(e.relatedTarget)}`);
+  }
+}
+{
+  // the early return: the host is its own retargeted relatedTarget
+  const e = new FocusEvent("heya", { relatedTarget: shadow, cancelable: true });
+  let called = false;
+  const f = () => { called = true; };
+  host.addEventListener("heya", f);
+  e.preventDefault();
+  const r = host.dispatchEvent(e);
+  host.removeEventListener("heya", f);
+  e.initEvent("x");
+  log(`early return: returned ${r}, called ${called}, after ${name(e.target)}/${name(e.relatedTarget)}, type ${e.type}`);
+}
+{
+  // a node moved out of the shadow tree during dispatch: the target is still cleared
+  const child = shadow.appendChild(document.createElement("div"));
+  child.addEventListener("demo", () => document.body.appendChild(child));
+  const e = new FocusEvent("demo", { relatedTarget: new XMLHttpRequest() });
+  child.dispatchEvent(e);
+  log(`moved out during dispatch: parent ${name(child.parentNode)}; after ${name(e.target)}/${name(e.relatedTarget)}`);
+  child.remove();
+  const child2 = shadow.appendChild(document.createElement("div"));
+  const f = () => document.body.appendChild(child2);
+  document.body.addEventListener("demo", f);
+  const e2 = new FocusEvent("demo", { relatedTarget: child2 });
+  document.body.dispatchEvent(e2);
+  document.body.removeEventListener("demo", f);
+  log(`related moved out during dispatch: after ${name(e2.target)}/${name(e2.relatedTarget)}`);
+  child2.remove();
+}
+
+// window.event and a node that leaves a shadow tree during dispatch
+{
+  const h = document.createElement("div"), sr = h.attachShadow({ mode: "open" });
+  const child = sr.appendChild(document.createElement("b")), further = child.appendChild(document.createElement("u"));
+  const seen = [];
+  const ev = e => (window.event === e ? "event" : String(window.event));
+  h.addEventListener("hi", e => seen.push(`host ${ev(e)}`));
+  child.addEventListener("hi", e => seen.push(`child ${ev(e)}`));
+  further.addEventListener("hi", e => { h.appendChild(child); seen.push(`further ${ev(e)}`); });
+  further.addEventListener("hi", e => seen.push(`further2 ${ev(e)}`));
+  further.dispatchEvent(new Event("hi", { composed: true, bubbles: true }));
+  log(`window.event: ${seen.join(", ")}`);
+}
+
+// legacy event types: dispatched by script (untrusted) and fired by a transition (trusted)
+{
+  const t = document.createElement("div");
+  const seen = [];
+  t.onwebkittransitionend = e => seen.push(`handler ${e.type}`);
+  t.addEventListener("webkitTransitionEnd", e => seen.push(`listener ${e.type}`));
+  t.addEventListener("webkittransitionend", e => seen.push(`lowercase ${e.type}`));
+  t.dispatchEvent(new Event("webkitTransitionEnd"));
+  t.dispatchEvent(new Event("transitionend"));
+  t.dispatchEvent(new Event("webkittransitionend"));
+  log(`dispatched legacy types: ${seen.join(", ")}`);
+  for (const n of ["onwebkittransitionend", "onwebkitanimationend", "onwebkitanimationstart", "onwebkitanimationiteration"]) {
+    log(`${n} in div ${n in t}, in window ${n in window}`);
+  }
+}
+const transitionDone = new Promise(resolve => {
+  const box = document.getElementById("box");
+  const seen = [];
+  box.addEventListener("webkitTransitionEnd", e => {
+    seen.push(`legacy listener ${e.type} ${e.isTrusted} ${e.constructor.name} phase ${e.eventPhase}`);
+    resolve(seen);
+  });
+  box.onwebkittransitionend = e => seen.push(`legacy handler ${e.type}`);
+  document.body.addEventListener("webkitTransitionEnd", e => seen.push(`body legacy ${e.type}`));
+  getComputedStyle(box).width;
+  box.classList.add("wide");
+  setTimeout(() => resolve(seen), 2000);
+});
+
+// initKeyboardEvent
+{
+  const e = document.createEvent("KeyboardEvent");
+  e.initKeyboardEvent("keydown", true, true, window, "A", 2, true, false, true, false);
+  log(`initKeyboardEvent: ${e.type} ${e.bubbles} ${e.cancelable} ${e.view === window} ${e.key} ${e.location} ${e.ctrlKey} ${e.altKey} ${e.shiftKey} ${e.metaKey} ${e.detail}`);
+  const e2 = new KeyboardEvent("k", { key: "A" });
+  e2.initKeyboardEvent("k2", true, true, null, "b", -1);
+  log(`initKeyboardEvent again: ${e2.type} ${e2.key} ${e2.location}; length ${KeyboardEvent.prototype.initKeyboardEvent.length}`);
+  log(`initKeyboardEvent no arguments: ${errorOf(() => e2.initKeyboardEvent())}`);
+}
+
+// a disconnected form's submit button submits nothing
+{
+  const form = document.createElement("form");
+  let submits = 0;
+  form.onsubmit = () => { submits++; return false; };
+  const input = form.appendChild(document.createElement("input"));
+  input.type = "submit";
+  input.click();
+  form.requestSubmit();
+  log(`disconnected form: ${submits} submit events`);
+  document.body.appendChild(form);
+  input.click();
+  form.requestSubmit();
+  log(`connected form: ${submits} submit events`);
+  form.remove();
+}
+
+// a window onbeforeunload handler's result is converted to a string while window.event is set; a
+// plain Event is not canceled by it
+{
+  const seen = [];
+  window.onbeforeunload = () => ({ toString() { seen.push(`toString ${window.event && window.event.type}`); return "leave?"; } });
+  const e = new Event("beforeunload", { cancelable: true });
+  window.dispatchEvent(e);
+  log(`beforeunload handler: ${seen.join()}; defaultPrevented ${e.defaultPrevented}; returnValue ${e.returnValue}`);
+  window.onbeforeunload = () => false;
+  const e2 = new Event("beforeunload", { cancelable: true });
+  window.dispatchEvent(e2);
+  log(`beforeunload handler false: defaultPrevented ${e2.defaultPrevented}`);
+  window.onbeforeunload = null;
+}
+
+transitionDone.then(seen => log(`transition: ${seen.join(", ")}`));
+</script>
+</body>

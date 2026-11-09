@@ -128,6 +128,10 @@ from a local server, and the two logs it writes to `window.__log` are diffed. Th
   listener-signal  addEventListener's signal option (GAPS B109): its read, bad signals' errors, an
                 aborted signal, an abort removing only its own listener, once, capture, an abort and a
                 removal during a dispatch, AbortSignal.any, Reddit's pagehide/visibilitychange
+  event-dispatch  dispatch as Gecko's EventDispatcher (DOM/Web IDL stage 6, task 8e05e): the dispatch and
+                initialized flags, stop flags cleared after dispatch, relatedTarget retargeting and
+                clearing across shadow trees, window.event for a node moved out of a shadow tree, the
+                legacy webkit event types, initKeyboardEvent, a disconnected form, onbeforeunload's result
   compare-position  Node.compareDocumentPosition (task 9caa0): siblings, ancestors, text and comment nodes,
                 a shadow tree, nodes of another tree
   create-event  document.createEvent over Gecko's table, initEvent, initCustomEvent, initUIEvent,

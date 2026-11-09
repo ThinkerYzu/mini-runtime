@@ -101,7 +101,7 @@
   const transitionPrototypes = share("transitionPrototypes", () => new WeakMap());
   const transitionEvents = share("transitionEvents", () => ({ enabled: false, generation: -1, pending: null }));
   function observeTransitions(type) {
-    if (isWorker || transitionEvents.enabled || !/^transition(run|start|end|cancel)$/.test(type)) return;
+    if (isWorker || transitionEvents.enabled || !/^(transition(run|start|end|cancel)|webkit[Tt]ransition[Ee]nd)$/.test(type)) return;
     nativeComputed(4, null, "", "");
     transitionEvents.enabled = true;
   }
@@ -119,8 +119,21 @@
     let m = eventHandlers.get(target);
     if (!m) eventHandlers.set(target, (m = objectCreate(null)));
     m[name] = value;
-    if (!keepPlace) placeHandler(target, name.slice(2), value !== null && value !== undefined);
+    if (!keepPlace) placeHandler(target, handlerType(name.slice(2)), value !== null && value !== undefined);
   };
+  // DOM's legacy event types (#concept-event-listener-invoke step 8; Gecko's GetLegacyEventMessage):
+  // a trusted event of the key type that no listener of a target has runs that target's listeners of
+  // the value type, with that type. The webkit handlers listen for those types (onwebkittransitionend
+  // for webkitTransitionEnd: EventNameList.h's eWebkit* messages).
+  const LEGACY_EVENT_TYPES = { __proto__: null, transitionend: "webkitTransitionEnd", animationstart: "webkitAnimationStart",
+    animationend: "webkitAnimationEnd", animationiteration: "webkitAnimationIteration" };
+  const LEGACY_HANDLER_TYPES = { __proto__: null, webkittransitionend: "webkitTransitionEnd", webkitanimationstart: "webkitAnimationStart",
+    webkitanimationend: "webkitAnimationEnd", webkitanimationiteration: "webkitAnimationIteration" };
+  const LEGACY_HANDLER_SUFFIXES = { __proto__: null, webkitTransitionEnd: "webkittransitionend", webkitAnimationStart: "webkitanimationstart",
+    webkitAnimationEnd: "webkitanimationend", webkitAnimationIteration: "webkitanimationiteration" };
+  // the event type of handler `on<suffix>`, and the suffix of the handler of event type `type`
+  const handlerType = suffix => LEGACY_HANDLER_TYPES[suffix] ?? suffix;
+  const handlerSuffix = type => LEGACY_HANDLER_SUFFIXES[type] ?? type;
   // ---- event handler content attributes (`onclick="..."`, GAPS B40) ----
   //
   // An attribute's text is kept uncompiled in the table, as a raw handler record (HTML's "internal
@@ -663,6 +676,10 @@
         _trustedDispatch: false,
         _stop: false,
         _stopNow: false,
+        // the dispatch and initialized flags (DOM #dispatch-flag, #initialized-flag): createEvent's
+        // event is not initialized until an init*Event call (Gecko: its mMessage is eVoidEvent)
+        _dispatching: false,
+        _initialized: true,
         _path: [],
         _legacyTarget: undefined,
         _exceptionWasRaised: false,
@@ -691,7 +708,8 @@
     initEvent(type, bubbles = false, cancelable = false) {
       const s = eventState(this, "Event", "initEvent");
       if (arguments.length < 1) throw new TypeError("Event.initEvent: At least 1 argument required, but only 0 passed");
-      if (s._path.length) return;
+      if (s._dispatching) return;
+      s._initialized = true;
       s.type = String(type);
       s.bubbles = !!bubbles;
       s.cancelable = !!cancelable;
@@ -716,7 +734,7 @@
     initCustomEvent(type, bubbles = false, cancelable = false, detail = null) {
       const s = eventState(this, "CustomEvent", "initCustomEvent");
       if (arguments.length < 1) throw new TypeError("CustomEvent.initCustomEvent: At least 1 argument required, but only 0 passed");
-      if (s._path.length) return;
+      if (s._dispatching) return;
       this.initEvent(type, bubbles, cancelable);
       s.detail = detail;
     }
@@ -776,6 +794,7 @@
   // listener; a window's handler from <body> exists only if the body was parsed before this call
   // (Gecko adds both when the parser sets the attribute).
   function placeUnseenHandler(target, type) {
+    type = handlerSuffix(type);
     if (isWorker || !EVENT_ATTRIBUTE_NAMES.has(type)) return;
     const name = "on" + type, m = eventHandlers.get(target);
     if (m && m[name] !== undefined) return;
@@ -1003,10 +1022,11 @@
     }
   }
   // A node in a shadow tree, not the shadow root itself (nsIContent::GetEventTargetParent's
-  // mItemInShadowTree): its listeners set no window.event (WindowFromListener).
+  // mItemInShadowTree, taken as the path is built: a node moved during dispatch keeps it): its
+  // listeners set no window.event (WindowFromListener).
   const inShadowTree = target => isNode(target) && target.nodeType !== 11 && !!shadowHost(rootOf(target));
-  // (`s` is the event's record, eventStates)
-  function invoke(target, event, s, capturePhase) {
+  // (`s` is the event's record, eventStates; `shadow`: the target's inShadowTree in the path)
+  function invoke(target, event, s, capturePhase, shadow) {
     // (a content attribute's handler no read or listener found yet goes last)
     if (!capturePhase) placeUnseenHandler(target, s.type);
     const list = listenersOf(target, false) || [];
@@ -1015,8 +1035,15 @@
     for (let i = 0; i < list.length; i += STRIDE) {
       if (list[i] === s.type) now.push(list[i + 1], list[i + 2], list[i + 3]);
     }
+    // (no listener of the type at all, in either phase: the legacy type's, under that type)
+    const legacy = !now.length && s.isTrusted ? LEGACY_EVENT_TYPES[s.type] : undefined;
+    if (legacy !== undefined) {
+      const type = s.type;
+      s.type = legacy;
+      try { invoke(target, event, s, capturePhase, shadow); } finally { s.type = type; }
+      return;
+    }
     s.currentTarget = target;
-    let shadow;
     // (removeEntry marks in `now` what an earlier listener removes)
     const dispatch = { target, type: s.type, now };
     dispatching.push(dispatch);
@@ -1027,13 +1054,13 @@
         if (flags & REMOVED) continue;
         if (flags & HANDLER) {
           // (a handler runs in the bubbling and target phases only)
-          if (!capturePhase) runHandler(target, event, s, eventHandlerOf(target, "on" + s.type), !!(flags & PASSIVE));
+          if (!capturePhase) runHandler(target, event, s, eventHandlerOf(target, "on" + handlerSuffix(s.type)), !!(flags & PASSIVE), shadow);
           continue;
         }
         if (!!(flags & CAPTURE) !== capturePhase) continue;
         if (flags & ONCE) removeEventListener.call(target, s.type, callback, !!(flags & CAPTURE));
         // EventListenerManager::HandleEventSingleListener: the listener's window's event while it runs
-        const win = now[i + 2] && !(shadow ??= inShadowTree(target)) ? now[i + 2] : undefined;
+        const win = now[i + 2] && !shadow ? now[i + 2] : undefined;
         const swap = win && win[SWAP_EVENT];
         const old = swap && swap(event);
         enterCallback();
@@ -1055,26 +1082,36 @@
     // missing-API log does not count the lookup.
     if (capturePhase === true || s._stopNow) return;
     const d = objectGetOwnPropertyDescriptor(target, "on" + s.type);
-    if (d && "value" in d) runHandler(target, event, s, d.value);
+    if (d && "value" in d) runHandler(target, event, s, d.value, false, shadow);
   }
   // Calls `handler`, the current value of `target`'s handler for event `event` (record `s`), if it
   // is a function (an object is not called: JSEventHandler needs a callable); `passive`: its entry's
-  // flag, under which its returning false cancels nothing either
-  function runHandler(target, event, s, handler, passive = false) {
+  // flag, under which its returning false cancels nothing either; `shadow`: as invoke's
+  function runHandler(target, event, s, handler, passive, shadow) {
     if (typeof handler !== "function") return;
     s.currentTarget = target;
     // a handler's window is the target's (WindowFromListener without a WebIDL callback)
-    const swap = !isWorker && !inShadowTree(target) && global[SWAP_EVENT];
+    const swap = !isWorker && !shadow && global[SWAP_EVENT];
     const old = swap && swap(event);
     enterCallback();
     // an ErrorEvent at a global calls its onerror with the error's parts, and true cancels it
     // (OnErrorEventHandlerNonNull, JSEventHandler::HandleEvent); every other handler gets the event,
     // and false cancels it
     const parts = s._onErrorArgs, onError = parts && s.type === "error";
+    // a window's onbeforeunload is an OnBeforeUnloadEventHandler: its result is a DOMString?, converted
+    // in the call (window.event still this event); a string cancels a BeforeUnloadEvent and becomes
+    // its returnValue unless one was set (JSEventHandler::HandleEvent; another event: nothing)
+    const beforeUnload = s.type === "beforeunload" && !isWorker && target === global;
+    const f = beforeUnload ? function () { const r = reflectApply(handler, this, arguments); return r === null || r === undefined ? null : `${r}`; } : handler;
     s._inPassiveListener = passive;
-    const result = invokeReporting(handler, handler, target, onError ? parts : [event], "uncaught exception in a listener:");
+    const result = invokeReporting(handler, f, target, onError ? parts : [event], "uncaught exception in a listener:");
     if (result === REPORTED) s._exceptionWasRaised = true;
-    else if (onError ? result === true : result === false) event.preventDefault();
+    else if (beforeUnload) {
+      if (result !== null && s._beforeUnload) {
+        event.preventDefault();
+        if (event.returnValue === "") event.returnValue = result;
+      }
+    } else if (onError ? result === true : result === false) event.preventDefault();
     s._inPassiveListener = false;
     leaveCallback();
     if (swap) swap(old);
@@ -1121,8 +1158,18 @@
     if (p) return p;
     return n === document && event.type !== "load" ? global : null;
   }
-  // The propagation path: the target and its parents as above; `target` is retargeted against each
-  // entry, and cleared after dispatch when the event never left the target's shadow tree.
+  // A node in a shadow tree, the shadow root included (nsINode::IsInShadowTree)
+  const isInShadowTree = n => isNode(n) && !!shadowHost(rootOf(n));
+  // A node other than a document or an attribute: what retargets the relatedTarget as the path is
+  // built (nsIContent::GetEventTargetParent; a document's and a window's do not)
+  const isContent = n => isNode(n) && n.nodeType !== 9 && n.nodeType !== 2;
+  // DOM #concept-event-dispatch as Gecko's EventDispatcher::Dispatch does it. The propagation path
+  // is the target and its parents as above; `target` is retargeted against each entry. A
+  // MouseEvent's or FocusEvent's relatedTarget is retargeted against each content entry (an entry
+  // with none keeps the nearest inner one's), and the path ends below an entry that is its own
+  // retargeted relatedTarget; nothing is dispatched when the target is (and is not the relatedTarget
+  // itself). After dispatch the flags are cleared, and the target and relatedTarget are null if,
+  // when the path was built, the last ones were in a shadow tree (ShouldClearTargets).
   function dispatchEvent(event) {
     if (this == null) return dispatchEvent.call(global, event);
     const s = typeof event === "object" && event !== null ? eventStates.get(event) : undefined;
@@ -1130,51 +1177,91 @@
       throw new TypeError(arguments.length < 1 ? "EventTarget.dispatchEvent: At least 1 argument required, but only 0 passed"
         : "EventTarget.dispatchEvent: Argument 1 does not implement interface Event.");
     }
+    // (NS_ERROR_DOM_INVALID_STATE_ERR, domerr.msg's text)
+    if (s._dispatching || !s._initialized) throw new DOMException("An attempt was made to use an object that is not, or is no longer, usable", "InvalidStateError");
     if (s._trustedDispatch) s._trustedDispatch = false;
     else s.isTrusted = false;
     const target = this;
     const path = [target];
-    if (isNode(target)) {
+    // the relatedTarget each entry set (undefined: none), when the event has one that is a node
+    const hasRelated = "relatedTarget" in s, related = hasRelated ? s.relatedTarget : null;
+    const relatedAt = isNode(related) ? [] : null;
+    let skip = false;
+    if (relatedAt && isContent(target)) {
+      const r = retarget(related, target);
+      if (r === target && r !== related) skip = true;
+      else relatedAt[0] = r;
+    }
+    if (skip) {
+      // (the target cannot handle it: no path)
+    } else if (isNode(target)) {
       const firstRoot = rootOf(target);
-      for (let n = parentInPath(target, event, firstRoot); n; n = parentInPath(n, event, firstRoot)) path.push(n);
+      for (let n = parentInPath(target, event, firstRoot); n; n = parentInPath(n, event, firstRoot)) {
+        if (relatedAt && isContent(n)) {
+          const r = retarget(related, n), known = retarget(target, path[path.length - 1]);
+          if (!(isNode(known) && shadowIncludingContains(rootOf(known), n)) && n === r) break;
+          relatedAt[path.length] = r;
+        }
+        path.push(n);
+      }
     } else {
       // targets that are not nodes name their parent as Gecko's GetEventTargetParent does (an
       // IndexedDB request's events go on to its transaction, then its database)
       for (let n = target; n && typeof n._eventTargetParent === "function" && (n = n._eventTargetParent()); ) path.push(n);
     }
-    s._path = path;
-    // A host the target was retargeted to is at the target too: eventPhase 2 there in both passes,
-    // and its non-capture listeners run even for a non-bubbling event (Gecko's Event::EventPhase is
-    // AT_TARGET when currentTarget is target; HandleEventTargetChain runs an item with a new target
-    // whether or not the event bubbles).
-    for (let i = path.length - 1; i > 0 && !s._stop; i--) {
-      const adjusted = retarget(target, path[i]);
-      s.eventPhase = adjusted === path[i] ? 2 : 1;
-      s.target = adjusted;
-      invoke(path[i], event, s, true);
+    // the relatedTarget at entry i: the nearest one set at or inside it
+    const relatedOf = i => {
+      if (relatedAt) for (let j = i; j >= 0; j--) if (relatedAt[j] !== undefined) return relatedAt[j];
+      return related;
+    };
+    const setRelated = i => { if (hasRelated) s.relatedTarget = relatedOf(i); };
+    const lastTarget = skip ? target : s._legacyTarget || retarget(target, path[path.length - 1]);
+    const lastRelated = skip ? related : relatedOf(path.length - 1);
+    const clearTargets = isInShadowTree(lastTarget) || isInShadowTree(lastRelated);
+    const shadowAt = path.map(inShadowTree);
+    s._dispatching = true;
+    try {
+      if (!skip) {
+        s._path = path;
+        // A host the target was retargeted to is at the target too: eventPhase 2 there in both
+        // passes, and its non-capture listeners run even for a non-bubbling event (Gecko's
+        // Event::EventPhase is AT_TARGET when currentTarget is target; HandleEventTargetChain runs
+        // an item with a new target whether or not the event bubbles).
+        for (let i = path.length - 1; i > 0 && !s._stop; i--) {
+          const adjusted = retarget(target, path[i]);
+          s.eventPhase = adjusted === path[i] ? 2 : 1;
+          s.target = adjusted;
+          setRelated(i);
+          invoke(path[i], event, s, true, shadowAt[i]);
+        }
+        // At the target, its capture listeners first, then the others (Gecko's
+        // HandleEventTargetChain calls the target item twice, in the capture and the bubbling phase);
+        // a capture listener that stops propagation there keeps the others from running.
+        if (!s._stop) {
+          s.eventPhase = 2;
+          s.target = s._legacyTarget || target;
+          setRelated(0);
+          invoke(target, event, s, true, shadowAt[0]);
+          if (!s._stop) invoke(target, event, s, false, shadowAt[0]);
+        }
+        for (let i = 1; i < path.length && !s._stop; i++) {
+          const adjusted = retarget(target, path[i]);
+          const atTarget = adjusted === path[i];
+          if (!atTarget && !s.bubbles) continue;
+          s.eventPhase = atTarget ? 2 : 3;
+          s.target = adjusted;
+          setRelated(i);
+          invoke(path[i], event, s, false, shadowAt[i]);
+        }
+      }
+    } finally {
+      s.target = clearTargets ? null : lastTarget;
+      if (hasRelated) s.relatedTarget = clearTargets ? null : lastRelated;
+      s.eventPhase = 0;
+      s.currentTarget = null;
+      s._path = [];
+      s._dispatching = s._stop = s._stopNow = false;
     }
-    // At the target, its capture listeners first, then the others (Gecko's
-    // HandleEventTargetChain calls the target item twice, in the capture and the bubbling phase);
-    // a capture listener that stops propagation there keeps the others from running.
-    if (!s._stop) {
-      s.eventPhase = 2;
-      s.target = s._legacyTarget || target;
-      invoke(target, event, s, true);
-      if (!s._stop) invoke(target, event, s, false);
-    }
-    for (let i = 1; i < path.length && !s._stop; i++) {
-      const adjusted = retarget(target, path[i]);
-      const atTarget = adjusted === path[i];
-      if (!atTarget && !s.bubbles) continue;
-      s.eventPhase = atTarget ? 2 : 3;
-      s.target = adjusted;
-      invoke(path[i], event, s, false);
-    }
-    const last = s._legacyTarget || retarget(target, path[path.length - 1]);
-    s.target = isNode(last) && shadowHost(rootOf(last)) ? null : last;
-    s.eventPhase = 0;
-    s.currentTarget = null;
-    s._path = [];
     return !s.defaultPrevented;
   }
   // The window's load event: dispatched at the window, its target the document (the legacy target
