@@ -1,13 +1,13 @@
 {
  "run_info": {
   "product": "mini-runtime realsite (NO_FIREFOX=1)",
-  "revision": "38407c6",
+  "revision": "8f39e8b",
   "wpt_root": "/home/thinker/progm/firefox-hibernate/testing/web-platform/tests",
   "paths": [
    "dom",
    "webidl"
   ],
-  "date": "2026-11-08T19:05:57-0800"
+  "date": "2026-11-08T20:06:15-0800"
  },
  "results": [
   {
@@ -26,7 +26,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.62
+   "duration": 0.67
   },
   {
    "test": "/dom/abort/abort-signal-any.any.html",
@@ -104,7 +104,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.62
+   "duration": 0.67
   },
   {
    "test": "/dom/abort/abort-signal-timeout.html",
@@ -117,7 +117,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.72
+   "duration": 0.82
   },
   {
    "test": "/dom/abort/event.any.html",
@@ -205,7 +205,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.62
+   "duration": 0.67
   },
   {
    "test": "/dom/abort/reason-constructor.html",
@@ -218,7 +218,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.72
+   "duration": 0.82
   },
   {
    "test": "/dom/abort/timeout.any.html",
@@ -241,7 +241,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.62
+   "duration": 0.67
   },
   {
    "test": "/dom/attributes-are-nodes.html",
@@ -269,7 +269,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.62
+   "duration": 0.67
   },
   {
    "test": "/dom/collections/HTMLCollection-as-prototype.html",
@@ -287,7 +287,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.62
+   "duration": 0.67
   },
   {
    "test": "/dom/collections/HTMLCollection-delete.html",
@@ -315,7 +315,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.62
+   "duration": 0.67
   },
   {
    "test": "/dom/collections/HTMLCollection-empty-name.html",
@@ -358,7 +358,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.62
+   "duration": 0.67
   },
   {
    "test": "/dom/collections/HTMLCollection-iterator.html",
@@ -396,7 +396,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.62
+   "duration": 0.67
   },
   {
    "test": "/dom/collections/HTMLCollection-live-mutations.window.html",
@@ -429,7 +429,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.62
+   "duration": 0.72
   },
   {
    "test": "/dom/collections/HTMLCollection-own-props.html",
@@ -477,7 +477,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.67
   },
   {
    "test": "/dom/collections/HTMLCollection-supported-property-indices.html",
@@ -520,7 +520,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.67
   },
   {
    "test": "/dom/collections/HTMLCollection-supported-property-names.html",
@@ -558,7 +558,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.67
   },
   {
    "test": "/dom/collections/domstringmap-supported-property-names.html",
@@ -591,7 +591,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.67
   },
   {
    "test": "/dom/collections/namednodemap-supported-property-names.html",
@@ -614,7 +614,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.62
+   "duration": 0.67
   },
   {
    "test": "/dom/eventPathRemoved.html",
@@ -627,7 +627,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.62
+   "duration": 0.67
   },
   {
    "test": "/dom/events/AddEventListenerOptions-once.any.html",
@@ -655,7 +655,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.67
   },
   {
    "test": "/dom/events/AddEventListenerOptions-passive.any.html",
@@ -688,7 +688,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.62
+   "duration": 0.67
   },
   {
    "test": "/dom/events/AddEventListenerOptions-signal.any.html",
@@ -751,7 +751,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.67
   },
   {
    "test": "/dom/events/Body-FrameSet-Event-Handlers.html",
@@ -999,7 +999,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.67
   },
   {
    "test": "/dom/events/CustomEvent.html",
@@ -1022,7 +1022,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.67
   },
   {
    "test": "/dom/events/Event-cancelBubble.html",
@@ -1070,7 +1070,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.67
   },
   {
    "test": "/dom/events/Event-constants.html",
@@ -1098,7 +1098,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.62
+   "duration": 0.67
   },
   {
    "test": "/dom/events/Event-constructors.any.html",
@@ -1176,7 +1176,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.62
+   "duration": 0.67
   },
   {
    "test": "/dom/events/Event-defaultPrevented-after-dispatch.html",
@@ -1194,7 +1194,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.67
   },
   {
    "test": "/dom/events/Event-defaultPrevented.html",
@@ -1242,7 +1242,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.62
+   "duration": 0.67
   },
   {
    "test": "/dom/events/Event-dispatch-bubble-canceled.html",
@@ -1255,7 +1255,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.62
+   "duration": 0.67
   },
   {
    "test": "/dom/events/Event-dispatch-bubbles-false.html",
@@ -1288,7 +1288,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.67
   },
   {
    "test": "/dom/events/Event-dispatch-bubbles-true.html",
@@ -1321,7 +1321,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.67
   },
   {
    "test": "/dom/events/Event-dispatch-click.html",
@@ -1494,7 +1494,7 @@
    ],
    "status": "TIMEOUT",
    "message": null,
-   "duration": 0.61
+   "duration": 0.67
   },
   {
    "test": "/dom/events/Event-dispatch-click.tentative.html",
@@ -1532,7 +1532,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.62
+   "duration": 0.67
   },
   {
    "test": "/dom/events/Event-dispatch-detached-click.html",
@@ -1550,7 +1550,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.62
+   "duration": 0.67
   },
   {
    "test": "/dom/events/Event-dispatch-detached-input-and-change.html",
@@ -1618,7 +1618,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.62
+   "duration": 0.67
   },
   {
    "test": "/dom/events/Event-dispatch-handlers-changed.html",
@@ -1631,7 +1631,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.62
+   "duration": 0.72
   },
   {
    "test": "/dom/events/Event-dispatch-listener-order.window.html",
@@ -1644,7 +1644,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.67
   },
   {
    "test": "/dom/events/Event-dispatch-multiple-cancelBubble.html",
@@ -1657,7 +1657,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.67
   },
   {
    "test": "/dom/events/Event-dispatch-multiple-stopPropagation.html",
@@ -1670,7 +1670,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.67
   },
   {
    "test": "/dom/events/Event-dispatch-omitted-capture.html",
@@ -1683,14 +1683,14 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.67
   },
   {
    "test": "/dom/events/Event-dispatch-on-disabled-elements.html",
    "subtests": [],
    "status": "CRASH",
    "message": "no result (exit 0); ",
-   "duration": 0.67
+   "duration": 0.77
   },
   {
    "test": "/dom/events/Event-dispatch-order-at-target.html",
@@ -1703,7 +1703,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.67
   },
   {
    "test": "/dom/events/Event-dispatch-order.html",
@@ -1716,7 +1716,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.67
   },
   {
    "test": "/dom/events/Event-dispatch-other-document.html",
@@ -1729,7 +1729,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.62
+   "duration": 0.67
   },
   {
    "test": "/dom/events/Event-dispatch-propagation-stopped.html",
@@ -1742,7 +1742,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.57
+   "duration": 0.66
   },
   {
    "test": "/dom/events/Event-dispatch-redispatch.html",
@@ -1770,7 +1770,7 @@
    ],
    "status": "TIMEOUT",
    "message": null,
-   "duration": 0.66
+   "duration": 0.72
   },
   {
    "test": "/dom/events/Event-dispatch-reenter.html",
@@ -1783,7 +1783,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.67
   },
   {
    "test": "/dom/events/Event-dispatch-single-activation-behavior.html",
@@ -1821,12 +1821,12 @@
     {
      "name": "When clicking child <INPUT type=checkbox></INPUT> of parent <A></A>, only child should be activated.",
      "status": "FAIL",
-     "message": "assert_array_equals: expected property 0 to be Element node <input class=\"click activates container test6\" type=\"chec... but got \"http://localhost:34805/dom/events/Event-dispatch-single-activation-behavior.html#test6_link\" (expected array [Element node <input class=\"click activates container test6\" type=\"chec...] got [\"http://localhost:34805/dom/events/Event-dispatch-single-activation-behavior.html#test6_link\"])"
+     "message": "assert_array_equals: expected property 0 to be Element node <input class=\"click activates container test6\" type=\"chec... but got \"http://localhost:33383/dom/events/Event-dispatch-single-activation-behavior.html#test6_link\" (expected array [Element node <input class=\"click activates container test6\" type=\"chec...] got [\"http://localhost:33383/dom/events/Event-dispatch-single-activation-behavior.html#test6_link\"])"
     },
     {
      "name": "When clicking child <INPUT type=checkbox></INPUT> of parent <AREA></AREA>, only child should be activated.",
      "status": "FAIL",
-     "message": "assert_array_equals: expected property 0 to be Element node <input class=\"click activates container test7\" type=\"chec... but got \"http://localhost:34805/dom/events/Event-dispatch-single-activation-behavior.html#test7_link\" (expected array [Element node <input class=\"click activates container test7\" type=\"chec...] got [\"http://localhost:34805/dom/events/Event-dispatch-single-activation-behavior.html#test7_link\"])"
+     "message": "assert_array_equals: expected property 0 to be Element node <input class=\"click activates container test7\" type=\"chec... but got \"http://localhost:33383/dom/events/Event-dispatch-single-activation-behavior.html#test7_link\" (expected array [Element node <input class=\"click activates container test7\" type=\"chec...] got [\"http://localhost:33383/dom/events/Event-dispatch-single-activation-behavior.html#test7_link\"])"
     },
     {
      "name": "When clicking child <INPUT type=checkbox></INPUT> of parent <DETAILS><SUMMARY></SUMMARY></DETAILS>, only child should be activated.",
@@ -1876,12 +1876,12 @@
     {
      "name": "When clicking child <INPUT type=radio></INPUT> of parent <A></A>, only child should be activated.",
      "status": "FAIL",
-     "message": "assert_array_equals: expected property 0 to be Element node <input class=\"click activates container test17\" type=\"rad... but got \"http://localhost:34805/dom/events/Event-dispatch-single-activation-behavior.html#test17_link\" (expected array [Element node <input class=\"click activates container test17\" type=\"rad...] got [\"http://localhost:34805/dom/events/Event-dispatch-single-activation-behavior.html#test17_link\"])"
+     "message": "assert_array_equals: expected property 0 to be Element node <input class=\"click activates container test17\" type=\"rad... but got \"http://localhost:33383/dom/events/Event-dispatch-single-activation-behavior.html#test17_link\" (expected array [Element node <input class=\"click activates container test17\" type=\"rad...] got [\"http://localhost:33383/dom/events/Event-dispatch-single-activation-behavior.html#test17_link\"])"
     },
     {
      "name": "When clicking child <INPUT type=radio></INPUT> of parent <AREA></AREA>, only child should be activated.",
      "status": "FAIL",
-     "message": "assert_array_equals: expected property 0 to be Element node <input class=\"click activates container test18\" type=\"rad... but got \"http://localhost:34805/dom/events/Event-dispatch-single-activation-behavior.html#test18_link\" (expected array [Element node <input class=\"click activates container test18\" type=\"rad...] got [\"http://localhost:34805/dom/events/Event-dispatch-single-activation-behavior.html#test18_link\"])"
+     "message": "assert_array_equals: expected property 0 to be Element node <input class=\"click activates container test18\" type=\"rad... but got \"http://localhost:33383/dom/events/Event-dispatch-single-activation-behavior.html#test18_link\" (expected array [Element node <input class=\"click activates container test18\" type=\"rad...] got [\"http://localhost:33383/dom/events/Event-dispatch-single-activation-behavior.html#test18_link\"])"
     },
     {
      "name": "When clicking child <INPUT type=radio></INPUT> of parent <DETAILS><SUMMARY></SUMMARY></DETAILS>, only child should be activated.",
@@ -2041,12 +2041,12 @@
     {
      "name": "When clicking child <FORM><INPUT type=reset></INPUT></FORM> of parent <A></A>, only child should be activated.",
      "status": "FAIL",
-     "message": "assert_array_equals: expected property 0 to be Element node <form onreset=\"activated(this)\" class=\"activates test50\">... but got \"http://localhost:34805/dom/events/Event-dispatch-single-activation-behavior.html#test50_link\" (expected array [Element node <form onreset=\"activated(this)\" class=\"activates test50\">...] got [\"http://localhost:34805/dom/events/Event-dispatch-single-activation-behavior.html#test50_link\"])"
+     "message": "assert_array_equals: expected property 0 to be Element node <form onreset=\"activated(this)\" class=\"activates test50\">... but got \"http://localhost:33383/dom/events/Event-dispatch-single-activation-behavior.html#test50_link\" (expected array [Element node <form onreset=\"activated(this)\" class=\"activates test50\">...] got [\"http://localhost:33383/dom/events/Event-dispatch-single-activation-behavior.html#test50_link\"])"
     },
     {
      "name": "When clicking child <FORM><INPUT type=reset></INPUT></FORM> of parent <AREA></AREA>, only child should be activated.",
      "status": "FAIL",
-     "message": "assert_array_equals: expected property 0 to be Element node <form onreset=\"activated(this)\" class=\"activates test51\">... but got \"http://localhost:34805/dom/events/Event-dispatch-single-activation-behavior.html#test51_link\" (expected array [Element node <form onreset=\"activated(this)\" class=\"activates test51\">...] got [\"http://localhost:34805/dom/events/Event-dispatch-single-activation-behavior.html#test51_link\"])"
+     "message": "assert_array_equals: expected property 0 to be Element node <form onreset=\"activated(this)\" class=\"activates test51\">... but got \"http://localhost:33383/dom/events/Event-dispatch-single-activation-behavior.html#test51_link\" (expected array [Element node <form onreset=\"activated(this)\" class=\"activates test51\">...] got [\"http://localhost:33383/dom/events/Event-dispatch-single-activation-behavior.html#test51_link\"])"
     },
     {
      "name": "When clicking child <FORM><INPUT type=reset></INPUT></FORM> of parent <DETAILS><SUMMARY></SUMMARY></DETAILS>, only child should be activated.",
@@ -2151,12 +2151,12 @@
     {
      "name": "When clicking child <FORM><BUTTON type=reset></BUTTON></FORM> of parent <A></A>, only child should be activated.",
      "status": "FAIL",
-     "message": "assert_array_equals: expected property 0 to be Element node <form onreset=\"activated(this)\" class=\"activates test72\">... but got \"http://localhost:34805/dom/events/Event-dispatch-single-activation-behavior.html#test72_link\" (expected array [Element node <form onreset=\"activated(this)\" class=\"activates test72\">...] got [\"http://localhost:34805/dom/events/Event-dispatch-single-activation-behavior.html#test72_link\"])"
+     "message": "assert_array_equals: expected property 0 to be Element node <form onreset=\"activated(this)\" class=\"activates test72\">... but got \"http://localhost:33383/dom/events/Event-dispatch-single-activation-behavior.html#test72_link\" (expected array [Element node <form onreset=\"activated(this)\" class=\"activates test72\">...] got [\"http://localhost:33383/dom/events/Event-dispatch-single-activation-behavior.html#test72_link\"])"
     },
     {
      "name": "When clicking child <FORM><BUTTON type=reset></BUTTON></FORM> of parent <AREA></AREA>, only child should be activated.",
      "status": "FAIL",
-     "message": "assert_array_equals: expected property 0 to be Element node <form onreset=\"activated(this)\" class=\"activates test73\">... but got \"http://localhost:34805/dom/events/Event-dispatch-single-activation-behavior.html#test73_link\" (expected array [Element node <form onreset=\"activated(this)\" class=\"activates test73\">...] got [\"http://localhost:34805/dom/events/Event-dispatch-single-activation-behavior.html#test73_link\"])"
+     "message": "assert_array_equals: expected property 0 to be Element node <form onreset=\"activated(this)\" class=\"activates test73\">... but got \"http://localhost:33383/dom/events/Event-dispatch-single-activation-behavior.html#test73_link\" (expected array [Element node <form onreset=\"activated(this)\" class=\"activates test73\">...] got [\"http://localhost:33383/dom/events/Event-dispatch-single-activation-behavior.html#test73_link\"])"
     },
     {
      "name": "When clicking child <FORM><BUTTON type=reset></BUTTON></FORM> of parent <DETAILS><SUMMARY></SUMMARY></DETAILS>, only child should be activated.",
@@ -2321,12 +2321,12 @@
     {
      "name": "When clicking child <DETAILS><SUMMARY></SUMMARY></DETAILS> of parent <A></A>, only child should be activated.",
      "status": "FAIL",
-     "message": "assert_array_equals: expected property 0 to be Element node <details ontoggle=\"activated(this)\" class=\"activates test... but got \"http://localhost:34805/dom/events/Event-dispatch-single-activation-behavior.html#test106_link\" (expected array [Element node <details ontoggle=\"activated(this)\" class=\"activates test...] got [\"http://localhost:34805/dom/events/Event-dispatch-single-activation-behavior.html#test106_link\"])"
+     "message": "assert_array_equals: expected property 0 to be Element node <details ontoggle=\"activated(this)\" class=\"activates test... but got \"http://localhost:33383/dom/events/Event-dispatch-single-activation-behavior.html#test106_link\" (expected array [Element node <details ontoggle=\"activated(this)\" class=\"activates test...] got [\"http://localhost:33383/dom/events/Event-dispatch-single-activation-behavior.html#test106_link\"])"
     },
     {
      "name": "When clicking child <DETAILS><SUMMARY></SUMMARY></DETAILS> of parent <AREA></AREA>, only child should be activated.",
      "status": "FAIL",
-     "message": "assert_array_equals: expected property 0 to be Element node <details ontoggle=\"activated(this)\" class=\"activates test... but got \"http://localhost:34805/dom/events/Event-dispatch-single-activation-behavior.html#test107_link\" (expected array [Element node <details ontoggle=\"activated(this)\" class=\"activates test...] got [\"http://localhost:34805/dom/events/Event-dispatch-single-activation-behavior.html#test107_link\"])"
+     "message": "assert_array_equals: expected property 0 to be Element node <details ontoggle=\"activated(this)\" class=\"activates test... but got \"http://localhost:33383/dom/events/Event-dispatch-single-activation-behavior.html#test107_link\" (expected array [Element node <details ontoggle=\"activated(this)\" class=\"activates test...] got [\"http://localhost:33383/dom/events/Event-dispatch-single-activation-behavior.html#test107_link\"])"
     },
     {
      "name": "When clicking child <DETAILS><SUMMARY></SUMMARY></DETAILS> of parent <LABEL><INPUT type=checkbox></INPUT><SPAN></SPAN></LABEL>, only child should be activated.",
@@ -2376,12 +2376,12 @@
     {
      "name": "When clicking child <LABEL><INPUT type=checkbox></INPUT><SPAN></SPAN></LABEL> of parent <A></A>, only child should be activated.",
      "status": "FAIL",
-     "message": "assert_array_equals: expected property 0 to be Element node <input type=\"checkbox\" onclick=\"this.checked ? activated(... but got \"http://localhost:34805/dom/events/Event-dispatch-single-activation-behavior.html#test117_link\" (expected array [Element node <input type=\"checkbox\" onclick=\"this.checked ? activated(...] got [\"http://localhost:34805/dom/events/Event-dispatch-single-activation-behavior.html#test117_link\"])"
+     "message": "assert_array_equals: expected property 0 to be Element node <input type=\"checkbox\" onclick=\"this.checked ? activated(... but got \"http://localhost:33383/dom/events/Event-dispatch-single-activation-behavior.html#test117_link\" (expected array [Element node <input type=\"checkbox\" onclick=\"this.checked ? activated(...] got [\"http://localhost:33383/dom/events/Event-dispatch-single-activation-behavior.html#test117_link\"])"
     },
     {
      "name": "When clicking child <LABEL><INPUT type=checkbox></INPUT><SPAN></SPAN></LABEL> of parent <AREA></AREA>, only child should be activated.",
      "status": "FAIL",
-     "message": "assert_array_equals: expected property 0 to be Element node <input type=\"checkbox\" onclick=\"this.checked ? activated(... but got \"http://localhost:34805/dom/events/Event-dispatch-single-activation-behavior.html#test118_link\" (expected array [Element node <input type=\"checkbox\" onclick=\"this.checked ? activated(...] got [\"http://localhost:34805/dom/events/Event-dispatch-single-activation-behavior.html#test118_link\"])"
+     "message": "assert_array_equals: expected property 0 to be Element node <input type=\"checkbox\" onclick=\"this.checked ? activated(... but got \"http://localhost:33383/dom/events/Event-dispatch-single-activation-behavior.html#test118_link\" (expected array [Element node <input type=\"checkbox\" onclick=\"this.checked ? activated(...] got [\"http://localhost:33383/dom/events/Event-dispatch-single-activation-behavior.html#test118_link\"])"
     },
     {
      "name": "When clicking child <LABEL><INPUT type=checkbox></INPUT><SPAN></SPAN></LABEL> of parent <DETAILS><SUMMARY></SUMMARY></DETAILS>, only child should be activated.",
@@ -2431,12 +2431,12 @@
     {
      "name": "When clicking child <LABEL><BUTTON type=button></BUTTON></LABEL> of parent <A></A>, only child should be activated.",
      "status": "FAIL",
-     "message": "assert_array_equals: lengths differ, expected array [] length 0, got [\"http://localhost:34805/dom/events/Event-dispatch-single-activation-behavior.html#test128_link\"] length 1"
+     "message": "assert_array_equals: lengths differ, expected array [] length 0, got [\"http://localhost:33383/dom/events/Event-dispatch-single-activation-behavior.html#test128_link\"] length 1"
     },
     {
      "name": "When clicking child <LABEL><BUTTON type=button></BUTTON></LABEL> of parent <AREA></AREA>, only child should be activated.",
      "status": "FAIL",
-     "message": "assert_array_equals: lengths differ, expected array [] length 0, got [\"http://localhost:34805/dom/events/Event-dispatch-single-activation-behavior.html#test129_link\"] length 1"
+     "message": "assert_array_equals: lengths differ, expected array [] length 0, got [\"http://localhost:33383/dom/events/Event-dispatch-single-activation-behavior.html#test129_link\"] length 1"
     },
     {
      "name": "When clicking child <LABEL><BUTTON type=button></BUTTON></LABEL> of parent <DETAILS><SUMMARY></SUMMARY></DETAILS>, only child should be activated.",
@@ -2451,7 +2451,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.92
+   "duration": 1.02
   },
   {
    "test": "/dom/events/Event-dispatch-target-moved.html",
@@ -2464,7 +2464,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.67
   },
   {
    "test": "/dom/events/Event-dispatch-target-removed.html",
@@ -2477,7 +2477,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.62
+   "duration": 0.67
   },
   {
    "test": "/dom/events/Event-dispatch-throwing-multiple-globals.html",
@@ -2495,7 +2495,7 @@
    ],
    "status": "TIMEOUT",
    "message": null,
-   "duration": 0.77
+   "duration": 0.92
   },
   {
    "test": "/dom/events/Event-dispatch-throwing.html",
@@ -2513,7 +2513,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.67
   },
   {
    "test": "/dom/events/Event-init-while-dispatching.html",
@@ -2546,7 +2546,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.56
+   "duration": 0.67
   },
   {
    "test": "/dom/events/Event-initEvent.html",
@@ -2614,7 +2614,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.56
+   "duration": 0.67
   },
   {
    "test": "/dom/events/Event-isTrusted.any.html",
@@ -2627,7 +2627,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.67
   },
   {
    "test": "/dom/events/Event-propagation.html",
@@ -2670,7 +2670,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.67
   },
   {
    "test": "/dom/events/Event-returnValue.html",
@@ -2713,7 +2713,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.67
   },
   {
    "test": "/dom/events/Event-stopImmediatePropagation.html",
@@ -2726,7 +2726,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.67
   },
   {
    "test": "/dom/events/Event-stopPropagation-cancel-bubbling.html",
@@ -2739,7 +2739,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.66
   },
   {
    "test": "/dom/events/Event-subclasses-constructors.html",
@@ -2992,7 +2992,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.67
   },
   {
    "test": "/dom/events/Event-timestamp-cross-realm-getter.html",
@@ -3005,7 +3005,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.72
+   "duration": 0.82
   },
   {
    "test": "/dom/events/Event-timestamp-high-resolution.html",
@@ -3033,7 +3033,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.56
+   "duration": 0.66
   },
   {
    "test": "/dom/events/Event-timestamp-high-resolution.https.html",
@@ -3046,7 +3046,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.67
   },
   {
    "test": "/dom/events/Event-timestamp-safe-resolution.html",
@@ -3071,7 +3071,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.67
   },
   {
    "test": "/dom/events/Event-type.html",
@@ -3094,7 +3094,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.67
   },
   {
    "test": "/dom/events/EventListener-addEventListener.sub.window.html",
@@ -3107,7 +3107,7 @@
    ],
    "status": "TIMEOUT",
    "message": null,
-   "duration": 0.72
+   "duration": 0.87
   },
   {
    "test": "/dom/events/EventListener-handleEvent-cross-realm.html",
@@ -3140,7 +3140,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.71
+   "duration": 0.82
   },
   {
    "test": "/dom/events/EventListener-handleEvent.html",
@@ -3178,7 +3178,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.62
+   "duration": 0.67
   },
   {
    "test": "/dom/events/EventListener-incumbent-global-1.sub.html",
@@ -3191,7 +3191,7 @@
    ],
    "status": "TIMEOUT",
    "message": null,
-   "duration": 0.72
+   "duration": 0.87
   },
   {
    "test": "/dom/events/EventListener-incumbent-global-2.sub.html",
@@ -3204,7 +3204,7 @@
    ],
    "status": "TIMEOUT",
    "message": null,
-   "duration": 0.72
+   "duration": 0.82
   },
   {
    "test": "/dom/events/EventListener-invoke-legacy.html",
@@ -3242,7 +3242,7 @@
    ],
    "status": "TIMEOUT",
    "message": null,
-   "duration": 0.61
+   "duration": 0.72
   },
   {
    "test": "/dom/events/EventListenerOptions-capture.html",
@@ -3270,7 +3270,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.67
   },
   {
    "test": "/dom/events/EventTarget-add-listener-platform-object.html",
@@ -3283,7 +3283,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.62
+   "duration": 0.66
   },
   {
    "test": "/dom/events/EventTarget-add-remove-listener.any.html",
@@ -3296,7 +3296,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.66
   },
   {
    "test": "/dom/events/EventTarget-addEventListener.any.html",
@@ -3309,7 +3309,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.67
   },
   {
    "test": "/dom/events/EventTarget-constructible.any.html",
@@ -3332,7 +3332,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.67
   },
   {
    "test": "/dom/events/EventTarget-dispatchEvent-returnvalue.html",
@@ -3350,7 +3350,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.62
+   "duration": 0.67
   },
   {
    "test": "/dom/events/EventTarget-dispatchEvent.html",
@@ -3483,7 +3483,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.66
+   "duration": 0.72
   },
   {
    "test": "/dom/events/EventTarget-removeEventListener.any.html",
@@ -3496,7 +3496,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.67
   },
   {
    "test": "/dom/events/EventTarget-this-of-listener.html",
@@ -3534,7 +3534,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.67
   },
   {
    "test": "/dom/events/KeyEvent-initKeyEvent.html",
@@ -3557,7 +3557,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.62
+   "duration": 0.67
   },
   {
    "test": "/dom/events/click-on-absolute-pseudo.html",
@@ -3570,7 +3570,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.66
   },
   {
    "test": "/dom/events/event-disabled-dynamic.html",
@@ -3583,7 +3583,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.62
+   "duration": 0.66
   },
   {
    "test": "/dom/events/event-global-extra.window.html",
@@ -3621,7 +3621,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.77
+   "duration": 0.92
   },
   {
    "test": "/dom/events/event-global-is-still-set-when-coercing-beforeunload-result.html",
@@ -3634,7 +3634,7 @@
    ],
    "status": "TIMEOUT",
    "message": null,
-   "duration": 0.71
+   "duration": 0.82
   },
   {
    "test": "/dom/events/event-global-is-still-set-when-reporting-exception-onerror.html",
@@ -3647,7 +3647,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.77
+   "duration": 0.87
   },
   {
    "test": "/dom/events/event-global-set-before-handleEvent-lookup.window.html",
@@ -3660,7 +3660,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.67
   },
   {
    "test": "/dom/events/event-global.html",
@@ -3708,7 +3708,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.67
   },
   {
    "test": "/dom/events/event-handler-attribute-replace-preserves-passive.html",
@@ -3726,7 +3726,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.67
   },
   {
    "test": "/dom/events/event-src-element-nullable.html",
@@ -3739,7 +3739,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.62
+   "duration": 0.67
   },
   {
    "test": "/dom/events/focus-event-document-move.html",
@@ -3752,7 +3752,7 @@
    ],
    "status": "TIMEOUT",
    "message": null,
-   "duration": 0.61
+   "duration": 0.66
   },
   {
    "test": "/dom/events/handler-count.html?document",
@@ -3770,7 +3770,7 @@
    ],
    "status": "ERROR",
    "message": "Unhandled rejection: action_sequence() is not implemented by testdriver-vendor.js",
-   "duration": 0.61
+   "duration": 0.67
   },
   {
    "test": "/dom/events/handler-count.html?element",
@@ -3788,7 +3788,7 @@
    ],
    "status": "ERROR",
    "message": "Unhandled rejection: action_sequence() is not implemented by testdriver-vendor.js",
-   "duration": 0.61
+   "duration": 0.67
   },
   {
    "test": "/dom/events/handler-count.html?window",
@@ -3806,7 +3806,7 @@
    ],
    "status": "ERROR",
    "message": "Unhandled rejection: action_sequence() is not implemented by testdriver-vendor.js",
-   "duration": 0.62
+   "duration": 0.67
   },
   {
    "test": "/dom/events/label-default-action.html",
@@ -3819,7 +3819,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.67
   },
   {
    "test": "/dom/events/legacy-pre-activation-behavior.window.html",
@@ -3832,7 +3832,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.66
   },
   {
    "test": "/dom/events/mouse-event-retarget.html",
@@ -3845,7 +3845,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.67
+   "duration": 0.66
   },
   {
    "test": "/dom/events/no-focus-events-at-clicking-editable-content-in-link.html",
@@ -3863,7 +3863,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.62
+   "duration": 0.66
   },
   {
    "test": "/dom/events/non-cancelable-when-passive/generic-events-stay-cancelable.html",
@@ -3876,266 +3876,266 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.67
   },
   {
    "test": "/dom/events/non-cancelable-when-passive/non-passive-mousewheel-event-listener-on-body.html",
    "subtests": [],
    "status": "TIMEOUT",
    "message": null,
-   "duration": 0.61
+   "duration": 0.66
   },
   {
    "test": "/dom/events/non-cancelable-when-passive/non-passive-mousewheel-event-listener-on-div.html",
    "subtests": [],
    "status": "TIMEOUT",
    "message": null,
-   "duration": 0.61
+   "duration": 0.67
   },
   {
    "test": "/dom/events/non-cancelable-when-passive/non-passive-mousewheel-event-listener-on-document.html",
    "subtests": [],
    "status": "TIMEOUT",
    "message": null,
-   "duration": 0.61
+   "duration": 0.66
   },
   {
    "test": "/dom/events/non-cancelable-when-passive/non-passive-mousewheel-event-listener-on-root.html",
    "subtests": [],
    "status": "TIMEOUT",
    "message": null,
-   "duration": 0.61
+   "duration": 0.67
   },
   {
    "test": "/dom/events/non-cancelable-when-passive/non-passive-mousewheel-event-listener-on-window.html",
    "subtests": [],
    "status": "TIMEOUT",
    "message": null,
-   "duration": 0.61
+   "duration": 0.67
   },
   {
    "test": "/dom/events/non-cancelable-when-passive/non-passive-touchmove-event-listener-on-body.html",
    "subtests": [],
    "status": "TIMEOUT",
    "message": null,
-   "duration": 0.61
+   "duration": 0.67
   },
   {
    "test": "/dom/events/non-cancelable-when-passive/non-passive-touchmove-event-listener-on-div.html",
    "subtests": [],
    "status": "TIMEOUT",
    "message": null,
-   "duration": 0.61
+   "duration": 0.66
   },
   {
    "test": "/dom/events/non-cancelable-when-passive/non-passive-touchmove-event-listener-on-document.html",
    "subtests": [],
    "status": "TIMEOUT",
    "message": null,
-   "duration": 0.62
+   "duration": 0.67
   },
   {
    "test": "/dom/events/non-cancelable-when-passive/non-passive-touchmove-event-listener-on-root.html",
    "subtests": [],
    "status": "TIMEOUT",
    "message": null,
-   "duration": 0.61
+   "duration": 0.66
   },
   {
    "test": "/dom/events/non-cancelable-when-passive/non-passive-touchmove-event-listener-on-window.html",
    "subtests": [],
    "status": "TIMEOUT",
    "message": null,
-   "duration": 0.61
+   "duration": 0.67
   },
   {
    "test": "/dom/events/non-cancelable-when-passive/non-passive-touchstart-event-listener-on-body.html",
    "subtests": [],
    "status": "TIMEOUT",
    "message": null,
-   "duration": 0.61
+   "duration": 0.67
   },
   {
    "test": "/dom/events/non-cancelable-when-passive/non-passive-touchstart-event-listener-on-div.html",
    "subtests": [],
    "status": "TIMEOUT",
    "message": null,
-   "duration": 0.62
+   "duration": 0.66
   },
   {
    "test": "/dom/events/non-cancelable-when-passive/non-passive-touchstart-event-listener-on-document.html",
    "subtests": [],
    "status": "TIMEOUT",
    "message": null,
-   "duration": 0.62
+   "duration": 0.61
   },
   {
    "test": "/dom/events/non-cancelable-when-passive/non-passive-touchstart-event-listener-on-root.html",
    "subtests": [],
    "status": "TIMEOUT",
    "message": null,
-   "duration": 0.61
+   "duration": 0.66
   },
   {
    "test": "/dom/events/non-cancelable-when-passive/non-passive-touchstart-event-listener-on-window.html",
    "subtests": [],
    "status": "TIMEOUT",
    "message": null,
-   "duration": 0.62
+   "duration": 0.66
   },
   {
    "test": "/dom/events/non-cancelable-when-passive/non-passive-wheel-event-listener-on-body.html",
    "subtests": [],
    "status": "TIMEOUT",
    "message": null,
-   "duration": 0.62
+   "duration": 0.67
   },
   {
    "test": "/dom/events/non-cancelable-when-passive/non-passive-wheel-event-listener-on-div.html",
    "subtests": [],
    "status": "TIMEOUT",
    "message": null,
-   "duration": 0.61
+   "duration": 0.66
   },
   {
    "test": "/dom/events/non-cancelable-when-passive/non-passive-wheel-event-listener-on-document.html",
    "subtests": [],
    "status": "TIMEOUT",
    "message": null,
-   "duration": 0.61
+   "duration": 0.66
   },
   {
    "test": "/dom/events/non-cancelable-when-passive/non-passive-wheel-event-listener-on-root.html",
    "subtests": [],
    "status": "TIMEOUT",
    "message": null,
-   "duration": 0.61
+   "duration": 0.67
   },
   {
    "test": "/dom/events/non-cancelable-when-passive/non-passive-wheel-event-listener-on-window.html",
    "subtests": [],
    "status": "TIMEOUT",
    "message": null,
-   "duration": 0.62
+   "duration": 0.67
   },
   {
    "test": "/dom/events/non-cancelable-when-passive/passive-mousewheel-event-listener-on-body.html",
    "subtests": [],
    "status": "TIMEOUT",
    "message": null,
-   "duration": 0.61
+   "duration": 0.67
   },
   {
    "test": "/dom/events/non-cancelable-when-passive/passive-mousewheel-event-listener-on-div.html",
    "subtests": [],
    "status": "TIMEOUT",
    "message": null,
-   "duration": 0.62
+   "duration": 0.67
   },
   {
    "test": "/dom/events/non-cancelable-when-passive/passive-mousewheel-event-listener-on-document.html",
    "subtests": [],
    "status": "TIMEOUT",
    "message": null,
-   "duration": 0.62
+   "duration": 0.67
   },
   {
    "test": "/dom/events/non-cancelable-when-passive/passive-mousewheel-event-listener-on-root.html",
    "subtests": [],
    "status": "TIMEOUT",
    "message": null,
-   "duration": 0.62
+   "duration": 0.67
   },
   {
    "test": "/dom/events/non-cancelable-when-passive/passive-mousewheel-event-listener-on-window.html",
    "subtests": [],
    "status": "TIMEOUT",
    "message": null,
-   "duration": 0.61
+   "duration": 0.62
   },
   {
    "test": "/dom/events/non-cancelable-when-passive/passive-touchmove-event-listener-on-body.html",
    "subtests": [],
    "status": "TIMEOUT",
    "message": null,
-   "duration": 0.61
+   "duration": 0.66
   },
   {
    "test": "/dom/events/non-cancelable-when-passive/passive-touchmove-event-listener-on-div.html",
    "subtests": [],
    "status": "TIMEOUT",
    "message": null,
-   "duration": 0.61
+   "duration": 0.67
   },
   {
    "test": "/dom/events/non-cancelable-when-passive/passive-touchmove-event-listener-on-document.html",
    "subtests": [],
    "status": "TIMEOUT",
    "message": null,
-   "duration": 0.61
+   "duration": 0.66
   },
   {
    "test": "/dom/events/non-cancelable-when-passive/passive-touchmove-event-listener-on-root.html",
    "subtests": [],
    "status": "TIMEOUT",
    "message": null,
-   "duration": 0.62
+   "duration": 0.67
   },
   {
    "test": "/dom/events/non-cancelable-when-passive/passive-touchmove-event-listener-on-window.html",
    "subtests": [],
    "status": "TIMEOUT",
    "message": null,
-   "duration": 0.62
+   "duration": 0.66
   },
   {
    "test": "/dom/events/non-cancelable-when-passive/passive-touchstart-event-listener-on-body.html",
    "subtests": [],
    "status": "TIMEOUT",
    "message": null,
-   "duration": 0.61
+   "duration": 0.67
   },
   {
    "test": "/dom/events/non-cancelable-when-passive/passive-touchstart-event-listener-on-div.html",
    "subtests": [],
    "status": "TIMEOUT",
    "message": null,
-   "duration": 0.62
+   "duration": 0.67
   },
   {
    "test": "/dom/events/non-cancelable-when-passive/passive-touchstart-event-listener-on-document.html",
    "subtests": [],
    "status": "TIMEOUT",
    "message": null,
-   "duration": 0.62
+   "duration": 0.67
   },
   {
    "test": "/dom/events/non-cancelable-when-passive/passive-touchstart-event-listener-on-root.html",
    "subtests": [],
    "status": "TIMEOUT",
    "message": null,
-   "duration": 0.62
+   "duration": 0.67
   },
   {
    "test": "/dom/events/non-cancelable-when-passive/passive-touchstart-event-listener-on-window.html",
    "subtests": [],
    "status": "TIMEOUT",
    "message": null,
-   "duration": 0.61
+   "duration": 0.67
   },
   {
    "test": "/dom/events/non-cancelable-when-passive/passive-wheel-event-listener-on-body.html",
    "subtests": [],
    "status": "TIMEOUT",
    "message": null,
-   "duration": 0.62
+   "duration": 0.66
   },
   {
    "test": "/dom/events/non-cancelable-when-passive/passive-wheel-event-listener-on-div.html",
    "subtests": [],
    "status": "TIMEOUT",
    "message": null,
-   "duration": 0.61
+   "duration": 0.67
   },
   {
    "test": "/dom/events/non-cancelable-when-passive/passive-wheel-event-listener-on-document.html",
@@ -4149,7 +4149,7 @@
    "subtests": [],
    "status": "TIMEOUT",
    "message": null,
-   "duration": 0.62
+   "duration": 0.67
   },
   {
    "test": "/dom/events/non-cancelable-when-passive/passive-wheel-event-listener-on-window.html",
@@ -4224,7 +4224,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.62
+   "duration": 0.67
   },
   {
    "test": "/dom/events/passive-by-default.html",
@@ -4732,7 +4732,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.66
   },
   {
    "test": "/dom/events/pointer-event-document-move.html",
@@ -4745,7 +4745,7 @@
    ],
    "status": "TIMEOUT",
    "message": null,
-   "duration": 0.62
+   "duration": 0.67
   },
   {
    "test": "/dom/events/preventDefault-during-activation-behavior.html",
@@ -4796,7 +4796,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.67
   },
   {
    "test": "/dom/events/remove-all-listeners.html",
@@ -4814,7 +4814,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.57
+   "duration": 0.67
   },
   {
    "test": "/dom/events/scrolling/iframe-chains.html",
@@ -4827,14 +4827,14 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.71
+   "duration": 0.82
   },
   {
    "test": "/dom/events/scrolling/input-text-scroll-event-when-using-arrow-keys.html",
    "subtests": [],
    "status": "TIMEOUT",
    "message": null,
-   "duration": 0.61
+   "duration": 0.67
   },
   {
    "test": "/dom/events/scrolling/save-iframe-scroll-offset-when-display-none.html",
@@ -4852,7 +4852,7 @@
    ],
    "status": "TIMEOUT",
    "message": null,
-   "duration": 0.72
+   "duration": 0.87
   },
   {
    "test": "/dom/events/scrolling/scroll-cross-origin-iframes.html",
@@ -4865,7 +4865,7 @@
    ],
    "status": "TIMEOUT",
    "message": null,
-   "duration": 0.82
+   "duration": 0.92
   },
   {
    "test": "/dom/events/scrolling/scroll-event-fired-to-element.html",
@@ -4893,7 +4893,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.67
+   "duration": 0.72
   },
   {
    "test": "/dom/events/scrolling/scroll-event-fired-to-iframe.html",
@@ -4921,7 +4921,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.92
+   "duration": 1.07
   },
   {
    "test": "/dom/events/scrolling/scrollIntoView-in-onscroll-to-sticky.html",
@@ -4934,7 +4934,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.67
   },
   {
    "test": "/dom/events/scrolling/scrollend-event-fired-after-instant-scroll-in-microtask.html",
@@ -4947,42 +4947,42 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.67
   },
   {
    "test": "/dom/events/scrolling/scrollend-event-fired-after-sequence-of-scrolls.tentative.html",
    "subtests": [],
    "status": "TIMEOUT",
    "message": null,
-   "duration": 0.61
+   "duration": 0.67
   },
   {
    "test": "/dom/events/scrolling/scrollend-event-fired-after-snap.html",
    "subtests": [],
    "status": "TIMEOUT",
    "message": null,
-   "duration": 0.61
+   "duration": 0.62
   },
   {
    "test": "/dom/events/scrolling/scrollend-event-fired-for-mandatory-snap-point-after-load.html",
    "subtests": [],
    "status": "TIMEOUT",
    "message": null,
-   "duration": 0.61
+   "duration": 0.67
   },
   {
    "test": "/dom/events/scrolling/scrollend-event-fired-for-programmatic-scroll.html?include=root-scrollBy-auto",
    "subtests": [],
    "status": "TIMEOUT",
    "message": null,
-   "duration": 0.62
+   "duration": 0.66
   },
   {
    "test": "/dom/events/scrolling/scrollend-event-fired-for-programmatic-scroll.html?include=root-scrollBy-smooth",
    "subtests": [],
    "status": "TIMEOUT",
    "message": null,
-   "duration": 0.61
+   "duration": 0.67
   },
   {
    "test": "/dom/events/scrolling/scrollend-event-fired-for-programmatic-scroll.html?include=root-scrollTo-auto",
@@ -4996,70 +4996,70 @@
    "subtests": [],
    "status": "TIMEOUT",
    "message": null,
-   "duration": 0.61
+   "duration": 0.66
   },
   {
    "test": "/dom/events/scrolling/scrollend-event-fired-for-programmatic-scroll.html?include=subframe-scrollBy-auto",
    "subtests": [],
    "status": "TIMEOUT",
    "message": null,
-   "duration": 0.61
+   "duration": 0.67
   },
   {
    "test": "/dom/events/scrolling/scrollend-event-fired-for-programmatic-scroll.html?include=subframe-scrollBy-smooth",
    "subtests": [],
    "status": "TIMEOUT",
    "message": null,
-   "duration": 0.62
+   "duration": 0.67
   },
   {
    "test": "/dom/events/scrolling/scrollend-event-fired-for-programmatic-scroll.html?include=subframe-scrollTo-auto",
    "subtests": [],
    "status": "TIMEOUT",
    "message": null,
-   "duration": 0.61
+   "duration": 0.66
   },
   {
    "test": "/dom/events/scrolling/scrollend-event-fired-for-programmatic-scroll.html?include=subframe-scrollTo-smooth",
    "subtests": [],
    "status": "TIMEOUT",
    "message": null,
-   "duration": 0.62
+   "duration": 0.67
   },
   {
    "test": "/dom/events/scrolling/scrollend-event-fired-for-scroll-attr-change.html?include=root-scrollLeft-auto",
    "subtests": [],
    "status": "TIMEOUT",
    "message": null,
-   "duration": 0.62
+   "duration": 0.66
   },
   {
    "test": "/dom/events/scrolling/scrollend-event-fired-for-scroll-attr-change.html?include=root-scrollLeft-smooth",
    "subtests": [],
    "status": "TIMEOUT",
    "message": null,
-   "duration": 0.61
+   "duration": 0.67
   },
   {
    "test": "/dom/events/scrolling/scrollend-event-fired-for-scroll-attr-change.html?include=root-scrollTop-auto",
    "subtests": [],
    "status": "TIMEOUT",
    "message": null,
-   "duration": 0.61
+   "duration": 0.66
   },
   {
    "test": "/dom/events/scrolling/scrollend-event-fired-for-scroll-attr-change.html?include=root-scrollTop-smooth",
    "subtests": [],
    "status": "TIMEOUT",
    "message": null,
-   "duration": 0.62
+   "duration": 0.67
   },
   {
    "test": "/dom/events/scrolling/scrollend-event-fired-for-scroll-attr-change.html?include=subframe-scrollLeft-auto",
    "subtests": [],
    "status": "TIMEOUT",
    "message": null,
-   "duration": 0.62
+   "duration": 0.66
   },
   {
    "test": "/dom/events/scrolling/scrollend-event-fired-for-scroll-attr-change.html?include=subframe-scrollLeft-smooth",
@@ -5073,112 +5073,112 @@
    "subtests": [],
    "status": "TIMEOUT",
    "message": null,
-   "duration": 0.61
+   "duration": 0.67
   },
   {
    "test": "/dom/events/scrolling/scrollend-event-fired-for-scroll-attr-change.html?include=subframe-scrollTop-smooth",
    "subtests": [],
    "status": "TIMEOUT",
    "message": null,
-   "duration": 0.62
+   "duration": 0.67
   },
   {
    "test": "/dom/events/scrolling/scrollend-event-fired-for-scrollIntoView.html?include=nested-scrollIntoView",
    "subtests": [],
    "status": "CRASH",
    "message": "no result (exit 0); ",
-   "duration": 0.61
+   "duration": 0.72
   },
   {
    "test": "/dom/events/scrolling/scrollend-event-fired-for-scrollIntoView.html?include=root-inline-end-block-end-behavior-auto",
    "subtests": [],
    "status": "CRASH",
    "message": "no result (exit 0); ",
-   "duration": 0.61
+   "duration": 0.66
   },
   {
    "test": "/dom/events/scrolling/scrollend-event-fired-for-scrollIntoView.html?include=root-inline-start-block-start-behavior-smooth",
    "subtests": [],
    "status": "CRASH",
    "message": "no result (exit 0); ",
-   "duration": 0.66
+   "duration": 0.67
   },
   {
    "test": "/dom/events/scrolling/scrollend-event-fired-for-scrollIntoView.html?include=subframe-inline-end-block-end-behavior-auto",
    "subtests": [],
    "status": "CRASH",
    "message": "no result (exit 0); ",
-   "duration": 0.62
+   "duration": 0.67
   },
   {
    "test": "/dom/events/scrolling/scrollend-event-fired-for-scrollIntoView.html?include=subframe-inline-start-block-start-behavior-smooth",
    "subtests": [],
    "status": "CRASH",
    "message": "no result (exit 0); ",
-   "duration": 0.62
+   "duration": 0.72
   },
   {
    "test": "/dom/events/scrolling/scrollend-event-fired-to-document.html",
    "subtests": [],
    "status": "TIMEOUT",
    "message": null,
-   "duration": 0.61
+   "duration": 0.66
   },
   {
    "test": "/dom/events/scrolling/scrollend-event-fired-to-element-with-overscroll-behavior.html",
    "subtests": [],
    "status": "TIMEOUT",
    "message": null,
-   "duration": 0.61
+   "duration": 0.66
   },
   {
    "test": "/dom/events/scrolling/scrollend-event-fired-to-window.html",
    "subtests": [],
    "status": "TIMEOUT",
    "message": null,
-   "duration": 0.61
+   "duration": 0.66
   },
   {
    "test": "/dom/events/scrolling/scrollend-event-fires-for-repeat-key-ending-after-scroll-container-end-is-reached.html",
    "subtests": [],
    "status": "CRASH",
    "message": "no result (exit 0); ",
-   "duration": 0.62
+   "duration": 0.67
   },
   {
    "test": "/dom/events/scrolling/scrollend-event-fires-on-visual-viewport.html",
    "subtests": [],
    "status": "ERROR",
    "message": "Unhandled rejection: can't access property \"width\", viewport is undefined",
-   "duration": 0.61
+   "duration": 0.67
   },
   {
    "test": "/dom/events/scrolling/scrollend-event-fires-to-iframe-window.html",
    "subtests": [],
    "status": "TIMEOUT",
    "message": null,
-   "duration": 0.72
+   "duration": 0.77
   },
   {
    "test": "/dom/events/scrolling/scrollend-event-for-user-scroll.html",
    "subtests": [],
    "status": "TIMEOUT",
    "message": null,
-   "duration": 0.61
+   "duration": 0.67
   },
   {
    "test": "/dom/events/scrolling/scrollend-event-handler-content-attributes.html",
    "subtests": [],
    "status": "TIMEOUT",
    "message": null,
-   "duration": 0.61
+   "duration": 0.66
   },
   {
    "test": "/dom/events/scrolling/scrollend-event-not-fired-after-removing-scroller.tentative.html",
    "subtests": [],
    "status": "TIMEOUT",
    "message": null,
-   "duration": 0.61
+   "duration": 0.67
   },
   {
    "test": "/dom/events/scrolling/scrollend-event-not-fired-on-no-scroll.html",
@@ -5239,7 +5239,7 @@
    ],
    "status": "TIMEOUT",
    "message": null,
-   "duration": 0.62
+   "duration": 0.72
   },
   {
    "test": "/dom/events/scrolling/scrollend-with-snap-on-fractional-offset.html",
@@ -5252,7 +5252,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.72
   },
   {
    "test": "/dom/events/scrolling/wheel-event-composed.html",
@@ -5265,7 +5265,7 @@
    ],
    "status": "ERROR",
    "message": "Unhandled rejection: action_sequence() is not implemented by testdriver-vendor.js",
-   "duration": 0.62
+   "duration": 0.67
   },
   {
    "test": "/dom/events/scrolling/wheel-event-no-scroll-after-prevent-default.html",
@@ -5278,28 +5278,28 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.62
+   "duration": 0.67
   },
   {
    "test": "/dom/events/scrolling/wheel-event-transactions-basic.html?include=scroll-over-scrollable-child",
    "subtests": [],
    "status": "TIMEOUT",
    "message": null,
-   "duration": 0.61
+   "duration": 0.66
   },
   {
    "test": "/dom/events/scrolling/wheel-event-transactions-basic.html?include=target-basic",
    "subtests": [],
    "status": "TIMEOUT",
    "message": null,
-   "duration": 0.61
+   "duration": 0.67
   },
   {
    "test": "/dom/events/scrolling/wheel-event-transactions-basic.html?include=transaction-not-bound-to-scroll-frame",
    "subtests": [],
    "status": "TIMEOUT",
    "message": null,
-   "duration": 0.62
+   "duration": 0.66
   },
   {
    "test": "/dom/events/scrolling/wheel-event-transactions-multiple-action-chains.html",
@@ -5312,21 +5312,21 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.62
+   "duration": 0.67
   },
   {
    "test": "/dom/events/scrolling/wheel-event-transactions-target-display-change.html?include=contents",
    "subtests": [],
    "status": "TIMEOUT",
    "message": null,
-   "duration": 0.61
+   "duration": 0.67
   },
   {
    "test": "/dom/events/scrolling/wheel-event-transactions-target-display-change.html?include=none",
    "subtests": [],
    "status": "TIMEOUT",
    "message": null,
-   "duration": 0.61
+   "duration": 0.67
   },
   {
    "test": "/dom/events/scrolling/wheel-event-transactions-target-elements.html",
@@ -5339,7 +5339,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.67
   },
   {
    "test": "/dom/events/scrolling/wheel-event-transactions-target-move.html",
@@ -5352,7 +5352,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.67
   },
   {
    "test": "/dom/events/scrolling/wheel-event-transactions-target-removal.html",
@@ -5365,21 +5365,21 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.67
   },
   {
    "test": "/dom/events/scrolling/wheel-event-transactions-target-resize.html?include=passive-false",
    "subtests": [],
    "status": "TIMEOUT",
    "message": null,
-   "duration": 0.62
+   "duration": 0.66
   },
   {
    "test": "/dom/events/scrolling/wheel-event-transactions-target-resize.html?include=passive-true",
    "subtests": [],
    "status": "TIMEOUT",
    "message": null,
-   "duration": 0.62
+   "duration": 0.66
   },
   {
    "test": "/dom/events/shadow-relatedTarget.html",
@@ -5397,7 +5397,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.66
+   "duration": 0.71
   },
   {
    "test": "/dom/events/webkit-animation-end-event.html",
@@ -5470,7 +5470,7 @@
    ],
    "status": "TIMEOUT",
    "message": null,
-   "duration": 0.61
+   "duration": 0.67
   },
   {
    "test": "/dom/events/webkit-animation-iteration-event.html",
@@ -5543,7 +5543,7 @@
    ],
    "status": "TIMEOUT",
    "message": null,
-   "duration": 0.61
+   "duration": 0.67
   },
   {
    "test": "/dom/events/webkit-animation-start-event.html",
@@ -5616,7 +5616,7 @@
    ],
    "status": "TIMEOUT",
    "message": null,
-   "duration": 0.66
+   "duration": 0.67
   },
   {
    "test": "/dom/events/webkit-transition-end-event.html",
@@ -5689,7 +5689,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.66
+   "duration": 0.72
   },
   {
    "test": "/dom/events/window-composed-path.html",
@@ -5702,7 +5702,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.62
+   "duration": 0.61
   },
   {
    "test": "/dom/events/window-event-restored-after-throwing-onerror.html",
@@ -5715,7 +5715,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.62
+   "duration": 0.61
   },
   {
    "test": "/dom/historical-mutation-events.html",
@@ -5773,7 +5773,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.62
+   "duration": 0.66
   },
   {
    "test": "/dom/historical.html",
@@ -6181,7 +6181,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.62
+   "duration": 0.67
   },
   {
    "test": "/dom/idlharness.window.html?exclude=Node",
@@ -6973,8 +6973,8 @@
     },
     {
      "name": "EventTarget interface: existence and properties of interface object",
-     "status": "FAIL",
-     "message": "assert_throws_js: interface object didn't throw TypeError when called as a function function \"function() {\n            interface_object();\n        }\" did not throw"
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "EventTarget interface object length",
@@ -7609,32 +7609,32 @@
     {
      "name": "Document interface: attribute URL",
      "status": "FAIL",
-     "message": "assert_throws_js: getting property on prototype object must throw TypeError function \"function() {\n    [native code]\n}\" did not throw"
+     "message": "assert_equals: getter must have the name 'get URL' expected \"get URL\" but got \"\""
     },
     {
      "name": "Document interface: attribute documentURI",
      "status": "FAIL",
-     "message": "assert_throws_js: getting property on prototype object must throw TypeError function \"function() {\n    [native code]\n}\" did not throw"
+     "message": "assert_equals: getter must have the name 'get documentURI' expected \"get documentURI\" but got \"\""
     },
     {
      "name": "Document interface: attribute compatMode",
-     "status": "FAIL",
-     "message": "assert_throws_js: getting property on prototype object must throw TypeError function \"function() {\n    [native code]\n}\" did not throw"
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "Document interface: attribute characterSet",
      "status": "FAIL",
-     "message": "assert_throws_js: getting property on prototype object must throw TypeError function \"function() {\n    [native code]\n}\" did not throw"
+     "message": "assert_equals: getter must have the name 'get characterSet' expected \"get characterSet\" but got \"\""
     },
     {
      "name": "Document interface: attribute charset",
      "status": "FAIL",
-     "message": "assert_throws_js: getting property on prototype object must throw TypeError function \"function() {\n    [native code]\n}\" did not throw"
+     "message": "assert_equals: getter must have the name 'get charset' expected \"get charset\" but got \"\""
     },
     {
      "name": "Document interface: attribute inputEncoding",
      "status": "FAIL",
-     "message": "assert_throws_js: getting property on prototype object must throw TypeError function \"function() {\n    [native code]\n}\" did not throw"
+     "message": "assert_equals: getter must have the name 'get inputEncoding' expected \"get inputEncoding\" but got \"\""
     },
     {
      "name": "Document interface: attribute contentType",
@@ -7703,13 +7703,13 @@
     },
     {
      "name": "Document interface: operation importNode(Node, optional (boolean or ImportNodeOptions))",
-     "status": "FAIL",
-     "message": "assert_throws_js: calling operation with this = null didn't throw TypeError function \"function() {\n            fn.apply(obj, args);\n        }\" did not throw"
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "Document interface: operation adoptNode(Node)",
-     "status": "FAIL",
-     "message": "assert_throws_js: calling operation with this = null didn't throw TypeError function \"function() {\n            fn.apply(obj, args);\n        }\" did not throw"
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "Document interface: operation createAttribute(DOMString)",
@@ -9309,7 +9309,7 @@
     {
      "name": "Element interface: attribute classList",
      "status": "FAIL",
-     "message": "assert_throws_js: getting property on prototype object must throw TypeError function \"function() {\n    [native code]\n}\" did not throw"
+     "message": "assert_equals: getter must have the name 'get classList' expected \"get classList\" but got \"get\""
     },
     {
      "name": "Element interface: attribute slot",
@@ -9414,7 +9414,7 @@
     {
      "name": "Element interface: attribute customElementRegistry",
      "status": "FAIL",
-     "message": "assert_throws_js: calling getter on wrong object type must throw TypeError function \"function() {\n    [native code]\n}\" did not throw"
+     "message": "assert_equals: getter must have the name 'get customElementRegistry' expected \"get customElementRegistry\" but got \"\""
     },
     {
      "name": "Element interface: operation closest(DOMString)",
@@ -9464,12 +9464,12 @@
     {
      "name": "Element interface: attribute onfullscreenchange",
      "status": "FAIL",
-     "message": "assert_throws_js: getting property on prototype object must throw TypeError function \"function() {\n    [native code]\n}\" did not throw"
+     "message": "assert_equals: getter must have the name 'get onfullscreenchange' expected \"get onfullscreenchange\" but got \"get\""
     },
     {
      "name": "Element interface: attribute onfullscreenerror",
      "status": "FAIL",
-     "message": "assert_throws_js: getting property on prototype object must throw TypeError function \"function() {\n    [native code]\n}\" did not throw"
+     "message": "assert_equals: getter must have the name 'get onfullscreenerror' expected \"get onfullscreenerror\" but got \"get\""
     },
     {
      "name": "Element interface: attribute children",
@@ -12684,7 +12684,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 1.02
+   "duration": 1.07
   },
   {
    "test": "/dom/idlharness.window.html?include=Node",
@@ -12702,7 +12702,7 @@
     {
      "name": "Node interface: existence and properties of interface object",
      "status": "FAIL",
-     "message": "assert_equals: prototype of Node is not EventTarget expected function \"function EventTarget() {}\" but got function \"function () {\n    [native code]\n}\""
+     "message": "assert_equals: prototype of Node is not EventTarget expected function \"function EventTarget() {\n      if (!new.target) throw new TypeError(\"EventTarget constructor: 'new' is required\");\n      brand(this);\n    }\" but got function \"function () {\n    [native code]\n}\""
     },
     {
      "name": "Node interface object length",
@@ -12862,7 +12862,7 @@
     {
      "name": "Node interface: attribute baseURI",
      "status": "FAIL",
-     "message": "assert_throws_js: getting property on prototype object must throw TypeError function \"function() {\n    [native code]\n}\" did not throw"
+     "message": "assert_equals: getter must have the name 'get baseURI' expected \"get baseURI\" but got \"\""
     },
     {
      "name": "Node interface: attribute isConnected",
@@ -12922,7 +12922,7 @@
     {
      "name": "Node interface: attribute nodeValue",
      "status": "FAIL",
-     "message": "assert_throws_js: calling getter on wrong object type must throw TypeError function \"function() {\n    [native code]\n}\" did not throw"
+     "message": "assert_equals: getter must have the name 'get nodeValue' expected \"get nodeValue\" but got \"\""
     },
     {
      "name": "Node interface: attribute textContent",
@@ -13021,18 +13021,18 @@
     },
     {
      "name": "Node interface: operation lookupPrefix(DOMString?)",
-     "status": "FAIL",
-     "message": "assert_throws_js: calling operation with this = null didn't throw TypeError function \"function() {\n            fn.apply(obj, args);\n        }\" did not throw"
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "Node interface: operation lookupNamespaceURI(DOMString?)",
-     "status": "FAIL",
-     "message": "assert_throws_js: calling operation with this = {} didn't throw TypeError function \"function() {\n            fn.apply(obj, args);\n        }\" did not throw"
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "Node interface: operation isDefaultNamespace(DOMString?)",
-     "status": "FAIL",
-     "message": "assert_throws_js: calling operation with this = {} didn't throw TypeError function \"function() {\n            fn.apply(obj, args);\n        }\" did not throw"
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "Node interface: operation insertBefore(Node, Node?)",
@@ -15757,7 +15757,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.87
+   "duration": 0.97
   },
   {
    "test": "/dom/interface-objects.html",
@@ -16696,7 +16696,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.67
   },
   {
    "test": "/dom/lists/DOMTokenList-iteration.html",
@@ -16747,7 +16747,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.67
   },
   {
    "test": "/dom/lists/DOMTokenList-value.html",
@@ -16760,7 +16760,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.62
   },
   {
    "test": "/dom/nodes/CharacterData-appendChild.html",
@@ -16891,7 +16891,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.62
+   "duration": 0.66
   },
   {
    "test": "/dom/nodes/CharacterData-data.html",
@@ -16979,7 +16979,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.62
+   "duration": 0.66
   },
   {
    "test": "/dom/nodes/CharacterData-deleteData.html",
@@ -17077,7 +17077,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.67
   },
   {
    "test": "/dom/nodes/CharacterData-insertData.html",
@@ -17175,7 +17175,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.66
   },
   {
    "test": "/dom/nodes/CharacterData-remove.html",
@@ -17243,7 +17243,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.67
   },
   {
    "test": "/dom/nodes/CharacterData-replaceData.html",
@@ -17421,7 +17421,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.67
   },
   {
    "test": "/dom/nodes/CharacterData-substringData.html",
@@ -17569,7 +17569,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.62
+   "duration": 0.67
   },
   {
    "test": "/dom/nodes/CharacterData-surrogates.html",
@@ -17617,7 +17617,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.67
   },
   {
    "test": "/dom/nodes/ChildNode-after.html",
@@ -17850,7 +17850,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.67
   },
   {
    "test": "/dom/nodes/ChildNode-before.html",
@@ -18083,7 +18083,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.67
   },
   {
    "test": "/dom/nodes/ChildNode-replaceWith.html",
@@ -18256,7 +18256,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.67
   },
   {
    "test": "/dom/nodes/Comment-constructor.html",
@@ -18344,7 +18344,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.72
+   "duration": 0.82
   },
   {
    "test": "/dom/nodes/Comment-in-doctype.xhtml",
@@ -18357,7 +18357,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.56
+   "duration": 0.66
   },
   {
    "test": "/dom/nodes/DOMImplementation-createDocument.html",
@@ -20535,7 +20535,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.67
+   "duration": 0.72
   },
   {
    "test": "/dom/nodes/DOMImplementation-createDocumentType.html",
@@ -20953,7 +20953,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.67
   },
   {
    "test": "/dom/nodes/DOMImplementation-createHTMLDocument-with-saved-implementation.html",
@@ -20966,7 +20966,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.72
+   "duration": 0.77
   },
   {
    "test": "/dom/nodes/DOMImplementation-createHTMLDocument.html",
@@ -21732,7 +21732,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.67
   },
   {
    "test": "/dom/nodes/Document-URL.html",
@@ -21740,12 +21740,12 @@
     {
      "name": "Document.URL with redirect",
      "status": "FAIL",
-     "message": "assert_equals: expected \"http://localhost:34805/common/blank.html\" but got \"http://localhost:34805/common/redirect.py?location=/common/blank.html\""
+     "message": "assert_equals: expected \"http://localhost:33383/common/blank.html\" but got \"http://localhost:33383/common/redirect.py?location=/common/blank.html\""
     }
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.72
+   "duration": 0.82
   },
   {
    "test": "/dom/nodes/Document-adoptNode.html",
@@ -23356,7 +23356,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 6.87
+   "duration": 10.48
   },
   {
    "test": "/dom/nodes/Document-characterSet-normalization-2.html",
@@ -25059,7 +25059,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 7.28
+   "duration": 10.98
   },
   {
    "test": "/dom/nodes/Document-constructor-svg.svg",
@@ -25148,7 +25148,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.62
+   "duration": 0.67
   },
   {
    "test": "/dom/nodes/Document-contentType/contentType/contenttype_bmp.html",
@@ -25161,7 +25161,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.71
+   "duration": 0.77
   },
   {
    "test": "/dom/nodes/Document-contentType/contentType/contenttype_css.html",
@@ -25174,7 +25174,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.71
+   "duration": 0.82
   },
   {
    "test": "/dom/nodes/Document-contentType/contentType/contenttype_datauri_02.html",
@@ -25187,7 +25187,7 @@
    ],
    "status": "TIMEOUT",
    "message": null,
-   "duration": 0.71
+   "duration": 0.82
   },
   {
    "test": "/dom/nodes/Document-contentType/contentType/contenttype_gif.html",
@@ -25200,7 +25200,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.72
+   "duration": 0.76
   },
   {
    "test": "/dom/nodes/Document-contentType/contentType/contenttype_html.html",
@@ -25213,7 +25213,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.72
+   "duration": 0.82
   },
   {
    "test": "/dom/nodes/Document-contentType/contentType/contenttype_javascripturi.html",
@@ -25226,7 +25226,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.72
+   "duration": 0.77
   },
   {
    "test": "/dom/nodes/Document-contentType/contentType/contenttype_jpg.html",
@@ -25239,7 +25239,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.72
+   "duration": 0.82
   },
   {
    "test": "/dom/nodes/Document-contentType/contentType/contenttype_mimeheader_01.html",
@@ -25252,7 +25252,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.71
+   "duration": 0.82
   },
   {
    "test": "/dom/nodes/Document-contentType/contentType/contenttype_mimeheader_02.html",
@@ -25265,7 +25265,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.71
+   "duration": 0.76
   },
   {
    "test": "/dom/nodes/Document-contentType/contentType/contenttype_png.html",
@@ -25278,7 +25278,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.72
+   "duration": 0.82
   },
   {
    "test": "/dom/nodes/Document-contentType/contentType/contenttype_txt.html",
@@ -25291,7 +25291,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.72
+   "duration": 0.77
   },
   {
    "test": "/dom/nodes/Document-contentType/contentType/contenttype_xml.html",
@@ -25304,7 +25304,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.72
+   "duration": 0.77
   },
   {
    "test": "/dom/nodes/Document-contentType/contentType/createDocument.html",
@@ -25317,7 +25317,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.67
   },
   {
    "test": "/dom/nodes/Document-contentType/contentType/createHTMLDocument.html",
@@ -25330,7 +25330,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.67
   },
   {
    "test": "/dom/nodes/Document-contentType/contentType/xhr_responseType_document.html",
@@ -25343,7 +25343,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.62
+   "duration": 0.67
   },
   {
    "test": "/dom/nodes/Document-createAttribute.html",
@@ -25531,7 +25531,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.67
   },
   {
    "test": "/dom/nodes/Document-createCDATASection-xhtml.xhtml",
@@ -25574,7 +25574,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.67
   },
   {
    "test": "/dom/nodes/Document-createCDATASection.html",
@@ -25587,7 +25587,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.66
   },
   {
    "test": "/dom/nodes/Document-createComment.html",
@@ -25625,7 +25625,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.67
   },
   {
    "test": "/dom/nodes/Document-createElement-namespace.html",
@@ -25888,7 +25888,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 2.87
+   "duration": 4.18
   },
   {
    "test": "/dom/nodes/Document-createElement.html",
@@ -26631,7 +26631,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.77
+   "duration": 0.97
   },
   {
    "test": "/dom/nodes/Document-createElementNS.html",
@@ -29619,7 +29619,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.82
+   "duration": 0.97
   },
   {
    "test": "/dom/nodes/Document-createEvent-touchevent.window.html",
@@ -29642,7 +29642,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.67
   },
   {
    "test": "/dom/nodes/Document-createEvent.https.html",
@@ -31045,7 +31045,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.67
   },
   {
    "test": "/dom/nodes/Document-createProcessingInstruction-xhtml.xhtml",
@@ -31113,7 +31113,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.67
   },
   {
    "test": "/dom/nodes/Document-createProcessingInstruction.html",
@@ -31181,7 +31181,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.62
+   "duration": 0.67
   },
   {
    "test": "/dom/nodes/Document-createTextNode.html",
@@ -31219,7 +31219,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.62
+   "duration": 0.67
   },
   {
    "test": "/dom/nodes/Document-createTreeWalker.html",
@@ -31252,7 +31252,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.62
+   "duration": 0.67
   },
   {
    "test": "/dom/nodes/Document-doctype.html",
@@ -31270,7 +31270,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.62
+   "duration": 0.67
   },
   {
    "test": "/dom/nodes/Document-getElementById.html",
@@ -31368,7 +31368,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.66
   },
   {
    "test": "/dom/nodes/Document-getElementsByClassName.html",
@@ -31381,7 +31381,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.56
+   "duration": 0.67
   },
   {
    "test": "/dom/nodes/Document-getElementsByTagName-xhtml.xhtml",
@@ -31439,7 +31439,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.67
   },
   {
    "test": "/dom/nodes/Document-getElementsByTagName.html",
@@ -31537,7 +31537,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.67
   },
   {
    "test": "/dom/nodes/Document-getElementsByTagNameNS.html",
@@ -31615,7 +31615,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.67
   },
   {
    "test": "/dom/nodes/Document-implementation.html",
@@ -31633,7 +31633,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.67
   },
   {
    "test": "/dom/nodes/Document-importNode.html",
@@ -31666,7 +31666,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.62
+   "duration": 0.67
   },
   {
    "test": "/dom/nodes/DocumentFragment-constructor.html",
@@ -31684,7 +31684,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.67
   },
   {
    "test": "/dom/nodes/DocumentFragment-getElementById.html",
@@ -31717,7 +31717,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.66
   },
   {
    "test": "/dom/nodes/DocumentFragment-querySelectorAll-after-modification.html",
@@ -31730,7 +31730,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.67
   },
   {
    "test": "/dom/nodes/DocumentType-literal-xhtml.xhtml",
@@ -31743,7 +31743,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.62
   },
   {
    "test": "/dom/nodes/DocumentType-literal.html",
@@ -31756,7 +31756,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.62
+   "duration": 0.66
   },
   {
    "test": "/dom/nodes/DocumentType-remove.html",
@@ -31784,7 +31784,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.67
   },
   {
    "test": "/dom/nodes/Element-childElement-null-svg.svg",
@@ -31797,7 +31797,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.56
+   "duration": 0.67
   },
   {
    "test": "/dom/nodes/Element-childElement-null-xhtml.xhtml",
@@ -31810,7 +31810,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.67
   },
   {
    "test": "/dom/nodes/Element-childElement-null.html",
@@ -31823,7 +31823,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.67
   },
   {
    "test": "/dom/nodes/Element-childElementCount-dynamic-add-svg.svg",
@@ -31836,7 +31836,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.56
+   "duration": 0.67
   },
   {
    "test": "/dom/nodes/Element-childElementCount-dynamic-add-xhtml.xhtml",
@@ -31849,7 +31849,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.67
   },
   {
    "test": "/dom/nodes/Element-childElementCount-dynamic-add.html",
@@ -31862,7 +31862,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.56
+   "duration": 0.61
   },
   {
    "test": "/dom/nodes/Element-childElementCount-dynamic-remove-svg.svg",
@@ -31875,7 +31875,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.67
   },
   {
    "test": "/dom/nodes/Element-childElementCount-dynamic-remove-xhtml.xhtml",
@@ -31888,7 +31888,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.62
+   "duration": 0.67
   },
   {
    "test": "/dom/nodes/Element-childElementCount-dynamic-remove.html",
@@ -31901,7 +31901,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.67
   },
   {
    "test": "/dom/nodes/Element-childElementCount-nochild-svg.svg",
@@ -31914,7 +31914,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.67
   },
   {
    "test": "/dom/nodes/Element-childElementCount-nochild-xhtml.xhtml",
@@ -31927,7 +31927,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.67
   },
   {
    "test": "/dom/nodes/Element-childElementCount-nochild.html",
@@ -31940,7 +31940,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.56
+   "duration": 0.67
   },
   {
    "test": "/dom/nodes/Element-childElementCount-svg.svg",
@@ -31953,7 +31953,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.67
   },
   {
    "test": "/dom/nodes/Element-childElementCount-xhtml.xhtml",
@@ -31966,7 +31966,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.67
   },
   {
    "test": "/dom/nodes/Element-childElementCount.html",
@@ -31979,7 +31979,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.66
   },
   {
    "test": "/dom/nodes/Element-children.html",
@@ -31997,7 +31997,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.67
   },
   {
    "test": "/dom/nodes/Element-classlist.html",
@@ -39105,7 +39105,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.77
+   "duration": 0.82
   },
   {
    "test": "/dom/nodes/Element-closest.html",
@@ -39258,7 +39258,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.67
   },
   {
    "test": "/dom/nodes/Element-firstElementChild-entity-xhtml.xhtml",
@@ -39271,7 +39271,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.67
   },
   {
    "test": "/dom/nodes/Element-firstElementChild-entity.svg",
@@ -39284,7 +39284,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.67
   },
   {
    "test": "/dom/nodes/Element-firstElementChild-namespace-svg.svg",
@@ -39297,7 +39297,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.56
+   "duration": 0.67
   },
   {
    "test": "/dom/nodes/Element-firstElementChild-namespace-xhtml.xhtml",
@@ -39310,7 +39310,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.62
+   "duration": 0.67
   },
   {
    "test": "/dom/nodes/Element-firstElementChild-namespace.html",
@@ -39323,7 +39323,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.67
   },
   {
    "test": "/dom/nodes/Element-firstElementChild-svg.svg",
@@ -39336,7 +39336,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.62
+   "duration": 0.67
   },
   {
    "test": "/dom/nodes/Element-firstElementChild-xhtml.xhtml",
@@ -39349,7 +39349,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.56
+   "duration": 0.66
   },
   {
    "test": "/dom/nodes/Element-firstElementChild.html",
@@ -39362,7 +39362,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.56
+   "duration": 0.67
   },
   {
    "test": "/dom/nodes/Element-getElementsByClassName.html",
@@ -39398,7 +39398,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.71
+   "duration": 0.77
   },
   {
    "test": "/dom/nodes/Element-getElementsByTagName.html",
@@ -39501,7 +39501,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.62
+   "duration": 0.66
   },
   {
    "test": "/dom/nodes/Element-getElementsByTagNameNS.html",
@@ -39589,7 +39589,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.67
   },
   {
    "test": "/dom/nodes/Element-hasAttribute.html",
@@ -39607,7 +39607,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.56
+   "duration": 0.66
   },
   {
    "test": "/dom/nodes/Element-hasAttributes.html",
@@ -39625,7 +39625,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.62
   },
   {
    "test": "/dom/nodes/Element-insertAdjacentElement.html",
@@ -39663,7 +39663,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.67
   },
   {
    "test": "/dom/nodes/Element-insertAdjacentText.html",
@@ -39701,7 +39701,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.67
   },
   {
    "test": "/dom/nodes/Element-lastElementChild-svg.svg",
@@ -39714,7 +39714,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.62
+   "duration": 0.67
   },
   {
    "test": "/dom/nodes/Element-lastElementChild-xhtml.xhtml",
@@ -39727,7 +39727,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.62
+   "duration": 0.67
   },
   {
    "test": "/dom/nodes/Element-lastElementChild.html",
@@ -39740,7 +39740,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.67
   },
   {
    "test": "/dom/nodes/Element-matches-namespaced-elements.html",
@@ -39778,7 +39778,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.67
   },
   {
    "test": "/dom/nodes/Element-matches.html",
@@ -43131,7 +43131,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.77
+   "duration": 0.92
   },
   {
    "test": "/dom/nodes/Element-nextElementSibling-svg.svg",
@@ -43144,7 +43144,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.56
+   "duration": 0.66
   },
   {
    "test": "/dom/nodes/Element-nextElementSibling-xhtml.xhtml",
@@ -43157,7 +43157,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.62
+   "duration": 0.67
   },
   {
    "test": "/dom/nodes/Element-nextElementSibling.html",
@@ -43170,7 +43170,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.62
+   "duration": 0.67
   },
   {
    "test": "/dom/nodes/Element-previousElementSibling-svg.svg",
@@ -43183,7 +43183,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.67
   },
   {
    "test": "/dom/nodes/Element-previousElementSibling-xhtml.xhtml",
@@ -43196,7 +43196,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.62
+   "duration": 0.66
   },
   {
    "test": "/dom/nodes/Element-previousElementSibling.html",
@@ -43209,7 +43209,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.67
   },
   {
    "test": "/dom/nodes/Element-remove.html",
@@ -43237,7 +43237,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.67
   },
   {
    "test": "/dom/nodes/Element-removeAttribute.html",
@@ -43255,7 +43255,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.67
   },
   {
    "test": "/dom/nodes/Element-removeAttributeNS.html",
@@ -43268,7 +43268,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.67
   },
   {
    "test": "/dom/nodes/Element-setAttribute-crbug-1138487.html",
@@ -43281,7 +43281,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.62
+   "duration": 0.67
   },
   {
    "test": "/dom/nodes/Element-setAttribute.html",
@@ -43299,7 +43299,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.62
+   "duration": 0.67
   },
   {
    "test": "/dom/nodes/Element-siblingElement-null-svg.svg",
@@ -43312,7 +43312,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.62
+   "duration": 0.67
   },
   {
    "test": "/dom/nodes/Element-siblingElement-null-xhtml.xhtml",
@@ -43338,7 +43338,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.67
   },
   {
    "test": "/dom/nodes/Element-tagName.html",
@@ -43376,7 +43376,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.67
   },
   {
    "test": "/dom/nodes/Element-webkitMatchesSelector.html",
@@ -46729,7 +46729,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.81
+   "duration": 0.87
   },
   {
    "test": "/dom/nodes/MutationObserver-attributes.html",
@@ -46947,7 +46947,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.62
+   "duration": 0.66
   },
   {
    "test": "/dom/nodes/MutationObserver-callback-arguments.html",
@@ -46960,7 +46960,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.62
+   "duration": 0.67
   },
   {
    "test": "/dom/nodes/MutationObserver-characterData.html",
@@ -47083,7 +47083,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.67
   },
   {
    "test": "/dom/nodes/MutationObserver-childList.html",
@@ -47281,7 +47281,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.67
   },
   {
    "test": "/dom/nodes/MutationObserver-cross-realm-callback-report-exception.html",
@@ -47294,7 +47294,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.81
+   "duration": 0.97
   },
   {
    "test": "/dom/nodes/MutationObserver-disconnect.html",
@@ -47312,7 +47312,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.62
+   "duration": 0.67
   },
   {
    "test": "/dom/nodes/MutationObserver-document.html",
@@ -47340,7 +47340,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.62
+   "duration": 0.67
   },
   {
    "test": "/dom/nodes/MutationObserver-inner-outer.html",
@@ -47363,7 +47363,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.62
+   "duration": 0.67
   },
   {
    "test": "/dom/nodes/MutationObserver-sanity.html",
@@ -47451,7 +47451,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.62
+   "duration": 0.67
   },
   {
    "test": "/dom/nodes/MutationObserver-takeRecords.html",
@@ -47474,7 +47474,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.62
   },
   {
    "test": "/dom/nodes/MutationObserver-textContent.html",
@@ -47502,7 +47502,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.66
   },
   {
    "test": "/dom/nodes/Node-appendChild-cereactions-vs-script.window.html",
@@ -47515,7 +47515,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.62
+   "duration": 0.67
   },
   {
    "test": "/dom/nodes/Node-appendChild.html",
@@ -47578,7 +47578,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.71
+   "duration": 0.82
   },
   {
    "test": "/dom/nodes/Node-baseURI.html",
@@ -47631,7 +47631,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.62
+   "duration": 0.67
   },
   {
    "test": "/dom/nodes/Node-childNodes-cache-2.html",
@@ -47644,7 +47644,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.62
+   "duration": 0.66
   },
   {
    "test": "/dom/nodes/Node-childNodes-cache.html",
@@ -47657,7 +47657,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.62
+   "duration": 0.67
   },
   {
    "test": "/dom/nodes/Node-childNodes.html",
@@ -47685,7 +47685,7 @@
     {
      "name": "Iterator behavior of Node.childNodes",
      "status": "FAIL",
-     "message": "assert_equals: expected function \"function forEach() {\n    [native code]\n}\" but got function \"forEach(callback, thisArg) {\n      if (typeof callback !== \"function\") throw new TypeError(\"NodeList.forEach: Argument 1 is not callable.\");\n      for (let i = 0; i < listLength(this, \"forEach\", \"NodeList\"); i++) reflectApply(callback, thisArg, [this[i], i, this]);\n    }\""
+     "message": "assert_equals: expected function \"function forEach() {\n    [native code]\n}\" but got function \"forEach(callback, thisArg) {\n      listLength(this, \"forEach\", \"NodeList\");\n      if (typeof callback !== \"function\") throw new TypeError(\"NodeList.forEach: Argument 1 is not callable.\");\n      for (let i = 0; i < listLength(this, \"forEach\", \"NodeList\"); i++) reflectApply(callback, thisArg, [this[i], i, this]);\n    }\""
     },
     {
      "name": "Node.childNodes should be a live collection",
@@ -47695,7 +47695,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.67
   },
   {
    "test": "/dom/nodes/Node-cloneNode-XMLDocument.html",
@@ -47708,7 +47708,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.67
   },
   {
    "test": "/dom/nodes/Node-cloneNode-document-allow-declarative-shadow-roots.window.html",
@@ -47721,7 +47721,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.62
+   "duration": 0.67
   },
   {
    "test": "/dom/nodes/Node-cloneNode-document-with-doctype.html",
@@ -47744,7 +47744,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.67
   },
   {
    "test": "/dom/nodes/Node-cloneNode-external-stylesheet-no-bc.sub.html",
@@ -47757,7 +47757,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.62
+   "duration": 0.66
   },
   {
    "test": "/dom/nodes/Node-cloneNode-svg.html",
@@ -47785,7 +47785,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.62
+   "duration": 0.67
   },
   {
    "test": "/dom/nodes/Node-cloneNode.html",
@@ -48468,7 +48468,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.62
+   "duration": 0.67
   },
   {
    "test": "/dom/nodes/Node-compareDocumentPosition.html",
@@ -55696,7 +55696,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.66
+   "duration": 0.77
   },
   {
    "test": "/dom/nodes/Node-constants.html",
@@ -55744,7 +55744,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.66
   },
   {
    "test": "/dom/nodes/Node-contains-xml.xml",
@@ -55792,7 +55792,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.62
+   "duration": 0.67
   },
   {
    "test": "/dom/nodes/Node-contains.html",
@@ -63210,7 +63210,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.66
+   "duration": 0.77
   },
   {
    "test": "/dom/nodes/Node-insertBefore.html",
@@ -63418,7 +63418,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.62
+   "duration": 0.66
   },
   {
    "test": "/dom/nodes/Node-isConnected-shadow-dom.html",
@@ -63436,7 +63436,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.62
+   "duration": 0.67
   },
   {
    "test": "/dom/nodes/Node-isConnected.html",
@@ -63454,7 +63454,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.87
+   "duration": 1.07
   },
   {
    "test": "/dom/nodes/Node-isEqualNode-xhtml.xhtml",
@@ -63532,7 +63532,7 @@
    ],
    "status": "TIMEOUT",
    "message": null,
-   "duration": 0.77
+   "duration": 0.87
   },
   {
    "test": "/dom/nodes/Node-isEqualNode.html",
@@ -63585,7 +63585,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.62
+   "duration": 0.66
   },
   {
    "test": "/dom/nodes/Node-isSameNode.html",
@@ -63638,7 +63638,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.62
+   "duration": 0.67
   },
   {
    "test": "/dom/nodes/Node-lookupNamespaceURI.html",
@@ -64021,7 +64021,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.62
+   "duration": 0.67
   },
   {
    "test": "/dom/nodes/Node-lookupPrefix.xhtml",
@@ -64084,7 +64084,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.62
+   "duration": 0.67
   },
   {
    "test": "/dom/nodes/Node-mutation-adoptNode.html",
@@ -64102,7 +64102,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.67
   },
   {
    "test": "/dom/nodes/Node-nodeName-xhtml.xhtml",
@@ -64145,7 +64145,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.62
+   "duration": 0.67
   },
   {
    "test": "/dom/nodes/Node-nodeName.html",
@@ -64183,7 +64183,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.67
   },
   {
    "test": "/dom/nodes/Node-nodeValue.html",
@@ -64226,7 +64226,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.67
   },
   {
    "test": "/dom/nodes/Node-normalize.html",
@@ -64254,7 +64254,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.67
   },
   {
    "test": "/dom/nodes/Node-parentElement.html",
@@ -64322,7 +64322,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.62
+   "duration": 0.67
   },
   {
    "test": "/dom/nodes/Node-parentNode.html",
@@ -64355,7 +64355,7 @@
    ],
    "status": "TIMEOUT",
    "message": null,
-   "duration": 0.71
+   "duration": 0.77
   },
   {
    "test": "/dom/nodes/Node-properties.html",
@@ -67993,7 +67993,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.66
+   "duration": 0.72
   },
   {
    "test": "/dom/nodes/Node-removeChild.html",
@@ -68141,7 +68141,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.72
+   "duration": 0.82
   },
   {
    "test": "/dom/nodes/Node-replaceChild.html",
@@ -68294,7 +68294,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.67
   },
   {
    "test": "/dom/nodes/Node-textContent.html",
@@ -68707,7 +68707,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.67
   },
   {
    "test": "/dom/nodes/NodeList-Iterable.html",
@@ -68755,7 +68755,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.67
   },
   {
    "test": "/dom/nodes/NodeList-live-mutations.window.html",
@@ -68783,7 +68783,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.67
   },
   {
    "test": "/dom/nodes/NodeList-static-length-getter-tampered-1.html",
@@ -68796,7 +68796,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 3.17
+   "duration": 3.27
   },
   {
    "test": "/dom/nodes/NodeList-static-length-getter-tampered-2.html",
@@ -68809,7 +68809,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 3.12
+   "duration": 3.32
   },
   {
    "test": "/dom/nodes/NodeList-static-length-getter-tampered-3.html",
@@ -68835,7 +68835,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 5.77
+   "duration": 6.02
   },
   {
    "test": "/dom/nodes/NodeList-static-length-getter-tampered-indexOf-2.html",
@@ -68848,7 +68848,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 5.72
+   "duration": 5.88
   },
   {
    "test": "/dom/nodes/NodeList-static-length-getter-tampered-indexOf-3.html",
@@ -68861,7 +68861,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 5.82
+   "duration": 5.97
   },
   {
    "test": "/dom/nodes/ParentNode-append.html",
@@ -68994,7 +68994,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.67
   },
   {
    "test": "/dom/nodes/ParentNode-children.html",
@@ -69007,7 +69007,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.67
   },
   {
    "test": "/dom/nodes/ParentNode-prepend.html",
@@ -69125,7 +69125,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.67
   },
   {
    "test": "/dom/nodes/ParentNode-querySelector-All-xht.xht",
@@ -79008,7 +79008,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.87
+   "duration": 1.02
   },
   {
    "test": "/dom/nodes/ParentNode-querySelector-All.html",
@@ -88891,7 +88891,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.87
+   "duration": 0.97
   },
   {
    "test": "/dom/nodes/ParentNode-querySelector-case-insensitive.html",
@@ -88909,7 +88909,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.56
+   "duration": 0.67
   },
   {
    "test": "/dom/nodes/ParentNode-querySelector-escapes.html",
@@ -89257,7 +89257,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.67
   },
   {
    "test": "/dom/nodes/ParentNode-querySelector-scope.html",
@@ -89298,7 +89298,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.67
   },
   {
    "test": "/dom/nodes/ParentNode-querySelectors-exclusive.html",
@@ -89311,7 +89311,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.56
+   "duration": 0.67
   },
   {
    "test": "/dom/nodes/ParentNode-querySelectors-namespaces.html",
@@ -89324,7 +89324,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.56
+   "duration": 0.67
   },
   {
    "test": "/dom/nodes/ParentNode-querySelectors-space-and-dash-attribute-value.html",
@@ -89342,7 +89342,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.67
   },
   {
    "test": "/dom/nodes/ParentNode-replaceChildren.html",
@@ -89495,7 +89495,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.67
   },
   {
    "test": "/dom/nodes/ProcessingInstruction-escapes-1.xhtml",
@@ -89508,7 +89508,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.62
   },
   {
    "test": "/dom/nodes/ProcessingInstruction-in-doctype.xhtml",
@@ -89521,7 +89521,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.67
   },
   {
    "test": "/dom/nodes/ProcessingInstruction-literal-1.xhtml",
@@ -89534,7 +89534,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.56
+   "duration": 0.61
   },
   {
    "test": "/dom/nodes/ProcessingInstruction-literal-2.xhtml",
@@ -89547,7 +89547,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.56
+   "duration": 0.61
   },
   {
    "test": "/dom/nodes/Text-constructor.html",
@@ -89635,7 +89635,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.71
+   "duration": 0.77
   },
   {
    "test": "/dom/nodes/Text-splitText.html",
@@ -89673,7 +89673,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.56
+   "duration": 0.67
   },
   {
    "test": "/dom/nodes/Text-wholeText.html",
@@ -89724,7 +89724,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.66
   },
   {
    "test": "/dom/nodes/append-on-Document.html",
@@ -89757,7 +89757,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.62
   },
   {
    "test": "/dom/nodes/attributes-namednodemap-cross-document.window.html",
@@ -89775,7 +89775,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.67
   },
   {
    "test": "/dom/nodes/attributes-namednodemap.html",
@@ -90166,7 +90166,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.66
+   "duration": 0.67
   },
   {
    "test": "/dom/nodes/case.html",
@@ -91599,7 +91599,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.67
+   "duration": 0.66
   },
   {
    "test": "/dom/nodes/getElementsByClassName-01.htm",
@@ -91612,7 +91612,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.62
   },
   {
    "test": "/dom/nodes/getElementsByClassName-02.htm",
@@ -91625,7 +91625,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.62
   },
   {
    "test": "/dom/nodes/getElementsByClassName-03.htm",
@@ -91651,7 +91651,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.66
   },
   {
    "test": "/dom/nodes/getElementsByClassName-05.htm",
@@ -91664,7 +91664,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.67
   },
   {
    "test": "/dom/nodes/getElementsByClassName-06.htm",
@@ -91716,7 +91716,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.62
   },
   {
    "test": "/dom/nodes/getElementsByClassName-10.xml",
@@ -91729,7 +91729,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.62
   },
   {
    "test": "/dom/nodes/getElementsByClassName-11.xml",
@@ -91755,7 +91755,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.62
   },
   {
    "test": "/dom/nodes/getElementsByClassName-13.htm",
@@ -91786,7 +91786,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.66
   },
   {
    "test": "/dom/nodes/getElementsByClassName-15.htm",
@@ -91799,7 +91799,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.67
   },
   {
    "test": "/dom/nodes/getElementsByClassName-16.htm",
@@ -91812,7 +91812,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.66
   },
   {
    "test": "/dom/nodes/getElementsByClassName-17.htm",
@@ -91825,7 +91825,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.67
   },
   {
    "test": "/dom/nodes/getElementsByClassName-18.htm",
@@ -91838,7 +91838,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.62
   },
   {
    "test": "/dom/nodes/getElementsByClassName-19.htm",
@@ -91851,7 +91851,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.62
   },
   {
    "test": "/dom/nodes/getElementsByClassName-20.htm",
@@ -91890,7 +91890,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.62
+   "duration": 0.67
   },
   {
    "test": "/dom/nodes/getElementsByClassName-23.htm",
@@ -91903,7 +91903,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.56
+   "duration": 0.62
   },
   {
    "test": "/dom/nodes/getElementsByClassName-24.htm",
@@ -91916,7 +91916,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.67
   },
   {
    "test": "/dom/nodes/getElementsByClassName-25.htm",
@@ -91929,7 +91929,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.66
   },
   {
    "test": "/dom/nodes/getElementsByClassName-26.htm",
@@ -91942,7 +91942,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.66
   },
   {
    "test": "/dom/nodes/getElementsByClassName-27.htm",
@@ -91955,7 +91955,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.66
   },
   {
    "test": "/dom/nodes/getElementsByClassName-28.htm",
@@ -91968,7 +91968,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.67
   },
   {
    "test": "/dom/nodes/getElementsByClassName-29.htm",
@@ -91994,7 +91994,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.71
+   "duration": 0.77
   },
   {
    "test": "/dom/nodes/getElementsByClassName-31.htm",
@@ -92007,7 +92007,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.72
+   "duration": 0.77
   },
   {
    "test": "/dom/nodes/getElementsByClassName-32.html",
@@ -92035,7 +92035,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.66
   },
   {
    "test": "/dom/nodes/getElementsByClassName-empty-set.html",
@@ -92196,7 +92196,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.62
+   "duration": 0.66
   },
   {
    "test": "/dom/nodes/insert-adjacent.html",
@@ -92274,7 +92274,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.62
   },
   {
    "test": "/dom/nodes/insertion-removing-steps/Node-append-form-and-script-from-fragment.html",
@@ -92287,7 +92287,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.62
   },
   {
    "test": "/dom/nodes/insertion-removing-steps/Node-appendChild-script-and-button-from-div.html",
@@ -92313,7 +92313,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.67
   },
   {
    "test": "/dom/nodes/insertion-removing-steps/Node-appendChild-script-and-default-style-meta-from-fragment.html",
@@ -92326,7 +92326,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.67
   },
   {
    "test": "/dom/nodes/insertion-removing-steps/Node-appendChild-script-and-div-from-fragment.html",
@@ -92339,7 +92339,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.66
   },
   {
    "test": "/dom/nodes/insertion-removing-steps/Node-appendChild-script-and-iframe.html",
@@ -92367,7 +92367,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.87
+   "duration": 1.02
   },
   {
    "test": "/dom/nodes/insertion-removing-steps/Node-appendChild-script-and-source-from-fragment.html",
@@ -92380,7 +92380,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.67
   },
   {
    "test": "/dom/nodes/insertion-removing-steps/Node-appendChild-script-and-style.html",
@@ -92413,7 +92413,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.67
   },
   {
    "test": "/dom/nodes/insertion-removing-steps/Node-appendChild-script-in-script.html",
@@ -92452,7 +92452,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.67
   },
   {
    "test": "/dom/nodes/insertion-removing-steps/Node-appendChild-text-in-script.html",
@@ -92465,7 +92465,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.66
   },
   {
    "test": "/dom/nodes/insertion-removing-steps/Node-appendChild-three-scripts-from-fragment.html",
@@ -92478,7 +92478,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.62
   },
   {
    "test": "/dom/nodes/insertion-removing-steps/Node-appendChild-three-scripts.html",
@@ -92491,7 +92491,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.66
   },
   {
    "test": "/dom/nodes/insertion-removing-steps/blur-event.window.html",
@@ -92509,7 +92509,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.66
+   "duration": 0.72
   },
   {
    "test": "/dom/nodes/insertion-removing-steps/insertion-removing-steps-iframe.window.html",
@@ -92537,7 +92537,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 1.07
+   "duration": 1.27
   },
   {
    "test": "/dom/nodes/insertion-removing-steps/insertion-removing-steps-script.window.html",
@@ -92550,7 +92550,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.66
   },
   {
    "test": "/dom/nodes/insertion-removing-steps/later-script-removed-by-earlier-script.html",
@@ -92581,7 +92581,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.67
   },
   {
    "test": "/dom/nodes/moveBefore/Node-moveBefore.html",
@@ -92749,7 +92749,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.82
+   "duration": 0.97
   },
   {
    "test": "/dom/nodes/moveBefore/child-style-preserve.html",
@@ -92762,7 +92762,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.72
   },
   {
    "test": "/dom/nodes/moveBefore/continue-css-animation-left.html",
@@ -92775,7 +92775,7 @@
    ],
    "status": "TIMEOUT",
    "message": null,
-   "duration": 0.61
+   "duration": 0.67
   },
   {
    "test": "/dom/nodes/moveBefore/continue-css-animation-transform.html",
@@ -92788,7 +92788,7 @@
    ],
    "status": "TIMEOUT",
    "message": null,
-   "duration": 0.61
+   "duration": 0.67
   },
   {
    "test": "/dom/nodes/moveBefore/continue-css-transition-left-pseudo.html",
@@ -92801,7 +92801,7 @@
    ],
    "status": "TIMEOUT",
    "message": null,
-   "duration": 0.61
+   "duration": 0.67
   },
   {
    "test": "/dom/nodes/moveBefore/continue-css-transition-left.html",
@@ -92814,7 +92814,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.66
+   "duration": 0.67
   },
   {
    "test": "/dom/nodes/moveBefore/continue-css-transition-transform-pseudo.html",
@@ -92827,7 +92827,7 @@
    ],
    "status": "TIMEOUT",
    "message": null,
-   "duration": 0.61
+   "duration": 0.67
   },
   {
    "test": "/dom/nodes/moveBefore/continue-css-transition-transform.html",
@@ -92840,7 +92840,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.66
+   "duration": 0.67
   },
   {
    "test": "/dom/nodes/moveBefore/css-animation-commit-styles.html",
@@ -92853,7 +92853,7 @@
    ],
    "status": "TIMEOUT",
    "message": null,
-   "duration": 0.61
+   "duration": 0.62
   },
   {
    "test": "/dom/nodes/moveBefore/css-transition-cross-document.html",
@@ -92866,7 +92866,7 @@
    ],
    "status": "TIMEOUT",
    "message": null,
-   "duration": 0.72
+   "duration": 0.77
   },
   {
    "test": "/dom/nodes/moveBefore/css-transition-cross-shadow.html",
@@ -92879,7 +92879,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.72
   },
   {
    "test": "/dom/nodes/moveBefore/css-transition-to-disconnected-document.html",
@@ -92892,7 +92892,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.72
   },
   {
    "test": "/dom/nodes/moveBefore/css-transition-trigger.html",
@@ -92905,7 +92905,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.66
   },
   {
    "test": "/dom/nodes/moveBefore/custom-element-move-reactions.html",
@@ -92943,7 +92943,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.67
   },
   {
    "test": "/dom/nodes/moveBefore/fieldset-child-blur-event.html",
@@ -92956,7 +92956,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.66
+   "duration": 0.72
   },
   {
    "test": "/dom/nodes/moveBefore/fieldset-child-date-input-blur-event.html",
@@ -92969,7 +92969,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.67
+   "duration": 0.72
   },
   {
    "test": "/dom/nodes/moveBefore/fire-focusin-focusout.html",
@@ -93002,7 +93002,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.66
+   "duration": 0.72
   },
   {
    "test": "/dom/nodes/moveBefore/focus-preserve.html",
@@ -93030,7 +93030,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.67
+   "duration": 0.71
   },
   {
    "test": "/dom/nodes/moveBefore/focus-within.html",
@@ -93063,7 +93063,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.67
+   "duration": 0.72
   },
   {
    "test": "/dom/nodes/moveBefore/fullscreen-preserve.html",
@@ -93076,7 +93076,7 @@
    ],
    "status": "TIMEOUT",
    "message": null,
-   "duration": 0.66
+   "duration": 0.72
   },
   {
    "test": "/dom/nodes/moveBefore/hover-style-update.html",
@@ -93094,7 +93094,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.66
+   "duration": 0.67
   },
   {
    "test": "/dom/nodes/moveBefore/iframe-document-preserve.window.html",
@@ -93137,7 +93137,7 @@
    ],
    "status": "TIMEOUT",
    "message": null,
-   "duration": 0.87
+   "duration": 1.02
   },
   {
    "test": "/dom/nodes/moveBefore/listed-form-element-reset.html",
@@ -93173,7 +93173,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.62
+   "duration": 0.67
   },
   {
    "test": "/dom/nodes/moveBefore/modal-dialog.html",
@@ -93186,7 +93186,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.67
   },
   {
    "test": "/dom/nodes/moveBefore/moveBefore-dir.html",
@@ -93212,7 +93212,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.67
   },
   {
    "test": "/dom/nodes/moveBefore/moveBefore-id-map.html",
@@ -93240,7 +93240,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.67
   },
   {
    "test": "/dom/nodes/moveBefore/moveBefore-lang.html",
@@ -93276,7 +93276,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.67
   },
   {
    "test": "/dom/nodes/moveBefore/moveBefore-nodeiterator.html",
@@ -93289,7 +93289,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.67
   },
   {
    "test": "/dom/nodes/moveBefore/moveBefore-option-recalc-style.html",
@@ -93302,7 +93302,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.67
   },
   {
    "test": "/dom/nodes/moveBefore/moveBefore-selector-matching.html",
@@ -93315,7 +93315,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.66
   },
   {
    "test": "/dom/nodes/moveBefore/moveBefore-shadow-inside.html",
@@ -93328,7 +93328,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.67
   },
   {
    "test": "/dom/nodes/moveBefore/moveBefore-shadow-root.html",
@@ -93341,7 +93341,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.67
   },
   {
    "test": "/dom/nodes/moveBefore/moveBefore-size-query.html",
@@ -93354,7 +93354,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.72
   },
   {
    "test": "/dom/nodes/moveBefore/mutation-observer.html",
@@ -93372,7 +93372,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.67
   },
   {
    "test": "/dom/nodes/moveBefore/nonce.html",
@@ -93385,7 +93385,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.56
+   "duration": 0.67
   },
   {
    "test": "/dom/nodes/moveBefore/object-crash-regression.html",
@@ -93398,7 +93398,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.67
   },
   {
    "test": "/dom/nodes/moveBefore/pointer-events.html",
@@ -93411,7 +93411,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.67
   },
   {
    "test": "/dom/nodes/moveBefore/popover-preserve.html",
@@ -93424,7 +93424,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.62
   },
   {
    "test": "/dom/nodes/moveBefore/preserve-render-blocking-script.html",
@@ -93437,7 +93437,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.67
   },
   {
    "test": "/dom/nodes/moveBefore/preserve-render-blocking-style.html",
@@ -93450,7 +93450,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.67
   },
   {
    "test": "/dom/nodes/moveBefore/relevant-mutations.html",
@@ -93468,7 +93468,7 @@
    ],
    "status": "TIMEOUT",
    "message": null,
-   "duration": 0.61
+   "duration": 0.67
   },
   {
    "test": "/dom/nodes/moveBefore/script-move-before.html",
@@ -93486,7 +93486,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.62
   },
   {
    "test": "/dom/nodes/moveBefore/select-option-optgroup.html",
@@ -93504,7 +93504,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.67
   },
   {
    "test": "/dom/nodes/moveBefore/selection-preserve.html",
@@ -93542,7 +93542,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.67
+   "duration": 0.72
   },
   {
    "test": "/dom/nodes/moveBefore/slotchange-events.html",
@@ -93570,7 +93570,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.62
+   "duration": 0.66
   },
   {
    "test": "/dom/nodes/moveBefore/style-applies.html",
@@ -93583,7 +93583,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.67
   },
   {
    "test": "/dom/nodes/moveBefore/throws-exception.html",
@@ -93596,7 +93596,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.71
+   "duration": 0.82
   },
   {
    "test": "/dom/nodes/name-validation.html",
@@ -93629,7 +93629,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.82
+   "duration": 0.92
   },
   {
    "test": "/dom/nodes/prepend-on-Document.html",
@@ -93662,7 +93662,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.67
   },
   {
    "test": "/dom/nodes/query-target-in-load-event.html",
@@ -93675,7 +93675,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.71
+   "duration": 0.82
   },
   {
    "test": "/dom/nodes/querySelector-mixed-case.html",
@@ -93688,7 +93688,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.62
+   "duration": 0.67
   },
   {
    "test": "/dom/nodes/remove-and-adopt-thcrash.html",
@@ -93701,7 +93701,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.71
+   "duration": 0.77
   },
   {
    "test": "/dom/nodes/remove-next-sibling-during-replace-with.html",
@@ -93714,7 +93714,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.62
   },
   {
    "test": "/dom/nodes/remove-unscopable.html",
@@ -93752,7 +93752,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.67
   },
   {
    "test": "/dom/nodes/rootNode.html",
@@ -93785,7 +93785,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.67
   },
   {
    "test": "/dom/nodes/svg-template-querySelector.html",
@@ -93808,7 +93808,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.67
   },
   {
    "test": "/dom/observable/tentative/crashtests/observable-gc.any.html",
@@ -93856,7 +93856,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.66
   },
   {
    "test": "/dom/observable/tentative/crashtests/observable-takeUntil-toArray.any.html",
@@ -93869,7 +93869,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.67
   },
   {
    "test": "/dom/observable/tentative/idlharness.html",
@@ -94057,7 +94057,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.66
+   "duration": 0.77
   },
   {
    "test": "/dom/observable/tentative/observable-catch.any.html",
@@ -94110,7 +94110,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.62
+   "duration": 0.67
   },
   {
    "test": "/dom/observable/tentative/observable-constructor.any.html",
@@ -94338,7 +94338,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.67
   },
   {
    "test": "/dom/observable/tentative/observable-constructor.window.html",
@@ -94366,7 +94366,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.87
+   "duration": 1.07
   },
   {
    "test": "/dom/observable/tentative/observable-drop.any.html",
@@ -94409,7 +94409,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.67
   },
   {
    "test": "/dom/observable/tentative/observable-event-target.any.html",
@@ -94432,7 +94432,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.62
   },
   {
    "test": "/dom/observable/tentative/observable-event-target.window.html",
@@ -94450,7 +94450,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.62
+   "duration": 0.67
   },
   {
    "test": "/dom/observable/tentative/observable-every.any.html",
@@ -94508,7 +94508,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.66
   },
   {
    "test": "/dom/observable/tentative/observable-filter.any.html",
@@ -94546,7 +94546,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.67
   },
   {
    "test": "/dom/observable/tentative/observable-finally.any.html",
@@ -94604,7 +94604,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.67
   },
   {
    "test": "/dom/observable/tentative/observable-find.any.html",
@@ -94642,7 +94642,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.66
   },
   {
    "test": "/dom/observable/tentative/observable-first.any.html",
@@ -94675,7 +94675,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.67
   },
   {
    "test": "/dom/observable/tentative/observable-flatMap.any.html",
@@ -94718,7 +94718,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.67
   },
   {
    "test": "/dom/observable/tentative/observable-forEach.any.html",
@@ -94756,7 +94756,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.67
   },
   {
    "test": "/dom/observable/tentative/observable-forEach.window.html",
@@ -94774,7 +94774,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.77
+   "duration": 0.87
   },
   {
    "test": "/dom/observable/tentative/observable-from.any.html",
@@ -95022,7 +95022,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.67
   },
   {
    "test": "/dom/observable/tentative/observable-inspect.any.html",
@@ -95095,7 +95095,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.67
   },
   {
    "test": "/dom/observable/tentative/observable-last.any.html",
@@ -95128,7 +95128,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.66
   },
   {
    "test": "/dom/observable/tentative/observable-map.any.html",
@@ -95166,7 +95166,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.67
   },
   {
    "test": "/dom/observable/tentative/observable-map.window.html",
@@ -95179,7 +95179,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.71
+   "duration": 0.82
   },
   {
    "test": "/dom/observable/tentative/observable-reduce.any.html",
@@ -95227,7 +95227,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.62
   },
   {
    "test": "/dom/observable/tentative/observable-some.any.html",
@@ -95270,7 +95270,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.67
   },
   {
    "test": "/dom/observable/tentative/observable-switchMap.any.html",
@@ -95308,7 +95308,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.62
+   "duration": 0.67
   },
   {
    "test": "/dom/observable/tentative/observable-take.any.html",
@@ -95346,7 +95346,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.67
   },
   {
    "test": "/dom/observable/tentative/observable-takeUntil.any.html",
@@ -95414,7 +95414,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.67
   },
   {
    "test": "/dom/observable/tentative/observable-takeUntil.window.html",
@@ -95432,7 +95432,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.76
+   "duration": 0.87
   },
   {
    "test": "/dom/observable/tentative/observable-toArray.any.html",
@@ -95470,7 +95470,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.67
   },
   {
    "test": "/dom/ranges/Range-adopt-test.html",
@@ -95498,7 +95498,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.66
   },
   {
    "test": "/dom/ranges/Range-attributes.html",
@@ -95511,7 +95511,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.62
   },
   {
    "test": "/dom/ranges/Range-cloneContents.html",
@@ -96454,7 +96454,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 1.27
+   "duration": 1.57
   },
   {
    "test": "/dom/ranges/Range-cloneRange.html",
@@ -96772,7 +96772,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.62
+   "duration": 0.67
   },
   {
    "test": "/dom/ranges/Range-collapse.html",
@@ -97710,7 +97710,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.67
   },
   {
    "test": "/dom/ranges/Range-commonAncestorContainer-2.html",
@@ -97748,7 +97748,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.62
+   "duration": 0.67
   },
   {
    "test": "/dom/ranges/Range-commonAncestorContainer.html",
@@ -98071,7 +98071,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.62
+   "duration": 0.67
   },
   {
    "test": "/dom/ranges/Range-compareBoundaryPoints.html",
@@ -144644,7 +144644,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.97
+   "duration": 1.12
   },
   {
    "test": "/dom/ranges/Range-comparePoint-2.html",
@@ -144667,7 +144667,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.62
   },
   {
    "test": "/dom/ranges/Range-comparePoint.html",
@@ -172575,7 +172575,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.97
+   "duration": 0.92
   },
   {
    "test": "/dom/ranges/Range-constructor.html",
@@ -172588,7 +172588,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.62
+   "duration": 0.67
   },
   {
    "test": "/dom/ranges/Range-deleteContents.html",
@@ -173221,7 +173221,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 1.32
+   "duration": 1.52
   },
   {
    "test": "/dom/ranges/Range-detach.html",
@@ -173234,7 +173234,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.62
+   "duration": 0.67
   },
   {
    "test": "/dom/ranges/Range-extractContents-dynamic-end.html",
@@ -173247,7 +173247,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.71
+   "duration": 0.82
   },
   {
    "test": "/dom/ranges/Range-extractContents.html",
@@ -174190,7 +174190,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 1.28
+   "duration": 1.58
   },
   {
    "test": "/dom/ranges/Range-in-shadow-after-the-shadow-removed.html?mode=closed",
@@ -174208,7 +174208,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.62
+   "duration": 0.67
   },
   {
    "test": "/dom/ranges/Range-in-shadow-after-the-shadow-removed.html?mode=open",
@@ -174226,7 +174226,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.62
+   "duration": 0.67
   },
   {
    "test": "/dom/ranges/Range-insertNode.html",
@@ -183434,7 +183434,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 8.18
+   "duration": 9.39
   },
   {
    "test": "/dom/ranges/Range-intersectsNode-2.html",
@@ -183447,7 +183447,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.62
+   "duration": 0.67
   },
   {
    "test": "/dom/ranges/Range-intersectsNode-binding.html",
@@ -183473,7 +183473,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.62
+   "duration": 0.63
   },
   {
    "test": "/dom/ranges/Range-intersectsNode.html",
@@ -195261,7 +195261,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.72
+   "duration": 0.83
   },
   {
    "test": "/dom/ranges/Range-isPointInRange.html",
@@ -223934,7 +223934,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.87
+   "duration": 1.03
   },
   {
    "test": "/dom/ranges/Range-mutations-appendChild.html",
@@ -224292,7 +224292,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.67
+   "duration": 0.72
   },
   {
    "test": "/dom/ranges/Range-mutations-appendData.html",
@@ -226220,7 +226220,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.77
+   "duration": 0.82
   },
   {
    "test": "/dom/ranges/Range-mutations-dataChange.html",
@@ -240268,7 +240268,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 1.72
+   "duration": 1.83
   },
   {
    "test": "/dom/ranges/Range-mutations-deleteData.html",
@@ -243096,7 +243096,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.82
+   "duration": 0.93
   },
   {
    "test": "/dom/ranges/Range-mutations-insertBefore.html",
@@ -243484,7 +243484,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.67
+   "duration": 0.72
   },
   {
    "test": "/dom/ranges/Range-mutations-insertData.html",
@@ -245402,7 +245402,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.77
+   "duration": 0.82
   },
   {
    "test": "/dom/ranges/Range-mutations-removeChild.html",
@@ -245818,7 +245818,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.67
+   "duration": 0.72
   },
   {
    "test": "/dom/ranges/Range-mutations-replaceData.html",
@@ -251556,7 +251556,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 1.02
+   "duration": 1.12
   },
   {
    "test": "/dom/ranges/Range-mutations-splitText.html",
@@ -252144,7 +252144,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.66
+   "duration": 0.72
   },
   {
    "test": "/dom/ranges/Range-selectNode.html",
@@ -308220,7 +308220,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 1.07
+   "duration": 1.17
   },
   {
    "test": "/dom/ranges/Range-stringifier.html",
@@ -308253,7 +308253,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.62
+   "duration": 0.67
   },
   {
    "test": "/dom/ranges/Range-surroundContents.html",
@@ -317461,7 +317461,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 8.43
+   "duration": 9.44
   },
   {
    "test": "/dom/ranges/StaticRange-constructor.html",
@@ -317554,7 +317554,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.62
+   "duration": 0.67
   },
   {
    "test": "/dom/ranges/tentative/OpaqueRange-auto-disconnect.html",
@@ -317647,7 +317647,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.63
+   "duration": 0.67
   },
   {
    "test": "/dom/ranges/tentative/OpaqueRange-basic.html",
@@ -317670,7 +317670,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.62
+   "duration": 0.67
   },
   {
    "test": "/dom/ranges/tentative/OpaqueRange-disconnect.html",
@@ -317703,7 +317703,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.62
+   "duration": 0.67
   },
   {
    "test": "/dom/ranges/tentative/OpaqueRange-display-none.html",
@@ -317801,7 +317801,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.67
+   "duration": 0.72
   },
   {
    "test": "/dom/ranges/tentative/OpaqueRange-geometry-basic.html",
@@ -317879,7 +317879,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.67
+   "duration": 0.77
   },
   {
    "test": "/dom/ranges/tentative/OpaqueRange-geometry-complexity-and-visibility.html",
@@ -317917,7 +317917,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.67
+   "duration": 0.73
   },
   {
    "test": "/dom/ranges/tentative/OpaqueRange-geometry-multiline-and-mutations.html",
@@ -318000,7 +318000,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.72
+   "duration": 0.77
   },
   {
    "test": "/dom/ranges/tentative/OpaqueRange-highlight.html",
@@ -318048,7 +318048,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.62
+   "duration": 0.67
   },
   {
    "test": "/dom/ranges/tentative/OpaqueRange-highlightsFromPoint.html",
@@ -318111,7 +318111,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.62
+   "duration": 0.67
   },
   {
    "test": "/dom/ranges/tentative/OpaqueRange-interactive-basic.html",
@@ -318199,7 +318199,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.72
+   "duration": 0.77
   },
   {
    "test": "/dom/ranges/tentative/OpaqueRange-interactive-overlap-and-selection.html",
@@ -318257,7 +318257,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.72
+   "duration": 0.77
   },
   {
    "test": "/dom/ranges/tentative/OpaqueRange-offset.html",
@@ -318320,7 +318320,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.72
+   "duration": 0.82
   },
   {
    "test": "/dom/ranges/tentative/OpaqueRange-programmatic-updates.html",
@@ -318468,7 +318468,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.72
+   "duration": 0.77
   },
   {
    "test": "/dom/ranges/tentative/OpaqueRange-range-updates.html",
@@ -318496,7 +318496,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.62
+   "duration": 0.67
   },
   {
    "test": "/dom/ranges/tentative/OpaqueRange-supported-elements.html",
@@ -318534,7 +318534,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.62
+   "duration": 0.67
   },
   {
    "test": "/dom/ranges/tentative/OpaqueRange-unsupported-elements.html",
@@ -318547,7 +318547,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.62
+   "duration": 0.67
   },
   {
    "test": "/dom/ranges/tentative/OpaqueRange-update-event-order.html",
@@ -318575,7 +318575,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.67
+   "duration": 0.77
   },
   {
    "test": "/dom/ranges/tentative/OpaqueRange-validation.html",
@@ -318593,7 +318593,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.67
   },
   {
    "test": "/dom/traversal/NodeFilter-constants.html",
@@ -318611,7 +318611,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.62
+   "duration": 0.67
   },
   {
    "test": "/dom/traversal/NodeIterator-removal.html",
@@ -318734,7 +318734,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.67
+   "duration": 0.72
   },
   {
    "test": "/dom/traversal/NodeIterator.html",
@@ -322572,7 +322572,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.72
+   "duration": 0.77
   },
   {
    "test": "/dom/traversal/TreeWalker-acceptNode-filter-cross-realm-null-browsing-context.html",
@@ -322585,7 +322585,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.72
+   "duration": 0.82
   },
   {
    "test": "/dom/traversal/TreeWalker-acceptNode-filter-cross-realm.html",
@@ -322618,7 +322618,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.72
+   "duration": 0.82
   },
   {
    "test": "/dom/traversal/TreeWalker-acceptNode-filter.html",
@@ -322686,7 +322686,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.67
   },
   {
    "test": "/dom/traversal/TreeWalker-basic.html",
@@ -322724,7 +322724,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.67
   },
   {
    "test": "/dom/traversal/TreeWalker-currentNode.html",
@@ -322752,7 +322752,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.62
+   "duration": 0.67
   },
   {
    "test": "/dom/traversal/TreeWalker-nextNode-detached-currentNode.window.html",
@@ -322775,7 +322775,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.67
   },
   {
    "test": "/dom/traversal/TreeWalker-previousNodeLastChildReject.html",
@@ -322788,7 +322788,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.67
   },
   {
    "test": "/dom/traversal/TreeWalker-previousSiblingLastChildSkip.html",
@@ -322801,7 +322801,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.62
+   "duration": 0.67
   },
   {
    "test": "/dom/traversal/TreeWalker-realm.html",
@@ -322819,7 +322819,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.77
+   "duration": 0.92
   },
   {
    "test": "/dom/traversal/TreeWalker-traversal-reject.html",
@@ -322857,7 +322857,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.62
+   "duration": 0.67
   },
   {
    "test": "/dom/traversal/TreeWalker-traversal-skip-most.html",
@@ -322875,7 +322875,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.67
   },
   {
    "test": "/dom/traversal/TreeWalker-traversal-skip.html",
@@ -322913,7 +322913,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.67
   },
   {
    "test": "/dom/traversal/TreeWalker-walking-outside-a-tree.html",
@@ -322926,7 +322926,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.62
+   "duration": 0.67
   },
   {
    "test": "/dom/traversal/TreeWalker.html",
@@ -326739,7 +326739,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.72
+   "duration": 0.77
   },
   {
    "test": "/dom/window-extends-event-target.html",
@@ -326762,7 +326762,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.67
   },
   {
    "test": "/dom/xpath-result-single-node-value-nullable.html",
@@ -326775,7 +326775,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.62
+   "duration": 0.67
   },
   {
    "test": "/webidl/current-realm.html",
@@ -326948,7 +326948,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.77
+   "duration": 0.92
   },
   {
    "test": "/webidl/ecmascript-binding/allow-resizable.html",
@@ -326966,7 +326966,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.67
   },
   {
    "test": "/webidl/ecmascript-binding/allow-shared.https.html",
@@ -326979,20 +326979,20 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.67
   },
   {
    "test": "/webidl/ecmascript-binding/attributes-accessors-unique-function-objects.html",
    "subtests": [
     {
      "name": "For attributes, each copy of the accessor property has distinct built-in function objects for its getters and setters.",
-     "status": "FAIL",
-     "message": "assert_equals: HTMLEmbedElement.src.[[Get]] expected (undefined) undefined but got (string) \"HTMLIFrameElement.src.[[Get]]\""
+     "status": "PASS",
+     "message": null
     }
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.62
+   "duration": 0.67
   },
   {
    "test": "/webidl/ecmascript-binding/builtin-function-properties.any.html",
@@ -327015,7 +327015,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.67
   },
   {
    "test": "/webidl/ecmascript-binding/class-string-interface.any.html",
@@ -327063,7 +327063,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.62
+   "duration": 0.67
   },
   {
    "test": "/webidl/ecmascript-binding/class-string-iterator-prototype-object.any.html",
@@ -327096,7 +327096,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.67
   },
   {
    "test": "/webidl/ecmascript-binding/class-string-named-properties-object.window.html",
@@ -327114,7 +327114,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.62
   },
   {
    "test": "/webidl/ecmascript-binding/constructors.html",
@@ -327197,7 +327197,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.71
+   "duration": 0.82
   },
   {
    "test": "/webidl/ecmascript-binding/default-iterator-object.html",
@@ -327220,7 +327220,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.62
+   "duration": 0.67
   },
   {
    "test": "/webidl/ecmascript-binding/default-toJSON-cross-realm.html",
@@ -327238,7 +327238,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.77
+   "duration": 0.92
   },
   {
    "test": "/webidl/ecmascript-binding/es-exceptions/DOMException-constants.any.html",
@@ -327501,7 +327501,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.67
   },
   {
    "test": "/webidl/ecmascript-binding/es-exceptions/DOMException-constructor-and-prototype.any.html",
@@ -327524,7 +327524,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.67
   },
   {
    "test": "/webidl/ecmascript-binding/es-exceptions/DOMException-constructor-behavior.any.html",
@@ -327762,7 +327762,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.67
   },
   {
    "test": "/webidl/ecmascript-binding/es-exceptions/DOMException-custom-bindings.any.html",
@@ -327845,7 +327845,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.62
+   "duration": 0.67
   },
   {
    "test": "/webidl/ecmascript-binding/es-exceptions/DOMException-is-error.any.html",
@@ -327858,7 +327858,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.62
+   "duration": 0.67
   },
   {
    "test": "/webidl/ecmascript-binding/es-exceptions/DOMException-stack-accessor.any.html",
@@ -327911,7 +327911,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.67
   },
   {
    "test": "/webidl/ecmascript-binding/es-exceptions/exceptions.html",
@@ -327979,7 +327979,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.72
+   "duration": 0.82
   },
   {
    "test": "/webidl/ecmascript-binding/global-immutable-prototype.any.html",
@@ -327997,7 +327997,7 @@
    ],
    "status": "TIMEOUT",
    "message": null,
-   "duration": 0.61
+   "duration": 0.67
   },
   {
    "test": "/webidl/ecmascript-binding/global-object-implicit-this-value-cross-realm.html",
@@ -328035,7 +328035,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 1.02
+   "duration": 1.17
   },
   {
    "test": "/webidl/ecmascript-binding/global-object-implicit-this-value.any.html",
@@ -328088,7 +328088,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.72
   },
   {
    "test": "/webidl/ecmascript-binding/has-instance.html",
@@ -328111,7 +328111,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.71
+   "duration": 0.82
   },
   {
    "test": "/webidl/ecmascript-binding/interface-object-set-receiver.html",
@@ -328129,7 +328129,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.67
   },
   {
    "test": "/webidl/ecmascript-binding/interface-object.html",
@@ -328157,7 +328157,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.67
   },
   {
    "test": "/webidl/ecmascript-binding/interface-prototype-constructor-set-receiver.html",
@@ -328175,7 +328175,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.67
   },
   {
    "test": "/webidl/ecmascript-binding/interface-prototype-object.html",
@@ -328188,7 +328188,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.67
   },
   {
    "test": "/webidl/ecmascript-binding/invalid-this-value-cross-realm.html",
@@ -328200,18 +328200,18 @@
     },
     {
      "name": "Cross-realm setter throws when called on incompatible object",
-     "status": "FAIL",
-     "message": "assert_throws_js: function \"() => { Object.getOwnPropertyDescriptor(other.HTMLElement.prototype, \"onclick\").set.call(notElement, null); }\" did not throw"
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "Cross-realm operation throws when called on incompatible object",
-     "status": "FAIL",
-     "message": "assert_throws_js: function \"() => { new Proxy(other.document.createElement(\"a\"), {}).addEventListener(\"foo\", () => {}); }\" did not throw"
+     "status": "PASS",
+     "message": null
     }
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.82
+   "duration": 1.02
   },
   {
    "test": "/webidl/ecmascript-binding/iterator-invalidation-foreach.html",
@@ -328234,7 +328234,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.67
   },
   {
    "test": "/webidl/ecmascript-binding/iterator-prototype-object.html",
@@ -328262,7 +328262,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.67
   },
   {
    "test": "/webidl/ecmascript-binding/legacy-callback-interface-object.html",
@@ -328310,7 +328310,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.67
   },
   {
    "test": "/webidl/ecmascript-binding/legacy-factor-function-subclass.window.html",
@@ -328323,7 +328323,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.67
   },
   {
    "test": "/webidl/ecmascript-binding/legacy-factory-function-builtin-properties.window.html",
@@ -328336,7 +328336,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.67
   },
   {
    "test": "/webidl/ecmascript-binding/legacy-platform-object/DefineOwnProperty.html",
@@ -328364,7 +328364,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.67
   },
   {
    "test": "/webidl/ecmascript-binding/legacy-platform-object/GetOwnProperty.html",
@@ -328387,7 +328387,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.67
   },
   {
    "test": "/webidl/ecmascript-binding/legacy-platform-object/OwnPropertyKeys.html",
@@ -328420,7 +328420,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.67
   },
   {
    "test": "/webidl/ecmascript-binding/legacy-platform-object/Set.html",
@@ -328483,7 +328483,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.67
   },
   {
    "test": "/webidl/ecmascript-binding/no-regexp-special-casing.any.html",
@@ -328511,7 +328511,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.62
+   "duration": 0.67
   },
   {
    "test": "/webidl/ecmascript-binding/observable-array-no-leak-of-internals.window.html",
@@ -328524,7 +328524,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.67
   },
   {
    "test": "/webidl/ecmascript-binding/observable-array-ownkeys.window.html",
@@ -328537,7 +328537,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.67
   },
   {
    "test": "/webidl/ecmascript-binding/put-forwards.html",
@@ -328600,7 +328600,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.67
   },
   {
    "test": "/webidl/ecmascript-binding/replaceable-setter-throws-if-defineownproperty-fails.html",
@@ -328648,14 +328648,14 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.62
+   "duration": 0.67
   },
   {
    "test": "/webidl/ecmascript-binding/sequence-conversion.html",
    "subtests": [],
    "status": "CRASH",
-   "message": "no result (exit 0); console: uncaught exception in a script: inline TypeError: can't access property \"followers\", st is undefined runAbortSteps@bridge.js:9789:23 | bridge.js:1717:13 TypeError: el.hasAttribute is not a function | bridge.js:3436:10 TypeError: events[Symbol.iterator]().next().value is not iterable",
-   "duration": 1.62
+   "message": "no result (exit 0); console: uncaught exception in a script: inline TypeError: can't access property \"followers\", st is undefined runAbortSteps@bridge.js:9816:23 | bridge.js:1727:13 TypeError: el.hasAttribute is not a function | bridge.js:3450:10 TypeError: events[Symbol.iterator]().next().value is not iterable",
+   "duration": 1.77
   },
   {
    "test": "/webidl/ecmascript-binding/setter-argument.html",
@@ -328712,8 +328712,8 @@
     },
     {
      "name": "[LegacyLenientThis] setter should not throw even if this value is invalid, regardless of the arguments count",
-     "status": "FAIL",
-     "message": "WeakMap key undefined must be an object or an unregistered symbol"
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "[LegacyLenientThis] setter should treat no arguments as undefined",
@@ -328748,7 +328748,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.67
   },
   {
    "test": "/webidl/ecmascript-binding/window-named-properties-object.html",
@@ -328821,7 +328821,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 1.67
+   "duration": 2.37
   },
   {
    "test": "/webidl/idlharness.any.html",
@@ -329624,7 +329624,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.66
+   "duration": 0.72
   }
  ]
 }

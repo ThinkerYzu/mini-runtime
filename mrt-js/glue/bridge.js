@@ -30,6 +30,9 @@
   const jsonParse = JSON.parse, jsonStringify = JSON.stringify;
   // Marks an event the runtime fires as trusted, just before its dispatch (prelude.js's trustEvent)
   const trustEvent = global.__mrt.events.trust;
+  // Registers a platform object this file makes with the interfaces of its prototype, for the members'
+  // receiver checks (prelude.js, "receiver checks"; guarded at the end of this file)
+  const { brand, implementsInterface, guardInterface } = global.__mrt.brands;
   const mathAbs = Math.abs, mathCeil = Math.ceil, mathCos = Math.cos, mathExp = Math.exp,
     mathFloor = Math.floor, mathFround = Math.fround, mathMax = Math.max, mathMin = Math.min,
     mathRandom = Math.random, mathRound = Math.round, mathSin = Math.sin, mathSqrt = Math.sqrt,
@@ -223,6 +226,7 @@
   const { URL_RE, removeDots, resolve } = global.__mrt.url;
   class URLSearchParams {
     constructor(init = "") {
+      brand(this);
       this._list = [];
       if (typeof init === "string") {
         for (const part of init.replace(/^\?/, "").split("&")) {
@@ -261,6 +265,7 @@
   const SPECIAL_DEFAULT_PORTS = { "http:": 80, "https:": 443, "ws:": 80, "wss:": 443, "ftp:": 21 };
   class URL {
     constructor(input, base) {
+      brand(this);
       const href = base === undefined ? String(input) : resolve(input, base instanceof URL ? base.href : resolve(String(base), "about:blank"));
       const m = URL_RE.exec(href.trim());
       if (!m) throw new TypeError("Invalid URL: " + href);
@@ -535,7 +540,7 @@
     }
     // an object of the interface, its items as own properties: indexes, then names
     const make = (C, st, items) => {
-      const o = objectCreate(C.prototype);
+      const o = brand(objectCreate(C.prototype));
       states.set(o, objectAssign(st, { iface: C.name, items }));
       items.forEach((x, i) => defineOwn(o, i, { value: x, writable: false, enumerable: true, configurable: true }));
       for (const x of items) defineOwn(o, states.get(x).name, { value: x, writable: false, enumerable: false, configurable: true });
@@ -544,9 +549,9 @@
     const on = env.navigator.pdfViewerEnabled !== false;
     const names = ["PDF Viewer", "Chrome PDF Viewer", "Chromium PDF Viewer", "Microsoft Edge PDF Viewer", "WebKit built-in PDF"];
     const mimeTypes = [], plugins = [];
-    const main = objectCreate(Plugin.prototype);
+    const main = brand(objectCreate(Plugin.prototype));
     for (const type of ["application/pdf", "text/pdf"]) {
-      const m = objectCreate(MimeType.prototype);
+      const m = brand(objectCreate(MimeType.prototype));
       states.set(m, { iface: "MimeType", name: type, plugin: main });
       mimeTypes.push(m);
     }
@@ -559,7 +564,7 @@
       return o;
     };
     plugins.push(pluginOf(main, names[0]));
-    for (const name of names.slice(1)) plugins.push(pluginOf(objectCreate(Plugin.prototype), name));
+    for (const name of names.slice(1)) plugins.push(pluginOf(brand(objectCreate(Plugin.prototype)), name));
     navigator.plugins = make(PluginArray, {}, on ? plugins : []);
     navigator.mimeTypes = make(MimeTypeArray, {}, mimeTypeItems);
   }
@@ -822,6 +827,7 @@
 
   class Headers {
     constructor(init) {
+      brand(this);
       this._map = new Map();
       if (init instanceof Headers) init.forEach((v, k) => this.append(k, v));
       else if (arrayIsArray(init)) for (const [k, v] of init) this.append(k, v);
@@ -940,6 +946,7 @@
   };
   class Response {
     constructor(body = null, init = {}) {
+      brand(this);
       // a ReadableStream body (BodyExtractor's stream case): read when the body is consumed
       if (body !== null && typeof body === "object" && global.__mrt.isReadableStream(body)) {
         if (body._disturbed || body._reader) throw new TypeError("Response constructor: Body has already been consumed.");
@@ -996,6 +1003,7 @@
     #request;
     static { internalRequest = r => r.#request; }
     constructor(input, init = {}) {
+      brand(this);
       const inputReq = input instanceof Request ? input.#request : null;
       const from = (k, d) => (init[k] !== undefined ? init[k] : inputReq ? inputReq[k] : d);
       this.#request = {
@@ -1126,6 +1134,7 @@
     constructor(token) {
       if (token !== xhrToken) throw new TypeError("Illegal constructor.");
       super();
+      brand(this);
     }
   }
   global.__mrt.defineEventHandlers(XMLHttpRequestEventTarget.prototype,
@@ -1399,6 +1408,7 @@
       // a message event's origin is the connection URL's (WebSocketImpl::mUTF16Origin)
       try { st.origin = new URL(r.url).origin; } catch (e) {}
       wsStates.set(this, st);
+      brand(this);
       liveSockets.add(this);
       deliverWsEvents(this, r.events || []);
       scheduleWsPoll();
@@ -2428,6 +2438,7 @@
     }
   }
   class XMLSerializer {
+    constructor() { brand(this); }
     serializeToString(node) {
       if (!(node instanceof Node)) throw new TypeError("XMLSerializer.serializeToString: Argument 1 does not implement interface Node.");
       const out = [];
@@ -2516,7 +2527,7 @@
   // webidl/current-realm.html): each window's maker, found from a node's prototype chain by that
   // window's Node.prototype.
   const attrMakers = share("attrMakers", () => new WeakMap());
-  const makeAttr = state => { const attr = objectCreate(Attr.prototype); attrStates.set(attr, state); return attr; };
+  const makeAttr = state => { const attr = brand(objectCreate(Attr.prototype)); attrStates.set(attr, state); return attr; };
   if (!isWorker) attrMakers.set(Node.prototype, makeAttr);
   const attrMakerOf = node => {
     for (let o = objectGetPrototypeOf(node); o; o = objectGetPrototypeOf(o)) { const make = attrMakers.get(o); if (make) return make; }
@@ -3044,9 +3055,11 @@
   // CSSRuleList: a live list over its owner's rule objects (`rules()`), indexed as Gecko's
   class CSSRuleList {
     constructor(token, rules) {
+      brand(this);
       if (token !== internal) illegal();
       this._rules = rules;
-      return new Proxy(this, {
+      // (the page holds the proxy, so it is registered too)
+      return brand(new Proxy(this, {
         get(t, k, r) {
           if (typeof k === "string" && /^(0|[1-9]\d*)$/.test(k)) return t._rules()[Number(k)];
           return reflectGet(t, k, r);
@@ -3063,7 +3076,7 @@
           }
           return reflectGetOwnPropertyDescriptor(t, k);
         },
-      });
+      }));
     }
     get length() { return this._rules().length; }
     item(index) { return this._rules()[unsignedLong(index)] || null; }
@@ -3079,6 +3092,7 @@
   const makeRule = (data, sheet, parent) => new (ruleClasses[data.i] || CSSRule)(internal, data, sheet, parent);
   class CSSRule {
     constructor(token, data, sheet, parent) {
+      brand(this);
       if (token !== internal) illegal();
       this._d = data;
       this._sheet = sheet;
@@ -3193,7 +3207,7 @@
   // longer styles anything.
   const ownerToken = Symbol("owner");
   class StyleSheet {
-    constructor(token) { if (token !== internal) illegal(); }
+    constructor(token) { brand(this); if (token !== internal) illegal(); }
     get type() { return "text/css"; }
     get href() { const o = this.ownerNode; return o && o.localName === "link" ? o.href || null : null; }
     get ownerNode() { this._live(); return this._owner; }
@@ -3737,7 +3751,8 @@
   const newClick = () => typeof global.PointerEvent === "function"
     ? new global.PointerEvent("click", { bubbles: true, cancelable: true, composed: true, view: global, pointerId: -1, pointerType: "" })
     : new MouseEvent("click", { bubbles: true, cancelable: true, composed: true, view: global });
-  if (!isWorker) define(Element.prototype, "click", function click() {
+  // (HTMLElement's member, as in Gecko's HTMLElement.webidl: an SVG element has none)
+  if (!isWorker) define(HTMLElement.prototype, "click", function click() {
     if (handlingClick.has(this) || (isHTMLElement(this) && this.localName !== "fieldset" && isDisabledControl(this))) return;
     const e = newClick();
     handlingClick.add(this);
@@ -3950,6 +3965,7 @@
   };
   const NodeList = listClass("NodeList", {
     forEach(callback, thisArg) {
+      listLength(this, "forEach", "NodeList");
       if (typeof callback !== "function") throw new TypeError("NodeList.forEach: Argument 1 is not callable.");
       for (let i = 0; i < listLength(this, "forEach", "NodeList"); i++) reflectApply(callback, thisArg, [this[i], i, this]);
     },
@@ -4769,6 +4785,7 @@
   let rangeBetween = null;
   class Selection {
     constructor(token) {
+      brand(this);
       if (token !== selectionToken) throw new TypeError("Illegal constructor.");
       this._s = { type: "None", text: "", anchor: null, anchorOffset: 0, focus: null, focusOffset: 0 };
       this._range = null;
@@ -4815,10 +4832,14 @@
   if (!isWorker) define(Document.prototype, "getSelection", function getSelection() { return this === global.document ? selection : null; });
   if (!isWorker) define(global, "getSelection", function getSelection() { return selection; });
 
-  // EventTarget can be constructed and extended, as in Firefox
+  // EventTarget can be constructed and extended, as in Firefox; the object is registered for the
+  // receiver checks (a class extending EventTarget gets here through super())
   {
     const proto = EventTarget.prototype;
-    const ET = function EventTarget() {};
+    const ET = function EventTarget() {
+      if (!new.target) throw new TypeError("EventTarget constructor: 'new' is required");
+      brand(this);
+    };
     ET.prototype = proto;
     define(proto, "constructor", ET);
     define(global, "EventTarget", ET);
@@ -5042,7 +5063,7 @@
   objectSetPrototypeOf(MessagePort.prototype, EventTarget.prototype);
   // a port object of this realm for state `st` (its id and its other end's), registered
   const makePort = st => {
-    const port = objectCreate(MessagePort.prototype);
+    const port = brand(objectCreate(MessagePort.prototype));
     objectAssign(st, { port, messages: st.messages || [], enabled: false, running: false, shipped: false, closed: false,
                         queueTask: fn => global.__mrt.queueTask(fn), queueAt: (fn, at) => global.__mrt.queueAt(fn, at),
                         deliver: msg => deliverPortMessage(port, msg) });
@@ -5265,7 +5286,7 @@
   defineOwn(MessageChannel.prototype, Symbol.toStringTag, { value: "MessageChannel", configurable: true });
   define(global, "MessagePort", MessagePort);
   define(global, "MessageChannel", MessageChannel);
-  class BroadcastChannel { constructor(name) { this.name = name; } postMessage() {} close() {} }
+  class BroadcastChannel { constructor(name) { brand(this); this.name = name; } postMessage() {} close() {} }
   for (const m of ["addEventListener", "removeEventListener", "dispatchEvent"]) define(BroadcastChannel.prototype, m, EventTarget.prototype[m]);
   define(global, "BroadcastChannel", BroadcastChannel);
 
@@ -5316,7 +5337,7 @@
   // A custom error (setCustomValidity) and `required` with an empty value; the type, pattern,
   // length, range and step checks are not made (GAPS B27). Values are the value attribute (B20).
   class ValidityState {
-    constructor(el) { define(this, "_el", el); }
+    constructor(el) { brand(this); define(this, "_el", el); }
     get customError() { return !!customValidity.get(this._el); }
     get valueMissing() { return valueMissing(this._el); }
     get typeMismatch() { return false; }
@@ -5631,6 +5652,7 @@
       return sameObject(select, "options", () => {
         const list = liveList(HTMLOptionsCollection, () => selectOptions(select));
         optionsOwners.set(list, select);
+        brand(list);
         return list;
       });
     });
@@ -5730,6 +5752,7 @@
   class TextTrackCue extends EventTarget {
     constructor(token, startTime, endTime) {
       super();
+      brand(this);
       if (token !== cueToken) throw new TypeError("Illegal constructor.");
       objectAssign(this, { id: "", track: null, startTime: Number(startTime), endTime: Number(endTime), pauseOnExit: false, onenter: null, onexit: null });
     }
@@ -5748,7 +5771,7 @@
   // cue becomes active and the tab shows none; <track> elements make no track (GAPS B35).
   const trackToken = Symbol("track");
   class TextTrackCueList {
-    constructor(token) { if (token !== trackToken) throw new TypeError("Illegal constructor."); this._cues = []; }
+    constructor(token) { brand(this); if (token !== trackToken) throw new TypeError("Illegal constructor."); this._cues = []; }
     get length() { return this._cues.length; }
     getCueById(id) { return id === "" ? null : this._cues.find(c => c.id === String(id)) || null; }
     _sync() { for (let i = 0; i <= this._cues.length; i++) { if (i < this._cues.length) this[i] = this._cues[i]; else delete this[i]; } }
@@ -5758,6 +5781,7 @@
   class TextTrack extends EventTarget {
     constructor(token, kind, label, language) {
       super();
+      brand(this);
       if (token !== trackToken) throw new TypeError("Illegal constructor.");
       this._kind = kind; this._label = label; this._language = language; this._mode = "disabled";
       this._cues = new TextTrackCueList(trackToken); this._active = new TextTrackCueList(trackToken);
@@ -5797,6 +5821,7 @@
   class TextTrackList extends EventTarget {
     constructor(token) {
       super();
+      brand(this);
       if (token !== trackToken) throw new TypeError("Illegal constructor.");
       this._tracks = [];
       this.onchange = this.onaddtrack = this.onremovetrack = null;
@@ -7320,7 +7345,7 @@
   // MediaError (dom/html/MediaError.cpp): what a media element's `error` is; nothing loads here, so
   // none is ever made, but its constants are read by players
   class MediaError {
-    constructor() { throw new TypeError("Illegal constructor."); }
+    constructor() { brand(this); throw new TypeError("Illegal constructor."); }
     get code() { return this._code; }
     get message() { return this._message || ""; }
   }
@@ -7343,14 +7368,14 @@
     : name === "NotFoundError" ? "The object can not be found here." : "Operation is not supported", name);
   const queueEvent = (target, type) => global.__mrt.queueTask(() => target.dispatchEvent(trustEvent(new Event(type))));
   class TimeRanges {
-    constructor(ranges = []) { this._ranges = ranges; }
+    constructor(ranges = []) { brand(this); this._ranges = ranges; }
     get length() { return this._ranges.length; }
     start(i) { if (i >= this._ranges.length) throw new DOMException(`TimeRanges.start: Index is out of range`, "IndexSizeError"); return this._ranges[i][0]; }
     end(i) { if (i >= this._ranges.length) throw new DOMException(`TimeRanges.end: Index is out of range`, "IndexSizeError"); return this._ranges[i][1]; }
   }
   define(global, "TimeRanges", TimeRanges);
   class SourceBufferList extends EventTarget {
-    constructor() { super(); this._list = []; }
+    constructor() { super(); brand(this); this._list = []; }
     get length() { return this._list.length; }
     _append(sb) { this[this._list.length] = sb; this._list.push(sb); queueEvent(this, "addsourcebuffer"); }
     _remove(sb) {
@@ -7365,6 +7390,7 @@
   class SourceBuffer extends EventTarget {
     constructor(mediaSource, type) {
       super();
+      brand(this);
       this._ms = mediaSource; this._type = type; this._updating = false; this._appends = 0;
       this._mode = "segments"; this._timestampOffset = 0; this._appendWindowStart = 0; this._appendWindowEnd = Infinity;
     }
@@ -7493,6 +7519,7 @@
   class MediaSource extends EventTarget {
     constructor() {
       super();
+      brand(this);
       this._readyState = "closed"; this._duration = NaN; this._element = null;
       this._sourceBuffers = new SourceBufferList(); this._activeSourceBuffers = new SourceBufferList();
     }
@@ -7667,7 +7694,7 @@
       });
     }
   }
-  class PerformanceObserver { constructor() {} observe() {} disconnect() {} takeRecords() { return []; } }
+  class PerformanceObserver { constructor() { brand(this); } observe() {} disconnect() {} takeRecords() { return []; } }
   PerformanceObserver.supportedEntryTypes = [];
   define(global, "PerformanceObserver", PerformanceObserver);
   objectAssign(performance, {
@@ -8472,7 +8499,7 @@
     define(global, "SubtleCrypto", SubtleCrypto);
     define(global, "CryptoKey", CryptoKey);
   }
-  define(global, "crypto", objectCreate(Crypto.prototype));
+  define(global, "crypto", brand(objectCreate(Crypto.prototype)));
   // for the crypto bridge case: the bridge tab forgets every key, as when the bridge is dropped
   global.__mrt.forgetBridgeKeys = () => bridge("crypto", { call: "forget" });
   // the structured clone, through the codec postMessage and IndexedDB use
@@ -8499,7 +8526,7 @@
   };
   // AbortSignal::Create: a signal with `proto` (AbortSignal's or TaskSignal's)
   const createSignal = (proto, aborted = false, reason = undefined) => {
-    const s = objectCreate(proto);
+    const s = brand(objectCreate(proto));
     abortSignals.set(s, { aborted, reason, followers: [], dependent: false, sources: [], dependents: [], DOMException, Event });
     return s;
   };
@@ -9214,7 +9241,7 @@
   }))) defineOwn(LockManager.prototype, key, { ...desc, enumerable: true });
   defineOwn(LockManager.prototype, Symbol.toStringTag, { value: "LockManager", configurable: true });
   // [SecureContext]: neither interface nor navigator.locks elsewhere
-  const lockManager = objectCreate(LockManager.prototype);
+  const lockManager = brand(objectCreate(LockManager.prototype));
   if (global.isSecureContext) {
     define(global, "Lock", Lock);
     define(global, "LockManager", LockManager);
@@ -9288,7 +9315,7 @@
     return new Promise((resolve, reject) => {
       permissionsBridge({ call: "query", desc: name === "midi" ? { name, sysex } : { name } }, answer => {
         if (answer.error) { reject(permissionError(answer.error)); return; }
-        const status = objectCreate(PermissionStatus.prototype);
+        const status = brand(objectCreate(PermissionStatus.prototype));
         permissionStatusData.set(status, { name: answer.value.name, state: answer.value.state });
         resolve(status);
       });
@@ -9865,7 +9892,7 @@
     return impl.isFile ? value : blobToFile(value, "blob");
   };
   class FormData {
-    constructor() { this._list = []; }
+    constructor() { brand(this); this._list = []; }
     append(k, v, filename) { this._list.push([toUSVString(k), formDataValue(v, filename)]); }
     set(k, v, filename) { this.delete(k); this.append(k, v, filename); }
     get(k) { const e = this._list.find(p => p[0] === k); return e ? e[1] : null; } getAll(k) { return this._list.filter(p => p[0] === k).map(p => p[1]); }
@@ -9924,6 +9951,7 @@
   class FileReader extends global.EventTarget {
     constructor() {
       super();
+      brand(this);
       fileReaderStates.set(this, { readyState: EMPTY, result: null, error: null, read: 0, transferred: 0, total: 0 });
     }
     get readyState() { return readerState(this, "get readyState").readyState; }
@@ -10403,6 +10431,7 @@
 
   class DOMStringList {
     constructor(token, list) {
+      brand(this);
       if (token !== INTERNAL) throw new TypeError("Illegal constructor.");
       this._list = list.slice();
       this._list.forEach((s, i) => { this[i] = s; });
@@ -10431,6 +10460,7 @@
     constructor(token, source, transaction) {
       if (token !== INTERNAL) throw new TypeError("Illegal constructor.");
       super();
+      brand(this);
       this._source = source;
       this._transaction = transaction;
       this._readyState = "pending";
@@ -10455,6 +10485,7 @@
     constructor(token, db, id, mode, durability, stores) {
       if (token !== INTERNAL) throw new TypeError("Illegal constructor.");
       super();
+      brand(this);
       this._db = db;
       this._id = id;
       this._mode = mode;
@@ -10641,6 +10672,7 @@
 
   class IDBObjectStore {
     constructor(token, tx, info) {
+      brand(this);
       if (token !== INTERNAL) throw new TypeError("Illegal constructor.");
       this._tx = tx;
       this._name = info.name;
@@ -10705,6 +10737,7 @@
 
   class IDBIndex {
     constructor(token, store, info) {
+      brand(this);
       if (token !== INTERNAL) throw new TypeError("Illegal constructor.");
       this._store = store;
       this._name = info.name;
@@ -10739,6 +10772,7 @@
   // The cursor's position comes from Firefox at each step; its request fires again (IDBCursor.cpp)
   class IDBCursor {
     constructor(token) {
+      brand(this);
       if (token !== INTERNAL) throw new TypeError("Illegal constructor.");
     }
     _init(request, source, tx, id, direction) {
@@ -10807,6 +10841,7 @@
     constructor(token, info) {
       if (token !== INTERNAL) throw new TypeError("Illegal constructor.");
       super();
+      brand(this);
       this._id = info.id;
       this._name = info.name;
       this._version = info.version;
@@ -10872,6 +10907,7 @@
 
   class IDBKeyRange {
     constructor(token, lower, upper, lowerOpen, upperOpen) {
+      brand(this);
       if (token !== INTERNAL) throw new TypeError("Illegal constructor.");
       this._lower = lower;
       this._upper = upper;
@@ -10963,6 +10999,7 @@
 
   class IDBFactory {
     constructor(token) {
+      brand(this);
       if (token !== INTERNAL) throw new TypeError("Illegal constructor.");
     }
     open(name, version) {
@@ -11822,7 +11859,7 @@
       for (const sb of obj._sourceBuffers._list) sb._abortBufferAppend();
       obj._detach(); el._mediaSource = null;
       el._buffered = []; el._seekable = []; el._readyState = 0; el._duration = NaN; el._mediaSuspended = false;
-      const error = objectCreate(MediaError.prototype);
+      const error = brand(objectCreate(MediaError.prototype));
       error._code = 1; error._message = message; el._error = error;
       queueEvent(el, "error"); queueEvent(el, "emptied");
     },
@@ -12058,7 +12095,7 @@
             if (MEDIA_RANGES.has(k)) el["_" + k] = v.map(r => r.map(mediaValue));
             else if (k === "error") {
               if (!v) { el._error = null; continue; }
-              const err = objectCreate(MediaError.prototype);
+              const err = brand(objectCreate(MediaError.prototype));
               [err._code, err._message] = v;
               el._error = err;
             }
@@ -13536,6 +13573,7 @@
       workerOfTag.set(portTag, id);
       const st = { id, terminated: false, portTag };
       workerStates.set(this, st);
+      brand(this);
       // what the worker hands back, each a task of this loop at the worker's time
       shared.workers.set(id, items => {
         for (const item of items) {
@@ -13658,6 +13696,7 @@
       const portId = newPortId(), workerPortId = newPortId();
       const st = { port: makePort({ id: portId, other: workerPortId }) };
       sharedWorkerStates.set(this, st);
+      brand(this);
       const key = resolved + "\n" + name;
       const found = sharedWorkers.get(key);
       if (found && (found.type !== type || found.credentials !== credentials)) {
@@ -13894,6 +13933,7 @@
       const { resolved, name, type, credentials } = workerArgs(arguments, scriptURL.href);
       const tag = config.portTag + "c" + ++nestedCount;
       nestedStates.set(this, { tag, terminated: false });
+      brand(this);
       nestedWorkers.set(tag, this);
       out({ spawn: { config: objectAssign({ name, type, credentials, ctx: bridgeContext, owner: global.origin, portTag: tag }, workerScript(resolved)),
                      origin: workerOrigin(resolved) } });
@@ -13986,5 +14026,41 @@
       // an uncaught exception of a module (the C++ layer's ReportModuleException in a worker)
       workerError: e => reportError(e),
     });
+  }
+
+  // ---- receiver checks (GAPS B147) ----
+  //
+  // The members this file and prelude.js write in JS check `this` first, as Firefox's bindings do
+  // (prelude.js, "receiver checks"): every node interface's (and EventTarget's), and those of the
+  // interfaces below, whose objects are registered where they are made (brand). A lazy global's
+  // members are guarded when it is made (prelude.js's lazyGlobals).
+  const GUARDED_INTERFACES = [
+    "Attr", "BroadcastChannel", "CSSRule", "CSSGroupingRule", "CSSConditionRule", "CSSMediaRule", "CSSSupportsRule",
+    "CSSContainerRule", "CSSLayerBlockRule", "CSSStyleRule", "CSSImportRule", "CSSNamespaceRule", "CSSKeyframesRule",
+    "CSSKeyframeRule", "CSSPageRule", "CSSScopeRule", "CSSStartingStyleRule", "CSSRuleList", "StyleSheet", "CSSStyleSheet",
+    "Crypto", "DOMParser", "DOMStringList", "FileReader", "FormData", "Headers", "HTMLOptionsCollection",
+    "IDBCursor", "IDBCursorWithValue", "IDBDatabase", "IDBFactory", "IDBIndex", "IDBKeyRange", "IDBObjectStore", "IDBRequest",
+    "IDBOpenDBRequest", "IDBTransaction", "LockManager", "MediaError", "MediaSource", "MessagePort", "MimeType", "MimeTypeArray",
+    "MouseEvent", "PerformanceObserver", "PermissionStatus", "Plugin", "PluginArray", "Request", "Response", "Selection",
+    "SharedWorker", "SourceBuffer", "SourceBufferList", "TextTrack", "TextTrackCue", "VTTCue", "TextTrackCueList",
+    "TextTrackList", "TimeRanges", "URL", "URLSearchParams", "ValidityState", "WebSocket", "Worker",
+    "XMLHttpRequestEventTarget", "XMLHttpRequest", "XMLHttpRequestUpload", "XMLSerializer",
+  ];
+  {
+    // an interface object this window has made (not a lazy global's accessor, nor a missing one)
+    const made = name => {
+      const d = objectGetOwnPropertyDescriptor(global, name);
+      return d !== undefined && typeof d.value === "function" && d.value.prototype !== null && typeof d.value.prototype === "object" ? d.value : null;
+    };
+    const guarded = [["EventTarget", EventTarget]];
+    if (!isWorker) {
+      const nodeProto = Node.prototype;
+      for (const name of objectGetOwnPropertyNames(global)) {
+        const C = /^[A-Z]/.test(name) && name !== "Attr" ? made(name) : null;
+        if (C !== null && (C.prototype === nodeProto || nodeProto.isPrototypeOf(C.prototype))) guarded.push([name, C]);
+      }
+    }
+    for (const name of GUARDED_INTERFACES) { const C = made(name); if (C !== null) guarded.push([name, C]); }
+    for (const [name, C] of guarded) guardInterface(C.prototype, name);
   }
 })(this);

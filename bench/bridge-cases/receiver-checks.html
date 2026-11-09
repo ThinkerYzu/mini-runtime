@@ -1,0 +1,102 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>receiver-checks</title>
+<!-- The receiver checks of interface members (GAPS B147, task 21da9; Web IDL #dfn-create-operation-function
+     and #dfn-attribute-getter: "If ... does not implement the interface, throw a TypeError", a rejected
+     promise for an operation that returns one): every own operation, getter and setter of every
+     interface prototype on the window is called with {} and with Object.create(prototype) as `this`.
+     A member that neither throws the check's TypeError nor rejects with it is logged, unless Firefox
+     160 does the same (LENIENT: [LegacyLenientThis] handlers); a LENIENT member that does check is
+     logged too. Left out: Array.prototype's functions on indexed interfaces, the runtime's own `_`
+     members, and Window's own members (the global object's rule). Then the TypeError's message, and
+     members of a frame's window called on this window's objects (the check is across realms). -->
+<iframe id="f"></iframe>
+<audio id="a"></audio>
+<script>
+window.__log = [];
+const log = s => window.__log.push(s);
+const E = e => e && e.constructor ? e.constructor.name : typeof e;
+// the receiver check's TypeError (Gecko's MSG_METHOD_THIS_DOES_NOT_IMPLEMENT_INTERFACE and its getter and
+// setter forms); a TypeError for anything else (a missing argument) does not count
+const BRAND = /^'[^']+' called on an object that does not implement interface \w+\.$/;
+const failed = e => e instanceof TypeError && BRAND.test(e.message) ? null : E(e) + (e instanceof TypeError ? " " + e.message : "");
+// members whose call would leave the page, were the check missing
+const SKIP = new Set(["Location.reload", "Location.assign", "Location.replace", "set Location.href", "set Location.hash",
+  "set Location.pathname", "set Location.search", "set Location.host", "set Location.hostname", "set Location.port",
+  "set Location.protocol", "History.back", "History.forward", "History.go"]);
+// [LegacyLenientThis] attributes, which Firefox 160 calls with any `this` (Gecko's GlobalEventHandlers.webidl
+// and Document.webidl)
+const LENIENT = new Set(["get Document.onreadystatechange", "set Document.onreadystatechange", "get Document.onmouseenter",
+  "set Document.onmouseenter", "get Document.onmouseleave", "set Document.onmouseleave", "get HTMLElement.onmouseenter",
+  "set HTMLElement.onmouseenter", "get HTMLElement.onmouseleave", "set HTMLElement.onmouseleave", "get SVGElement.onmouseenter",
+  "set SVGElement.onmouseenter", "get SVGElement.onmouseleave", "set SVGElement.onmouseleave", "get MathMLElement.onmouseenter",
+  "set MathMLElement.onmouseenter", "get MathMLElement.onmouseleave", "set MathMLElement.onmouseleave"]);
+// Array.prototype's own functions (Web IDL gives them to indexed interfaces: forEach, keys, values, entries,
+// @@iterator) check nothing; which interfaces should have them is a question of their shape (stage 2,
+// task c73d1), where Firefox and the WPT tests disagree (NodeList, DOMTokenList)
+const ARRAY_MEMBERS = new Set(["forEach", "keys", "values", "entries"].map(k => Array.prototype[k]));
+// ECMAScript's own constructors, whose members have their own checks
+const ES = /^(Aggregate|Eval|Range|Reference|Syntax|Type|URI|Suppressed|Internal)?Error$|^(Big)?(Int|Uint|Float)(8|16|32|64)(Clamped)?Array$|^Big(Int|Uint)64Array$|^(Array|ArrayBuffer|SharedArrayBuffer|AsyncDisposableStack|DisposableStack|BigInt|Boolean|DataView|Date|FinalizationRegistry|Function|Iterator|Map|Number|Object|Promise|Proxy|RegExp|Set|String|Symbol|WeakMap|WeakRef|WeakSet)$/;
+const names = Object.getOwnPropertyNames(window).filter(k => /^[A-Z]/.test(k) && !ES.test(k)).sort();
+// a promise's outcome: null when it rejects with a TypeError (or does not settle in 1 s, logged)
+const settle = p => Promise.race([
+  p.then(v => "resolves", e => { const f = failed(e); return f && "rejects " + f; }),
+  new Promise(r => setTimeout(() => r("pending"), 1000))]);
+const results = [];
+const seen = new Set();
+let checked = 0;
+for (const name of names) {
+  let I;
+  try { I = window[name]; } catch (e) { continue; }
+  if (typeof I !== "function" || !I.prototype || I === Window) continue;
+  // Image, Option and Audio share their interface's prototype
+  const proto = I.prototype;
+  if (seen.has(proto)) continue;
+  seen.add(proto);
+  for (const k of Reflect.ownKeys(proto)) {
+    // the runtime's own `_` members are not the interface's (Firefox has none)
+    if (k === "constructor" || (typeof k === "string" && k[0] === "_")) continue;
+    const d = Object.getOwnPropertyDescriptor(proto, k);
+    const key = typeof k === "symbol" ? "[" + k.description + "]" : k;
+    const parts = [];
+    if (typeof d.value === "function") parts.push([name + "." + key, d.value, []]);
+    if (d.get) parts.push(["get " + name + "." + key, d.get, []]);
+    if (d.set) parts.push(["set " + name + "." + key, d.set, [undefined]]);
+    for (const [what, f, args] of parts) {
+      if (SKIP.has(what) || ARRAY_MEMBERS.has(f)) continue;
+      checked++;
+      const out = [];
+      for (const [rname, recv] of [["{}", {}], ["Object.create", Object.create(proto)]]) {
+        let r;
+        try {
+          const v = f.apply(recv, args);
+          r = v instanceof Promise ? settle(v) : "ok " + (v === null ? "null" : typeof v);
+        } catch (e) { const f = failed(e); r = f && "throws " + f; }
+        out.push(Promise.resolve(r).then(s => s && rname + " " + s));
+      }
+      results.push(Promise.all(out).then(o => [what, o.filter(Boolean)]));
+    }
+  }
+}
+Promise.all(results).then(all => {
+  for (const [what, o] of all) {
+    if (o.length && !LENIENT.has(what)) log("unchecked " + what + ": " + o.join(", "));
+    else if (!o.length && LENIENT.has(what)) log("checked, Firefox does not: " + what);
+  }
+  log("members checked: " + (checked > 1000));
+  // the message (YouTube's BotGuard reads it, task 135a)
+  const msg = f => { try { f(); return "no error"; } catch (e) { return E(e) + ": " + e.message; } };
+  log("canPlayType: " + msg(() => HTMLMediaElement.prototype.canPlayType.call({}, "audio/x-m4a")));
+  log("get paused: " + msg(() => Object.getOwnPropertyDescriptor(HTMLMediaElement.prototype, "paused").get.call({})));
+  log("click: " + msg(() => HTMLElement.prototype.click.call(document.createTextNode("t"))));
+  // a frame's members on this window's objects, and this window's on the frame's
+  const fw = document.getElementById("f").contentWindow, a = document.getElementById("a");
+  log("frame canPlayType: " + typeof fw.HTMLMediaElement.prototype.canPlayType.call(a, "audio/x-m4a"));
+  log("frame get paused: " + fw.Object.getOwnPropertyDescriptor(fw.HTMLMediaElement.prototype, "paused").get.call(a));
+  log("frame URL href: " + msg(() => fw.Object.getOwnPropertyDescriptor(fw.URL.prototype, "href").get.call(new URL("http://a.test/"))));
+  log("frame TextEncoder encode: " + msg(() => fw.TextEncoder.prototype.encode.call(new TextEncoder(), "a").length));
+  log("frame XHR open: " + msg(() => fw.XMLHttpRequest.prototype.open.call(new XMLHttpRequest(), "GET", "/")));
+  log("this window's on the frame's audio: " + msg(() => HTMLMediaElement.prototype.canPlayType.call(fw.document.createElement("audio"), "audio/x-m4a")));
+  log("a subclass: " + msg(() => { class X extends XMLHttpRequest {} return new X().readyState; }));
+});
+</script>

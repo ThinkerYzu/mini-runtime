@@ -901,13 +901,12 @@ static bool ThrowDOMException(JSContext* cx, int32_t code) {
                    : ThrowNamedDOMException(cx, "NotFoundError", "The node to be removed is not a child of this node");
 }
 
+static bool ThrowNotImplementing(JSContext* cx, const JS::CallArgs& args);
+
 // The node `this` stands for; throws a TypeError when `this` is not a node (a brand check).
 static bool ThisNode(JSContext* cx, const JS::CallArgs& args, uint32_t* id) {
   *id = NodeOf(args.thisv());
-  if (!*id) {
-    ThrowTypeError(cx, "'this' is not a Node");
-    return false;
-  }
+  if (!*id) return ThrowNotImplementing(cx, args);
   return true;
 }
 
@@ -4015,9 +4014,8 @@ NATIVE(Document_doctype) {
 }
 // Document::GetCompatMode: "BackCompat" in quirks mode, "CSS1Compat" otherwise (limited quirks too).
 NATIVE(Document_compatMode) {
-  JS::CallArgs args = JS::CallArgsFromVp(argc, vp);
-  uint32_t self = NodeOf(args.thisv());
-  const char* mode = mrt_dom_document_mode(tJs->host, self ? self : 1) == 2 ? "BackCompat" : "CSS1Compat";
+  THIS_NODE;
+  const char* mode = mrt_dom_document_mode(tJs->host, self) == 2 ? "BackCompat" : "CSS1Compat";
   return NewString(cx, mode, strlen(mode), args.rval());
 }
 // DocumentType.name (as the parser lowercased it, or as createDocumentType was given it),
@@ -4485,7 +4483,7 @@ NATIVE(ShadowRoot_serializable) { return ShadowFlag(cx, argc, vp, SR_SERIALIZABL
 NATIVE(ShadowRoot_delegatesFocus) { return ShadowFlag(cx, argc, vp, SR_DELEGATES_FOCUS); }
 // No focus in the mini runtime: nothing is ever active.
 NATIVE(ShadowRoot_activeElement) {
-  JS::CallArgs args = JS::CallArgsFromVp(argc, vp);
+  THIS_NODE;
   args.rval().setNull();
   return true;
 }
@@ -4550,7 +4548,7 @@ NATIVE(HTMLSlotElement_assignedNodes) { return AssignedNodes(cx, argc, vp, false
 NATIVE(HTMLSlotElement_assignedElements) { return AssignedNodes(cx, argc, vp, true); }
 // Manual slot assignment is not built (GAPS B25): assign() keeps nothing.
 NATIVE(HTMLSlotElement_assign) {
-  JS::CallArgs args = JS::CallArgsFromVp(argc, vp);
+  THIS_NODE;
   args.rval().setUndefined();
   return true;
 }
@@ -4701,8 +4699,20 @@ static bool GetLifecycleCallback(JSContext* cx, JS::HandleObject aPrototype, con
 }
 
 // CustomElementRegistry::Define (https://html.spec.whatwg.org/#dom-customelementregistry-define).
+// window.customElements, an object of its own class so that the registry's members can check `this`
+static const JSClass kCustomElementRegistryClass = {"CustomElementRegistry", 0};
+static bool IsCustomElementRegistry(JS::HandleValue v) {
+  if (!v.isObject()) return false;
+  JSObject* obj = &v.toObject();
+  if (js::IsCrossCompartmentWrapper(obj) && !(obj = js::CheckedUnwrapStatic(obj))) return false;
+  return JS::GetClass(obj) == &kCustomElementRegistryClass;
+}
+#define THIS_REGISTRY \
+  if (!IsCustomElementRegistry(args.thisv())) return ThrowNotImplementing(cx, args)
+
 NATIVE(CustomElementRegistry_define) {
   JS::CallArgs args = JS::CallArgsFromVp(argc, vp);
+  THIS_REGISTRY;
   AutoCEReaction ceReaction(cx);
   CustomElements& ce = tJs->ce;
   std::string name;
@@ -4809,6 +4819,7 @@ NATIVE(CustomElementRegistry_define) {
 
 NATIVE(CustomElementRegistry_get) {
   JS::CallArgs args = JS::CallArgsFromVp(argc, vp);
+  THIS_REGISTRY;
   std::string name;
   if (!ArgUTF8(cx, args.get(0), name)) return false;
   CustomElementDefinition* definition = LookupCustomElementDefinition(name);
@@ -4822,6 +4833,7 @@ NATIVE(CustomElementRegistry_get) {
 
 NATIVE(CustomElementRegistry_getName) {
   JS::CallArgs args = JS::CallArgsFromVp(argc, vp);
+  THIS_REGISTRY;
   CustomElementDefinition* definition = args.get(0).isObject() ? LookupCustomElementDefinition(&args.get(0).toObject()) : nullptr;
   if (definition) return NewString(cx, definition->mType.data(), definition->mType.size(), args.rval());
   args.rval().setNull();
@@ -4832,6 +4844,17 @@ NATIVE(CustomElementRegistry_getName) {
 // method that returns one.
 NATIVE(CustomElementRegistry_whenDefined) {
   JS::CallArgs args = JS::CallArgsFromVp(argc, vp);
+  // a promise operation: its receiver check rejects (Web IDL #dfn-create-operation-function)
+  if (!IsCustomElementRegistry(args.thisv())) {
+    ThrowNotImplementing(cx, args);
+    JS::RootedValue error(cx);
+    if (!JS_GetPendingException(cx, &error)) return false;
+    JS_ClearPendingException(cx);
+    JSObject* rejected = JS::CallOriginalPromiseReject(cx, error);
+    if (!rejected) return false;
+    args.rval().setObject(*rejected);
+    return true;
+  }
   CustomElements& ce = tJs->ce;
   std::string name;
   if (!ArgUTF8(cx, args.get(0), name)) return false;
@@ -4863,6 +4886,7 @@ NATIVE(CustomElementRegistry_whenDefined) {
 // subtree whose name is defined.
 NATIVE(CustomElementRegistry_upgrade) {
   JS::CallArgs args = JS::CallArgsFromVp(argc, vp);
+  THIS_REGISTRY;
   AutoCEReaction ceReaction(cx);
   uint32_t root;
   if (!ArgNode(cx, args, 0, &root)) return false;
@@ -6416,6 +6440,8 @@ static bool Global_mrtBlobURL(JSContext* cx, unsigned argc, JS::Value* vp);
 static bool Global_mrtCompression(JSContext* cx, unsigned argc, JS::Value* vp);
 static bool Global_mrtDebuggerEval(JSContext* cx, unsigned argc, JS::Value* vp);
 
+static bool Global_mrtImplements(JSContext* cx, unsigned argc, JS::Value* vp);
+
 static bool InitGlobal(JSContext* cx, JS::HandleObject global, uint32_t doc = 1) {
   // No JS::InitRealmStandardClasses: the built-in classes are made on first use by the resolve hook
   // of JS::DefaultGlobalClassOps, as on a Firefox window. Making all of them up front left about
@@ -6517,7 +6543,8 @@ static bool InitGlobal(JSContext* cx, JS::HandleObject global, uint32_t doc = 1)
       !JS_DefineFunction(cx, global, "__mrtEmulateUndefined", Global_mrtEmulateUndefined, 1, 0) ||
       !JS_DefineFunction(cx, global, "__mrtWorker", Global_mrtWorker, 6, 0) ||
       !JS_DefineFunction(cx, global, "__mrtBlobURL", Global_mrtBlobURL, 6, 0) ||
-      !JS_DefineFunction(cx, global, "__mrtCompression", Global_mrtCompression, 4, 0)) {
+      !JS_DefineFunction(cx, global, "__mrtCompression", Global_mrtCompression, 4, 0) ||
+      !JS_DefineFunction(cx, global, "__mrtImplements", Global_mrtImplements, 2, 0)) {
     return false;
   }
   // the window is a Window: its prototype chain is Window.prototype, EventTarget.prototype (bridge.js
@@ -6526,7 +6553,7 @@ static bool InitGlobal(JSContext* cx, JS::HandleObject global, uint32_t doc = 1)
   if (!JS_SetPrototype(cx, global, windowProto)) return false;
   // window.customElements: the document's one registry
   JS::RootedObject registryProto(cx, &JS::GetReservedSlot(global, SLOT_CUSTOM_ELEMENT_REGISTRY).toObject());
-  JS::RootedObject registry(cx, JS_NewObjectWithGivenProto(cx, nullptr, registryProto));
+  JS::RootedObject registry(cx, JS_NewObjectWithGivenProto(cx, &kCustomElementRegistryClass, registryProto));
   if (!registry || !JS_DefineProperty(cx, global, "customElements", registry, JSPROP_ENUMERATE)) return false;
   JS::RootedObject console(cx, JS_NewPlainObject(cx));
   if (!console || !JS_DefineFunctions(cx, console, kConsoleFns) ||
@@ -7405,6 +7432,120 @@ NATIVE(Global_mrtDebuggerEval) {
   return true;
 }
 
+// The interface of prototype slot `slot` (DefineInterface's name in InitGlobal and InitWorkerGlobal)
+// and, in *aParent, the slot of the interface it inherits from (-1 for none). The worker kind slot is
+// named by the worker global's class.
+static const char* SlotInterface(int slot, int* aParent) {
+  *aParent = -1;
+  if (slot >= SLOT_HTML_INTERFACES && slot < SLOT_COUNT) {
+    int parent = kHTMLInterfaceParents[slot - SLOT_HTML_INTERFACES];
+    *aParent = parent < 0 ? SLOT_HTML_ELEMENT : SLOT_HTML_INTERFACES + parent;
+    return kHTMLInterfaceNames[slot - SLOT_HTML_INTERFACES];
+  }
+  switch (slot) {
+    case SLOT_EVENT_TARGET: return "EventTarget";
+    case SLOT_WINDOW: *aParent = SLOT_EVENT_TARGET; return "Window";
+    case SLOT_NODE: *aParent = SLOT_EVENT_TARGET; return "Node";
+    case SLOT_ELEMENT: *aParent = SLOT_NODE; return "Element";
+    case SLOT_HTML_ELEMENT: *aParent = SLOT_ELEMENT; return "HTMLElement";
+    case SLOT_SVG_ELEMENT: *aParent = SLOT_ELEMENT; return "SVGElement";
+    case SLOT_CHARACTER_DATA: *aParent = SLOT_NODE; return "CharacterData";
+    case SLOT_TEXT: *aParent = SLOT_CHARACTER_DATA; return "Text";
+    case SLOT_COMMENT: *aParent = SLOT_CHARACTER_DATA; return "Comment";
+    case SLOT_CDATA_SECTION: *aParent = SLOT_TEXT; return "CDATASection";
+    case SLOT_PROCESSING_INSTRUCTION: *aParent = SLOT_CHARACTER_DATA; return "ProcessingInstruction";
+    case SLOT_DOCUMENT: *aParent = SLOT_NODE; return "Document";
+    case SLOT_XML_DOCUMENT: *aParent = SLOT_DOCUMENT; return "XMLDocument";
+    case SLOT_HTML_DOCUMENT: *aParent = SLOT_DOCUMENT; return "HTMLDocument";
+    case SLOT_DOCUMENT_TYPE: *aParent = SLOT_NODE; return "DocumentType";
+    case SLOT_DOCUMENT_FRAGMENT: *aParent = SLOT_NODE; return "DocumentFragment";
+    case SLOT_SHADOW_ROOT: *aParent = SLOT_DOCUMENT_FRAGMENT; return "ShadowRoot";
+    case SLOT_MUTATION_OBSERVER: return "MutationObserver";
+    case SLOT_MUTATION_RECORD: return "MutationRecord";
+    case SLOT_CUSTOM_ELEMENT_REGISTRY: return "CustomElementRegistry";
+    case SLOT_WORKER_GLOBAL_SCOPE: *aParent = SLOT_EVENT_TARGET; return "WorkerGlobalScope";
+    default: return nullptr;
+  }
+}
+
+// __mrtImplements(value, name): whether `value` is a platform object the C++ layer made that
+// implements interface `name` (Web IDL #implements, the receiver check of the members bridge.js
+// writes, GAPS B147): a node of any window (its reflector's interface, by its kind and tag as
+// ProtoSlotOf picks it, and the interfaces that one inherits from), a window, a worker's global, or
+// a new EventTarget() (an EventTarget, also when a class extends it) or a window's customElements. Unlike instanceof it ignores
+// the object's [[Prototype]], which script can change. The objects bridge.js makes are in its brand
+// registry instead (prelude.js).
+static bool Global_mrtImplements(JSContext* cx, unsigned argc, JS::Value* vp) {
+  JS::CallArgs args = JS::CallArgsFromVp(argc, vp);
+  args.rval().setBoolean(false);
+  if (!args.get(0).isObject() || !args.get(1).isString()) return true;
+  JSObject* obj = &args[0].toObject();
+  if (js::IsCrossCompartmentWrapper(obj)) {
+    obj = js::CheckedUnwrapStatic(obj);
+    if (!obj) return true;
+  }
+  obj = js::ToWindowIfWindowProxy(obj);
+  const JSClass* clasp = JS::GetClass(obj);
+  int slot;
+  const char* kind = nullptr;
+  if (clasp == &kReflectorClass) slot = ProtoSlotOf(uint32_t(JS::GetReservedSlot(obj, 0).toInt32()));
+  else if (clasp == &kGlobalClass) slot = SLOT_WINDOW;
+  else if (clasp == &kEventTargetClass) slot = SLOT_EVENT_TARGET;
+  else if (clasp == &kCustomElementRegistryClass) slot = SLOT_CUSTOM_ELEMENT_REGISTRY;
+  else if (clasp == &kWorkerGlobalClass || clasp == &kSharedWorkerGlobalClass) {
+    slot = SLOT_WORKER_GLOBAL_SCOPE;
+    kind = clasp->name;
+  } else return true;
+  JSLinearString* name = JS_EnsureLinearString(cx, args[1].toString());
+  if (!name) return false;
+  if (kind && JS_LinearStringEqualsAscii(name, kind)) {
+    args.rval().setBoolean(true);
+    return true;
+  }
+  for (int parent; slot >= 0; slot = parent) {
+    const char* iface = SlotInterface(slot, &parent);
+    if (iface && JS_LinearStringEqualsAscii(name, iface)) {
+      args.rval().setBoolean(true);
+      break;
+    }
+  }
+  return true;
+}
+
+// The receiver check's TypeError for a native member called on what does not implement its interface,
+// in Gecko's words (Errors.msg MSG_METHOD_THIS_DOES_NOT_IMPLEMENT_INTERFACE): "'get nodeType' called
+// on an object that does not implement interface Node.". The member's name is the callee's ("get x"
+// and "set x" for accessors); its interface is the one whose prototype in the callee's global holds
+// it, looked for only on this path.
+static bool ThrowNotImplementing(JSContext* cx, const JS::CallArgs& args) {
+  JSObject* callee = &args.callee();
+  JSFunction* fun = JS_GetObjectFunction(callee);
+  JS::RootedString id(cx, fun ? JS_GetMaybePartialFunctionId(fun) : nullptr);
+  JS::UniqueChars member = id ? JS_EncodeStringToUTF8(cx, id) : nullptr;
+  if (!member) return ThrowTypeError(cx, "'this' is not a Node");
+  const char* key = member.get();
+  if (!strncmp(key, "get ", 4) || !strncmp(key, "set ", 4)) key += 4;
+  JS::RootedObject global(cx, JS::CurrentGlobalOrNull(cx));
+  const char* iface = nullptr;
+  JS::Rooted<mozilla::Maybe<JS::PropertyDescriptor>> desc(cx);
+  for (int slot = SLOT_EVENT_TARGET; global && slot < SLOT_COUNT && !iface; slot++) {
+    int parent;
+    const char* name = SlotInterface(slot, &parent);
+    JS::Value protoValue = JS::GetReservedSlot(global, slot);
+    if (!name || !protoValue.isObject()) continue;
+    JS::RootedObject proto(cx, &protoValue.toObject());
+    if (!JS_GetOwnPropertyDescriptor(cx, proto, key, &desc)) return false;
+    if (desc.isNothing()) continue;
+    const JS::PropertyDescriptor& d = *desc;
+    if ((d.hasGetter() && d.getter() == callee) || (d.hasSetter() && d.setter() == callee) ||
+        (d.hasValue() && d.value().isObject() && &d.value().toObject() == callee)) {
+      iface = name;
+    }
+  }
+  if (!iface) iface = "Node";
+  return ThrowTypeError(cx, "'%s' called on an object that does not implement interface %s.", member.get(), iface);
+}
+
 static const JSFunctionSpec kWorkerScopeFns[] = {
     JS_FN("runScript", WorkerScope_runScript, 3, 0),
     JS_FS_END};
@@ -7428,7 +7569,8 @@ static bool InitWorkerGlobal(JSContext* cx, JS::HandleObject global, const char*
       !JS_DefineFunction(cx, global, "__mrtWorkerOut", Global_mrtWorkerOut, 1, 0) ||
       !JS_DefineFunction(cx, global, "__mrtDebuggerEval", Global_mrtDebuggerEval, 1, 0) ||
       !JS_DefineFunction(cx, global, "__mrtBlobURL", Global_mrtBlobURL, 6, 0) ||
-      !JS_DefineFunction(cx, global, "__mrtCompression", Global_mrtCompression, 4, 0)) {
+      !JS_DefineFunction(cx, global, "__mrtCompression", Global_mrtCompression, 4, 0) ||
+      !JS_DefineFunction(cx, global, "__mrtImplements", Global_mrtImplements, 2, 0)) {
     return false;
   }
   JS::RootedObject scope(cx, JS_NewPlainObject(cx));

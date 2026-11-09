@@ -53,6 +53,44 @@
   const isWorker = typeof __mrtWorkerScope === "object";
   const share = (name, make) => (Object.prototype.hasOwnProperty.call(shared, name) ? shared[name] : (shared[name] = make()));
 
+  // ---- receiver checks (Web IDL #dfn-create-operation-function and #dfn-attribute-getter, GAPS B147) ----
+  //
+  // A member Firefox writes in C++ first checks that `this` implements its interface, by the object's
+  // C++ class, so Object.create(prototype) or {} fails with a TypeError and a changed [[Prototype]]
+  // does not matter. Here the members written in JS get that check from guardInterface (below), which
+  // wraps each one; the C++ layer's own members check in C++ (ThisNode). What an object implements:
+  //   - a node, a window, a worker's global or a new EventTarget(): the C++ layer knows
+  //     (__mrtImplements, its reflector's interface and the ones above it);
+  //   - an event: its record's interfaces (eventStates, below);
+  //   - an object the JS layer makes (a URL, an XMLHttpRequest, an Attr ...): `brands` holds the
+  //     prototype it had when its constructor or factory registered it with brand(), whose chain names
+  //     its interfaces (`interfaceOfPrototype`: each guarded interface's prototype, by name, so a
+  //     frame's members accept the page's objects, as in Firefox). A class's root constructor
+  //     registers `this`, which then has new.target's prototype, so subclasses (the runtime's or a
+  //     page's) need nothing more. Both tables are shared by all windows.
+  const brands = share("brands", () => new WeakMap());
+  const interfaceOfPrototype = share("interfaceOfPrototype", () => new WeakMap());
+  const nativeImplements = global.__mrtImplements;
+  // (not one of the window's names: Firefox has none of the kind)
+  delete global.__mrtImplements;
+  const brand = o => { brands.set(o, objectGetPrototypeOf(o)); return o; };
+  // The functions the C++ layer put on its interface prototypes before this file ran, and the few of
+  // this file's that check `this` themselves: they are never wrapped. The HTML element interfaces with native members are made here
+  // for it (EnsureHTMLInterface makes the others on first use, with none).
+  const nativeMembers = new WeakSet();
+  if (!isWorker) {
+    for (const name of ["EventTarget", "Node", "Element", "HTMLElement", "SVGElement", "CharacterData", "Text", "Comment",
+      "CDATASection", "ProcessingInstruction", "Document", "XMLDocument", "HTMLDocument", "DocumentType",
+      "DocumentFragment", "ShadowRoot", "MutationObserver", "MutationRecord", "CustomElementRegistry",
+      "HTMLTemplateElement", "HTMLSlotElement"]) {
+      const proto = global[name].prototype;
+      for (const key of reflectOwnKeys(proto)) {
+        const d = objectGetOwnPropertyDescriptor(proto, key);
+        for (const f of [d.value, d.get, d.set]) if (typeof f === "function") nativeMembers.add(f);
+      }
+    }
+  }
+
   // CSS transition completion timing (B81, c6203): the style thread supplies before/after
   // changes; only active transitions retain nodes. No interpolation or CSS keyframe timeline.
   const nativeComputed = !isWorker ? __mrtComputed : null;
@@ -123,6 +161,96 @@
     if (s !== undefined && s.ifaces[iface] === true) return s;
     throw new TypeError(`'${member}' called on an object that does not implement interface ${iface}.`);
   }
+  // Whether `o` implements interface `iface` (see "receiver checks" above)
+  function implementsInterface(o, iface) {
+    if (o === null || (typeof o !== "object" && typeof o !== "function")) return false;
+    for (let p = brands.get(o); p; p = objectGetPrototypeOf(p)) if (interfaceOfPrototype.get(p) === iface) return true;
+    const s = eventStates.get(o);
+    if (s !== undefined) return s.ifaces[iface] === true;
+    return nativeImplements(o, iface);
+  }
+  // The operations and promise attributes that return a promise, by interface: their receiver check
+  // rejects rather than throws (Web IDL #dfn-create-operation-function step 2, "return a promise
+  // rejected with"); async functions are found without this list.
+  const PROMISE_MEMBERS = {
+    __proto__: null, Blob: "arrayBuffer bytes text", CSSStyleSheet: "replace", CustomElementRegistry: "whenDefined",
+    Document: "hasStorageAccess requestStorageAccess exitFullscreen mozCancelFullScreen",
+    Element: "mozRequestFullScreen requestFullscreen requestPointerLock", HTMLImageElement: "decode",
+    HTMLMediaElement: "play", IDBFactory: "databases", LockManager: "query request", Permissions: "query",
+    ReadableStream: "cancel pipeTo", ReadableStreamDefaultReader: "cancel closed read",
+    Request: "arrayBuffer blob bytes formData json text", Response: "arrayBuffer blob bytes formData json text",
+    Scheduler: "postTask yield", StorageManager: "estimate persist persisted",
+    SubtleCrypto: "decrypt deriveBits deriveKey digest encrypt exportKey generateKey importKey sign unwrapKey verify wrapKey",
+    WritableStream: "abort close", WritableStreamDefaultWriter: "abort close closed ready write",
+    Animation: "ready finished", FontFaceSet: "ready", FontFace: "loaded load",
+  };
+  // [LegacyLenientThis] attributes, as Firefox 160 has them (Gecko's GlobalEventHandlers.webidl and
+  // Document.webidl): for any other `this` the getters named here return undefined and the setters
+  // do nothing; by interface, "get <name>" and "set <name>"
+  const LENIENT_THIS = {
+    __proto__: null,
+    Document: " get onmouseenter get onmouseleave get onreadystatechange set onmouseenter set onmouseleave set onreadystatechange ",
+    HTMLElement: " get onmouseenter get onmouseleave set onmouseenter set onmouseleave ",
+    SVGElement: " get onmouseenter get onmouseleave set onmouseenter set onmouseleave ",
+  };
+  const arrayMembers = Array.prototype;
+  const asyncFunctionProto = objectGetPrototypeOf(async function () {});
+  const guards = new WeakSet();
+  const isGuardable = (f, key) => typeof f === "function" && !nativeMembers.has(f) && !guards.has(f) &&
+    !(typeof key !== "symbol" && f === arrayMembers[key]) && !(key === Symbol.iterator && f === arrayMembers.values);
+  // f with the receiver check of interface `iface` in front: a function of the same name and length
+  // (`label` is the member's name in the TypeError: "canPlayType", "get paused", "set src"). A member of
+  // EventTarget, which the global implements, called with an undefined or null `this` runs on the
+  // global (Web IDL #dfn-create-operation-function step 2.1).
+  function guardMember(f, iface, label, mode, has) {
+    const fail = () => new TypeError(`'${label}' called on an object that does not implement interface ${iface}.`);
+    const onGlobal = iface === "EventTarget";
+    const g = mode === "promise"
+      ? { [f.name](...args) { return has(this, iface) ? reflectApply(f, this, args) : promiseReject(fail()); } }[f.name]
+      : mode === "lenient"
+      ? { [f.name](...args) { return has(this, iface) ? reflectApply(f, this, args) : undefined; } }[f.name]
+      : onGlobal
+      ? { [f.name](...args) {
+        const self = this === undefined || this === null ? global : this;
+        if (!has(self, iface)) throw fail();
+        return reflectApply(f, self, args);
+      } }[f.name]
+      : { [f.name](...args) { if (!has(this, iface)) throw fail(); return reflectApply(f, this, args); } }[f.name];
+    defineOwn(g, "length", { value: f.length, configurable: true });
+    defineOwn(g, "name", { value: f.name, configurable: true });
+    guards.add(g);
+    return g;
+  }
+  // Puts the receiver check in front of each member written in JS on `proto`, the prototype of
+  // interface `iface`, and records the prototype's interface for the brand registry. The runtime's own
+  // `_` members, Array.prototype's iterator members (Web IDL gives indexed interfaces those) and the
+  // C++ layer's members are left as they are. `has(o, iface)` tells whether `o` implements it: by
+  // default implementsInterface, or the interface's own table of its objects. Runs once the
+  // interface's members are written (the end of bridge.js; a lazy global's maker); running it again
+  // wraps only members added since.
+  function guardInterface(proto, iface, has = implementsInterface) {
+    interfaceOfPrototype.set(proto, iface);
+    const promises = PROMISE_MEMBERS[iface];
+    for (const key of reflectOwnKeys(proto)) {
+      if (key === "constructor" || key === Symbol.toStringTag || (typeof key === "string" && key[0] === "_")) continue;
+      const d = objectGetOwnPropertyDescriptor(proto, key);
+      if (!d.configurable) continue;
+      const name = typeof key === "symbol" ? `[${key.description}]` : key;
+      const promise = promises !== undefined && typeof key === "string" && (" " + promises + " ").includes(" " + key + " ");
+      const lenient = LENIENT_THIS[iface];
+      let changed = false;
+      if (isGuardable(d.value, key)) {
+        d.value = guardMember(d.value, iface, name, promise || objectGetPrototypeOf(d.value) === asyncFunctionProto ? "promise" : "", has);
+        changed = true;
+      }
+      const lenientGet = lenient !== undefined && lenient.includes(" get " + name + " ");
+      const lenientSet = lenient !== undefined && lenient.includes(" set " + name + " ");
+      if (isGuardable(d.get, key)) { d.get = guardMember(d.get, iface, "get " + name, promise ? "promise" : lenientGet ? "lenient" : "", has); changed = true; }
+      if (isGuardable(d.set, key)) { d.set = guardMember(d.set, iface, "set " + name, lenientSet ? "lenient" : "", has); changed = true; }
+      if (changed) defineOwn(proto, key, d);
+    }
+  }
+
   // Read-only attributes of interface `iface` on its prototype, each reading the record's member of
   // its name (Web IDL: enumerable, configurable, a getter named "get <name>" and no setter)
   function defineEventAttributes(proto, iface, names) {
@@ -307,7 +435,18 @@
   // window, as in a browser, where the global's own methods do not need a receiver. In a window it is
   // called through the C++ layer's __mrtWithIncumbent, which passes first the window whose script
   // called it (CallbackObject's incumbent global, which a JS function cannot know).
+  // `this` of addEventListener and removeEventListener: the global for undefined or null, else an
+  // EventTarget. They check it here rather than through guardInterface, whose wrapper would come
+  // between the caller and __mrtWithIncumbent and so change the listener's window.
+  function targetOf(self, member) {
+    const target = self ?? global;
+    if (!implementsInterface(target, "EventTarget")) {
+      throw new TypeError(`'${member}' called on an object that does not implement interface EventTarget.`);
+    }
+    return target;
+  }
   function addListener(incumbent, type, callback, options) {
+    targetOf(this, "addEventListener");
     if (callback == null) return;
     type = String(type);
     observeTransitions(type);
@@ -318,7 +457,7 @@
     watchResize(this ?? global, type);
   }
   function removeEventListener(type, callback, options) {
-    const list = listenersOf(this ?? global, false);
+    const list = listenersOf(targetOf(this, "removeEventListener"), false);
     if (!list) return;
     const i = find(list, String(type), callback, captureOf(options));
     if (i >= 0) list.splice(i, STRIDE);
@@ -532,6 +671,9 @@
     ? function addEventListener(type, callback, options) { return addListener.call(this, undefined, type, callback, options); }
     : __mrtWithIncumbent(addListener, "addEventListener", 2));
   define(EventTarget.prototype, "removeEventListener", removeEventListener);
+  // (they check `this` themselves: targetOf)
+  nativeMembers.add(EventTarget.prototype.addEventListener);
+  nativeMembers.add(removeEventListener);
   define(EventTarget.prototype, "dispatchEvent", dispatchEvent);
 
   // ---- timers, on a virtual clock (the driver runs them after the page's scripts) ----
@@ -1450,6 +1592,7 @@
   // declarative shadow roots; the XML types into an XMLDocument by mrt-dom's XML parser (its error
   // document when the string is not well-formed, with the page's URL as its location).
   class DOMParser {
+    constructor() { brand(this); }
     parseFromString(str, type) {
       type = String(type);
       if (!["text/html", "text/xml", "application/xml", "application/xhtml+xml", "image/svg+xml"].includes(type)) {
@@ -1471,9 +1614,25 @@
   // WebIDLGlobalNameHash): a page that never names them pays nothing for them (GAPS D9). The names
   // are on the global from the start (`in` and `typeof` see them); reading one runs `make`, which
   // defines the whole group.
+  // the lazy globals whose constructors register their objects (brand), for their receiver checks
+  const GUARDED_LAZY_INTERFACES = {
+    __proto__: null, Animation: true, KeyframeEffect: true, ByteLengthQueuingStrategy: true, CountQueuingStrategy: true,
+    ReadableStream: true, ReadableStreamDefaultController: true, ReadableStreamDefaultReader: true, TextDecoder: true,
+    TextEncoder: true, TransformStreamDefaultController: true, WritableStream: true, WritableStreamDefaultController: true,
+    WritableStreamDefaultWriter: true,
+  };
   const lazyGlobals = (names, make) => {
     let made = false;
-    const ensure = () => { if (!made) { made = true; make(); } };
+    // the members of those whose objects are registered (GUARDED_LAZY_INTERFACES) are guarded once made
+    const ensure = () => {
+      if (made) return;
+      made = true;
+      make();
+      for (const name of names) {
+        const C = GUARDED_LAZY_INTERFACES[name] === true ? global[name] : undefined;
+        if (typeof C === "function" && C.prototype) guardInterface(C.prototype, name);
+      }
+    };
     for (const name of names) {
       defineOwn(global, name, {
         configurable: true,
@@ -1533,6 +1692,7 @@
 
     class ReadableStreamDefaultController {
       constructor(stream, source, strategy) {
+        brand(this);
         this._stream = stream;
         this._source = source;
         this._queue = [];
@@ -1622,6 +1782,7 @@
 
     class ReadableStreamDefaultReader {
       constructor(stream) {
+        brand(this);
         if (!(stream instanceof ReadableStream)) throw streamError("ReadableStreamDefaultReader constructor: Argument 1 does not implement interface ReadableStream.");
         if (stream._reader) throw streamError("ReadableStreamDefaultReader constructor: Cannot create a new reader for a readable stream already locked by another reader.");
         this._stream = stream;
@@ -1663,6 +1824,7 @@
 
     class ReadableStream {
       constructor(source = undefined, strategy = {}) {
+        brand(this);
         if (source === null) throw streamError("ReadableStream constructor: Value can't be converted to a dictionary.");
         source = source === undefined ? {} : source;
         if (source.type !== undefined && String(source.type) === "bytes") global.__mrt.stub("ReadableStream(bytes)");
@@ -1776,6 +1938,7 @@
 
     class WritableStreamDefaultController {
       constructor(stream, sink, strategy) {
+        brand(this);
         this._stream = stream;
         this._sink = sink;
         this._queue = [];
@@ -1828,6 +1991,7 @@
 
     class WritableStreamDefaultWriter {
       constructor(stream) {
+        brand(this);
         if (stream._writer) throw streamError("WritableStreamDefaultWriter constructor: Cannot create a new writer for a writable stream already locked by another writer.");
         this._stream = stream;
         stream._writer = this;
@@ -1896,6 +2060,7 @@
 
     class WritableStream {
       constructor(sink = undefined, strategy = {}) {
+        brand(this);
         if (sink === null) throw streamError("WritableStream constructor: Value can't be converted to a dictionary.");
         sink = sink === undefined ? {} : sink;
         this._state = "writable";
@@ -1921,7 +2086,7 @@
     }
 
     class TransformStreamDefaultController {
-      constructor(readableController, stream) { this._rc = readableController; this._stream = stream; }
+      constructor(readableController, stream) { brand(this); this._rc = readableController; this._stream = stream; }
       get desiredSize() { return this._rc.desiredSize; }
       enqueue(chunk) { this._rc.enqueue(chunk); }
       error(e) { this._rc._error(e); writableStreamError(this._stream.writable, e); }
@@ -1964,11 +2129,11 @@
       }
     }
     class CountQueuingStrategy {
-      constructor({ highWaterMark: h }) { this.highWaterMark = Number(h); }
+      constructor({ highWaterMark: h }) { brand(this); this.highWaterMark = Number(h); }
       get size() { return () => 1; }
     }
     class ByteLengthQueuingStrategy {
-      constructor({ highWaterMark: h }) { this.highWaterMark = Number(h); }
+      constructor({ highWaterMark: h }) { brand(this); this.highWaterMark = Number(h); }
       get size() { return chunk => chunk.byteLength; }
     }
     // for bridge.js's Response, which takes a stream as its body (no stream exists before this runs)
@@ -2002,6 +2167,7 @@
       return new Uint8Array(out);
     };
     class TextEncoder {
+      constructor() { brand(this); }
       get encoding() { return "utf-8"; }
       encode(s = "") { return utf8Encode(String(s)); }
       encodeInto(s, dest) {
@@ -2019,6 +2185,7 @@
     };
     class TextDecoder {
       constructor(label = "utf-8", options = {}) {
+        brand(this);
         this._label = String(label).trim().toLowerCase();
         this.fatal = !!(options && options.fatal);
         this.ignoreBOM = !!(options && options.ignoreBOM);
@@ -2173,6 +2340,7 @@
     };
     class KeyframeEffect {
       constructor(target, keyframes, options) {
+        brand(this);
         this.target = target;
         this._keyframes = keyframes;
         this._timing = timingOf(options);
@@ -2192,6 +2360,7 @@
     class Animation extends EventTarget {
       constructor(effect = null) {
         super();
+        brand(this);
         this.effect = effect;
         this.id = "";
         this.onfinish = null;
@@ -3370,6 +3539,8 @@
 
   define(global, "__mrt", {
     elementsByTagName: (root, name, html) => elementsByTagName(root, name, html),
+    // the receiver checks (bridge.js registers its objects and guards its interfaces)
+    brands: { brand, implementsInterface, guardInterface },
     makeDeclaration,
     setTransitionPrototype(proto) { transitionPrototypes.set(global, proto); },
     // an event's record and the helpers over it (bridge.js's event interfaces)
