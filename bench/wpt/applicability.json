@@ -20,6 +20,29 @@
    "reason": "Busy-waits for two events' timeStamp to differ; on the runtime's virtual clock (gap B56 a0351, a prerequisite of 3ac91) no time passes inside a task, so the loop never ends. DOM #dom-event-timestamp with HR Time's coarsened clock."
   },
   {
+   "match": "^/dom/events/Event-dispatch-on-disabled-elements\\.html$",
+   "scope": "dom",
+   "needs": [
+    "css-animations"
+   ],
+   "reason": "Its CSS Animation subtests wait for animation events (gap B81 ca52c, a prerequisite of 3ac91); the real-click subtest after them runs only once they finish."
+  },
+  {
+   "match": "^/dom/events/non-cancelable-when-passive/(non-)?passive-mousewheel-",
+   "scope": "other-standard",
+   "reason": "mousewheel is WebKit's legacy wheel event: no standard defines when it is fired (UI Events defines wheel; DOM only lists mousewheel among the default-passive types), and Gecko never fires it (its metadata expects FAIL for all ten files). The wheel files beside them cover the cancelability of a wheel event under passive and non-passive listeners."
+  },
+  {
+   "match": "^/dom/events/click-on-absolute-pseudo\\.html$",
+   "scope": "other-standard",
+   "reason": "Reads Element.pseudo() (CSSPseudoElement, CSS Pseudo-Elements 4 https://drafts.csswg.org/css-pseudo-4/#CSSPseudoElement-interface) and a click's target when a ::before box goes away on mousedown (UI Events hit testing); the runtime has no pseudo(), and Gecko's metadata expects ERROR and FAIL."
+  },
+  {
+   "match": "^/dom/nodes/moveBefore/(hover-style-update|pointer-events|selection-preserve)\\.html$",
+   "scope": "other-standard",
+   "reason": "They observe a move through state of other standards that the runtime's WebDriver input does not keep (gap B302 b78c4, deferred): the hovered element for :hover (Selectors 4, HTML's being-hovered state), pointer capture (Pointer Events), the selection a press and drag makes (Selection API; Gecko fails five of selection-preserve's six). DOM's part, a move without the removing steps and live ranges across it, is covered by Node-moveBefore.html and stage 7's (d0272) tests."
+  },
+  {
    "match": "^/dom/events/(EventListener-incumbent-global-[12]\\.sub\\.html)$",
    "scope": "dom",
    "needs": [
@@ -374,7 +397,7 @@
   "/common/get-host-info.sub.js": "cross-origin"
  },
  "needs_doc": {
-  "testdriver": "Needs WebDriver-driven input (test_driver.click/send_keys/action_sequence); the standalone runner has no testdriver backend yet. Harness limitation: equivalent normative coverage or a testdriver backend required.",
+  "testdriver": "Needs WebDriver-driven input (test_driver.click / action_sequence). Since task df66f the runtime performs it itself in WPT runs (DESIGN 'WebDriver input for the WPT runner'); send_keys and editing are not built.",
   "cross-origin": "Needs a second origin (get-host-info). Since task df66f the runner serves WPT's hosts through wptserve: www/www1/www2.localhost.localdomain (same site) and the alt host localhost (another site), two HTTP ports.",
   "xml-documents": "Needs XML/XHTML/SVG documents and createDocument-made XML documents.",
   "css-animations": "Needs CSS animations/transitions (gap B81).",

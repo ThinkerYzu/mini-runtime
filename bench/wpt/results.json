@@ -1,7 +1,7 @@
 {
  "run_info": {
   "product": "mini-runtime realsite (NO_FIREFOX=1)",
-  "revision": "fa6d792",
+  "revision": "84abdfb",
   "server": "wptserve",
   "host": "localhost.localdomain",
   "wpt_root": "/home/thinker/progm/firefox-hibernate/testing/web-platform/tests",
@@ -9,7 +9,7 @@
    "dom",
    "webidl"
   ],
-  "date": "2026-11-09T02:35:26-0800"
+  "date": "2026-11-09T08:20:48-0800"
  },
  "results": [
   {
@@ -28,7 +28,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.67
+   "duration": 0.72
   },
   {
    "test": "/dom/abort/AbortSignal.any.worker.html",
@@ -46,7 +46,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 1.12
+   "duration": 1.17
   },
   {
    "test": "/dom/abort/abort-signal-any.any.html",
@@ -215,7 +215,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.87
+   "duration": 0.82
   },
   {
    "test": "/dom/abort/event.any.html",
@@ -427,7 +427,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.67
+   "duration": 0.72
   },
   {
    "test": "/dom/abort/timeout.any.worker.html",
@@ -524,7 +524,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.72
+   "duration": 0.67
   },
   {
    "test": "/dom/collections/HTMLCollection-empty-name.html",
@@ -767,7 +767,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.71
+   "duration": 0.67
   },
   {
    "test": "/dom/collections/domstringmap-supported-property-names.html",
@@ -864,7 +864,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.71
+   "duration": 0.67
   },
   {
    "test": "/dom/events/AddEventListenerOptions-once.any.worker.html",
@@ -925,7 +925,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.66
+   "duration": 0.67
   },
   {
    "test": "/dom/events/AddEventListenerOptions-passive.any.worker.html",
@@ -1021,7 +1021,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.66
+   "duration": 0.67
   },
   {
    "test": "/dom/events/AddEventListenerOptions-signal.any.worker.html",
@@ -1332,7 +1332,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.66
+   "duration": 0.67
   },
   {
    "test": "/dom/events/CustomEvent.html",
@@ -1355,7 +1355,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.66
+   "duration": 0.67
   },
   {
    "test": "/dom/events/Event-cancelBubble.html",
@@ -1431,7 +1431,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.66
+   "duration": 0.67
   },
   {
    "test": "/dom/events/Event-constructors.any.html",
@@ -1509,7 +1509,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.66
+   "duration": 0.67
   },
   {
    "test": "/dom/events/Event-constructors.any.worker.html",
@@ -1666,7 +1666,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.66
+   "duration": 0.67
   },
   {
    "test": "/dom/events/Event-dispatch-bubbles-false.html",
@@ -1699,7 +1699,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.67
+   "duration": 0.66
   },
   {
    "test": "/dom/events/Event-dispatch-bubbles-true.html",
@@ -1905,7 +1905,7 @@
    ],
    "status": "TIMEOUT",
    "message": null,
-   "duration": 0.72
+   "duration": 0.67
   },
   {
    "test": "/dom/events/Event-dispatch-click.tentative.html",
@@ -1943,7 +1943,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.66
+   "duration": 0.67
   },
   {
    "test": "/dom/events/Event-dispatch-detached-click.html",
@@ -2055,7 +2055,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.66
+   "duration": 0.67
   },
   {
    "test": "/dom/events/Event-dispatch-multiple-cancelBubble.html",
@@ -2081,7 +2081,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.66
+   "duration": 0.67
   },
   {
    "test": "/dom/events/Event-dispatch-omitted-capture.html",
@@ -2094,13 +2094,59 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.67
+   "duration": 0.66
   },
   {
    "test": "/dom/events/Event-dispatch-on-disabled-elements.html",
-   "subtests": [],
-   "status": "CRASH",
-   "message": "no result (exit 0); ",
+   "subtests": [
+    {
+     "name": "Can dispatch untrusted 'click' Events at disabled HTML elements.",
+     "status": "PASS",
+     "message": null
+    },
+    {
+     "name": "Can dispatch untrusted Events at disabled HTML elements.",
+     "status": "PASS",
+     "message": null
+    },
+    {
+     "name": "Can dispatch CustomEvents at disabled HTML elements.",
+     "status": "PASS",
+     "message": null
+    },
+    {
+     "name": "Calling click() on disabled elements must not dispatch events.",
+     "status": "PASS",
+     "message": null
+    },
+    {
+     "name": "CSS Transitions transitionrun, transitionstart, transitionend events fire on disabled form elements",
+     "status": "PASS",
+     "message": null
+    },
+    {
+     "name": "CSS Transitions transitioncancel event fires on disabled form elements",
+     "status": "PASS",
+     "message": null
+    },
+    {
+     "name": "CSS Animation animationstart, animationiteration, animationend fire on disabled form elements",
+     "status": "TIMEOUT",
+     "message": "Test timed out"
+    },
+    {
+     "name": "CSS Animation's animationcancel event fires on disabled form elements",
+     "status": "NOTRUN",
+     "message": null
+    },
+    {
+     "name": "Real clicks on disabled elements must not dispatch events.",
+     "status": "NOTRUN",
+     "message": null
+    }
+   ],
+   "status": "TIMEOUT",
+   "message": null,
    "duration": 0.77
   },
   {
@@ -2165,13 +2211,13 @@
     },
     {
      "name": "Redispatching mouseup event whose default action dispatches a click event",
-     "status": "NOTRUN",
+     "status": "PASS",
      "message": null
     },
     {
      "name": "Redispatching event which is being dispatched",
-     "status": "TIMEOUT",
-     "message": "Test timed out"
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "Synthesizing click on button...",
@@ -2179,9 +2225,9 @@
      "message": null
     }
    ],
-   "status": "TIMEOUT",
+   "status": "OK",
    "message": null,
-   "duration": 0.71
+   "duration": 0.77
   },
   {
    "test": "/dom/events/Event-dispatch-reenter.html",
@@ -2194,7 +2240,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.66
+   "duration": 0.67
   },
   {
    "test": "/dom/events/Event-dispatch-single-activation-behavior.html",
@@ -2732,12 +2778,12 @@
     {
      "name": "When clicking child <DETAILS><SUMMARY></SUMMARY></DETAILS> of parent <A></A>, only child should be activated.",
      "status": "FAIL",
-     "message": "assert_array_equals: expected property 0 to be Element node <details ontoggle=\"activated(this)\" class=\"activates test... but got \"http://localhost.localdomain:59205/dom/events/Event-dispatch-single-activation-behavior.html#test106_link\" (expected array [Element node <details ontoggle=\"activated(this)\" class=\"activates test...] got [\"http://localhost.localdomain:59205/dom/events/Event-dispatch-single-activation-behavior.html#test106_link\"])"
+     "message": "assert_array_equals: expected property 0 to be Element node <details ontoggle=\"activated(this)\" class=\"activates test... but got \"http://localhost.localdomain:41965/dom/events/Event-dispatch-single-activation-behavior.html#test106_link\" (expected array [Element node <details ontoggle=\"activated(this)\" class=\"activates test...] got [\"http://localhost.localdomain:41965/dom/events/Event-dispatch-single-activation-behavior.html#test106_link\"])"
     },
     {
      "name": "When clicking child <DETAILS><SUMMARY></SUMMARY></DETAILS> of parent <AREA></AREA>, only child should be activated.",
      "status": "FAIL",
-     "message": "assert_array_equals: expected property 0 to be Element node <details ontoggle=\"activated(this)\" class=\"activates test... but got \"http://localhost.localdomain:59205/dom/events/Event-dispatch-single-activation-behavior.html#test107_link\" (expected array [Element node <details ontoggle=\"activated(this)\" class=\"activates test...] got [\"http://localhost.localdomain:59205/dom/events/Event-dispatch-single-activation-behavior.html#test107_link\"])"
+     "message": "assert_array_equals: expected property 0 to be Element node <details ontoggle=\"activated(this)\" class=\"activates test... but got \"http://localhost.localdomain:41965/dom/events/Event-dispatch-single-activation-behavior.html#test107_link\" (expected array [Element node <details ontoggle=\"activated(this)\" class=\"activates test...] got [\"http://localhost.localdomain:41965/dom/events/Event-dispatch-single-activation-behavior.html#test107_link\"])"
     },
     {
      "name": "When clicking child <DETAILS><SUMMARY></SUMMARY></DETAILS> of parent <LABEL><INPUT type=checkbox></INPUT><SPAN></SPAN></LABEL>, only child should be activated.",
@@ -2842,12 +2888,12 @@
     {
      "name": "When clicking child <LABEL><BUTTON type=button></BUTTON></LABEL> of parent <A></A>, only child should be activated.",
      "status": "FAIL",
-     "message": "assert_array_equals: lengths differ, expected array [] length 0, got [\"http://localhost.localdomain:59205/dom/events/Event-dispatch-single-activation-behavior.html#test128_link\"] length 1"
+     "message": "assert_array_equals: lengths differ, expected array [] length 0, got [\"http://localhost.localdomain:41965/dom/events/Event-dispatch-single-activation-behavior.html#test128_link\"] length 1"
     },
     {
      "name": "When clicking child <LABEL><BUTTON type=button></BUTTON></LABEL> of parent <AREA></AREA>, only child should be activated.",
      "status": "FAIL",
-     "message": "assert_array_equals: lengths differ, expected array [] length 0, got [\"http://localhost.localdomain:59205/dom/events/Event-dispatch-single-activation-behavior.html#test129_link\"] length 1"
+     "message": "assert_array_equals: lengths differ, expected array [] length 0, got [\"http://localhost.localdomain:41965/dom/events/Event-dispatch-single-activation-behavior.html#test129_link\"] length 1"
     },
     {
      "name": "When clicking child <LABEL><BUTTON type=button></BUTTON></LABEL> of parent <DETAILS><SUMMARY></SUMMARY></DETAILS>, only child should be activated.",
@@ -2888,7 +2934,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.66
+   "duration": 0.67
   },
   {
    "test": "/dom/events/Event-dispatch-throwing-multiple-globals.html",
@@ -2906,7 +2952,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 1.17
+   "duration": 1.22
   },
   {
    "test": "/dom/events/Event-dispatch-throwing.html",
@@ -3025,7 +3071,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.67
+   "duration": 0.66
   },
   {
    "test": "/dom/events/Event-isTrusted.any.html",
@@ -3038,7 +3084,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.66
+   "duration": 0.67
   },
   {
    "test": "/dom/events/Event-isTrusted.any.worker.html",
@@ -3051,7 +3097,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 1.12
+   "duration": 1.17
   },
   {
    "test": "/dom/events/Event-propagation.html",
@@ -3163,7 +3209,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.66
+   "duration": 0.72
   },
   {
    "test": "/dom/events/Event-subclasses-constructors.html",
@@ -3429,7 +3475,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.81
+   "duration": 0.82
   },
   {
    "test": "/dom/events/Event-timestamp-high-resolution.html",
@@ -3470,7 +3516,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.66
+   "duration": 0.67
   },
   {
    "test": "/dom/events/Event-timestamp-safe-resolution.html",
@@ -3495,7 +3541,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.66
+   "duration": 0.67
   },
   {
    "test": "/dom/events/Event-type.html",
@@ -3531,7 +3577,7 @@
    ],
    "status": "TIMEOUT",
    "message": null,
-   "duration": 0.82
+   "duration": 0.87
   },
   {
    "test": "/dom/events/EventListener-handleEvent-cross-realm.html",
@@ -3615,7 +3661,7 @@
    ],
    "status": "TIMEOUT",
    "message": null,
-   "duration": 1.12
+   "duration": 1.17
   },
   {
    "test": "/dom/events/EventListener-incumbent-global-2.sub.html",
@@ -3720,7 +3766,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.66
+   "duration": 0.67
   },
   {
    "test": "/dom/events/EventTarget-add-remove-listener.any.worker.html",
@@ -3733,7 +3779,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 1.12
+   "duration": 1.17
   },
   {
    "test": "/dom/events/EventTarget-addEventListener.any.html",
@@ -3805,7 +3851,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 1.02
+   "duration": 1.12
   },
   {
    "test": "/dom/events/EventTarget-dispatchEvent-returnvalue.html",
@@ -3969,7 +4015,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.67
+   "duration": 0.66
   },
   {
    "test": "/dom/events/EventTarget-removeEventListener.any.worker.html",
@@ -3982,7 +4028,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 1.12
+   "duration": 1.17
   },
   {
    "test": "/dom/events/EventTarget-this-of-listener.html",
@@ -4020,7 +4066,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.67
+   "duration": 0.66
   },
   {
    "test": "/dom/events/KeyEvent-initKeyEvent.html",
@@ -4051,12 +4097,12 @@
     {
      "name": "Click on pseudo-element that disappears on mousedown",
      "status": "FAIL",
-     "message": "promise_test: Unhandled rejection with value: object \"Error: action_sequence() is not implemented by testdriver-vendor.js\""
+     "message": "promise_test: Unhandled rejection with value: object \"TypeError: target.pseudo is not a function\""
     }
    ],
-   "status": "OK",
-   "message": null,
-   "duration": 0.67
+   "status": "ERROR",
+   "message": "uncaught exception: Object",
+   "duration": 0.72
   },
   {
    "test": "/dom/events/event-disabled-dynamic.html",
@@ -4146,7 +4192,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.67
+   "duration": 0.66
   },
   {
    "test": "/dom/events/event-global.html",
@@ -4194,7 +4240,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.67
+   "duration": 0.66
   },
   {
    "test": "/dom/events/event-global.worker.html",
@@ -4207,7 +4253,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 1.12
+   "duration": 1.17
   },
   {
    "test": "/dom/events/event-handler-attribute-replace-preserves-passive.html",
@@ -4225,7 +4271,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.67
+   "duration": 0.66
   },
   {
    "test": "/dom/events/event-src-element-nullable.html",
@@ -4245,67 +4291,67 @@
    "subtests": [
     {
      "name": "Moving a node during mousedown should not crash",
-     "status": "TIMEOUT",
-     "message": "Test timed out"
+     "status": "PASS",
+     "message": null
     }
    ],
-   "status": "TIMEOUT",
+   "status": "OK",
    "message": null,
-   "duration": 0.67
+   "duration": 0.72
   },
   {
    "test": "/dom/events/handler-count.html?document",
    "subtests": [
     {
      "name": "Test addEventListener/removeEventListener on the document.",
-     "status": "TIMEOUT",
-     "message": "Test timed out"
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "Test setting onanimationstart handler on the document.",
-     "status": "NOTRUN",
+     "status": "PASS",
      "message": null
     }
    ],
-   "status": "ERROR",
-   "message": "Unhandled rejection: action_sequence() is not implemented by testdriver-vendor.js",
-   "duration": 0.66
+   "status": "OK",
+   "message": null,
+   "duration": 0.72
   },
   {
    "test": "/dom/events/handler-count.html?element",
    "subtests": [
     {
      "name": "Test addEventListener/removeEventListener on the element.",
-     "status": "TIMEOUT",
-     "message": "Test timed out"
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "Test setting onanimationstart handler on the element.",
-     "status": "NOTRUN",
+     "status": "PASS",
      "message": null
     }
    ],
-   "status": "ERROR",
-   "message": "Unhandled rejection: action_sequence() is not implemented by testdriver-vendor.js",
-   "duration": 0.67
+   "status": "OK",
+   "message": null,
+   "duration": 0.72
   },
   {
    "test": "/dom/events/handler-count.html?window",
    "subtests": [
     {
      "name": "Test addEventListener/removeEventListener on the window.",
-     "status": "TIMEOUT",
-     "message": "Test timed out"
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "Test setting onanimationstart handler on the window.",
-     "status": "NOTRUN",
+     "status": "PASS",
      "message": null
     }
    ],
-   "status": "ERROR",
-   "message": "Unhandled rejection: action_sequence() is not implemented by testdriver-vendor.js",
-   "duration": 0.67
+   "status": "OK",
+   "message": null,
+   "duration": 0.77
   },
   {
    "test": "/dom/events/label-default-action.html",
@@ -4318,7 +4364,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.66
+   "duration": 0.67
   },
   {
    "test": "/dom/events/legacy-pre-activation-behavior.window.html",
@@ -4344,25 +4390,25 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.71
+   "duration": 0.67
   },
   {
    "test": "/dom/events/no-focus-events-at-clicking-editable-content-in-link.html",
    "subtests": [
     {
      "name": "Click editable element in link",
-     "status": "FAIL",
-     "message": "promise_test: Unhandled rejection with value: object \"Error: action_sequence() is not implemented by testdriver-vendor.js\""
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "Click editable link",
-     "status": "FAIL",
-     "message": "promise_test: Unhandled rejection with value: object \"Error: action_sequence() is not implemented by testdriver-vendor.js\""
+     "status": "PASS",
+     "message": null
     }
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.66
+   "duration": 0.71
   },
   {
    "test": "/dom/events/non-cancelable-when-passive/generic-events-stay-cancelable.html",
@@ -4375,7 +4421,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.67
+   "duration": 0.66
   },
   {
    "test": "/dom/events/non-cancelable-when-passive/non-passive-mousewheel-event-listener-on-body.html",
@@ -4383,12 +4429,12 @@
     {
      "name": "non-passive mousewheel event listener on body",
      "status": "FAIL",
-     "message": "promise_test: Unhandled rejection with value: object \"Error: action_sequence() is not implemented by testdriver-vendor.js\""
+     "message": "step_wait_func: Didn't get event mousewheel on body Timed out waiting on condition"
     }
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.66
+   "duration": 0.72
   },
   {
    "test": "/dom/events/non-cancelable-when-passive/non-passive-mousewheel-event-listener-on-div.html",
@@ -4396,12 +4442,12 @@
     {
      "name": "non-passive mousewheel event listener on div",
      "status": "FAIL",
-     "message": "promise_test: Unhandled rejection with value: object \"Error: action_sequence() is not implemented by testdriver-vendor.js\""
+     "message": "step_wait_func: Didn't get event mousewheel on div Timed out waiting on condition"
     }
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.67
+   "duration": 0.71
   },
   {
    "test": "/dom/events/non-cancelable-when-passive/non-passive-mousewheel-event-listener-on-document.html",
@@ -4409,12 +4455,12 @@
     {
      "name": "non-passive mousewheel event listener on document",
      "status": "FAIL",
-     "message": "promise_test: Unhandled rejection with value: object \"Error: action_sequence() is not implemented by testdriver-vendor.js\""
+     "message": "step_wait_func: Didn't get event mousewheel on undefined Timed out waiting on condition"
     }
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.67
+   "duration": 0.71
   },
   {
    "test": "/dom/events/non-cancelable-when-passive/non-passive-mousewheel-event-listener-on-root.html",
@@ -4422,12 +4468,12 @@
     {
      "name": "non-passive mousewheel event listener on root",
      "status": "FAIL",
-     "message": "promise_test: Unhandled rejection with value: object \"Error: action_sequence() is not implemented by testdriver-vendor.js\""
+     "message": "step_wait_func: Didn't get event mousewheel on html Timed out waiting on condition"
     }
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.66
+   "duration": 0.71
   },
   {
    "test": "/dom/events/non-cancelable-when-passive/non-passive-mousewheel-event-listener-on-window.html",
@@ -4435,202 +4481,202 @@
     {
      "name": "non-passive mousewheel event listener on window",
      "status": "FAIL",
-     "message": "promise_test: Unhandled rejection with value: object \"Error: action_sequence() is not implemented by testdriver-vendor.js\""
+     "message": "step_wait_func: Didn't get event mousewheel on undefined Timed out waiting on condition"
     }
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.67
+   "duration": 0.72
   },
   {
    "test": "/dom/events/non-cancelable-when-passive/non-passive-touchmove-event-listener-on-body.html",
    "subtests": [
     {
      "name": "non-passive touchmove event listener on body",
-     "status": "FAIL",
-     "message": "promise_test: Unhandled rejection with value: object \"Error: action_sequence() is not implemented by testdriver-vendor.js\""
+     "status": "PASS",
+     "message": null
     }
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.67
+   "duration": 0.72
   },
   {
    "test": "/dom/events/non-cancelable-when-passive/non-passive-touchmove-event-listener-on-div.html",
    "subtests": [
     {
      "name": "non-passive touchmove event listener on div",
-     "status": "FAIL",
-     "message": "promise_test: Unhandled rejection with value: object \"Error: action_sequence() is not implemented by testdriver-vendor.js\""
+     "status": "PASS",
+     "message": null
     }
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.66
+   "duration": 0.72
   },
   {
    "test": "/dom/events/non-cancelable-when-passive/non-passive-touchmove-event-listener-on-document.html",
    "subtests": [
     {
      "name": "non-passive touchmove event listener on document",
-     "status": "FAIL",
-     "message": "promise_test: Unhandled rejection with value: object \"Error: action_sequence() is not implemented by testdriver-vendor.js\""
+     "status": "PASS",
+     "message": null
     }
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.66
+   "duration": 0.72
   },
   {
    "test": "/dom/events/non-cancelable-when-passive/non-passive-touchmove-event-listener-on-root.html",
    "subtests": [
     {
      "name": "non-passive touchmove event listener on root",
-     "status": "FAIL",
-     "message": "promise_test: Unhandled rejection with value: object \"Error: action_sequence() is not implemented by testdriver-vendor.js\""
+     "status": "PASS",
+     "message": null
     }
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.66
+   "duration": 0.71
   },
   {
    "test": "/dom/events/non-cancelable-when-passive/non-passive-touchmove-event-listener-on-window.html",
    "subtests": [
     {
      "name": "non-passive-touchmove-event-listener-on-window",
-     "status": "FAIL",
-     "message": "promise_test: Unhandled rejection with value: object \"Error: action_sequence() is not implemented by testdriver-vendor.js\""
+     "status": "PASS",
+     "message": null
     }
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.66
+   "duration": 0.72
   },
   {
    "test": "/dom/events/non-cancelable-when-passive/non-passive-touchstart-event-listener-on-body.html",
    "subtests": [
     {
      "name": "non-passive touchstart event listener on body",
-     "status": "FAIL",
-     "message": "promise_test: Unhandled rejection with value: object \"Error: action_sequence() is not implemented by testdriver-vendor.js\""
+     "status": "PASS",
+     "message": null
     }
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.67
+   "duration": 0.72
   },
   {
    "test": "/dom/events/non-cancelable-when-passive/non-passive-touchstart-event-listener-on-div.html",
    "subtests": [
     {
      "name": "non-passive touchstart event listener on div",
-     "status": "FAIL",
-     "message": "promise_test: Unhandled rejection with value: object \"Error: action_sequence() is not implemented by testdriver-vendor.js\""
+     "status": "PASS",
+     "message": null
     }
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.66
+   "duration": 0.72
   },
   {
    "test": "/dom/events/non-cancelable-when-passive/non-passive-touchstart-event-listener-on-document.html",
    "subtests": [
     {
      "name": "non-passive touchstart event listener on document",
-     "status": "FAIL",
-     "message": "promise_test: Unhandled rejection with value: object \"Error: action_sequence() is not implemented by testdriver-vendor.js\""
+     "status": "PASS",
+     "message": null
     }
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.66
+   "duration": 0.71
   },
   {
    "test": "/dom/events/non-cancelable-when-passive/non-passive-touchstart-event-listener-on-root.html",
    "subtests": [
     {
      "name": "non-passive touchstart event listener on root",
-     "status": "FAIL",
-     "message": "promise_test: Unhandled rejection with value: object \"Error: action_sequence() is not implemented by testdriver-vendor.js\""
+     "status": "PASS",
+     "message": null
     }
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.66
+   "duration": 0.72
   },
   {
    "test": "/dom/events/non-cancelable-when-passive/non-passive-touchstart-event-listener-on-window.html",
    "subtests": [
     {
      "name": "non-passive touchstart event listener on window",
-     "status": "FAIL",
-     "message": "promise_test: Unhandled rejection with value: object \"Error: action_sequence() is not implemented by testdriver-vendor.js\""
+     "status": "PASS",
+     "message": null
     }
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.66
+   "duration": 0.71
   },
   {
    "test": "/dom/events/non-cancelable-when-passive/non-passive-wheel-event-listener-on-body.html",
    "subtests": [
     {
      "name": "non-passive wheel event listener on body",
-     "status": "FAIL",
-     "message": "promise_test: Unhandled rejection with value: object \"Error: action_sequence() is not implemented by testdriver-vendor.js\""
+     "status": "PASS",
+     "message": null
     }
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.67
+   "duration": 0.72
   },
   {
    "test": "/dom/events/non-cancelable-when-passive/non-passive-wheel-event-listener-on-div.html",
    "subtests": [
     {
      "name": "non-passive wheel event listener on div",
-     "status": "FAIL",
-     "message": "promise_test: Unhandled rejection with value: object \"Error: action_sequence() is not implemented by testdriver-vendor.js\""
+     "status": "PASS",
+     "message": null
     }
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.67
+   "duration": 0.72
   },
   {
    "test": "/dom/events/non-cancelable-when-passive/non-passive-wheel-event-listener-on-document.html",
    "subtests": [
     {
      "name": "non-passive wheel event listener on document",
-     "status": "FAIL",
-     "message": "promise_test: Unhandled rejection with value: object \"Error: action_sequence() is not implemented by testdriver-vendor.js\""
+     "status": "PASS",
+     "message": null
     }
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.67
+   "duration": 0.72
   },
   {
    "test": "/dom/events/non-cancelable-when-passive/non-passive-wheel-event-listener-on-root.html",
    "subtests": [
     {
      "name": "non-passive wheel event listener on root",
-     "status": "FAIL",
-     "message": "promise_test: Unhandled rejection with value: object \"Error: action_sequence() is not implemented by testdriver-vendor.js\""
+     "status": "PASS",
+     "message": null
     }
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.66
+   "duration": 0.72
   },
   {
    "test": "/dom/events/non-cancelable-when-passive/non-passive-wheel-event-listener-on-window.html",
    "subtests": [
     {
      "name": "non-passive wheel event listener on window",
-     "status": "FAIL",
-     "message": "promise_test: Unhandled rejection with value: object \"Error: action_sequence() is not implemented by testdriver-vendor.js\""
+     "status": "PASS",
+     "message": null
     }
    ],
    "status": "OK",
@@ -4643,12 +4689,12 @@
     {
      "name": "passive mousewheel event listener on body",
      "status": "FAIL",
-     "message": "promise_test: Unhandled rejection with value: object \"Error: action_sequence() is not implemented by testdriver-vendor.js\""
+     "message": "step_wait_func: Didn't get event mousewheel on body Timed out waiting on condition"
     }
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.67
+   "duration": 0.71
   },
   {
    "test": "/dom/events/non-cancelable-when-passive/passive-mousewheel-event-listener-on-div.html",
@@ -4656,12 +4702,12 @@
     {
      "name": "passive mousewheel event listener on div",
      "status": "FAIL",
-     "message": "promise_test: Unhandled rejection with value: object \"Error: action_sequence() is not implemented by testdriver-vendor.js\""
+     "message": "step_wait_func: Didn't get event mousewheel on div Timed out waiting on condition"
     }
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.67
+   "duration": 0.72
   },
   {
    "test": "/dom/events/non-cancelable-when-passive/passive-mousewheel-event-listener-on-document.html",
@@ -4669,12 +4715,12 @@
     {
      "name": "passive mousewheel event listener on document",
      "status": "FAIL",
-     "message": "promise_test: Unhandled rejection with value: object \"Error: action_sequence() is not implemented by testdriver-vendor.js\""
+     "message": "step_wait_func: Didn't get event mousewheel on undefined Timed out waiting on condition"
     }
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.67
+   "duration": 0.72
   },
   {
    "test": "/dom/events/non-cancelable-when-passive/passive-mousewheel-event-listener-on-root.html",
@@ -4682,12 +4728,12 @@
     {
      "name": "passive mousewheel event listener on root",
      "status": "FAIL",
-     "message": "promise_test: Unhandled rejection with value: object \"Error: action_sequence() is not implemented by testdriver-vendor.js\""
+     "message": "step_wait_func: Didn't get event mousewheel on html Timed out waiting on condition"
     }
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.66
+   "duration": 0.72
   },
   {
    "test": "/dom/events/non-cancelable-when-passive/passive-mousewheel-event-listener-on-window.html",
@@ -4695,207 +4741,207 @@
     {
      "name": "passive mousewheel event listener on window",
      "status": "FAIL",
-     "message": "promise_test: Unhandled rejection with value: object \"Error: action_sequence() is not implemented by testdriver-vendor.js\""
+     "message": "step_wait_func: Didn't get event mousewheel on undefined Timed out waiting on condition"
     }
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.66
+   "duration": 0.72
   },
   {
    "test": "/dom/events/non-cancelable-when-passive/passive-touchmove-event-listener-on-body.html",
    "subtests": [
     {
      "name": "passive touchmove event listener on body",
-     "status": "FAIL",
-     "message": "promise_test: Unhandled rejection with value: object \"Error: action_sequence() is not implemented by testdriver-vendor.js\""
+     "status": "PASS",
+     "message": null
     }
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.66
+   "duration": 0.72
   },
   {
    "test": "/dom/events/non-cancelable-when-passive/passive-touchmove-event-listener-on-div.html",
    "subtests": [
     {
      "name": "passive touchmove event listener on div",
-     "status": "FAIL",
-     "message": "promise_test: Unhandled rejection with value: object \"Error: action_sequence() is not implemented by testdriver-vendor.js\""
+     "status": "PASS",
+     "message": null
     }
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.66
+   "duration": 0.72
   },
   {
    "test": "/dom/events/non-cancelable-when-passive/passive-touchmove-event-listener-on-document.html",
    "subtests": [
     {
      "name": "passive touchmove event listener on document",
-     "status": "FAIL",
-     "message": "promise_test: Unhandled rejection with value: object \"Error: action_sequence() is not implemented by testdriver-vendor.js\""
+     "status": "PASS",
+     "message": null
     }
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.66
+   "duration": 0.71
   },
   {
    "test": "/dom/events/non-cancelable-when-passive/passive-touchmove-event-listener-on-root.html",
    "subtests": [
     {
      "name": "passive touchmove event listener on root",
-     "status": "FAIL",
-     "message": "promise_test: Unhandled rejection with value: object \"Error: action_sequence() is not implemented by testdriver-vendor.js\""
+     "status": "PASS",
+     "message": null
     }
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.66
+   "duration": 0.72
   },
   {
    "test": "/dom/events/non-cancelable-when-passive/passive-touchmove-event-listener-on-window.html",
    "subtests": [
     {
      "name": "passive touchmove event listener on window",
-     "status": "FAIL",
-     "message": "promise_test: Unhandled rejection with value: object \"Error: action_sequence() is not implemented by testdriver-vendor.js\""
+     "status": "PASS",
+     "message": null
     }
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.66
+   "duration": 0.71
   },
   {
    "test": "/dom/events/non-cancelable-when-passive/passive-touchstart-event-listener-on-body.html",
    "subtests": [
     {
      "name": "passive touchstart event listener on body",
-     "status": "FAIL",
-     "message": "promise_test: Unhandled rejection with value: object \"Error: action_sequence() is not implemented by testdriver-vendor.js\""
+     "status": "PASS",
+     "message": null
     }
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.67
+   "duration": 0.72
   },
   {
    "test": "/dom/events/non-cancelable-when-passive/passive-touchstart-event-listener-on-div.html",
    "subtests": [
     {
      "name": "passive touchstart event listener on div",
-     "status": "FAIL",
-     "message": "promise_test: Unhandled rejection with value: object \"Error: action_sequence() is not implemented by testdriver-vendor.js\""
+     "status": "PASS",
+     "message": null
     }
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.66
+   "duration": 0.72
   },
   {
    "test": "/dom/events/non-cancelable-when-passive/passive-touchstart-event-listener-on-document.html",
    "subtests": [
     {
      "name": "passive touchstart event listener on document",
-     "status": "FAIL",
-     "message": "promise_test: Unhandled rejection with value: object \"Error: action_sequence() is not implemented by testdriver-vendor.js\""
+     "status": "PASS",
+     "message": null
     }
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.67
+   "duration": 0.72
   },
   {
    "test": "/dom/events/non-cancelable-when-passive/passive-touchstart-event-listener-on-root.html",
    "subtests": [
     {
      "name": "passive touchstart event listener on root",
-     "status": "FAIL",
-     "message": "promise_test: Unhandled rejection with value: object \"Error: action_sequence() is not implemented by testdriver-vendor.js\""
+     "status": "PASS",
+     "message": null
     }
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.66
+   "duration": 0.72
   },
   {
    "test": "/dom/events/non-cancelable-when-passive/passive-touchstart-event-listener-on-window.html",
    "subtests": [
     {
      "name": "passive touchstart event listener on window",
-     "status": "FAIL",
-     "message": "promise_test: Unhandled rejection with value: object \"Error: action_sequence() is not implemented by testdriver-vendor.js\""
+     "status": "PASS",
+     "message": null
     }
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.67
+   "duration": 0.71
   },
   {
    "test": "/dom/events/non-cancelable-when-passive/passive-wheel-event-listener-on-body.html",
    "subtests": [
     {
      "name": "passive wheel event listener on body",
-     "status": "FAIL",
-     "message": "promise_test: Unhandled rejection with value: object \"Error: action_sequence() is not implemented by testdriver-vendor.js\""
+     "status": "PASS",
+     "message": null
     }
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.67
+   "duration": 0.72
   },
   {
    "test": "/dom/events/non-cancelable-when-passive/passive-wheel-event-listener-on-div.html",
    "subtests": [
     {
      "name": "passive wheel event listener on div",
-     "status": "FAIL",
-     "message": "promise_test: Unhandled rejection with value: object \"Error: action_sequence() is not implemented by testdriver-vendor.js\""
+     "status": "PASS",
+     "message": null
     }
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.67
+   "duration": 0.72
   },
   {
    "test": "/dom/events/non-cancelable-when-passive/passive-wheel-event-listener-on-document.html",
    "subtests": [
     {
      "name": "passive wheel event listener on document",
-     "status": "FAIL",
-     "message": "promise_test: Unhandled rejection with value: object \"Error: action_sequence() is not implemented by testdriver-vendor.js\""
+     "status": "PASS",
+     "message": null
     }
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.67
+   "duration": 0.72
   },
   {
    "test": "/dom/events/non-cancelable-when-passive/passive-wheel-event-listener-on-root.html",
    "subtests": [
     {
      "name": "passive wheel event listener on root",
-     "status": "FAIL",
-     "message": "promise_test: Unhandled rejection with value: object \"Error: action_sequence() is not implemented by testdriver-vendor.js\""
+     "status": "PASS",
+     "message": null
     }
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.66
+   "duration": 0.72
   },
   {
    "test": "/dom/events/non-cancelable-when-passive/passive-wheel-event-listener-on-window.html",
    "subtests": [
     {
      "name": "passive wheel event listener on window",
-     "status": "FAIL",
-     "message": "promise_test: Unhandled rejection with value: object \"Error: action_sequence() is not implemented by testdriver-vendor.js\""
+     "status": "PASS",
+     "message": null
     }
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.67
+   "duration": 0.72
   },
   {
    "test": "/dom/events/non-cancelable-when-passive/synthetic-events-cancelable.html",
@@ -4922,8 +4968,8 @@
     },
     {
      "name": "Synthetic touchstart event with interface TouchEvent is not cancelable",
-     "status": "FAIL",
-     "message": "assert_implements: TouchEvent should be supported undefined"
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "Synthetic touchstart event with interface Event is not cancelable",
@@ -4932,8 +4978,8 @@
     },
     {
      "name": "Synthetic touchmove event with interface TouchEvent is not cancelable",
-     "status": "FAIL",
-     "message": "assert_implements: TouchEvent should be supported undefined"
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "Synthetic touchmove event with interface Event is not cancelable",
@@ -4942,8 +4988,8 @@
     },
     {
      "name": "Synthetic touchend event with interface TouchEvent is not cancelable",
-     "status": "FAIL",
-     "message": "assert_implements: TouchEvent should be supported undefined"
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "Synthetic touchend event with interface Event is not cancelable",
@@ -4952,8 +4998,8 @@
     },
     {
      "name": "Synthetic touchcancel event with interface TouchEvent is not cancelable",
-     "status": "FAIL",
-     "message": "assert_implements: TouchEvent should be supported undefined"
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "Synthetic touchcancel event with interface Event is not cancelable",
@@ -4970,13 +5016,13 @@
    "subtests": [
     {
      "name": "touchstart listener is passive by default for Window",
-     "status": "FAIL",
-     "message": "assert_equals: defaultPrevented expected false but got true"
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "touchstart listener is passive with {passive:undefined} for Window",
-     "status": "FAIL",
-     "message": "assert_equals: defaultPrevented expected false but got true"
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "touchstart listener is non-passive with {passive:false} for Window",
@@ -4990,13 +5036,13 @@
     },
     {
      "name": "touchstart listener is passive by default for HTMLDocument",
-     "status": "FAIL",
-     "message": "assert_equals: defaultPrevented expected false but got true"
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "touchstart listener is passive with {passive:undefined} for HTMLDocument",
-     "status": "FAIL",
-     "message": "assert_equals: defaultPrevented expected false but got true"
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "touchstart listener is non-passive with {passive:false} for HTMLDocument",
@@ -5010,13 +5056,13 @@
     },
     {
      "name": "touchstart listener is passive by default for HTMLHtmlElement",
-     "status": "FAIL",
-     "message": "assert_equals: defaultPrevented expected false but got true"
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "touchstart listener is passive with {passive:undefined} for HTMLHtmlElement",
-     "status": "FAIL",
-     "message": "assert_equals: defaultPrevented expected false but got true"
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "touchstart listener is non-passive with {passive:false} for HTMLHtmlElement",
@@ -5030,13 +5076,13 @@
     },
     {
      "name": "touchstart listener is passive by default for HTMLBodyElement",
-     "status": "FAIL",
-     "message": "assert_equals: defaultPrevented expected false but got true"
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "touchstart listener is passive with {passive:undefined} for HTMLBodyElement",
-     "status": "FAIL",
-     "message": "assert_equals: defaultPrevented expected false but got true"
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "touchstart listener is non-passive with {passive:false} for HTMLBodyElement",
@@ -5070,13 +5116,13 @@
     },
     {
      "name": "touchmove listener is passive by default for Window",
-     "status": "FAIL",
-     "message": "assert_equals: defaultPrevented expected false but got true"
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "touchmove listener is passive with {passive:undefined} for Window",
-     "status": "FAIL",
-     "message": "assert_equals: defaultPrevented expected false but got true"
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "touchmove listener is non-passive with {passive:false} for Window",
@@ -5090,13 +5136,13 @@
     },
     {
      "name": "touchmove listener is passive by default for HTMLDocument",
-     "status": "FAIL",
-     "message": "assert_equals: defaultPrevented expected false but got true"
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "touchmove listener is passive with {passive:undefined} for HTMLDocument",
-     "status": "FAIL",
-     "message": "assert_equals: defaultPrevented expected false but got true"
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "touchmove listener is non-passive with {passive:false} for HTMLDocument",
@@ -5110,13 +5156,13 @@
     },
     {
      "name": "touchmove listener is passive by default for HTMLHtmlElement",
-     "status": "FAIL",
-     "message": "assert_equals: defaultPrevented expected false but got true"
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "touchmove listener is passive with {passive:undefined} for HTMLHtmlElement",
-     "status": "FAIL",
-     "message": "assert_equals: defaultPrevented expected false but got true"
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "touchmove listener is non-passive with {passive:false} for HTMLHtmlElement",
@@ -5130,13 +5176,13 @@
     },
     {
      "name": "touchmove listener is passive by default for HTMLBodyElement",
-     "status": "FAIL",
-     "message": "assert_equals: defaultPrevented expected false but got true"
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "touchmove listener is passive with {passive:undefined} for HTMLBodyElement",
-     "status": "FAIL",
-     "message": "assert_equals: defaultPrevented expected false but got true"
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "touchmove listener is non-passive with {passive:false} for HTMLBodyElement",
@@ -5471,20 +5517,20 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.71
+   "duration": 0.67
   },
   {
    "test": "/dom/events/pointer-event-document-move.html",
    "subtests": [
     {
      "name": "Moving a node to new document should move the registered event listeners together",
-     "status": "TIMEOUT",
-     "message": "Test timed out"
+     "status": "PASS",
+     "message": null
     }
    ],
-   "status": "TIMEOUT",
+   "status": "OK",
    "message": null,
-   "duration": 0.71
+   "duration": 0.72
   },
   {
    "test": "/dom/events/preventDefault-during-activation-behavior.html",
@@ -5535,7 +5581,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.66
+   "duration": 0.67
   },
   {
    "test": "/dom/events/remove-all-listeners.html",
@@ -5553,20 +5599,20 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.66
+   "duration": 0.67
   },
   {
    "test": "/dom/events/scrolling/iframe-chains.html",
    "subtests": [
     {
      "name": "Wheel scroll in iframe chains to containing element.",
-     "status": "FAIL",
-     "message": "promise_test: Unhandled rejection with value: object \"Error: action_sequence() is not implemented by testdriver-vendor.js\""
+     "status": "PASS",
+     "message": null
     }
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.82
+   "duration": 0.92
   },
   {
    "test": "/dom/events/scrolling/input-text-scroll-event-when-using-arrow-keys.html",
@@ -5582,9 +5628,9 @@
      "message": null
     }
    ],
-   "status": "TIMEOUT",
-   "message": null,
-   "duration": 0.77
+   "status": "ERROR",
+   "message": "Unhandled rejection: send_keys() is not implemented by testdriver-vendor.js",
+   "duration": 0.72
   },
   {
    "test": "/dom/events/scrolling/save-iframe-scroll-offset-when-display-none.html",
@@ -5615,7 +5661,7 @@
    ],
    "status": "TIMEOUT",
    "message": null,
-   "duration": 0.92
+   "duration": 0.97
   },
   {
    "test": "/dom/events/scrolling/scroll-event-fired-to-element.html",
@@ -5678,13 +5724,13 @@
    "subtests": [
     {
      "name": "scrollIntoView-in-onscroll-to-sticky",
-     "status": "FAIL",
-     "message": "promise_test: Unhandled rejection with value: object \"Error: action_sequence() is not implemented by testdriver-vendor.js\""
+     "status": "PASS",
+     "message": null
     }
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.72
+   "duration": 0.77
   },
   {
    "test": "/dom/events/scrolling/scrollend-event-fired-after-instant-scroll-in-microtask.html",
@@ -5697,7 +5743,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.66
+   "duration": 0.72
   },
   {
    "test": "/dom/events/scrolling/scrollend-event-fired-after-sequence-of-scrolls.tentative.html",
@@ -5705,35 +5751,35 @@
     {
      "name": "Move down, up and down again, receive scrollend event only once",
      "status": "FAIL",
-     "message": "promise_test: Unhandled rejection with value: object \"Error: action_sequence() is not implemented by testdriver-vendor.js\""
+     "message": "promise_test: Unhandled rejection with value: \"No pointercancel event received for target [object HTMLDivElement]\""
     },
     {
      "name": "Move right, left and right again, receive scrollend event only once",
      "status": "FAIL",
-     "message": "promise_test: Unhandled rejection with value: object \"Error: action_sequence() is not implemented by testdriver-vendor.js\""
+     "message": "promise_test: Unhandled rejection with value: \"No pointercancel event received for target [object HTMLDivElement]\""
     }
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.66
+   "duration": 0.72
   },
   {
    "test": "/dom/events/scrolling/scrollend-event-fired-after-snap.html",
    "subtests": [
     {
      "name": "Tests that scrollend is fired after scroll snap animation completion.",
-     "status": "FAIL",
-     "message": "promise_test: Unhandled rejection with value: object \"Error: action_sequence() is not implemented by testdriver-vendor.js\""
+     "status": "TIMEOUT",
+     "message": "Test timed out"
     },
     {
      "name": "Tests that scrollend is fired after fling snap animation completion.",
-     "status": "FAIL",
-     "message": "promise_test: Unhandled rejection with value: object \"Error: action_sequence() is not implemented by testdriver-vendor.js\""
+     "status": "NOTRUN",
+     "message": null
     }
    ],
-   "status": "OK",
+   "status": "TIMEOUT",
    "message": null,
-   "duration": 0.72
+   "duration": 0.77
   },
   {
    "test": "/dom/events/scrolling/scrollend-event-fired-for-mandatory-snap-point-after-load.html",
@@ -5746,7 +5792,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.66
+   "duration": 0.67
   },
   {
    "test": "/dom/events/scrolling/scrollend-event-fired-for-programmatic-scroll.html?include=root-scrollBy-auto",
@@ -5759,7 +5805,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.71
+   "duration": 0.72
   },
   {
    "test": "/dom/events/scrolling/scrollend-event-fired-for-programmatic-scroll.html?include=root-scrollBy-smooth",
@@ -5772,7 +5818,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.71
+   "duration": 0.72
   },
   {
    "test": "/dom/events/scrolling/scrollend-event-fired-for-programmatic-scroll.html?include=root-scrollTo-auto",
@@ -5785,7 +5831,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.71
+   "duration": 0.72
   },
   {
    "test": "/dom/events/scrolling/scrollend-event-fired-for-programmatic-scroll.html?include=root-scrollTo-smooth",
@@ -5889,7 +5935,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.71
+   "duration": 0.72
   },
   {
    "test": "/dom/events/scrolling/scrollend-event-fired-for-scroll-attr-change.html?include=root-scrollTop-smooth",
@@ -5902,7 +5948,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.72
+   "duration": 0.71
   },
   {
    "test": "/dom/events/scrolling/scrollend-event-fired-for-scroll-attr-change.html?include=subframe-scrollLeft-auto",
@@ -5941,7 +5987,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.71
+   "duration": 0.72
   },
   {
    "test": "/dom/events/scrolling/scrollend-event-fired-for-scroll-attr-change.html?include=subframe-scrollTop-smooth",
@@ -5954,7 +6000,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.71
+   "duration": 0.72
   },
   {
    "test": "/dom/events/scrolling/scrollend-event-fired-for-scrollIntoView.html?include=nested-scrollIntoView",
@@ -5967,7 +6013,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.71
+   "duration": 0.72
   },
   {
    "test": "/dom/events/scrolling/scrollend-event-fired-for-scrollIntoView.html?include=root-inline-end-block-end-behavior-auto",
@@ -5980,7 +6026,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.72
+   "duration": 0.71
   },
   {
    "test": "/dom/events/scrolling/scrollend-event-fired-for-scrollIntoView.html?include=root-inline-start-block-start-behavior-smooth",
@@ -6006,7 +6052,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.71
+   "duration": 0.72
   },
   {
    "test": "/dom/events/scrolling/scrollend-event-fired-for-scrollIntoView.html?include=subframe-inline-start-block-start-behavior-smooth",
@@ -6026,17 +6072,17 @@
    "subtests": [
     {
      "name": "testing, vertical",
-     "status": "FAIL",
-     "message": "promise_test: Unhandled rejection with value: object \"Error: action_sequence() is not implemented by testdriver-vendor.js\""
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "testing, horizontal",
-     "status": "FAIL",
-     "message": "promise_test: Unhandled rejection with value: object \"Error: action_sequence() is not implemented by testdriver-vendor.js\""
+     "status": "PASS",
+     "message": null
     }
    ],
-   "status": "ERROR",
-   "message": "uncaught exception: Object",
+   "status": "OK",
+   "message": null,
    "duration": 0.72
   },
   {
@@ -6044,11 +6090,11 @@
    "subtests": [
     {
      "name": "Tests that the scroll is not propagated beyond div with non-auto overscroll-behavior.",
-     "status": "FAIL",
-     "message": "promise_test: Unhandled rejection with value: object \"Error: action_sequence() is not implemented by testdriver-vendor.js\""
+     "status": "TIMEOUT",
+     "message": "Test timed out"
     }
    ],
-   "status": "OK",
+   "status": "TIMEOUT",
    "message": null,
    "duration": 0.72
   },
@@ -6057,8 +6103,8 @@
    "subtests": [
     {
      "name": "testing, vertical",
-     "status": "FAIL",
-     "message": "promise_test: Unhandled rejection with value: object \"Error: action_sequence() is not implemented by testdriver-vendor.js\""
+     "status": "PASS",
+     "message": null
     }
    ],
    "status": "OK",
@@ -6070,11 +6116,11 @@
    "subtests": [
     {
      "name": "scrollend event is fired after repeated Page Down key presses reach the end of the scroll region.",
-     "status": "FAIL",
-     "message": "promise_test: Unhandled rejection with value: object \"Error: action_sequence() is not implemented by testdriver-vendor.js\""
+     "status": "TIMEOUT",
+     "message": "Test timed out"
     }
    ],
-   "status": "OK",
+   "status": "TIMEOUT",
    "message": null,
    "duration": 0.72
   },
@@ -6083,35 +6129,35 @@
    "subtests": [],
    "status": "ERROR",
    "message": "Unhandled rejection: can't access property \"width\", viewport is undefined",
-   "duration": 0.66
+   "duration": 0.67
   },
   {
    "test": "/dom/events/scrolling/scrollend-event-fires-to-iframe-window.html",
    "subtests": [
     {
      "name": "Tests that the target_div within iframe gets scrollend event when touch dragging.",
-     "status": "FAIL",
-     "message": "promise_test: Unhandled rejection with value: object \"Error: action_sequence() is not implemented by testdriver-vendor.js\""
+     "status": "TIMEOUT",
+     "message": "Test timed out"
     },
     {
      "name": "Tests that the target_div within iframe gets scrollend event when clicking scrollbar.",
-     "status": "FAIL",
-     "message": "promise_test: Unhandled rejection with value: object \"Error: action_sequence() is not implemented by testdriver-vendor.js\""
+     "status": "NOTRUN",
+     "message": null
     },
     {
      "name": "Tests that the target_div within iframe gets scrollend event when dragging the scrollbar thumb.",
-     "status": "FAIL",
-     "message": "promise_test: Unhandled rejection with value: object \"Error: action_sequence() is not implemented by testdriver-vendor.js\""
+     "status": "NOTRUN",
+     "message": null
     },
     {
      "name": "Tests that the target_div within iframe gets scrollend event when mouse wheel scrolling.",
-     "status": "FAIL",
-     "message": "promise_test: Unhandled rejection with value: object \"Error: action_sequence() is not implemented by testdriver-vendor.js\""
+     "status": "NOTRUN",
+     "message": null
     },
     {
      "name": "Tests that the target_div within iframe gets scrollend event when sending DOWN key to the target.",
-     "status": "TIMEOUT",
-     "message": "Test timed out"
+     "status": "NOTRUN",
+     "message": null
     },
     {
      "name": "scrollend fires to iframe window on mousewheelscroll",
@@ -6128,33 +6174,33 @@
    "subtests": [
     {
      "name": "Tests that the target_div gets scrollend event when touch dragging.",
-     "status": "FAIL",
-     "message": "promise_test: Unhandled rejection with value: object \"Error: action_sequence() is not implemented by testdriver-vendor.js\""
+     "status": "TIMEOUT",
+     "message": "Test timed out"
     },
     {
      "name": "Tests that the target_div gets scrollend event when clicking scrollbar.",
-     "status": "PASS",
+     "status": "NOTRUN",
      "message": null
     },
     {
      "name": "Tests that the target_div gets scrollend event when dragging the scrollbar thumb.",
-     "status": "PASS",
+     "status": "NOTRUN",
      "message": null
     },
     {
      "name": "Tests that the target_div gets scrollend event when mouse wheel scrolling.",
-     "status": "FAIL",
-     "message": "promise_test: Unhandled rejection with value: object \"Error: action_sequence() is not implemented by testdriver-vendor.js\""
+     "status": "NOTRUN",
+     "message": null
     },
     {
      "name": "Tests that the target_div gets scrollend event when sending DOWN key to the target.",
-     "status": "TIMEOUT",
-     "message": "Test timed out"
+     "status": "NOTRUN",
+     "message": null
     }
    ],
    "status": "TIMEOUT",
    "message": null,
-   "duration": 0.71
+   "duration": 0.72
   },
   {
    "test": "/dom/events/scrolling/scrollend-event-handler-content-attributes.html",
@@ -6182,7 +6228,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.71
+   "duration": 0.72
   },
   {
    "test": "/dom/events/scrolling/scrollend-event-not-fired-after-removing-scroller.tentative.html",
@@ -6205,33 +6251,33 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.71
+   "duration": 0.72
   },
   {
    "test": "/dom/events/scrolling/scrollend-event-not-fired-on-no-scroll.html",
    "subtests": [
     {
      "name": "No scroll via wheel on div shouldn't fire scrollend.",
-     "status": "FAIL",
-     "message": "promise_test: Unhandled rejection with value: object \"Error: action_sequence() is not implemented by testdriver-vendor.js\""
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "No scroll via keys on div shouldn't fire scrollend.",
-     "status": "TIMEOUT",
-     "message": "Test timed out"
+     "status": "FAIL",
+     "message": "promise_test: Unhandled rejection with value: object \"Error: send_keys() is not implemented by testdriver-vendor.js\""
     },
     {
      "name": "No scroll via wheel on document shouldn't fire scrollend.",
-     "status": "NOTRUN",
+     "status": "PASS",
      "message": null
     },
     {
      "name": "No scroll via keys on document shouldn't fire scrollend.",
-     "status": "NOTRUN",
-     "message": null
+     "status": "FAIL",
+     "message": "promise_test: Unhandled rejection with value: object \"Error: send_keys() is not implemented by testdriver-vendor.js\""
     }
    ],
-   "status": "TIMEOUT",
+   "status": "OK",
    "message": null,
    "duration": 0.72
   },
@@ -6266,7 +6312,7 @@
    ],
    "status": "TIMEOUT",
    "message": null,
-   "duration": 0.71
+   "duration": 0.72
   },
   {
    "test": "/dom/events/scrolling/scrollend-with-snap-on-fractional-offset.html",
@@ -6286,26 +6332,26 @@
    "subtests": [
     {
      "name": "wheel event must be composed",
-     "status": "TIMEOUT",
-     "message": "Test timed out"
+     "status": "PASS",
+     "message": null
     }
    ],
-   "status": "ERROR",
-   "message": "Unhandled rejection: action_sequence() is not implemented by testdriver-vendor.js",
-   "duration": 0.66
+   "status": "OK",
+   "message": null,
+   "duration": 0.72
   },
   {
    "test": "/dom/events/scrolling/wheel-event-no-scroll-after-prevent-default.html",
    "subtests": [
     {
      "name": "When `preventDefault` is called on a WheelEvent, scrolling should be prevented.",
-     "status": "FAIL",
-     "message": "promise_test: Unhandled rejection with value: object \"Error: action_sequence() is not implemented by testdriver-vendor.js\""
+     "status": "PASS",
+     "message": null
     }
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.66
+   "duration": 0.72
   },
   {
    "test": "/dom/events/scrolling/wheel-event-transactions-basic.html?include=scroll-over-scrollable-child",
@@ -6313,12 +6359,12 @@
     {
      "name": "Wheel events should be captured to one target #2",
      "status": "FAIL",
-     "message": "promise_test: Unhandled rejection with value: object \"Error: action_sequence() is not implemented by testdriver-vendor.js\""
+     "message": "assert_equals: Wheel event at index `1` does not have the expected target expected Element node <div id=\"secondRootSpacer\" class=\"spacer\" style=\"backgrou... but got Element node <div id=\"firstInnerSpacer\" class=\"spacer\" style=\"backgrou..."
     }
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.66
+   "duration": 0.72
   },
   {
    "test": "/dom/events/scrolling/wheel-event-transactions-basic.html?include=target-basic",
@@ -6326,64 +6372,64 @@
     {
      "name": "Wheel events should be captured to one target #1",
      "status": "FAIL",
-     "message": "promise_test: Unhandled rejection with value: object \"Error: action_sequence() is not implemented by testdriver-vendor.js\""
+     "message": "assert_equals: Wheel event at index `1` does not have the expected target expected Element node <div id=\"firstRootSpacer\" class=\"spacer\" style=\"backgroun... but got Element node <div id=\"secondRootSpacer\" class=\"spacer\" style=\"backgrou..."
     }
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.66
+   "duration": 0.72
   },
   {
    "test": "/dom/events/scrolling/wheel-event-transactions-basic.html?include=transaction-not-bound-to-scroll-frame",
    "subtests": [
     {
      "name": "The wheel event transactions target may not be a scroll frame",
-     "status": "FAIL",
-     "message": "promise_test: Unhandled rejection with value: object \"Error: action_sequence() is not implemented by testdriver-vendor.js\""
+     "status": "PASS",
+     "message": null
     }
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.67
+   "duration": 0.72
   },
   {
    "test": "/dom/events/scrolling/wheel-event-transactions-multiple-action-chains.html",
    "subtests": [
     {
      "name": "Two separate webdriver action chains should have different wheel event transactions",
-     "status": "FAIL",
-     "message": "promise_test: Unhandled rejection with value: object \"Error: action_sequence() is not implemented by testdriver-vendor.js\""
+     "status": "PASS",
+     "message": null
     }
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.67
+   "duration": 0.72
   },
   {
    "test": "/dom/events/scrolling/wheel-event-transactions-target-display-change.html?include=contents",
    "subtests": [
     {
      "name": "Modify the initial wheel event target to display:contents",
-     "status": "FAIL",
-     "message": "promise_test: Unhandled rejection with value: object \"Error: action_sequence() is not implemented by testdriver-vendor.js\""
+     "status": "PASS",
+     "message": null
     }
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.66
+   "duration": 0.72
   },
   {
    "test": "/dom/events/scrolling/wheel-event-transactions-target-display-change.html?include=none",
    "subtests": [
     {
      "name": "Modify the initial wheel event target to display:none",
-     "status": "FAIL",
-     "message": "promise_test: Unhandled rejection with value: object \"Error: action_sequence() is not implemented by testdriver-vendor.js\""
+     "status": "PASS",
+     "message": null
     }
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.66
+   "duration": 0.72
   },
   {
    "test": "/dom/events/scrolling/wheel-event-transactions-target-elements.html",
@@ -6391,38 +6437,38 @@
     {
      "name": "Wheel event transactions target elements",
      "status": "FAIL",
-     "message": "promise_test: Unhandled rejection with value: object \"Error: action_sequence() is not implemented by testdriver-vendor.js\""
+     "message": "assert_equals: Wheel event at index `1` does not have the expected target expected Element node <div id=\"firstRootSpacer\" class=\"spacer\" style=\"backgroun... but got Element node <div id=\"secondRootSpacer\" class=\"spacer\" style=\"backgrou..."
     }
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.66
+   "duration": 0.72
   },
   {
    "test": "/dom/events/scrolling/wheel-event-transactions-target-move.html",
    "subtests": [
     {
      "name": "Move the initial wheel event target.",
-     "status": "FAIL",
-     "message": "promise_test: Unhandled rejection with value: object \"Error: action_sequence() is not implemented by testdriver-vendor.js\""
+     "status": "PASS",
+     "message": null
     }
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.66
+   "duration": 0.72
   },
   {
    "test": "/dom/events/scrolling/wheel-event-transactions-target-removal.html",
    "subtests": [
     {
      "name": "Remove the initial wheel event target.",
-     "status": "FAIL",
-     "message": "promise_test: Unhandled rejection with value: object \"Error: action_sequence() is not implemented by testdriver-vendor.js\""
+     "status": "PASS",
+     "message": null
     }
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.67
+   "duration": 0.72
   },
   {
    "test": "/dom/events/scrolling/wheel-event-transactions-target-resize.html?include=passive-false",
@@ -6430,12 +6476,12 @@
     {
      "name": "Resize the initial target and use a passive:false listener",
      "status": "FAIL",
-     "message": "promise_test: Unhandled rejection with value: object \"Error: action_sequence() is not implemented by testdriver-vendor.js\""
+     "message": "assert_equals: Wheel event at `1` does not match the expected target expected Element node <div id=\"initialTarget\" class=\"spacer\" style=\"background:... but got Element node <div id=\"firstRootSpacer\" class=\"spacer\" style=\"backgroun..."
     }
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.66
+   "duration": 0.72
   },
   {
    "test": "/dom/events/scrolling/wheel-event-transactions-target-resize.html?include=passive-true",
@@ -6443,12 +6489,12 @@
     {
      "name": "Resize the initial target and use a passive:true listener",
      "status": "FAIL",
-     "message": "promise_test: Unhandled rejection with value: object \"Error: action_sequence() is not implemented by testdriver-vendor.js\""
+     "message": "assert_equals: Wheel event at `1` does not match the expected target expected Element node <div id=\"initialTarget\" class=\"spacer\" style=\"background:... but got Element node <div id=\"firstRootSpacer\" class=\"spacer\" style=\"backgroun..."
     }
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.67
+   "duration": 0.72
   },
   {
    "test": "/dom/events/shadow-relatedTarget.html",
@@ -6466,7 +6512,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.71
+   "duration": 0.72
   },
   {
    "test": "/dom/events/webkit-animation-end-event.html",
@@ -6539,7 +6585,7 @@
    ],
    "status": "TIMEOUT",
    "message": null,
-   "duration": 0.72
+   "duration": 0.71
   },
   {
    "test": "/dom/events/webkit-animation-iteration-event.html",
@@ -6612,7 +6658,7 @@
    ],
    "status": "TIMEOUT",
    "message": null,
-   "duration": 0.71
+   "duration": 0.72
   },
   {
    "test": "/dom/events/webkit-animation-start-event.html",
@@ -6685,7 +6731,7 @@
    ],
    "status": "TIMEOUT",
    "message": null,
-   "duration": 0.72
+   "duration": 0.71
   },
   {
    "test": "/dom/events/webkit-transition-end-event.html",
@@ -6758,7 +6804,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.77
+   "duration": 0.72
   },
   {
    "test": "/dom/events/window-composed-path.html",
@@ -6784,7 +6830,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.67
+   "duration": 0.66
   },
   {
    "test": "/dom/historical-mutation-events.html",
@@ -6842,7 +6888,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.67
+   "duration": 0.66
   },
   {
    "test": "/dom/historical.html",
@@ -7250,14 +7296,14 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.72
+   "duration": 0.66
   },
   {
    "test": "/dom/idlharness.any.serviceworker.html",
    "subtests": [],
    "status": "ERROR",
    "message": "Unhandled rejection: can't access property \"getRegistration\", navigator.serviceWorker is undefined",
-   "duration": 0.66
+   "duration": 0.67
   },
   {
    "test": "/dom/idlharness.any.sharedworker.html",
@@ -8360,7 +8406,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 1.57
+   "duration": 1.47
   },
   {
    "test": "/dom/idlharness.any.worker.html",
@@ -15966,7 +16012,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.97
+   "duration": 1.12
   },
   {
    "test": "/dom/idlharness.window.html?include=Node",
@@ -19162,7 +19208,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.66
+   "duration": 0.67
   },
   {
    "test": "/dom/lists/DOMTokenList-Iterable.html",
@@ -20083,7 +20129,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.72
+   "duration": 0.66
   },
   {
    "test": "/dom/lists/DOMTokenList-iteration.html",
@@ -21237,7 +21283,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.67
+   "duration": 0.71
   },
   {
    "test": "/dom/nodes/ChildNode-before.html",
@@ -21470,7 +21516,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.66
+   "duration": 0.67
   },
   {
    "test": "/dom/nodes/ChildNode-replaceWith.html",
@@ -21744,7 +21790,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.66
+   "duration": 0.67
   },
   {
    "test": "/dom/nodes/DOMImplementation-createDocument.html",
@@ -24340,7 +24386,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.72
+   "duration": 0.67
   },
   {
    "test": "/dom/nodes/DOMImplementation-createHTMLDocument-with-saved-implementation.html",
@@ -24426,7 +24472,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.67
+   "duration": 0.66
   },
   {
    "test": "/dom/nodes/DOMImplementation-hasFeature.html",
@@ -26743,7 +26789,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 15.69
+   "duration": 16.09
   },
   {
    "test": "/dom/nodes/Document-characterSet-normalization-2.html",
@@ -28446,7 +28492,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 17.04
+   "duration": 16.84
   },
   {
    "test": "/dom/nodes/Document-constructor-svg.svg",
@@ -28474,7 +28520,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.66
+   "duration": 0.67
   },
   {
    "test": "/dom/nodes/Document-constructor-xml.xml",
@@ -28535,7 +28581,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.66
+   "duration": 0.67
   },
   {
    "test": "/dom/nodes/Document-contentType/contentType/contenttype_bmp.html",
@@ -28548,7 +28594,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.82
+   "duration": 0.87
   },
   {
    "test": "/dom/nodes/Document-contentType/contentType/contenttype_css.html",
@@ -28587,7 +28633,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.87
+   "duration": 0.82
   },
   {
    "test": "/dom/nodes/Document-contentType/contentType/contenttype_html.html",
@@ -28600,7 +28646,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.82
+   "duration": 0.87
   },
   {
    "test": "/dom/nodes/Document-contentType/contentType/contenttype_javascripturi.html",
@@ -28613,7 +28659,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.82
+   "duration": 0.87
   },
   {
    "test": "/dom/nodes/Document-contentType/contentType/contenttype_jpg.html",
@@ -28626,7 +28672,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.82
+   "duration": 0.87
   },
   {
    "test": "/dom/nodes/Document-contentType/contentType/contenttype_mimeheader_01.html",
@@ -28704,7 +28750,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.66
+   "duration": 0.67
   },
   {
    "test": "/dom/nodes/Document-contentType/contentType/createHTMLDocument.html",
@@ -28961,7 +29007,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.66
+   "duration": 0.67
   },
   {
    "test": "/dom/nodes/Document-createCDATASection.html",
@@ -28974,7 +29020,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.66
+   "duration": 0.67
   },
   {
    "test": "/dom/nodes/Document-createComment.html",
@@ -29275,7 +29321,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 4.72
+   "duration": 4.82
   },
   {
    "test": "/dom/nodes/Document-createElement.html",
@@ -33696,33 +33742,33 @@
     },
     {
      "name": "TouchEvent should be an alias for TouchEvent.",
-     "status": "PRECONDITION_FAILED",
-     "message": "'expose legacy touch event APIs'"
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "createEvent('TouchEvent') should be initialized correctly.",
-     "status": "PRECONDITION_FAILED",
-     "message": "'expose legacy touch event APIs'"
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "touchevent should be an alias for TouchEvent.",
-     "status": "PRECONDITION_FAILED",
-     "message": "'expose legacy touch event APIs'"
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "createEvent('touchevent') should be initialized correctly.",
-     "status": "PRECONDITION_FAILED",
-     "message": "'expose legacy touch event APIs'"
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "TOUCHEVENT should be an alias for TouchEvent.",
-     "status": "PRECONDITION_FAILED",
-     "message": "'expose legacy touch event APIs'"
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "createEvent('TOUCHEVENT') should be initialized correctly.",
-     "status": "PRECONDITION_FAILED",
-     "message": "'expose legacy touch event APIs'"
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "Should throw NOT_SUPPORTED_ERR for pluralized legacy event interface \"TouchEvents\"",
@@ -34568,7 +34614,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.72
+   "duration": 0.67
   },
   {
    "test": "/dom/nodes/Document-createTextNode.html",
@@ -34606,7 +34652,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.66
+   "duration": 0.67
   },
   {
    "test": "/dom/nodes/Document-createTreeWalker.html",
@@ -34657,7 +34703,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.67
+   "duration": 0.72
   },
   {
    "test": "/dom/nodes/Document-getElementById.html",
@@ -34755,7 +34801,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.72
+   "duration": 0.67
   },
   {
    "test": "/dom/nodes/Document-getElementsByClassName.html",
@@ -34826,7 +34872,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.67
+   "duration": 0.66
   },
   {
    "test": "/dom/nodes/Document-getElementsByTagName.html",
@@ -34924,7 +34970,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.66
+   "duration": 0.67
   },
   {
    "test": "/dom/nodes/Document-getElementsByTagNameNS.html",
@@ -35002,7 +35048,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.66
+   "duration": 0.67
   },
   {
    "test": "/dom/nodes/Document-implementation.html",
@@ -35053,7 +35099,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.72
+   "duration": 0.67
   },
   {
    "test": "/dom/nodes/DocumentFragment-constructor.html",
@@ -35071,7 +35117,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.66
+   "duration": 0.67
   },
   {
    "test": "/dom/nodes/DocumentFragment-getElementById.html",
@@ -35104,7 +35150,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.66
+   "duration": 0.67
   },
   {
    "test": "/dom/nodes/DocumentFragment-querySelectorAll-after-modification.html",
@@ -35223,7 +35269,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.66
+   "duration": 0.67
   },
   {
    "test": "/dom/nodes/Element-childElementCount-dynamic-add-xhtml.xhtml",
@@ -35236,7 +35282,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.72
+   "duration": 0.67
   },
   {
    "test": "/dom/nodes/Element-childElementCount-dynamic-add.html",
@@ -35262,7 +35308,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.66
+   "duration": 0.67
   },
   {
    "test": "/dom/nodes/Element-childElementCount-dynamic-remove-xhtml.xhtml",
@@ -35288,7 +35334,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.66
+   "duration": 0.67
   },
   {
    "test": "/dom/nodes/Element-childElementCount-nochild-svg.svg",
@@ -35353,7 +35399,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.67
+   "duration": 0.66
   },
   {
    "test": "/dom/nodes/Element-childElementCount.html",
@@ -35366,7 +35412,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.66
+   "duration": 0.67
   },
   {
    "test": "/dom/nodes/Element-children.html",
@@ -35384,7 +35430,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.66
+   "duration": 0.67
   },
   {
    "test": "/dom/nodes/Element-classlist.html",
@@ -42645,7 +42691,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.66
+   "duration": 0.67
   },
   {
    "test": "/dom/nodes/Element-firstElementChild-entity-xhtml.xhtml",
@@ -42658,7 +42704,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.67
+   "duration": 0.66
   },
   {
    "test": "/dom/nodes/Element-firstElementChild-entity.svg",
@@ -42684,7 +42730,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.67
+   "duration": 0.72
   },
   {
    "test": "/dom/nodes/Element-firstElementChild-namespace-xhtml.xhtml",
@@ -42749,7 +42795,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.66
+   "duration": 0.67
   },
   {
    "test": "/dom/nodes/Element-getElementsByClassName.html",
@@ -42772,7 +42818,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.67
+   "duration": 0.66
   },
   {
    "test": "/dom/nodes/Element-getElementsByTagName-change-document-HTMLNess.html",
@@ -42888,7 +42934,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.72
+   "duration": 0.66
   },
   {
    "test": "/dom/nodes/Element-getElementsByTagNameNS.html",
@@ -42976,7 +43022,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.72
+   "duration": 0.67
   },
   {
    "test": "/dom/nodes/Element-hasAttribute.html",
@@ -46544,7 +46590,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.72
+   "duration": 0.67
   },
   {
    "test": "/dom/nodes/Element-nextElementSibling.html",
@@ -46557,7 +46603,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.67
+   "duration": 0.66
   },
   {
    "test": "/dom/nodes/Element-previousElementSibling-svg.svg",
@@ -46583,7 +46629,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.72
+   "duration": 0.67
   },
   {
    "test": "/dom/nodes/Element-previousElementSibling.html",
@@ -46624,7 +46670,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.72
+   "duration": 0.67
   },
   {
    "test": "/dom/nodes/Element-removeAttribute.html",
@@ -46642,7 +46688,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.66
+   "duration": 0.67
   },
   {
    "test": "/dom/nodes/Element-removeAttributeNS.html",
@@ -46655,7 +46701,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.72
+   "duration": 0.67
   },
   {
    "test": "/dom/nodes/Element-setAttribute-crbug-1138487.html",
@@ -46686,7 +46732,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.72
+   "duration": 0.67
   },
   {
    "test": "/dom/nodes/Element-siblingElement-null-svg.svg",
@@ -46712,7 +46758,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.72
+   "duration": 0.67
   },
   {
    "test": "/dom/nodes/Element-siblingElement-null.html",
@@ -46725,7 +46771,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.72
+   "duration": 0.66
   },
   {
    "test": "/dom/nodes/Element-tagName.html",
@@ -50334,7 +50380,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.71
+   "duration": 0.72
   },
   {
    "test": "/dom/nodes/MutationObserver-callback-arguments.html",
@@ -50470,7 +50516,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.67
+   "duration": 0.66
   },
   {
    "test": "/dom/nodes/MutationObserver-childList.html",
@@ -50681,7 +50727,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 1.02
+   "duration": 1.07
   },
   {
    "test": "/dom/nodes/MutationObserver-disconnect.html",
@@ -50889,7 +50935,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.67
+   "duration": 0.66
   },
   {
    "test": "/dom/nodes/Node-appendChild-cereactions-vs-script.window.html",
@@ -50902,7 +50948,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.66
+   "duration": 0.67
   },
   {
    "test": "/dom/nodes/Node-appendChild.html",
@@ -51018,7 +51064,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.66
+   "duration": 0.72
   },
   {
    "test": "/dom/nodes/Node-childNodes-cache-2.html",
@@ -51031,7 +51077,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.66
+   "duration": 0.67
   },
   {
    "test": "/dom/nodes/Node-childNodes-cache.html",
@@ -51131,7 +51177,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.66
+   "duration": 0.67
   },
   {
    "test": "/dom/nodes/Node-cloneNode-external-stylesheet-no-bc.sub.html",
@@ -51855,7 +51901,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.67
+   "duration": 0.72
   },
   {
    "test": "/dom/nodes/Node-compareDocumentPosition.html",
@@ -59083,7 +59129,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.72
+   "duration": 0.76
   },
   {
    "test": "/dom/nodes/Node-constants.html",
@@ -59179,7 +59225,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.66
+   "duration": 0.67
   },
   {
    "test": "/dom/nodes/Node-contains.html",
@@ -66597,7 +66643,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.76
+   "duration": 0.77
   },
   {
    "test": "/dom/nodes/Node-insertBefore.html",
@@ -66805,7 +66851,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.72
+   "duration": 0.67
   },
   {
    "test": "/dom/nodes/Node-isConnected-shadow-dom.html",
@@ -66841,7 +66887,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 1.07
+   "duration": 1.12
   },
   {
    "test": "/dom/nodes/Node-isEqualNode-xhtml.xhtml",
@@ -66919,7 +66965,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.87
+   "duration": 0.92
   },
   {
    "test": "/dom/nodes/Node-isEqualNode.html",
@@ -67570,7 +67616,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.66
+   "duration": 0.67
   },
   {
    "test": "/dom/nodes/Node-nodeValue.html",
@@ -72142,7 +72188,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.66
+   "duration": 0.67
   },
   {
    "test": "/dom/nodes/NodeList-live-mutations.window.html",
@@ -72183,7 +72229,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 3.27
+   "duration": 3.22
   },
   {
    "test": "/dom/nodes/NodeList-static-length-getter-tampered-2.html",
@@ -72196,7 +72242,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 3.22
+   "duration": 3.07
   },
   {
    "test": "/dom/nodes/NodeList-static-length-getter-tampered-3.html",
@@ -72209,7 +72255,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 3.27
+   "duration": 3.07
   },
   {
    "test": "/dom/nodes/NodeList-static-length-getter-tampered-indexOf-1.html",
@@ -72222,7 +72268,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 5.82
+   "duration": 5.72
   },
   {
    "test": "/dom/nodes/NodeList-static-length-getter-tampered-indexOf-2.html",
@@ -72235,7 +72281,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 5.77
+   "duration": 5.87
   },
   {
    "test": "/dom/nodes/NodeList-static-length-getter-tampered-indexOf-3.html",
@@ -72248,7 +72294,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 5.82
+   "duration": 5.87
   },
   {
    "test": "/dom/nodes/ParentNode-append.html",
@@ -72381,7 +72427,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.66
+   "duration": 0.67
   },
   {
    "test": "/dom/nodes/ParentNode-children.html",
@@ -72394,7 +72440,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.66
+   "duration": 0.67
   },
   {
    "test": "/dom/nodes/ParentNode-prepend.html",
@@ -72512,7 +72558,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.67
+   "duration": 0.66
   },
   {
    "test": "/dom/nodes/ParentNode-querySelector-All-xht.xht",
@@ -92278,7 +92324,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 1.02
+   "duration": 0.97
   },
   {
    "test": "/dom/nodes/ParentNode-querySelector-case-insensitive.html",
@@ -92296,7 +92342,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.67
   },
   {
    "test": "/dom/nodes/ParentNode-querySelector-escapes.html",
@@ -92672,7 +92718,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.66
+   "duration": 0.67
   },
   {
    "test": "/dom/nodes/ParentNode-querySelectorAll-removed-elements.html",
@@ -92698,7 +92744,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.66
   },
   {
    "test": "/dom/nodes/ParentNode-querySelectors-namespaces.html",
@@ -92711,7 +92757,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.66
+   "duration": 0.61
   },
   {
    "test": "/dom/nodes/ParentNode-querySelectors-space-and-dash-attribute-value.html",
@@ -92729,7 +92775,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.66
+   "duration": 0.62
   },
   {
    "test": "/dom/nodes/ParentNode-replaceChildren.html",
@@ -92882,7 +92928,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.67
+   "duration": 0.66
   },
   {
    "test": "/dom/nodes/ProcessingInstruction-escapes-1.xhtml",
@@ -92908,7 +92954,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.67
   },
   {
    "test": "/dom/nodes/ProcessingInstruction-literal-1.xhtml",
@@ -92934,7 +92980,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.61
+   "duration": 0.67
   },
   {
    "test": "/dom/nodes/Text-constructor.html",
@@ -93022,7 +93068,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.76
+   "duration": 0.82
   },
   {
    "test": "/dom/nodes/Text-splitText.html",
@@ -93060,7 +93106,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.66
+   "duration": 0.61
   },
   {
    "test": "/dom/nodes/Text-wholeText.html",
@@ -93144,7 +93190,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.66
+   "duration": 0.67
   },
   {
    "test": "/dom/nodes/attributes-namednodemap-cross-document.window.html",
@@ -93210,7 +93256,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.66
+   "duration": 0.67
   },
   {
    "test": "/dom/nodes/attributes.html",
@@ -93553,7 +93599,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.66
+   "duration": 0.72
   },
   {
    "test": "/dom/nodes/case.html",
@@ -95025,7 +95071,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.66
+   "duration": 0.67
   },
   {
    "test": "/dom/nodes/getElementsByClassName-04.htm",
@@ -95038,7 +95084,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.66
+   "duration": 0.67
   },
   {
    "test": "/dom/nodes/getElementsByClassName-05.htm",
@@ -95064,7 +95110,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.67
+   "duration": 0.66
   },
   {
    "test": "/dom/nodes/getElementsByClassName-07.htm",
@@ -95077,7 +95123,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.67
+   "duration": 0.66
   },
   {
    "test": "/dom/nodes/getElementsByClassName-08.htm",
@@ -95090,7 +95136,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.66
+   "duration": 0.67
   },
   {
    "test": "/dom/nodes/getElementsByClassName-09.htm",
@@ -95173,7 +95219,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.66
+   "duration": 0.67
   },
   {
    "test": "/dom/nodes/getElementsByClassName-15.htm",
@@ -95186,7 +95232,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.66
+   "duration": 0.67
   },
   {
    "test": "/dom/nodes/getElementsByClassName-16.htm",
@@ -95199,7 +95245,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.67
+   "duration": 0.66
   },
   {
    "test": "/dom/nodes/getElementsByClassName-17.htm",
@@ -95212,7 +95258,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.67
+   "duration": 0.66
   },
   {
    "test": "/dom/nodes/getElementsByClassName-18.htm",
@@ -95238,7 +95284,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.66
+   "duration": 0.67
   },
   {
    "test": "/dom/nodes/getElementsByClassName-20.htm",
@@ -95277,7 +95323,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.67
+   "duration": 0.66
   },
   {
    "test": "/dom/nodes/getElementsByClassName-23.htm",
@@ -95329,7 +95375,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.67
+   "duration": 0.66
   },
   {
    "test": "/dom/nodes/getElementsByClassName-27.htm",
@@ -95342,7 +95388,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.67
+   "duration": 0.66
   },
   {
    "test": "/dom/nodes/getElementsByClassName-28.htm",
@@ -95445,7 +95491,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.66
+   "duration": 0.67
   },
   {
    "test": "/dom/nodes/getElementsByClassName-whitespace-class-names.html",
@@ -95661,7 +95707,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.66
+   "duration": 0.67
   },
   {
    "test": "/dom/nodes/insertion-removing-steps/Node-append-form-and-script-from-fragment.html",
@@ -95674,7 +95720,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.66
+   "duration": 0.67
   },
   {
    "test": "/dom/nodes/insertion-removing-steps/Node-append-meta-referrer-and-script-from-fragment.html",
@@ -95682,7 +95728,7 @@
     {
      "name": "<meta name=referrer> gets processed and applied in the post-insertion steps",
      "status": "FAIL",
-     "message": "assert_equals: preMetaReferrer is the full URL; by the time the first script runs in its post-insertion steps, the later-inserted meta tag has not run its post-insertion steps, which is where meta tags are processed expected \"http://localhost.localdomain:59205/dom/nodes/insertion-removing-steps/Node-append-meta-referrer-and-script-from-fragment.html\" but got \"\""
+     "message": "assert_equals: preMetaReferrer is the full URL; by the time the first script runs in its post-insertion steps, the later-inserted meta tag has not run its post-insertion steps, which is where meta tags are processed expected \"http://localhost.localdomain:41965/dom/nodes/insertion-removing-steps/Node-append-meta-referrer-and-script-from-fragment.html\" but got \"\""
     }
    ],
    "status": "OK",
@@ -95700,7 +95746,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.66
+   "duration": 0.67
   },
   {
    "test": "/dom/nodes/insertion-removing-steps/Node-appendChild-script-and-custom-from-fragment.html",
@@ -95726,7 +95772,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.71
+   "duration": 0.72
   },
   {
    "test": "/dom/nodes/insertion-removing-steps/Node-appendChild-script-and-div-from-fragment.html",
@@ -95767,7 +95813,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 1.12
+   "duration": 1.17
   },
   {
    "test": "/dom/nodes/insertion-removing-steps/Node-appendChild-script-and-source-from-fragment.html",
@@ -95813,7 +95859,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.66
+   "duration": 0.67
   },
   {
    "test": "/dom/nodes/insertion-removing-steps/Node-appendChild-script-in-script.html",
@@ -95826,7 +95872,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.66
+   "duration": 0.67
   },
   {
    "test": "/dom/nodes/insertion-removing-steps/Node-appendChild-script-with-mutation-observer-takeRecords.html",
@@ -95839,7 +95885,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.66
+   "duration": 0.67
   },
   {
    "test": "/dom/nodes/insertion-removing-steps/Node-appendChild-text-and-script-in-style.html",
@@ -95852,7 +95898,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.66
+   "duration": 0.67
   },
   {
    "test": "/dom/nodes/insertion-removing-steps/Node-appendChild-text-in-script.html",
@@ -95865,7 +95911,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.66
+   "duration": 0.67
   },
   {
    "test": "/dom/nodes/insertion-removing-steps/Node-appendChild-three-scripts-from-fragment.html",
@@ -95878,7 +95924,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.67
+   "duration": 0.66
   },
   {
    "test": "/dom/nodes/insertion-removing-steps/Node-appendChild-three-scripts.html",
@@ -95891,7 +95937,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.67
+   "duration": 0.66
   },
   {
    "test": "/dom/nodes/insertion-removing-steps/blur-event.window.html",
@@ -95909,7 +95955,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.71
+   "duration": 0.77
   },
   {
    "test": "/dom/nodes/insertion-removing-steps/insertion-removing-steps-iframe.window.html",
@@ -95981,7 +96027,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.66
+   "duration": 0.67
   },
   {
    "test": "/dom/nodes/moveBefore/Node-moveBefore.html",
@@ -96149,7 +96195,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 1.07
+   "duration": 1.02
   },
   {
    "test": "/dom/nodes/moveBefore/child-style-preserve.html",
@@ -96162,7 +96208,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.71
+   "duration": 0.72
   },
   {
    "test": "/dom/nodes/moveBefore/continue-css-animation-left.html",
@@ -96175,7 +96221,7 @@
    ],
    "status": "TIMEOUT",
    "message": null,
-   "duration": 0.66
+   "duration": 0.67
   },
   {
    "test": "/dom/nodes/moveBefore/continue-css-animation-transform.html",
@@ -96188,7 +96234,7 @@
    ],
    "status": "TIMEOUT",
    "message": null,
-   "duration": 0.66
+   "duration": 0.67
   },
   {
    "test": "/dom/nodes/moveBefore/continue-css-transition-left-pseudo.html",
@@ -96201,7 +96247,7 @@
    ],
    "status": "TIMEOUT",
    "message": null,
-   "duration": 0.72
+   "duration": 0.66
   },
   {
    "test": "/dom/nodes/moveBefore/continue-css-transition-left.html",
@@ -96214,7 +96260,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.72
+   "duration": 0.71
   },
   {
    "test": "/dom/nodes/moveBefore/continue-css-transition-transform-pseudo.html",
@@ -96227,7 +96273,7 @@
    ],
    "status": "TIMEOUT",
    "message": null,
-   "duration": 0.71
+   "duration": 0.72
   },
   {
    "test": "/dom/nodes/moveBefore/continue-css-transition-transform.html",
@@ -96253,7 +96299,7 @@
    ],
    "status": "TIMEOUT",
    "message": null,
-   "duration": 0.66
+   "duration": 0.67
   },
   {
    "test": "/dom/nodes/moveBefore/css-transition-cross-document.html",
@@ -96292,7 +96338,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.71
+   "duration": 0.72
   },
   {
    "test": "/dom/nodes/moveBefore/css-transition-trigger.html",
@@ -96305,7 +96351,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.67
+   "duration": 0.66
   },
   {
    "test": "/dom/nodes/moveBefore/custom-element-move-reactions.html",
@@ -96356,7 +96402,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.71
+   "duration": 0.72
   },
   {
    "test": "/dom/nodes/moveBefore/fieldset-child-date-input-blur-event.html",
@@ -96402,7 +96448,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.71
+   "duration": 0.77
   },
   {
    "test": "/dom/nodes/moveBefore/focus-preserve.html",
@@ -96430,7 +96476,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.71
+   "duration": 0.77
   },
   {
    "test": "/dom/nodes/moveBefore/focus-within.html",
@@ -96463,18 +96509,18 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.77
+   "duration": 0.72
   },
   {
    "test": "/dom/nodes/moveBefore/fullscreen-preserve.html",
    "subtests": [
     {
      "name": "Document#fullscreenElement",
-     "status": "TIMEOUT",
-     "message": "Test timed out"
+     "status": "FAIL",
+     "message": "assert_equals: fullscreenElement before requestFullscreen() expected (object) null but got (undefined) undefined"
     }
    ],
-   "status": "TIMEOUT",
+   "status": "OK",
    "message": null,
    "duration": 0.72
   },
@@ -96484,12 +96530,12 @@
     {
      "name": "Element loses hover when moved to different position",
      "status": "FAIL",
-     "message": "promise_test: Unhandled rejection with value: object \"Error: action_sequence() is not implemented by testdriver-vendor.js\""
+     "message": "assert_true: expected true got false"
     },
     {
      "name": "Hover works immediately after moved",
      "status": "FAIL",
-     "message": "promise_test: Unhandled rejection with value: object \"Error: action_sequence() is not implemented by testdriver-vendor.js\""
+     "message": "assert_true: expected true got false"
     }
    ],
    "status": "OK",
@@ -96550,7 +96596,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.66
+   "duration": 0.67
   },
   {
    "test": "/dom/nodes/moveBefore/live-range-updates.html",
@@ -96612,7 +96658,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.66
+   "duration": 0.72
   },
   {
    "test": "/dom/nodes/moveBefore/moveBefore-id-map.html",
@@ -96640,7 +96686,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.66
+   "duration": 0.67
   },
   {
    "test": "/dom/nodes/moveBefore/moveBefore-lang.html",
@@ -96653,7 +96699,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.66
+   "duration": 0.72
   },
   {
    "test": "/dom/nodes/moveBefore/moveBefore-name-map.html",
@@ -96689,7 +96735,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.67
+   "duration": 0.66
   },
   {
    "test": "/dom/nodes/moveBefore/moveBefore-option-recalc-style.html",
@@ -96741,7 +96787,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.66
+   "duration": 0.67
   },
   {
    "test": "/dom/nodes/moveBefore/moveBefore-size-query.html",
@@ -96772,7 +96818,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.66
+   "duration": 0.67
   },
   {
    "test": "/dom/nodes/moveBefore/nonce.html",
@@ -96798,7 +96844,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.67
+   "duration": 0.66
   },
   {
    "test": "/dom/nodes/moveBefore/pointer-events.html",
@@ -96806,12 +96852,12 @@
     {
      "name": "Pointer capture should not be released when moving",
      "status": "FAIL",
-     "message": "promise_test: Unhandled rejection with value: object \"Error: action_sequence() is not implemented by testdriver-vendor.js\""
+     "message": "assert_true: Item has pointer capture before move expected true got false"
     }
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.66
+   "duration": 0.72
   },
   {
    "test": "/dom/nodes/moveBefore/popover-preserve.html",
@@ -96904,7 +96950,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.66
+   "duration": 0.67
   },
   {
    "test": "/dom/nodes/moveBefore/selection-preserve.html",
@@ -96912,37 +96958,37 @@
     {
      "name": "moveBefore should not reset selection with preceding text",
      "status": "FAIL",
-     "message": "promise_test: Unhandled rejection with value: object \"Error: action_sequence() is not implemented by testdriver-vendor.js\""
+     "message": "assert_equals: expected Text node \"This text does not move\" but got null"
     },
     {
      "name": "moveBefore resets selection that enters a subtree, when the whole selection is moved",
      "status": "FAIL",
-     "message": "promise_test: Unhandled rejection with value: object \"Error: action_sequence() is not implemented by testdriver-vendor.js\""
+     "message": "assert_equals: expected Text node \"Grandparent paragraph\" but got null"
     },
     {
      "name": "moveBefore anchor node moved up to expand selection and absorb nodes",
      "status": "FAIL",
-     "message": "promise_test: Unhandled rejection with value: object \"Error: action_sequence() is not implemented by testdriver-vendor.js\""
+     "message": "assert_equals: expected Text node \"Child paragraph one\" but got null"
     },
     {
      "name": "moveBefore move intersecting nodes out of a selection",
      "status": "FAIL",
-     "message": "promise_test: Unhandled rejection with value: object \"Error: action_sequence() is not implemented by testdriver-vendor.js\""
+     "message": "assert_equals: expected Text node \"Grandparent paragraph\" but got null"
     },
     {
      "name": "moveBefore focus node moved up to shrink selection and exclude nodes; focus node gets reset",
      "status": "FAIL",
-     "message": "promise_test: Unhandled rejection with value: object \"Error: action_sequence() is not implemented by testdriver-vendor.js\""
+     "message": "assert_equals: expected Text node \"Grandparent paragraph\" but got null"
     },
     {
      "name": "moveBefore selection is not preserved, especially when underlying range gets inverted",
      "status": "FAIL",
-     "message": "promise_test: Unhandled rejection with value: object \"Error: action_sequence() is not implemented by testdriver-vendor.js\""
+     "message": "assert_equals: expected Text node \"Three\" but got null"
     }
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.72
+   "duration": 0.71
   },
   {
    "test": "/dom/nodes/moveBefore/slotchange-events.html",
@@ -96983,7 +97029,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.72
+   "duration": 0.67
   },
   {
    "test": "/dom/nodes/moveBefore/throws-exception.html",
@@ -97088,7 +97134,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.66
+   "duration": 0.67
   },
   {
    "test": "/dom/nodes/remove-and-adopt-thcrash.html",
@@ -97101,7 +97147,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.81
+   "duration": 0.82
   },
   {
    "test": "/dom/nodes/remove-next-sibling-during-replace-with.html",
@@ -97152,7 +97198,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.67
+   "duration": 0.66
   },
   {
    "test": "/dom/nodes/rootNode.html",
@@ -97208,7 +97254,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.67
+   "duration": 0.66
   },
   {
    "test": "/dom/observable/tentative/crashtests/observable-gc.any.html",
@@ -97317,7 +97363,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.66
+   "duration": 0.67
   },
   {
    "test": "/dom/observable/tentative/crashtests/observable-takeUntil-toArray.any.worker.html",
@@ -97518,7 +97564,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.77
+   "duration": 0.76
   },
   {
    "test": "/dom/observable/tentative/observable-catch.any.html",
@@ -98108,7 +98154,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 1.07
+   "duration": 1.12
   },
   {
    "test": "/dom/observable/tentative/observable-drop.any.html",
@@ -98194,7 +98240,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 1.02
+   "duration": 1.12
   },
   {
    "test": "/dom/observable/tentative/observable-event-target.any.html",
@@ -98217,7 +98263,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.66
+   "duration": 0.67
   },
   {
    "test": "/dom/observable/tentative/observable-event-target.any.worker.html",
@@ -98258,7 +98304,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.66
+   "duration": 0.67
   },
   {
    "test": "/dom/observable/tentative/observable-every.any.html",
@@ -98316,7 +98362,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.66
+   "duration": 0.67
   },
   {
    "test": "/dom/observable/tentative/observable-every.any.worker.html",
@@ -98374,7 +98420,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 1.17
+   "duration": 1.12
   },
   {
    "test": "/dom/observable/tentative/observable-filter.any.html",
@@ -98412,7 +98458,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.67
+   "duration": 0.66
   },
   {
    "test": "/dom/observable/tentative/observable-filter.any.worker.html",
@@ -98508,7 +98554,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.67
+   "duration": 0.66
   },
   {
    "test": "/dom/observable/tentative/observable-finally.any.worker.html",
@@ -98832,7 +98878,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.67
+   "duration": 0.66
   },
   {
    "test": "/dom/observable/tentative/observable-forEach.any.worker.html",
@@ -99563,7 +99609,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.66
+   "duration": 0.67
   },
   {
    "test": "/dom/observable/tentative/observable-last.any.worker.html",
@@ -99733,7 +99779,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.67
+   "duration": 0.66
   },
   {
    "test": "/dom/observable/tentative/observable-reduce.any.worker.html",
@@ -99824,7 +99870,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.66
+   "duration": 0.67
   },
   {
    "test": "/dom/observable/tentative/observable-some.any.worker.html",
@@ -99905,7 +99951,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.66
+   "duration": 0.67
   },
   {
    "test": "/dom/observable/tentative/observable-switchMap.any.worker.html",
@@ -99981,7 +100027,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.66
+   "duration": 0.67
   },
   {
    "test": "/dom/observable/tentative/observable-take.any.worker.html",
@@ -100087,7 +100133,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.66
+   "duration": 0.67
   },
   {
    "test": "/dom/observable/tentative/observable-takeUntil.any.worker.html",
@@ -100155,7 +100201,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 1.02
+   "duration": 1.12
   },
   {
    "test": "/dom/observable/tentative/observable-takeUntil.window.html",
@@ -100290,7 +100336,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.66
+   "duration": 0.67
   },
   {
    "test": "/dom/ranges/Range-cloneContents.html",
@@ -101233,7 +101279,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 1.72
+   "duration": 1.67
   },
   {
    "test": "/dom/ranges/Range-cloneRange.html",
@@ -101551,7 +101597,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.66
+   "duration": 0.72
   },
   {
    "test": "/dom/ranges/Range-collapse.html",
@@ -102489,7 +102535,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.71
+   "duration": 0.72
   },
   {
    "test": "/dom/ranges/Range-commonAncestorContainer-2.html",
@@ -177354,7 +177400,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.97
+   "duration": 1.18
   },
   {
    "test": "/dom/ranges/Range-constructor.html",
@@ -178013,7 +178059,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.66
+   "duration": 0.67
   },
   {
    "test": "/dom/ranges/Range-extractContents-dynamic-end.html",
@@ -178026,7 +178072,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.87
+   "duration": 0.82
   },
   {
    "test": "/dom/ranges/Range-extractContents.html",
@@ -178969,7 +179015,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 1.72
+   "duration": 1.77
   },
   {
    "test": "/dom/ranges/Range-in-shadow-after-the-shadow-removed.html?mode=closed",
@@ -179005,7 +179051,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.67
+   "duration": 0.72
   },
   {
    "test": "/dom/ranges/Range-insertNode.html",
@@ -188213,7 +188259,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 11.08
+   "duration": 11.28
   },
   {
    "test": "/dom/ranges/Range-intersectsNode-2.html",
@@ -188226,7 +188272,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.72
+   "duration": 0.67
   },
   {
    "test": "/dom/ranges/Range-intersectsNode-binding.html",
@@ -188252,7 +188298,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.72
+   "duration": 0.67
   },
   {
    "test": "/dom/ranges/Range-intersectsNode.html",
@@ -200040,7 +200086,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.82
+   "duration": 0.87
   },
   {
    "test": "/dom/ranges/Range-isPointInRange.html",
@@ -245047,7 +245093,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 1.88
+   "duration": 1.97
   },
   {
    "test": "/dom/ranges/Range-mutations-deleteData.html",
@@ -247875,7 +247921,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.93
+   "duration": 0.97
   },
   {
    "test": "/dom/ranges/Range-mutations-insertBefore.html",
@@ -248263,7 +248309,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.72
+   "duration": 0.77
   },
   {
    "test": "/dom/ranges/Range-mutations-insertData.html",
@@ -250181,7 +250227,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.87
+   "duration": 0.92
   },
   {
    "test": "/dom/ranges/Range-mutations-removeChild.html",
@@ -256335,7 +256381,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 1.12
+   "duration": 1.17
   },
   {
    "test": "/dom/ranges/Range-mutations-splitText.html",
@@ -312999,7 +313045,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 1.22
+   "duration": 1.27
   },
   {
    "test": "/dom/ranges/Range-stringifier.html",
@@ -313032,7 +313078,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.66
+   "duration": 0.67
   },
   {
    "test": "/dom/ranges/Range-surroundContents.html",
@@ -322240,7 +322286,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 10.99
+   "duration": 11.23
   },
   {
    "test": "/dom/ranges/StaticRange-constructor.html",
@@ -322449,7 +322495,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.67
+   "duration": 0.72
   },
   {
    "test": "/dom/ranges/tentative/OpaqueRange-disconnect.html",
@@ -322482,7 +322528,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.67
+   "duration": 0.72
   },
   {
    "test": "/dom/ranges/tentative/OpaqueRange-display-none.html",
@@ -322658,7 +322704,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.76
+   "duration": 0.77
   },
   {
    "test": "/dom/ranges/tentative/OpaqueRange-geometry-complexity-and-visibility.html",
@@ -322827,7 +322873,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.67
+   "duration": 0.72
   },
   {
    "test": "/dom/ranges/tentative/OpaqueRange-highlightsFromPoint.html",
@@ -322890,7 +322936,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.72
+   "duration": 0.67
   },
   {
    "test": "/dom/ranges/tentative/OpaqueRange-interactive-basic.html",
@@ -322978,7 +323024,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.77
+   "duration": 0.78
   },
   {
    "test": "/dom/ranges/tentative/OpaqueRange-interactive-overlap-and-selection.html",
@@ -323247,7 +323293,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.77
+   "duration": 0.79
   },
   {
    "test": "/dom/ranges/tentative/OpaqueRange-range-updates.html",
@@ -323275,7 +323321,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.72
+   "duration": 0.67
   },
   {
    "test": "/dom/ranges/tentative/OpaqueRange-supported-elements.html",
@@ -323354,7 +323400,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.77
+   "duration": 0.78
   },
   {
    "test": "/dom/ranges/tentative/OpaqueRange-validation.html",
@@ -323372,7 +323418,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.68
+   "duration": 0.67
   },
   {
    "test": "/dom/traversal/NodeFilter-constants.html",
@@ -323390,7 +323436,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.73
+   "duration": 0.67
   },
   {
    "test": "/dom/traversal/NodeIterator-removal.html",
@@ -327364,7 +327410,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.87
+   "duration": 0.82
   },
   {
    "test": "/dom/traversal/TreeWalker-acceptNode-filter-cross-realm.html",
@@ -327397,7 +327443,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.82
+   "duration": 0.87
   },
   {
    "test": "/dom/traversal/TreeWalker-acceptNode-filter.html",
@@ -327465,7 +327511,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.67
+   "duration": 0.66
   },
   {
    "test": "/dom/traversal/TreeWalker-basic.html",
@@ -327503,7 +327549,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.72
+   "duration": 0.67
   },
   {
    "test": "/dom/traversal/TreeWalker-currentNode.html",
@@ -327531,7 +327577,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.72
+   "duration": 0.66
   },
   {
    "test": "/dom/traversal/TreeWalker-nextNode-detached-currentNode.window.html",
@@ -327554,7 +327600,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.67
+   "duration": 0.72
   },
   {
    "test": "/dom/traversal/TreeWalker-previousNodeLastChildReject.html",
@@ -327580,7 +327626,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.67
+   "duration": 0.72
   },
   {
    "test": "/dom/traversal/TreeWalker-realm.html",
@@ -327654,7 +327700,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.67
+   "duration": 0.66
   },
   {
    "test": "/dom/traversal/TreeWalker-traversal-skip.html",
@@ -327705,7 +327751,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.66
+   "duration": 0.67
   },
   {
    "test": "/dom/traversal/TreeWalker.html",
@@ -331541,7 +331587,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.67
+   "duration": 0.66
   },
   {
    "test": "/dom/xpath-result-single-node-value-nullable.html",
@@ -331745,7 +331791,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.66
+   "duration": 0.67
   },
   {
    "test": "/webidl/ecmascript-binding/allow-shared.https.html",
@@ -331771,7 +331817,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.66
+   "duration": 0.72
   },
   {
    "test": "/webidl/ecmascript-binding/builtin-function-properties.any.html",
@@ -331865,7 +331911,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.67
+   "duration": 0.66
   },
   {
    "test": "/webidl/ecmascript-binding/class-string-interface.any.worker.html",
@@ -332103,7 +332149,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.66
+   "duration": 0.67
   },
   {
    "test": "/webidl/ecmascript-binding/default-toJSON-cross-realm.html",
@@ -332121,7 +332167,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.92
+   "duration": 0.97
   },
   {
    "test": "/webidl/ecmascript-binding/es-exceptions/DOMException-constants.any.html",
@@ -332384,7 +332430,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.66
+   "duration": 0.72
   },
   {
    "test": "/webidl/ecmascript-binding/es-exceptions/DOMException-constants.any.worker.html",
@@ -332693,7 +332739,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 1.12
+   "duration": 1.17
   },
   {
    "test": "/webidl/ecmascript-binding/es-exceptions/DOMException-constructor-behavior.any.html",
@@ -332931,7 +332977,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.67
+   "duration": 0.72
   },
   {
    "test": "/webidl/ecmascript-binding/es-exceptions/DOMException-constructor-behavior.any.worker.html",
@@ -333252,7 +333298,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.67
+   "duration": 0.66
   },
   {
    "test": "/webidl/ecmascript-binding/es-exceptions/DOMException-custom-bindings.any.worker.html",
@@ -333335,7 +333381,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 1.02
+   "duration": 1.07
   },
   {
    "test": "/webidl/ecmascript-binding/es-exceptions/DOMException-is-error.any.html",
@@ -333348,7 +333394,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.66
+   "duration": 0.67
   },
   {
    "test": "/webidl/ecmascript-binding/es-exceptions/DOMException-is-error.any.worker.html",
@@ -333361,7 +333407,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 1.12
+   "duration": 1.17
   },
   {
    "test": "/webidl/ecmascript-binding/es-exceptions/DOMException-stack-accessor.any.html",
@@ -333414,7 +333460,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.67
+   "duration": 0.72
   },
   {
    "test": "/webidl/ecmascript-binding/es-exceptions/DOMException-stack-accessor.any.worker.html",
@@ -333530,7 +333576,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.82
+   "duration": 0.87
   },
   {
    "test": "/webidl/ecmascript-binding/global-immutable-prototype.any.html",
@@ -333555,14 +333601,14 @@
    "subtests": [],
    "status": "ERROR",
    "message": "Unhandled rejection: can't access property \"getRegistration\", navigator.serviceWorker is undefined",
-   "duration": 0.67
+   "duration": 0.66
   },
   {
    "test": "/webidl/ecmascript-binding/global-immutable-prototype.any.sharedworker.html",
    "subtests": [],
    "status": "TIMEOUT",
    "message": null,
-   "duration": 1.12
+   "duration": 1.17
   },
   {
    "test": "/webidl/ecmascript-binding/global-immutable-prototype.any.worker.html",
@@ -333580,7 +333626,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 1.12
+   "duration": 1.17
   },
   {
    "test": "/webidl/ecmascript-binding/global-object-implicit-this-value-cross-realm.html",
@@ -333671,7 +333717,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.66
+   "duration": 0.67
   },
   {
    "test": "/webidl/ecmascript-binding/global-object-implicit-this-value.any.serviceworker.html",
@@ -333716,7 +333762,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 1.17
+   "duration": 1.12
   },
   {
    "test": "/webidl/ecmascript-binding/global-object-implicit-this-value.any.worker.html",
@@ -333754,7 +333800,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 1.17
+   "duration": 1.12
   },
   {
    "test": "/webidl/ecmascript-binding/has-instance.html",
@@ -333854,7 +333900,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.67
+   "duration": 0.66
   },
   {
    "test": "/webidl/ecmascript-binding/invalid-this-value-cross-realm.html",
@@ -333877,7 +333923,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 1.02
+   "duration": 1.07
   },
   {
    "test": "/webidl/ecmascript-binding/iterator-invalidation-foreach.html",
@@ -334053,7 +334099,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.67
+   "duration": 0.72
   },
   {
    "test": "/webidl/ecmascript-binding/legacy-platform-object/OwnPropertyKeys.html",
@@ -334149,7 +334195,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.66
+   "duration": 0.67
   },
   {
    "test": "/webidl/ecmascript-binding/no-regexp-special-casing.any.html",
@@ -334205,7 +334251,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 1.12
+   "duration": 1.02
   },
   {
    "test": "/webidl/ecmascript-binding/observable-array-no-leak-of-internals.window.html",
@@ -334218,7 +334264,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.66
+   "duration": 0.67
   },
   {
    "test": "/webidl/ecmascript-binding/observable-array-ownkeys.window.html",
@@ -334231,7 +334277,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.66
+   "duration": 0.67
   },
   {
    "test": "/webidl/ecmascript-binding/put-forwards.html",
@@ -334342,7 +334388,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.67
+   "duration": 0.71
   },
   {
    "test": "/webidl/ecmascript-binding/sequence-conversion.html",
@@ -334515,7 +334561,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 2.57
+   "duration": 2.72
   },
   {
    "test": "/webidl/idlharness.any.html",
@@ -336121,7 +336167,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 1.27
+   "duration": 1.32
   }
  ]
 }

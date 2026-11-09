@@ -4,7 +4,8 @@
 
 Each check is a runner defect fixed in task df66f, with the upstream file that shows it: the test
 list follows WPT's manifest rules, wptserve runs the Python handlers and pipes, the worker variants
-run, and the second origin's frames load.
+run, the second origin's frames load, a long test reports, and the runtime performs testdriver.js's
+WebDriver actions (clicks, focus, wheel and touch).
 """
 import os
 from pathlib import Path
@@ -65,6 +66,34 @@ class WptRunner(unittest.TestCase):
         cross = {n for n in (s["name"] for s in r["subtests"]) if "cross-origin" in n}
         self.assertEqual(len(cross), 4, r)
         self.assertLessEqual(cross, passed(r), r)
+
+    def test_long_test_reports(self):
+        """A test the manifest marks long gets past testharness.js's 60 s timeout (--timer-limit),
+        so it ends as TIMEOUT with its subtests rather than with no result."""
+        r = wpt_run.run_one("/dom/events/Event-dispatch-on-disabled-elements.html", self.port, self.work, "long")
+        self.assertIn(r["status"], ("OK", "TIMEOUT"), r)
+        self.assertGreaterEqual(len(passed(r)), 6, r)
+
+    # The runtime's WebDriver input (bridge.js __mrtTestDriver, TESTDRIVER=1)
+    def test_driver_click(self):
+        """test_driver.click: pointerdown, mousedown, pointerup, mouseup and a trusted click."""
+        r = self.run_test("/dom/events/Event-dispatch-redispatch.html")
+        self.assertEqual((r["status"], len(passed(r))), ("OK", 4), r)
+
+    def test_driver_focus_and_pointer(self):
+        for url in ("/dom/events/focus-event-document-move.html", "/dom/events/pointer-event-document-move.html",
+                    "/dom/events/no-focus-events-at-clicking-editable-content-in-link.html"):
+            r = self.run_test(url)
+            self.assertEqual(r["status"], "OK", r)
+            self.assertEqual(len(passed(r)), len(r["subtests"]), r)
+
+    def test_driver_wheel_and_touch_cancelability(self):
+        """A wheel or touch event with only passive listeners on its path is not cancelable."""
+        base = "/dom/events/non-cancelable-when-passive/"
+        for name in ("passive-wheel-event-listener-on-div", "non-passive-wheel-event-listener-on-div",
+                     "passive-touchstart-event-listener-on-div", "non-passive-touchmove-event-listener-on-body"):
+            r = self.run_test(base + name + ".html")
+            self.assertEqual((r["status"], len(passed(r))), ("OK", 1), (name, r))
 
 
 if __name__ == "__main__":

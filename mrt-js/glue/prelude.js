@@ -4159,7 +4159,15 @@
     setTransitionPrototype(proto) { transitionPrototypes.set(global, proto); },
     // an event's record and the helpers over it (bridge.js's event interfaces)
     events: { state: eventState, recordOf: e => eventStates.get(e), initDict: eventInitDict, notEnoughArguments, defineAttributes: defineEventAttributes, setFields: setEventFields,
-      trust: trustEvent, trustedDispatch: e => eventStates.get(e)?._trustedDispatch === true },
+      trust: trustEvent, trustedDispatch: e => eventStates.get(e)?._trustedDispatch === true,
+      // whether `target` has a listener (or handler) of `type` that is not passive: the WebDriver
+      // executor's cancelability of a trusted wheel or touch event (bridge.js, task df66f)
+      hasActiveListener(target, type) {
+        const list = listenersOf(target, false);
+        if (!list) return false;
+        for (let i = 0; i < list.length; i += STRIDE) if (list[i] === type && !(list[i + 2] & (PASSIVE | REMOVED))) return true;
+        return false;
+      } },
     // slotchange at a slot of the signal slot list (the C++ layer's FireSlotChangeEvents)
     slotChange(slot) { return slot.dispatchEvent(trustEvent(new Event("slotchange", { bubbles: true }))); },
     // Before style data is discarded, preserve transition timing in the task queue.

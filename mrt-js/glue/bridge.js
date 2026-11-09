@@ -12379,7 +12379,8 @@
     }
     bridge("controlResult", { id: ev.id, ...reply });
   }
-  function inputEvents(list) {
+  // (`done`, the WebDriver executor's: called once the last of these groups has fired)
+  function inputEvents(list, done) {
     // the tasks queued so far wait for these events' (queueInputTask)
     const ahead = global.__mrt.taskOrder();
     for (const ev of list) {
@@ -12387,6 +12388,7 @@
       if (last && last.task === ev.task) last.events.push(ev);
       else inputGroups.push({ task: ev.task, events: [ev], ahead });
     }
+    if (done && inputGroups.length) inputGroups[inputGroups.length - 1].done = done;
     if (!inputQueued && inputGroups.length) queueInputGroup();
   }
   function queueInputGroup() {
@@ -12396,6 +12398,7 @@
       try {
         for (const e of group.events) fireInput(e);
       } finally {
+        if (group.done) group.done();
         inputQueued = false;
         if (inputGroups.length) queueInputGroup();
         else if (mirror.pendingSnapshot) {
@@ -12438,6 +12441,11 @@
       // go() queues an in-document traversal; acknowledge after that task. For
       // document changes the driver freezes this runtime until commit or failure.
       global.__mrt.queueTask(() => { mirror.historyAck = ev.task; mirror.history = ""; });
+      return;
+    }
+    // the runtime's own WebDriver input (testDriver below): no tab state to take
+    if (ev.driver === true && env.testDriver) {
+      fireDriverInput(ev);
       return;
     }
     const node = id => (id === null || id === undefined ? null : mirror.byId.get(id) || null);
@@ -12652,6 +12660,259 @@
     if (ev.type === "submit" && target.localName === "form") submitForm(target, e.submitter || null, { request: false, user: true });
     else if (ev.type === "click") activate(target, e, true, !!env.httpViewer);
     else if (ev.type === "keypress" && env.httpViewer) implicitSubmit(target, e);
+  }
+
+  // ---- WebDriver input for the WPT runner (DESIGN "WebDriver input for the WPT runner", task df66f) ----
+  //
+  // testdriver.js's actions, performed by the runtime itself when the driver's env reply has
+  // testDriver (mini_realsites.py TESTDRIVER=1, bench/wpt_run.py; bench/wpt/serve/testdriver-vendor.js
+  // calls window.__mrtTestDriver). Each action becomes records that go through the owner's input
+  // path (inputEvents: one input task; fireInput: trusted event, fields, activation, the click's
+  // default) with nodes instead of mirror ids; the ticks run one after another, each hit test once
+  // the previous group and its tasks' microtasks have run, as WebDriver dispatches them.
+
+  // One record: its event fired by fireDriverInput. `skip()` leaves it out at its turn; `after(e)`
+  // runs once it has been dispatched (in the same task).
+  function fireDriverInput(ev) {
+    if (ev.skip && ev.skip()) return;
+    const target = ev.node;
+    if (!target) return;
+    input.events++;
+    const C = DRIVER_INTERFACES.has(ev.iface) && global[ev.iface] ? global[ev.iface] : Event;
+    const init = { bubbles: ev.bubbles, cancelable: ev.cancelable, composed: ev.composed };
+    if (C !== Event) init.view = global;
+    const e = new C(ev.type, init);
+    events.setFields(e, { ...ev.fields, isTrusted: true, relatedTarget: ev.related || null });
+    // (HTML's activation-triggering input events, as for the owner's input)
+    if ((ev.type === "keydown" && ev.fields.key !== "Escape") || ev.type === "mousedown" || ev.type === "touchend" ||
+        ((ev.type === "pointerdown" || ev.type === "pointerup") && ev.fields.pointerType !== "touch") || ev.type === "click")
+      navigation.activatedAt = clockNow();
+    navigation.input++;
+    try { fireInputDefault(target, e, ev); } finally { navigation.input--; }
+    if (ev.after) ev.after(e);
+  }
+  const DRIVER_INTERFACES = new Set(["Event", "UIEvent", "MouseEvent", "PointerEvent", "WheelEvent", "KeyboardEvent", "TouchEvent"]);
+  // WebDriver's normalized key values for the keys a test names by code point (keys "" on)
+  const DRIVER_KEYS = { "": "Backspace", "": "Tab", "": "Enter", "": "Enter", "": "Shift",
+    "": "Control", "": "Alt", "": "Escape", "": " ", "": "ArrowLeft", "": "ArrowUp",
+    "": "ArrowRight", "": "ArrowDown", "": "Delete", "": "Meta" };
+  if (!isWorker && env.testDriver) {
+    let driverTask = 0;
+    const pointers = new Map();   // input source id -> pointer state
+    const doc = () => global.document;
+    // the flattened tree's parent: a shadow root's host, else the parent element
+    const flatParent = n => n.parentNode && n.parentNode.nodeType === 11 && n.parentNode.host ? n.parentNode.host : n.parentElement;
+    const chainOf = n => { const out = []; for (let c = n; c; c = flatParent(c)) out.push(c); return out; };
+    const commonAncestor = (a, b) => { if (!a || !b) return null; const set = new Set(chainOf(a)); return chainOf(b).find(n => set.has(n)) || null; };
+    // the element at a client point (elementFromPoint's hit test); the root element where nothing is
+    const hit = (x, y) => __mrtNodesFromPoint(doc(), mathFround(x), mathFround(y), false)[0] || doc().documentElement;
+    // a trusted wheel or touch event is cancelable when a listener of its type on its path is not
+    // passive (Gecko's APZ; UI Events #cancelability-of-wheel-events)
+    const anyActive = (n, type) => {
+      for (let c = n; c; c = c.parentNode && c.parentNode.nodeType === 11 && c.parentNode.host ? c.parentNode.host : c.parentNode)
+        if (events.hasActiveListener(c, type)) return true;
+      return events.hasActiveListener(global, type);
+    };
+    // Gecko's IsDisabledForEvents: mouse events are not dispatched to a disabled form control
+    const disabledForEvents = n => isHTMLElement(n) && /^(button|input|select|textarea|optgroup|option|fieldset)$/.test(n.localName) && n.matches(":disabled");
+    const record = (type, iface, node, fields, opts = {}) => {
+      const noBubble = /enter$|leave$/.test(type);
+      return { driver: true, type, iface, node, fields, related: opts.related || null, bubbles: !noBubble,
+        cancelable: opts.cancelable ?? !noBubble, composed: true, skip: opts.skip, after: opts.after };
+    };
+    // the fields of a mouse or pointer event at the pointer's position
+    const pointerFields = (p, extra) => ({ clientX: p.x, clientY: p.y, screenX: p.x + global.screenX, screenY: p.y + global.screenY,
+      button: -1, buttons: p.buttons, detail: 0, pointerId: p.pointerId, pointerType: p.type, isPrimary: true,
+      width: 1, height: 1, pressure: p.buttons ? 0.5 : 0, ...extra });
+    // Gecko's boundary events from `from` to `to`: out at the old node, leave from it out to the
+    // common ancestor, over at the new node, enter from the common ancestor in
+    const boundary = (prefix, iface, from, to, fields) => {
+      if (from === to) return [];
+      const out = [], common = commonAncestor(from, to);
+      if (from && from.isConnected) {
+        out.push(record(prefix + "out", iface, from, fields, { related: to }));
+        for (const n of chainOf(from)) { if (n === common) break; out.push(record(prefix + "leave", iface, n, fields, { related: to })); }
+      }
+      if (to) {
+        out.push(record(prefix + "over", iface, to, fields, { related: from }));
+        const enters = [];
+        for (const n of chainOf(to)) { if (n === common) break; enters.push(n); }
+        for (const n of enters.reverse()) out.push(record(prefix + "enter", iface, n, fields, { related: from }));
+      }
+      return out;
+    };
+    // one input group, and a promise of its having run with the microtasks it queued
+    const group = recs => new Promise(resolve => {
+      driverTask--;
+      for (const r of recs) r.task = driverTask;
+      if (!recs.length) return resolve();
+      inputEvents(recs, () => global.__mrt.queueTask(resolve));
+    });
+    const pointerOf = source => {
+      let p = pointers.get(source.id);
+      const type = (source.parameters && source.parameters.pointerType) || "mouse";
+      if (!p) {
+        p = { type, x: 0, y: 0, buttons: 0, over: null, down: null, canceled: false, moved: false, clicks: 0, clickAt: -1e9, startX: 0, startY: 0,
+          pointerId: type === "mouse" ? 0 : 2 + pointers.size };
+        pointers.set(source.id, p);
+      }
+      return p;
+    };
+    // WebDriver's origin: the viewport, the pointer, or an element's in-view center point
+    const target = (a, p) => {
+      const x = +a.x || 0, y = +a.y || 0;
+      if (a.origin === undefined || a.origin === "viewport") return [x, y];
+      if (a.origin === "pointer") return [p.x + x, p.y + y];
+      const r = a.origin.getClientRects()[0];
+      if (!r) throw new Error("move target out of bounds: the element has no box");
+      const left = mathMax(r.left, 0), right = mathMin(r.right, global.innerWidth), top = mathMax(r.top, 0), bottom = mathMin(r.bottom, global.innerHeight);
+      return [mathFloor((left + right) / 2) + x, mathFloor((top + bottom) / 2) + y];
+    };
+    const touchList = (p, node) => [{ identifier: p.pointerId, target: node, clientX: p.x, clientY: p.y, screenX: p.x + global.screenX,
+      screenY: p.y + global.screenY, pageX: p.x + global.scrollX, pageY: p.y + global.scrollY, radiusX: 1, radiusY: 1, rotationAngle: 0, force: 0.5 }];
+    // nsFocusManager on a mousedown nobody cancelled: the nearest focusable inclusive ancestor takes
+    // the focus, or none does (EventStateManager::PostHandleEvent eMouseDown)
+    const focusFromPress = node => {
+      let el = node;
+      while (el && !(el.nodeType === 1 && isFocusable(el))) el = flatParent(el);
+      const now = focus.element && focus.element.isConnected ? focus.element : null;
+      if ((el || null) !== now) moveFocus(el || null);
+    };
+    async function pointerMove(p, a) {
+      const [x, y] = target(a, p);
+      p.x = x; p.y = y;
+      if (p.down) p.moved = p.moved || mathAbs(x - p.startX) > 5 || mathAbs(y - p.startY) > 5;
+      if (p.type === "touch") {
+        if (!p.down) return;
+        const fields = pointerFields(p, { button: -1 });
+        await group([record("pointermove", "PointerEvent", p.down, fields),
+          record("touchmove", "TouchEvent", p.down, { touches: touchList(p, p.down) }, { cancelable: anyActive(p.down, "touchmove") })]);
+        return;
+      }
+      const node = hit(x, y), fields = pointerFields(p);
+      const from = p.over;
+      p.over = node;
+      await group([...boundary("pointer", "PointerEvent", from, node, fields), record("pointermove", "PointerEvent", node, fields),
+        ...boundary("mouse", "MouseEvent", from, node, fields),
+        record("mousemove", "MouseEvent", node, fields, { skip: () => p.canceled || disabledForEvents(node) })]);
+    }
+    async function pointerDown(p, a) {
+      const button = +a.button || 0;
+      const node = hit(p.x, p.y);
+      p.buttons |= 1 << [0, 2, 1, 3, 4][button];
+      p.down = node; p.button = button; p.startX = p.x; p.startY = p.y; p.moved = false; p.canceled = false;
+      if (p.type === "touch") {
+        const fields = pointerFields(p, { button: 0, pressure: 0.5 });
+        p.over = node;
+        await group([...boundary("pointer", "PointerEvent", null, node, fields), record("pointerdown", "PointerEvent", node, fields),
+          record("touchstart", "TouchEvent", node, { touches: touchList(p, node) }, { cancelable: anyActive(node, "touchstart"),
+            after: e => { if (e.defaultPrevented) p.canceled = true; } })]);
+        return;
+      }
+      const now = clockNow();
+      p.clicks = now - p.clickAt < 500 && p.lastButton === button ? p.clicks + 1 : 1;
+      const fields = pointerFields(p, { button });
+      const mouse = { button, detail: p.clicks };
+      await group([
+        record("pointerdown", "PointerEvent", node, fields, { after: e => { if (e.defaultPrevented) p.canceled = true; } }),
+        record("mousedown", "MouseEvent", node, pointerFields(p, mouse), { skip: () => p.canceled || disabledForEvents(node),
+          after: e => { if (!e.defaultPrevented) focusFromPress(node); } }),
+        ...(button === 2 ? [record("contextmenu", "MouseEvent", node, pointerFields(p, mouse), { skip: () => disabledForEvents(node) })] : []),
+      ]);
+    }
+    async function pointerUp(p, a) {
+      const button = +a.button || 0;
+      p.buttons &= ~(1 << [0, 2, 1, 3, 4][button]);
+      if (p.type === "touch") {
+        const node = p.down, fields = pointerFields(p, { button: 0, pressure: 0 });
+        p.down = null; p.over = null;
+        await group([record("pointerup", "PointerEvent", node, fields), ...boundary("pointer", "PointerEvent", node, null, fields),
+          record("touchend", "TouchEvent", node, { touches: [] })]);
+        // a tap's compatibility mouse events and click (Gecko's TouchManager / APZ's single tap)
+        if (!p.canceled && !p.moved) {
+          const at = hit(p.x, p.y), mf = pointerFields(p, { button: 0, buttons: 0, detail: 1, pointerType: "touch" });
+          await group([record("mousemove", "MouseEvent", at, mf), record("mousedown", "MouseEvent", at, { ...mf, buttons: 1 },
+            { after: e => { if (!e.defaultPrevented) focusFromPress(at); } }), record("mouseup", "MouseEvent", at, mf),
+            record("click", "PointerEvent", at, mf)]);
+        }
+        return;
+      }
+      const node = hit(p.x, p.y), fields = pointerFields(p, { button }), down = p.down;
+      const mouse = pointerFields(p, { button, detail: p.clicks });
+      const clickAt = commonAncestor(down, node);
+      p.down = null;
+      p.clickAt = clockNow(); p.lastButton = button;
+      const canceled = p.canceled;
+      p.canceled = false;
+      const recs = [record("pointerup", "PointerEvent", node, fields),
+        record("mouseup", "MouseEvent", node, mouse, { skip: () => canceled || disabledForEvents(node) })];
+      if (clickAt) {
+        const skip = () => disabledForEvents(clickAt);
+        recs.push(record(button === 0 ? "click" : "auxclick", "PointerEvent", clickAt, mouse, { skip }));
+        if (button === 0 && p.clicks === 2) recs.push(record("dblclick", "MouseEvent", clickAt, mouse, { skip }));
+      }
+      await group(recs);
+    }
+    // a wheel action: the WheelEvent at the hit element, then, unless cancelled, the scroll of its
+    // nearest scroll container that can move that way, or the root
+    async function scroll(p, a) {
+      const [x, y] = target(a, p);
+      const node = hit(x, y), dx = +a.deltaX || 0, dy = +a.deltaY || 0;
+      const fields = { clientX: x, clientY: y, screenX: x + global.screenX, screenY: y + global.screenY, deltaX: dx, deltaY: dy, deltaZ: 0, deltaMode: 0, buttons: 0 };
+      await group([record("wheel", "WheelEvent", node, fields, { cancelable: anyActive(node, "wheel"), after: e => {
+        if (e.defaultPrevented) return;
+        for (let el = node; el && el.nodeType === 1; el = flatParent(el)) {
+          if (el === doc().documentElement || el === doc().body) break;
+          if (!isScrollContainer(el)) continue;
+          const can = (dy > 0 && el.scrollTop + el.clientHeight < el.scrollHeight) || (dy < 0 && el.scrollTop > 0) ||
+            (dx > 0 && el.scrollLeft + el.clientWidth < el.scrollWidth) || (dx < 0 && el.scrollLeft > 0);
+          if (can) { el.scrollBy(dx, dy); return; }
+        }
+        global.scrollBy(dx, dy);
+      } })]);
+    }
+    const keyFields = value => {
+      const key = DRIVER_KEYS[value] || value;
+      return { key, code: "", charCode: 0, keyCode: key.length === 1 ? key.toUpperCase().charCodeAt(0) : 0, repeat: false, isComposing: false, location: 0 };
+    };
+    async function keyAction(a) {
+      const at = focus.element && focus.element.isConnected ? focus.element : (doc().body || doc().documentElement);
+      const f = keyFields(a.value);
+      if (a.type === "keyUp") return group([record("keyup", "KeyboardEvent", at, f)]);
+      let prevented = false;
+      const recs = [record("keydown", "KeyboardEvent", at, f, { after: e => { prevented = e.defaultPrevented; } })];
+      if (f.key.length === 1 || f.key === "Enter")
+        recs.push(record("keypress", "KeyboardEvent", at, { ...f, charCode: f.key === "Enter" ? 13 : f.key.charCodeAt(0), keyCode: 0 }, { skip: () => prevented }));
+      return group(recs);
+    }
+    // WebDriver's dispatch actions: tick by tick, each source's action of the tick in order
+    async function actions(sequence) {
+      if (!arrayIsArray(sequence)) throw new TypeError("actions: a list of input sources");
+      const ticks = mathMax(0, ...sequence.map(s => (arrayIsArray(s.actions) ? s.actions.length : 0)));
+      for (let i = 0; i < ticks; i++) {
+        for (const source of sequence) {
+          const a = source.actions[i];
+          if (!a || a.type === "pause") continue;
+          if (source.type === "pointer") {
+            const p = pointerOf(source);
+            if (a.type === "pointerMove") await pointerMove(p, a);
+            else if (a.type === "pointerDown") await pointerDown(p, a);
+            else if (a.type === "pointerUp") await pointerUp(p, a);
+            else throw new Error(`unsupported pointer action ${a.type}`);
+          } else if (source.type === "wheel") {
+            if (a.type === "scroll") await scroll(pointerOf({ id: "\0wheel", parameters: { pointerType: "mouse" } }), a);
+            else throw new Error(`unsupported wheel action ${a.type}`);
+          } else if (source.type === "key") {
+            if (a.type === "keyDown" || a.type === "keyUp") await keyAction(a);
+            else throw new Error(`unsupported key action ${a.type}`);
+          } else if (source.type !== "none") throw new Error(`unsupported input source ${source.type}`);
+        }
+      }
+    }
+    // WebDriver's Element Click at testdriver.js's in-view center point: move there, press, release
+    const click = (element, coords) => actions([{ type: "pointer", id: "\0click", parameters: { pointerType: "mouse" },
+      actions: [{ type: "pointerMove", x: coords.x, y: coords.y }, { type: "pointerDown", button: 0 }, { type: "pointerUp", button: 0 }] }]);
+    defineOwn(global, "__mrtTestDriver", { value: objectFreeze({ actions, click }), writable: false, enumerable: false, configurable: true });
   }
 
   // the document as the tab should have it, one line a node, for the driver to compare with the tab

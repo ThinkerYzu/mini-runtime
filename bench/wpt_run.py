@@ -77,7 +77,8 @@ def start_server(work):
         "ports": {"http": p[0:2], "https": p[2:4], "http-local": [p[4]], "http-public": [p[5]],
                   "https-local": [p[6]], "https-public": [p[7]], "ws": [p[8]], "wss": [p[9]],
                   "webtransport-h3": [], "dns": []},
-        "aliases": [{"url-path": "/resources/testharnessreport.js", "local-dir": str(HERE / "wpt" / "serve")}],
+        "aliases": [{"url-path": "/resources/testharnessreport.js", "local-dir": str(HERE / "wpt" / "serve")},
+                    {"url-path": "/resources/testdriver-vendor.js", "local-dir": str(HERE / "wpt" / "serve")}],
         "logging": {"level": "warning", "suppress_handler_traceback": False},
     }
     cfg = work / "wptserve.json"
@@ -133,12 +134,23 @@ def write_environment(work):
 
 def test_files(paths):
     """The testharness test URLs under `paths`, as wptrunner names them (bench/wpt_serve.py list)."""
+    return [t["url"] for t in test_list(paths)]
+
+
+def test_list(paths):
+    """[{url, timeout, testdriver}] under `paths` (bench/wpt_serve.py list)."""
     out = subprocess.run([SERVE_PYTHON, str(HERE / "wpt_serve.py"), "list", str(WPT_ROOT), *paths],
                          capture_output=True, text=True, check=True).stdout
-    return [t["url"] for t in json.loads(out)]
+    return json.loads(out)
 
 
-def run_one(test, port, work):
+# The virtual time a test's runtime runs its timers for (realsite --timer-limit, 15 s by default):
+# past testharness.js's own timeout, 10 s, or 60 s for a test the manifest marks long, so a test
+# that waits for something that never comes ends as TIMEOUT with its results, not with none.
+TIMER_LIMIT_MS = {None: 15_000, "long": 65_000}
+
+
+def run_one(test, port, work, timeout=None):
     """One test file in its own runtime; returns its result entry."""
     case = re.sub(r"[^A-Za-z0-9]+", "_", test).strip("_")[-150:]
     url = f"http://{HOST}:{port}{test}"
@@ -150,7 +162,7 @@ def run_one(test, port, work):
     env.update(NO_FIREFOX="1", FIREFOX_BIN="/nonexistent/firefox",
                REALSITES_PROFILE=str(work / "empty-profile"), ONLY=case,
                EXTRA_SITES=json.dumps({case: url}), MINI_OUT=str(out), MINI_DIR=str(logs),
-               REALSITE_ARGS="--console", WALL_LIMIT=str(TIMEOUT), API_ENV=str(work / "wpt-env.json"),
+               REALSITE_ARGS=f"--console --timer-limit {TIMER_LIMIT_MS.get(timeout, 15_000)}", WALL_LIMIT=str(TIMEOUT), API_ENV=str(work / "wpt-env.json"), TESTDRIVER="1",
                MISSING_LOG="0")   # its proxies would sit in the prototype chains the tests walk
     t0 = time.time()
     # Its own process group, so a timeout also ends the realsite and mrt-api it started.
@@ -191,7 +203,9 @@ def run_one(test, port, work):
 
 def main():
     paths = sys.argv[1:] or ["dom", "webidl"]
-    tests = [t for t in test_files(paths) if FILTER.search(t)]
+    listed = [t for t in test_list(paths) if FILTER.search(t["url"])]
+    tests = [t["url"] for t in listed]
+    timeouts = {t["url"]: t["timeout"] for t in listed}
     work = Path(tempfile.mkdtemp(prefix="mrt-wpt-"))
     write_environment(work)
     server, port = start_server(work)
@@ -199,7 +213,7 @@ def main():
     print(f"{len(tests)} test files, {JOBS} at a time; work dir {work}", flush=True)
     try:
         with concurrent.futures.ThreadPoolExecutor(JOBS) as pool:
-            futures = {pool.submit(run_one, t, port, work): t for t in tests}
+            futures = {pool.submit(run_one, t, port, work, timeouts[t]): t for t in tests}
             for i, fut in enumerate(concurrent.futures.as_completed(futures), 1):
                 r = fut.result()
                 results.append(r)

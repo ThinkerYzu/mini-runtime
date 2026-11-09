@@ -3,14 +3,14 @@
 | dom | `/dom/*` | 11 | 11 | 2367/2453 | 86 |
 | dom | `/dom/abort` | 10 | 10 | 72/72 | 0 |
 | dom | `/dom/collections` | 10 | 10 | 52/53 | 1 |
-| dom | `/dom/events` | 142 | 125 | 555/724 | 139 |
+| dom | `/dom/events` | 131 | 120 | 623/722 | 80 |
 | dom | `/dom/lists` | 5 | 5 | 188/188 | 0 |
-| dom | `/dom/nodes` | 305 | 299 | 14135/14869 | 723 |
+| dom | `/dom/nodes` | 302 | 296 | 14141/14860 | 719 |
 | dom | `/dom/ranges` | 38 | 38 | 44356/44356 | 0 |
 | dom | `/dom/traversal` | 17 | 17 | 1602/1602 | 0 |
 | other-standard | `/dom/*` | 1 | 0 | 0/0 | 0 |
-| other-standard | `/dom/events` | 57 | 47 | 80/132 | 41 |
-| other-standard | `/dom/nodes` | 12 | 10 | 2/25 | 23 |
+| other-standard | `/dom/events` | 68 | 57 | 93/143 | 26 |
+| other-standard | `/dom/nodes` | 15 | 14 | 2/34 | 27 |
 | other-standard | `/webidl/ecmascript-binding` | 2 | 0 | 0/0 | 0 |
 | tentative | `/dom/events` | 3 | 3 | 8/11 | 1 |
 | tentative | `/dom/observable` | 52 | 52 | 2/525 | 0 |
@@ -21,12 +21,12 @@
 | Standard section | Files | Harness OK | Subtests passed | Prerequisites |
 |---|---:|---:|---:|---|
 | Infrastructure: trees, ordered sets, name validation (`dom#trees, #ordered-sets, #namespaces`) | 14 | 14 | 1445/1445 |  |
-| Events: Event, CustomEvent, EventTarget, dispatch, legacy window.event (`dom#events`) | 144 | 127 | 559/728 | cross-site-https-frame, css-animations, document-domain, html-activation, real-clock, testdriver |
+| Events: Event, CustomEvent, EventTarget, dispatch, legacy window.event (`dom#events`) | 133 | 122 | 627/726 | cross-site-https-frame, css-animations, document-domain, html-activation, real-clock, testdriver |
 | AbortController, AbortSignal (`dom#aborting-ongoing-activities`) | 10 | 10 | 72/72 |  |
-| Node tree: mutation algorithms, ParentNode/ChildNode/NonDocumentTypeChildNode/Slottable mixins, moveBefore, collections (`dom#node-trees`) | 108 | 103 | 4519/4576 | cross-origin, css-animations, selectors, testdriver |
+| Node tree: mutation algorithms, ParentNode/ChildNode/NonDocumentTypeChildNode/Slottable mixins, moveBefore, collections (`dom#node-trees`) | 105 | 100 | 4519/4567 | cross-origin, css-animations, selectors |
 | Mutation observers (`dom#mutation-observers`) | 11 | 11 | 137/137 |  |
 | Node: properties, normalize, cloneNode, isEqualNode, compareDocumentPosition, contains, namespace lookups (`dom#interface-node`) | 36 | 36 | 4468/4469 | xml-documents |
-| Document, XMLDocument, DOMImplementation, createX factories, adopt/import (`dom#interface-document`) | 82 | 81 | 1982/2650 | xml-documents |
+| Document, XMLDocument, DOMImplementation, createX factories, adopt/import (`dom#interface-document`) | 82 | 81 | 1988/2650 | xml-documents |
 | DocumentType, DocumentFragment (`dom#interface-documenttype, #interface-documentfragment`) | 6 | 6 | 14/14 | xml-documents |
 | ShadowRoot, slots, assignment, slotchange (`dom#interface-shadowroot, #shadow-tree-slots`) | 10 | 10 | 12/14 | css-animations |
 | Element, NamedNodeMap, Attr, attributes, classList, closest/matches, insertAdjacent* (`dom#interface-element, #interface-namednodemap, #interface-attr`) | 60 | 60 | 2994/2996 | selectors, xml-documents |
@@ -41,4 +41,4 @@
 
 unmapped acceptance files: 0 []
 
-acceptance set (dom+webidl): files 598, harness OK 573, subtests 64085/65128; outside: 145 files
+acceptance set (dom+webidl): files 584, harness OK 565, subtests 64159/65117; outside: 159 files

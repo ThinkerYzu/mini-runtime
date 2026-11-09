@@ -193,6 +193,9 @@ INTERACTIVE_S = float(os.environ["INTERACTIVE_S"]) if os.environ.get("INTERACTIV
 # waits; its frame runtimes run on the real clock (MRT_FRAME_REAL_CLOCK=1, realsite --interactive
 # --frame), as Firefox's frame processes run beside the page's, not stepped on the virtual clock
 BACKGROUND = os.environ.get("BACKGROUND") == "1"
+# TESTDRIVER=1 (bench/wpt_run.py): the runtime performs testdriver.js's WebDriver actions itself
+# (DESIGN "WebDriver input for the WPT runner", task df66f); for WPT runs only
+TESTDRIVER = os.environ.get("TESTDRIVER") == "1"
 if BACKGROUND:
     if not INTERACTIVE:
         sys.exit("BACKGROUND=1 needs INTERACTIVE=1")
@@ -3098,6 +3101,9 @@ def run(name, url, app=None):
             if BACKGROUND and req["op"] == "env" and isinstance(reply, dict) and isinstance(reply.get("ok"), dict):
                 # the background driver's control records run in the page (bridge.js runControl)
                 reply["ok"]["driverControl"] = True
+            if TESTDRIVER and req["op"] == "env" and isinstance(reply, dict) and isinstance(reply.get("ok"), dict):
+                # the WPT runner's WebDriver actions, done by the runtime (bridge.js __mrtTestDriver)
+                reply["ok"]["testDriver"] = True
             return reply
 
         def serve_request(rt, req):
