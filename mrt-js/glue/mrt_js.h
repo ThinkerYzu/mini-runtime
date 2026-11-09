@@ -155,6 +155,8 @@ double mrt_dom_refresh(void* host, int32_t op, uint32_t* out, size_t max);
 uint32_t mrt_dom_node_document(void* host, uint32_t id);
 void mrt_dom_set_node_document(void* host, uint32_t id, uint32_t doc);
 void mrt_dom_adopt(void* host, uint32_t id, uint32_t doc);
+void mrt_dom_place_in(void* host, uint32_t id, uint32_t doc);
+uint32_t mrt_dom_template_owner_host(void* host, uint32_t doc);
 // A document's compatibility mode (0 no quirks, 1 limited, 2 quirks); a frame's initial
 // about:blank; a frame's document parsed from its HTML with scripting on (mrt_dom::Dom).
 int32_t mrt_dom_document_mode(void* host, uint32_t doc);

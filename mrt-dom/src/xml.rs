@@ -166,9 +166,10 @@ impl XmlParser {
     }
 
     fn insert(&self, dom: &mut Dom, observer: &mut Option<&mut dyn ParserObserver>, parent: NodeId, node: NodeId) {
-        if self.doc != DOCUMENT {
-            dom.set_node_document(node, self.doc);
-        }
+        // made in its parent's document: the parsed document's, or its template contents owner's
+        // inside a <template> (a template's own contents into that document's owner)
+        let doc = dom.node_document(parent);
+        dom.set_new_node_document(node, doc);
         dom.insert_child(parent, node, NONE);
         if let Some(o) = observer.as_deref_mut() {
             o.inserted(node);
@@ -880,9 +881,6 @@ impl XmlParser {
             } else {
                 node
             };
-            if into != node && self.doc != DOCUMENT {
-                dom.set_node_document(into, self.doc);
-            }
             self.open.push(Open { node, into, qname, outer_bindings });
         }
         Ok(None)

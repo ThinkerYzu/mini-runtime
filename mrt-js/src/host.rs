@@ -3213,13 +3213,31 @@ extern "C" fn mrt_dom_node_document(h: *mut c_void, id: u32) -> u32 {
     h.dom.node_document(id)
 }
 
-/// A node just made by document `doc` belongs to it.
+/// A node just made by document `doc` belongs to it (a template's contents to its contents owner).
 #[unsafe(no_mangle)]
 extern "C" fn mrt_dom_set_node_document(h: *mut c_void, id: u32, doc: u32) {
     let h = unsafe { host(h) };
     if valid(h, id) && valid(h, doc) {
-        h.dom.set_node_document(id, doc);
+        h.dom.set_new_node_document(id, doc);
     }
+}
+
+/// `importNode`'s copy, with its subtree, made for document `doc` (its templates' contents in
+/// `doc`'s template contents owner).
+#[unsafe(no_mangle)]
+extern "C" fn mrt_dom_place_in(h: *mut c_void, id: u32, doc: u32) {
+    let h = unsafe { host(h) };
+    if valid(h, id) && valid(h, doc) && h.dom.node(doc).kind == Kind::Document {
+        h.dom.place_in(id, doc);
+    }
+}
+
+/// The document whose template contents owner `doc` is, or 0 when `doc` is not one.
+#[unsafe(no_mangle)]
+extern "C" fn mrt_dom_template_owner_host(h: *mut c_void, doc: u32) -> u32 {
+    let h = unsafe { host(h) };
+    if !valid(h, doc) { return 0; }
+    h.dom.template_owner_host(doc).unwrap_or(0)
 }
 
 /// `importNode`'s copy and `adoptNode`'s node, with their subtrees, into document `doc`.

@@ -470,12 +470,14 @@ struct MrtJs {
 static thread_local MrtJs* tJs = nullptr;
 
 // The global of document `doc`'s window: the page's for document 1, a frame's for its document
-// (closed or not: its nodes keep their reflectors' global), null for a document without a window
-// (createHTMLDocument, DOMParser).
+// (closed or not: its nodes keep their reflectors' global), its document's for a template contents
+// owner (Gecko gives the owner that document's script handling object), null for a document without
+// a window (createHTMLDocument, DOMParser).
 static JSObject* WindowGlobalForDoc(uint32_t doc) {
   if (doc == 1) return *tJs->global;
   for (auto& w : tJs->windows)
     if (w.doc == doc) return *w.global;
+  if (uint32_t host = mrt_dom_template_owner_host(tJs->host, doc)) return WindowGlobalForDoc(host);
   return nullptr;
 }
 // The frame window whose global is `global`, or null (the page's, or not a window).
@@ -4697,8 +4699,9 @@ NATIVE(Document_importNode) {
     return false;
   }
   uint32_t clone = mrt_dom_clone(tJs->host, node, JS::ToBoolean(args.get(1)));
-  // the copy belongs to the importing document (Document::ImportNode)
-  if (uint32_t doc = NodeOf(args.thisv())) mrt_dom_adopt(tJs->host, clone, doc);
+  // the copy belongs to the importing document, its templates' contents to that document's contents
+  // owner (Document::ImportNode, nsINode::CloneAndAdopt)
+  if (uint32_t doc = NodeOf(args.thisv())) mrt_dom_place_in(tJs->host, clone, doc);
   EnqueueUpgradesForNewSubtree(clone);
   return Wrap(cx, clone, args.rval());
 }

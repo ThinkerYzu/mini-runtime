@@ -272,24 +272,43 @@ unsafe fn make_element(d: &mut Dom, ns: i32, name: *const u16, name_len: u32, at
 extern "C" fn create_element(ctx: *mut c_void, ns: i32, name: *const u16, name_len: u32, attrs: *const MrtAttr, n: u32, _form: u32) -> u32 {
     let d = unsafe { dom(ctx) };
     let id = unsafe { make_element(d, ns, name, name_len, attrs, n) };
-    // A <template> gets its own contents node, as the DOM spec has it.
+    // A <template> gets its own contents node, as the DOM spec has it, in its document's template
+    // contents owner.
     if ns == crate::NS_HTML as i32 && d.tag(id) == "template" {
-        let frag = d.add_node(Node { kind: Kind::Fragment, ..d.nodes[0] });
-        d.template_contents.insert(id, frag);
+        d.add_template_contents(id);
     }
     id
+}
+
+/// A node the parser just put under a parent of another document takes the parent's: a node in a
+/// template's contents is in the inert template contents owner, as the tree builder makes it with
+/// its intended parent's owner document (nsHtml5TreeBuilder::createElement). Only template
+/// contents are in another document while the parser fills an arena, so an arena without node
+/// document entries has nothing to do.
+fn take_parent_document(d: &mut Dom, node: NodeId) {
+    if d.node_documents.is_empty() {
+        return;
+    }
+    let parent = d.node(node).parent;
+    let doc = d.node_document(parent);
+    if d.node_document(node) != doc {
+        d.adopt(node, doc);
+    }
 }
 
 extern "C" fn create_root(ctx: *mut c_void, name: *const u16, name_len: u32, attrs: *const MrtAttr, n: u32) -> u32 {
     let d = unsafe { dom(ctx) };
     let id = unsafe { make_element(d, crate::NS_HTML as i32, name, name_len, attrs, n) };
     d.append(id, DOCUMENT);
+    take_parent_document(d, id);
     notify(ctx, |o| o.inserted(id));
     id
 }
 
 extern "C" fn append_child(ctx: *mut c_void, child: u32, parent: u32) {
-    unsafe { dom(ctx) }.append(child, parent_or_document(parent));
+    let d = unsafe { dom(ctx) };
+    d.append(child, parent_or_document(parent));
+    take_parent_document(d, child);
     notify(ctx, |o| o.inserted(child));
 }
 
@@ -299,7 +318,9 @@ extern "C" fn append_children_to_new_parent(ctx: *mut c_void, old: u32, new: u32
     // (nsHtml5TreeOperation::AppendChildrenToNewParent: each child removed, then appended, notified)
     for k in kids {
         notify(ctx, |o| o.will_remove(k));
-        unsafe { dom(ctx) }.append(k, new);
+        let d = unsafe { dom(ctx) };
+        d.append(k, new);
+        take_parent_document(d, k);
         notify(ctx, |o| o.inserted(k));
     }
 }
@@ -318,6 +339,7 @@ extern "C" fn insert_foster_parented(ctx: *mut c_void, child: u32, table: u32, s
     } else {
         d.append(child, stack_parent);
     }
+    take_parent_document(d, child);
     notify(ctx, |o| o.inserted(child));
 }
 
@@ -328,6 +350,7 @@ extern "C" fn append_text(ctx: *mut c_void, parent: u32, text: *const u16, len: 
     let merged = last != NONE && d.node(last).kind == Kind::Text;
     unsafe { d.append_text(parent, units(text, len)) };
     let node = d.node(parent).last_child;
+    take_parent_document(d, node);
     text_notify(ctx, node, merged);
 }
 
@@ -347,12 +370,14 @@ extern "C" fn insert_foster_text(ctx: *mut c_void, text: *const u16, len: u32, t
         let merged = prev != NONE && d.node(prev).kind == Kind::Text;
         unsafe { d.insert_text_before(table, units(text, len)) };
         let node = d.node(table).prev_sibling;
+        take_parent_document(d, node);
         text_notify(ctx, node, merged);
     } else {
         let last = d.node(stack_parent).last_child;
         let merged = last != NONE && d.node(last).kind == Kind::Text;
         unsafe { d.append_text(stack_parent, units(text, len)) };
         let node = d.node(stack_parent).last_child;
+        take_parent_document(d, node);
         text_notify(ctx, node, merged);
     }
 }
@@ -362,6 +387,7 @@ extern "C" fn append_comment(ctx: *mut c_void, parent: u32, text: *const u16, le
     let (off, n) = d.push_text(unsafe { units(text, len) });
     let id = d.add_node(Node { kind: Kind::Comment, data: off, len: n, ..d.nodes[0] });
     d.append(id, parent_or_document(parent));
+    take_parent_document(d, id);
     notify(ctx, |o| o.inserted(id));
 }
 
@@ -388,6 +414,7 @@ extern "C" fn append_doctype(ctx: *mut c_void, name: *const u16, name_len: u32, 
     let (public_id, system_id) = (id_of(p, pl), id_of(s, sl));
     let id = d.create_doctype(&name, &public_id, &system_id);
     d.append(id, DOCUMENT);
+    take_parent_document(d, id);
     notify(ctx, |o| o.inserted(id));
 }
 

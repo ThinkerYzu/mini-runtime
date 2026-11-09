@@ -362,6 +362,11 @@ pub struct Dom {
     /// The content type of each document whose type the `CT_*` bits do not name: a loaded image,
     /// text or media document's (its response's MIME type essence). Kept through hibernation.
     pub document_content_types: HashMap<NodeId, Box<str>>,
+    /// Each document's template contents owner (HTML #appropriate-template-contents-owner-document,
+    /// Gecko's `Document::mTemplateContentsOwner`): an inert document with no window that holds the
+    /// contents of the document's `<template>`s, made the first time one needs it. An owner is its
+    /// own owner, so nested templates' contents stay in it. Kept through hibernation.
+    pub template_owners: HashMap<NodeId, NodeId>,
 }
 
 /// A change a script made to a sheet's rules through the CSSOM, kept as the script gave it: replayed
@@ -482,6 +487,7 @@ impl Dom {
             form_state: HashMap::new(),
             document_encodings: HashMap::new(),
             document_content_types: HashMap::new(),
+            template_owners: HashMap::new(),
         }
     }
 
@@ -522,7 +528,7 @@ impl Dom {
         self.node_documents.get(&id).copied().unwrap_or(DOCUMENT)
     }
 
-    /// Make `doc` the node document of `id` alone (a node just made by `doc`).
+    /// Make `doc` the node document of `id` alone (one node moving with its subtree, see `adopt`).
     pub fn set_node_document(&mut self, id: NodeId, doc: NodeId) {
         if doc == DOCUMENT {
             self.node_documents.remove(&id);
@@ -531,9 +537,44 @@ impl Dom {
         }
     }
 
-    /// Adopt `root` and everything under it, its template contents and shadow trees included, into
-    /// `doc` (the DOM's "adopt", from Gecko's `nsNodeUtils::Adopt`; the reflectors keep their
-    /// prototypes, as Gecko's do between same-origin windows).
+    /// Make `doc` the node document of `id`, a node just made by `doc` with no children: a
+    /// `<template>`'s contents, made with it, go into `doc`'s template contents owner, as Gecko's
+    /// HTMLTemplateElement constructor makes them in its owner document's.
+    pub fn set_new_node_document(&mut self, id: NodeId, doc: NodeId) {
+        self.set_node_document(id, doc);
+        if let Some(&contents) = self.template_contents.get(&id) {
+            let owner = self.template_contents_owner(doc);
+            self.set_node_document(contents, owner);
+        }
+    }
+
+    /// The template contents owner of document `doc`, made now if it has none (Gecko's
+    /// `Document::GetTemplateContentsOwner`): an inert document of the same flavor (HTML for an HTML
+    /// document, else an `XMLDocument` of type application/xml), with no window and no children.
+    /// An owner is its own owner.
+    pub fn template_contents_owner(&mut self, doc: NodeId) -> NodeId {
+        if let Some(&owner) = self.template_owners.get(&doc) {
+            return owner;
+        }
+        let flags = if self.is_html_document(doc) { 0 } else { DOC_XML | CT_XML | DOC_XML_INTERFACE };
+        let owner = self.create_document(flags);
+        self.template_owners.insert(doc, owner);
+        self.template_owners.insert(owner, owner);
+        owner
+    }
+
+    /// The document whose template contents owner `doc` is, if `doc` is one (the document whose
+    /// window its nodes' reflectors belong to: Gecko gives the owner that document's script handling
+    /// object).
+    pub fn template_owner_host(&self, doc: NodeId) -> Option<NodeId> {
+        self.template_owners.iter().find(|&(&d, &o)| o == doc && d != doc).map(|(&d, _)| d)
+    }
+
+    /// Adopt `root` and everything under it, its shadow trees included, into `doc` (the DOM's
+    /// "adopt", from Gecko's `nsNodeUtils::Adopt`; the reflectors keep their prototypes, as Gecko's
+    /// do between same-origin windows). A template's contents stay where they are, in the template
+    /// contents owner of the document that made them, as Gecko leaves them (it has no adopting steps
+    /// for `<template>`).
     pub fn adopt(&mut self, root: NodeId, doc: NodeId) {
         let mut stack = vec![root];
         while let Some(n) = stack.pop() {
@@ -542,13 +583,33 @@ impl Dom {
             }
             self.set_node_document(n, doc);
             stack.extend(self.children(n));
-            if let Some(&contents) = self.template_contents.get(&n) {
-                // a template's contents stay in the template's own inert document in Gecko; here
-                // they follow the template
-                stack.push(contents);
-            }
             if let Some(&shadow) = self.shadow_roots.get(&n) {
                 stack.push(shadow);
+            }
+        }
+    }
+
+    /// Give `root` and its subtree, made in this arena for document `doc` (a copy, or a parsed
+    /// tree), `doc` as node document, and each template's contents `doc`'s template contents owner,
+    /// as Gecko makes a copy in its document (nsINode::CloneAndAdopt clones a template's children into
+    /// the copy's contents owner). A document `root` is its own: its children are placed in it.
+    pub fn place_in(&mut self, root: NodeId, doc: NodeId) {
+        let mut stack = vec![(root, doc)];
+        while let Some((n, doc)) = stack.pop() {
+            if self.node(n).kind == Kind::Document {
+                if n == root {
+                    stack.extend(self.children(n).map(|c| (c, n)));
+                }
+                continue;
+            }
+            self.set_node_document(n, doc);
+            stack.extend(self.children(n).map(|c| (c, doc)));
+            if let Some(&contents) = self.template_contents.get(&n) {
+                let owner = self.template_contents_owner(doc);
+                stack.push((contents, owner));
+            }
+            if let Some(&shadow) = self.shadow_roots.get(&n) {
+                stack.push((shadow, doc));
             }
         }
     }
@@ -971,10 +1032,13 @@ impl Dom {
     }
 
     /// A `<template>`'s contents node, made with the element as the DOM spec has it (the parser's sink
-    /// does the same for parsed templates).
+    /// does the same for parsed templates), in the template contents owner of the template's node
+    /// document.
     pub(crate) fn add_template_contents(&mut self, template: NodeId) -> NodeId {
         let frag = self.add_node(empty_node(Kind::Fragment));
         self.template_contents.insert(template, frag);
+        let owner = self.template_contents_owner(self.node_document(template));
+        self.set_node_document(frag, owner);
         frag
     }
 
@@ -1124,6 +1188,7 @@ impl Dom {
             };
             self.insert_child(doc, id, NONE);
         }
+        self.place_in(doc, doc);
         doc
     }
 
@@ -1614,9 +1679,7 @@ impl Dom {
         let copy = self.build(&owned);
         // the copy belongs to the original's document (nsNodeUtils::CloneNodeImpl)
         let doc = self.node_document(id);
-        if doc != DOCUMENT && self.node(copy).kind != Kind::Document {
-            self.adopt(copy, doc);
-        }
+        self.place_in(copy, doc);
         copy
     }
 
@@ -1645,6 +1708,9 @@ impl Dom {
                 self.insert_child(frag, id, NONE);
             }
         }
+        // the nodes are the context's document's, its templates' contents its contents owner's
+        let doc = self.node_document(if context != NONE { context } else { DOCUMENT });
+        self.place_in(frag, doc);
         frag
     }
 
@@ -2233,6 +2299,14 @@ impl Dom {
             u32s(&mut out, doc);
             string(&mut out, t);
         }
+        // documents' template contents owners (format 13): count, then document and owner
+        let mut owners: Vec<_> = self.template_owners.iter().collect();
+        owners.sort();
+        u32s(&mut out, owners.len() as u32);
+        for (&doc, &owner) in owners {
+            u32s(&mut out, doc);
+            u32s(&mut out, owner);
+        }
         out
     }
 
@@ -2390,6 +2464,19 @@ impl Dom {
                 return None;
             }
         }
+        let nowners = r.u32()? as usize;
+        let mut template_owners = HashMap::with_capacity(nowners.min(1 << 16));
+        for _ in 0..nowners {
+            let doc = r.u32()?;
+            let owner = r.u32()?;
+            if !is_doc(doc) || !is_doc(owner) || template_owners.insert(doc, owner).is_some() {
+                return None;
+            }
+        }
+        // an owner is its own owner
+        if template_owners.values().any(|o| template_owners.get(o) != Some(o)) {
+            return None;
+        }
         if element_prefix_pairs.len() % 2 != 0
             || element_prefix_pairs.chunks(2).any(|p| p[0] as usize >= nn || nodes[p[0] as usize].kind != Kind::Element || p[1] == 0 || p[1] as usize > prefixes.len())
         {
@@ -2453,7 +2540,7 @@ impl Dom {
         {
             return None;
         }
-        Some(Dom { nodes, attrs, text, names, namespaces, prefixes, element_prefixes, target_elements, template_contents, shadow_roots, mode: mode as i32, constructed_sheets, owner_sheets, adopted_sheets, node_documents, document_modes, script_positions: HashMap::new(), doctype_ids, manual_slot_nodes, manual_slot_of, form_state, document_encodings, document_content_types })
+        Some(Dom { nodes, attrs, text, names, namespaces, prefixes, element_prefixes, target_elements, template_contents, shadow_roots, mode: mode as i32, constructed_sheets, owner_sheets, adopted_sheets, node_documents, document_modes, script_positions: HashMap::new(), doctype_ids, manual_slot_nodes, manual_slot_of, form_state, document_encodings, document_content_types, template_owners })
     }
 
     // ---- inspection ----
@@ -2551,6 +2638,7 @@ impl Dom {
                 + self.owner_sheets.values().map(|s| 64 + s.base.as_ref().map_or(0, |b| b.capacity()) + ops_bytes(&s.ops)).sum::<usize>()
                 + self.adopted_sheets.values().map(|v| v.capacity() * 4 + 48).sum::<usize>()
                 + self.node_documents.capacity() * 9
+                + self.template_owners.capacity() * 9
                 + self.doctype_ids.values().map(|(p, s)| p.len() + s.len() + 48).sum::<usize>()
                 + self.manual_slot_nodes.values().map(|v| v.capacity() * 4 + 48).sum::<usize>()
                 + self.manual_slot_of.capacity() * 9
@@ -2569,7 +2657,7 @@ fn ops_bytes(ops: &Vec<RuleOp>) -> usize {
 }
 
 /// The first bytes of a saved DOM (`Dom::to_bytes`): a name and a format version.
-const SAVE_MAGIC: &[u8; 8] = b"MRTDOM12";
+const SAVE_MAGIC: &[u8; 8] = b"MRTDOM13";
 
 struct Reader<'a> {
     b: &'a [u8],
@@ -3287,6 +3375,64 @@ mod tests {
         assert_eq!(back.node_document(html), other);
         assert_eq!(back.node_document(copy), other);
         assert_eq!(back.node_document(el), DOCUMENT);
+    }
+
+    #[test]
+    fn template_contents_owner_documents() {
+        // parsed: the contents, nested ones too, are in one inert document of the page's
+        let mut d = Dom::parse("<body><template><p>a<template><i>b</i></template></p></template></body>");
+        let owner = *d.template_owners.get(&DOCUMENT).unwrap();
+        assert_ne!(owner, DOCUMENT);
+        assert_eq!(d.template_owners.get(&owner), Some(&owner));
+        assert_eq!(d.template_owner_host(owner), Some(DOCUMENT));
+        let t = (0..d.nodes.len() as NodeId).find(|&n| d.node(n).kind == Kind::Element && d.tag(n) == "template").unwrap();
+        assert_eq!(d.node_document(t), DOCUMENT);
+        let contents = d.template_contents[&t];
+        assert_eq!(d.node_document(contents), owner);
+        let p = d.node(contents).first_child;
+        let inner = d.node(p).last_child;
+        assert_eq!((d.node_document(p), d.node_document(d.node(p).first_child), d.node_document(inner)), (owner, owner, owner));
+        let i = d.node(d.template_contents[&inner]).first_child;
+        assert_eq!((d.node_document(d.template_contents[&inner]), d.node_document(i)), (owner, owner));
+        // made by a script of another document: in that document's own owner, an HTML one
+        let other = d.create_html_document(None);
+        let made = d.create_element("template");
+        assert_eq!(d.node_document(d.template_contents[&made]), owner);
+        d.set_new_node_document(made, other);
+        let other_owner = d.template_contents_owner(other);
+        assert_ne!(other_owner, owner);
+        assert!(d.is_html_document(other_owner));
+        assert_eq!(d.node_document(d.template_contents[&made]), other_owner);
+        // a copy in the other document: its contents copied into that document's owner
+        let copy = d.clone_node(t, true);
+        let body = d.node(t).parent;
+        d.adopt(copy, other);
+        assert_eq!(d.node_document(d.template_contents[&copy]), owner, "adopting leaves the contents (Gecko)");
+        let imported = d.clone_node(t, true);
+        d.place_in(imported, other);
+        let ic = d.template_contents[&imported];
+        assert_eq!((d.node_document(imported), d.node_document(ic), d.node_document(d.node(ic).first_child)), (other, other_owner, other_owner));
+        // inserting a template's contents moves their children, the fragment keeps its document
+        let frag = d.template_contents[&t];
+        let first = d.node(frag).first_child;
+        d.insert_child(body, first, NONE);
+        assert_eq!((d.node_document(first), d.node_document(frag)), (DOCUMENT, owner));
+        // an XML document's owner is an XML document
+        let xml = d.create_document(DOC_XML | CT_XML);
+        let xml_owner = d.template_contents_owner(xml);
+        assert!(!d.is_html_document(xml_owner));
+        // innerHTML in the page: templates' contents in the page's owner
+        let f = d.parse_fragment("<template><b></b></template>", body);
+        let ft = d.node(f).first_child;
+        assert_eq!(d.node_document(d.node(d.template_contents[&ft]).first_child), owner);
+        // kept through a save
+        let back = Dom::from_bytes(&d.to_bytes()).unwrap();
+        assert_eq!(back.template_owners, d.template_owners);
+        assert_eq!(back.node_document(i), owner);
+        // a saved owner that is not its own owner is refused
+        let mut bad = d.clone();
+        bad.template_owners.insert(owner, DOCUMENT);
+        assert!(Dom::from_bytes(&bad.to_bytes()).is_none());
     }
 
     #[test]
