@@ -1920,7 +1920,12 @@
         if (!style) styles.set(this, (style = makeDeclaration(inlineDeclaration(this))));
         return style;
       },
-      set(text) { this.style.cssText = text; },
+      // (PutForwards: Set(Q, "cssText", V, false), so a false [[Set]] does not throw)
+      set(text) {
+        const style = this.style;
+        if (style === null || (typeof style !== "object" && typeof style !== "function")) throw new TypeError("Value being assigned to style is not an object.");
+        reflectSet(style, "cssText", text);
+      },
     });
   }
 
@@ -2193,7 +2198,7 @@
       configurable: true,
       enumerable: true,
       get() { return applies(this) ? tokenListFor(this, attr, supported) : undefined; },
-      set(v) { if (applies(this)) tokenListFor(this, attr, supported).value = v; },
+      set(v) { if (applies(this)) reflectSet(tokenListFor(this, attr, supported), "value", v); },
     });
   };
   // (bridge.js's HTML attributes; __mrt does not exist yet)

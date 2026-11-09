@@ -2415,13 +2415,16 @@
         return value !== undefined ? { value, writable: true, enumerable: true, configurable: true } : reflectGetOwnPropertyDescriptor(target, prop);
       },
     };
+    // (the C++ layer's proxy over this one: a define with configurable:false still runs the setter)
+    const namedSetterObject = global.__mrtNamedSetterObject;
+    delete global.__mrtNamedSetterObject;
     const datasets = share("datasets", () => new WeakMap());
     getter(HTMLElement.prototype, "dataset", function () {
       let map = datasets.get(this);
       if (!map) {
         const target = objectCreate(DOMStringMap.prototype);
         elements.set(target, this);
-        datasets.set(this, (map = new Proxy(target, handler)));
+        datasets.set(this, (map = namedSetterObject(new Proxy(target, handler))));
       }
       return map;
     });
@@ -3246,7 +3249,7 @@
   }
   class CSSStyleRule extends CSSGroupingRule {
     get style() { return this._style || (this._style = ruleDeclaration(this)); }
-    set style(text) { this.style.cssText = text; }
+    set style(text) { reflectSet(this.style, "cssText", text); }
     get selectorText() { return this._d.s; }
     set selectorText(v) { stub("CSSStyleRule.selectorText"); }
   }
@@ -4229,7 +4232,7 @@
     return listLengthHas(listLengths, a) ? listItems(a) : [];
   };
   const liveList = (C, query, { named = C === HTMLCollection || objectGetPrototypeOf(C.prototype) === HTMLCollection.prototype ? collectionNamed : null,
-                                names = collectionNames, cached = true } = {}) => {
+                                names = collectionNames, cached = true, indexedSetter = null } = {}) => {
     let generation = cached ? domGeneration(1) : NaN, items = itemsOf(query()); // (the query checks its receiver now)
     const read = () => {
       if (!cached) return itemsOf(query());
@@ -4248,13 +4251,29 @@
         return named(read(), k);
       },
       has(t, k) { const i = listIndex(k); return i >= 0 ? i < read().length : reflectHas(t, k) || supported(t, k); },
-      set(t, k, v, receiver) { return listIndex(k) >= 0 || supported(t, k) ? false : reflectSet(t, k, v, receiver); },
-      defineProperty(t, k, d) { return listIndex(k) >= 0 || supported(t, k) ? false : reflectDefineProperty(t, k, d); },
+      // an indexed setter (HTMLOptionsCollection's) takes an index's assignment and a data
+      // descriptor's value; a list without one refuses them
+      set(t, k, v, receiver) {
+        const i = listIndex(k);
+        if (i >= 0 && indexedSetter !== null && receiver === proxy) { indexedSetter(i, v); return true; }
+        return i >= 0 || supported(t, k) ? false : reflectSet(t, k, v, receiver);
+      },
+      defineProperty(t, k, d) {
+        const i = listIndex(k);
+        if (i >= 0 && indexedSetter !== null && !("get" in d) && !("set" in d)) { indexedSetter(i, d.value); return true; }
+        return i >= 0 || supported(t, k) ? false : reflectDefineProperty(t, k, d);
+      },
       deleteProperty(t, k) { const i = listIndex(k); return i >= 0 ? i >= read().length : supported(t, k) ? false : reflectDeleteProperty(t, k); },
       preventExtensions() { return false; },
       getOwnPropertyDescriptor(t, k) {
         const i = listIndex(k);
-        if (i >= 0) { const a = read(); return i < a.length ? descriptor(a[i], true) : undefined; }
+        if (i >= 0) {
+          const a = read();
+          if (i >= a.length) return undefined;
+          const d = descriptor(a[i], true);
+          if (indexedSetter !== null) d.writable = true;
+          return d;
+        }
         if (named !== null && !reflectHas(t, k)) { const v = named(read(), k); if (v !== undefined) return descriptor(v, false); }
         return reflectGetOwnPropertyDescriptor(t, k);
       },
@@ -4424,9 +4443,11 @@
       return formControlNamed(this, itemsOf(this), String(name)) ?? null;
     } }.namedItem, writable: true, enumerable: true, configurable: true });
     const LISTED = "button, fieldset, input, object, output, select, textarea";
+    // (through Node's own members: a form's named properties shadow its built-ins)
+    const nodeGetRootNode = Node.prototype.getRootNode, nodeContains = Node.prototype.contains, qsaAll = Element.prototype.querySelectorAll;
     const formControls = form => {
-      const root = form.isConnected ? form.ownerDocument : (() => { let r = form; while (r.parentNode) r = r.parentNode; return r; })();
-      return arrayFrom(root.querySelectorAll(LISTED)).filter(c =>
+      const root = reflectApply(nodeGetRootNode, form, []);
+      return arrayFrom(reflectApply(root === form ? qsaAll : root.querySelectorAll, root, [LISTED])).filter(c =>
         !(c.localName === "input" && (c.getAttribute("type") || "").toLowerCase() === "image") && formOwner(c) === form);
     };
     getter(HTMLFormElement.prototype, "elements", function () {
@@ -4438,6 +4459,96 @@
         return list;
       });
     });
+    const formElements = objectGetOwnPropertyDescriptor(HTMLFormElement.prototype, "elements").get, setAttr = Element.prototype.setAttribute;
+    // HTMLFormElement's reflected attributes (HTMLFormElement.h): method, enctype (and encoding, the
+    // same attribute) and autocomplete are enumerated, their keyword in its table's case, else the
+    // default; acceptCharset a plain string; length the number of controls
+    const FP = HTMLFormElement.prototype;
+    for (const [prop, attr, keywords] of [["method", "method", ["get", "post", "dialog"]],
+      ["enctype", "enctype", ["application/x-www-form-urlencoded", "multipart/form-data", "text/plain"]],
+      ["encoding", "enctype", ["application/x-www-form-urlencoded", "multipart/form-data", "text/plain"]],
+      ["autocomplete", "autocomplete", ["on", "off"]]]) {
+      if (Object.prototype.hasOwnProperty.call(FP, prop)) continue;
+      getter(FP, prop, function () {
+        const v = reflectApply(getAttr, this, [attr]);
+        const k = v === null ? undefined : keywords.find(k => k === v.toLowerCase());
+        return k ?? keywords[0];
+      }, function (v) { reflectApply(setAttr, this, [attr, String(v)]); });
+    }
+    if (!Object.prototype.hasOwnProperty.call(FP, "acceptCharset")) {
+      getter(FP, "acceptCharset", function () { return reflectApply(getAttr, this, ["accept-charset"]) ?? ""; },
+        function (v) { reflectApply(setAttr, this, ["accept-charset", String(v)]); });
+    }
+    getter(FP, "length", function () { return reflectApply(formElements, this, []).length; });
+    // The form's named getter (HTMLFormElement::NamedGetter, HTML #the-form-element's supported
+    // property names): its controls whose id or name is the name, one or a RadioNodeList as
+    // elements.namedItem gives; else its <img> descendants with that id or name; else the element
+    // the name last gave (the past names map) while the form still owns it.
+    const pastNames = new WeakMap();
+    const isHTMLImg = el => el.localName === "img" && el.namespaceURI === "http://www.w3.org/1999/xhtml";
+    const ownedBy = (el, form) => isHTMLImg(el) ? reflectApply(nodeContains, form, [el]) : formOwner(el) === form;
+    // each name's controls and images, in tree order, kept while the DOM is unchanged (every
+    // property read on a form looks its name up here)
+    const nameTables = new WeakMap();
+    const nameTable = form => {
+      const generation = domGeneration(1);
+      let table = nameTables.get(form);
+      if (table && table.generation === generation) return table;
+      table = { generation, controls: new Map(), images: new Map() };
+      // (set first: a lookup on this form while the table is made finds it empty, not a loop)
+      nameTables.set(form, table);
+      const add = (map, n, el) => {
+        if (!n) return;
+        let list = map.get(n);
+        if (!list) map.set(n, (list = []));
+        if (!list.includes(el)) list.push(el);
+      };
+      for (const el of formControls(form)) { add(table.controls, el.getAttribute("id"), el); add(table.controls, el.getAttribute("name"), el); }
+      for (const el of arrayFrom(reflectApply(qsaAll, form, ["img"]))) {
+        if (isHTMLImg(el)) { add(table.images, el.getAttribute("id"), el); add(table.images, el.getAttribute("name"), el); }
+      }
+      return table;
+    };
+    const formNamed = (form, name) => {
+      if (name === "") return undefined;
+      const table = nameTable(form);
+      let found = table.controls.has(name) ? reflectApply(formElements, form, []).namedItem(name) : null;
+      if (found === null && table.images.has(name)) {
+        const images = table.images.get(name);
+        found = images.length === 1 ? images[0] : liveList(RadioNodeList, () => nameTable(form).images.get(name) || []);
+      }
+      let past = pastNames.get(form);
+      if (found !== null) {
+        if (found instanceof Element) {
+          if (!past) pastNames.set(form, (past = new Map()));
+          past.set(name, found);
+        }
+        return found;
+      }
+      const el = past && past.get(name);
+      if (el && ownedBy(el, form)) return el;
+      if (el) past.delete(name);
+      return undefined;
+    };
+    // The C++ layer's legacy platform object reflectors (mrt_js.cpp LegacyReflectorHandler) ask this
+    // for a <select>'s options (its indexed getter and setter) and a <form>'s controls (indexed) and
+    // names (named): op 0 the number of indices, 1 the item at an index (undefined when it has none),
+    // 2 the indexed setter, 3 the names its own keys list, 4 the named item (undefined when none)
+    const localNameOf = objectGetOwnPropertyDescriptor(Element.prototype, "localName").get;
+    __mrtSetLegacyHook((op, el, key, value) => {
+      const select = reflectApply(localNameOf, el, []) === "select";
+      switch (op) {
+        case 0: return select ? selectOptions(el).length : reflectApply(formElements, el, []).length;
+        case 1: return select ? selectOptions(el)[key] : reflectApply(formElements, el, [])[key];
+        case 2: setOptionAt(el, key, value, "HTMLSelectElement"); return undefined;
+        // (a form lists no names among its own keys, as Gecko's HTMLFormElement::GetSupportedNames,
+        // whatwg/html#1731)
+        case 3: return [];
+        case 4: return select ? undefined : formNamed(el, key);
+      }
+      return undefined;
+    });
+    delete global.__mrtSetLegacyHook;
     const LABELABLE = ["button", "input", "meter", "output", "progress", "select", "textarea"];
     // the control a label labels (HTMLLabelElement::GetLabeledElement): its for's element when it
     // is labelable, else its first labelable descendant
@@ -5776,6 +5887,7 @@
     }
     return null;
   };
+  let setOptionAt = null;  // (the indexed setter, below)
   const selectOptions = select => arrayFrom(Element.prototype.querySelectorAll.call(select, "option"))
     .filter(o => isHTMLTag(o, "option") && nearestSelect(o) === select);
   // IsOptionDisabled: its own disabled attribute, or that of the optgroup it is in
@@ -5889,11 +6001,30 @@
 
     const S = HTMLSelectElement.prototype;
     const removeNode = Element.prototype.remove;
+    // HTMLOptionsCollection::IndexedSetter, also the select's (HTMLSelectElement::IndexedSetter):
+    // null removes the option at `index`; an option past the end is appended after as many new
+    // empty options as fill the gap; one at an index replaces the option there
+    setOptionAt = ceReactions((select, index, option, iface) => {
+      // (HTMLOptionElement?: undefined converts to null)
+      if (option === null || option === undefined) {
+        reflectApply(S.remove, select, [index]);
+        return;
+      }
+      if (!(option instanceof HTMLOptionElement)) throw new TypeError(`${iface} setter: Value being assigned does not implement interface HTMLOptionElement.`);
+      const options = selectOptions(select), n = index - options.length;
+      if (n > 0) {
+        const fragment = select.ownerDocument.createDocumentFragment();
+        for (let i = 0; i < n; i++) fragment.appendChild(select.ownerDocument.createElement("option"));
+        select.appendChild(fragment);
+      }
+      if (n >= 0) select.appendChild(option);
+      else if (options[index] !== option) options[index].parentNode.replaceChild(option, options[index]);
+    });
     getter(S, "options", function () {
       const select = this;
       if (!(select instanceof HTMLSelectElement)) throw new TypeError("'get options' called on an object that does not implement interface HTMLSelectElement.");
       return sameObject(select, "options", () => {
-        const list = liveList(HTMLOptionsCollection, () => selectOptions(select));
+        const list = liveList(HTMLOptionsCollection, () => selectOptions(select), { indexedSetter: (i, v) => setOptionAt(select, i, v, "HTMLOptionsCollection") });
         optionsOwners.set(list, select);
         brand(list);
         return list;
@@ -8465,11 +8596,13 @@
   const isLink = n => isHTMLElement(n) && (n.localName === "a" || n.localName === "area") && n.hasAttribute("href");
   const isSubmitButton = n => isHTMLElement(n) && ((n.localName === "button" && !["reset", "button"].includes(typeOf(n))) ||
     (n.localName === "input" && ["submit", "image"].includes(typeOf(n))));
-  // A control's form owner: its form attribute's element, else its nearest form ancestor
+  // A control's form owner: its form attribute's element, else its nearest form ancestor (the
+  // element's localName through Element's getter: a form's named properties shadow its own)
+  const elementLocalName = isWorker ? null : objectGetOwnPropertyDescriptor(Element.prototype, "localName").get;
   function formOwner(el) {
     if (el.hasAttribute("form")) {
       const f = global.document.getElementById(el.getAttribute("form"));
-      return f && f.localName === "form" ? f : null;
+      return f && reflectApply(elementLocalName, f, []) === "form" ? f : null;
     }
     return el.closest("form");
   }

@@ -97,7 +97,9 @@ enum ProtoSlot {
   SLOT_WORKER_KIND_SCOPE,
   // one per HTML element interface below HTMLElement (html_interfaces.h)
   SLOT_HTML_INTERFACES,
-  SLOT_COUNT = SLOT_HTML_INTERFACES + HTML_INTERFACE_COUNT
+  // not a prototype: bridge.js's hook for the legacy platform object reflectors (LegacyHook)
+  SLOT_LEGACY_HOOK = SLOT_HTML_INTERFACES + HTML_INTERFACE_COUNT,
+  SLOT_COUNT
 };
 
 // Node kinds as mrt_dom::Kind numbers them.
@@ -909,6 +911,254 @@ static int ProtoSlotOf(uint32_t id) {
   }
 }
 
+// ---- legacy platform object reflectors (Web IDL #es-legacy-platform-objects) ----
+//
+// The reflector of a <select> (an indexed getter and setter) or a <form> (an indexed getter, and a
+// named getter under [LegacyOverrideBuiltIns, LegacyUnenumerableNamedProperties]) is a proxy, as
+// Gecko's DOMProxyHandler makes them: its supported indices and names are its own properties, live,
+// with Web IDL's [[GetOwnProperty]], [[DefineOwnProperty]], [[Set]] and [[Delete]]. A JS Proxy cannot
+// be one: its invariants forbid a configurable:false define running the setter. The target is an
+// ordinary object holding the expandos, with the element's prototype. Which indices and names are
+// supported, and the setter, are bridge.js's (__mrtLegacyHook, kept in the global's SLOT_LEGACY_HOOK).
+enum LegacyKind { LEGACY_SELECT = 1, LEGACY_FORM = 2 };
+enum LegacyHookOp { HOOK_LENGTH, HOOK_ITEM, HOOK_SET_INDEXED, HOOK_NAMES, HOOK_NAMED_ITEM };
+enum LegacySlot { LEGACY_SLOT_NODE, LEGACY_SLOT_KIND, LEGACY_SLOT_COUNT };
+static const JSClass kLegacyReflectorClass = PROXY_CLASS_DEF("Node", JSCLASS_HAS_RESERVED_SLOTS(LEGACY_SLOT_COUNT));
+
+static int LegacyKindOf(JSObject* proxy) { return js::GetProxyReservedSlot(proxy, LEGACY_SLOT_KIND).toInt32(); }
+
+// Calls the hook: op on the proxy's element with key and value; false with an exception pending.
+static bool CallLegacyHook(JSContext* cx, JS::HandleObject proxy, LegacyHookOp op, JS::HandleValue key, JS::HandleValue value,
+                           JS::MutableHandleValue rval) {
+  JS::Value hook = JS::GetReservedSlot(JS::GetNonCCWObjectGlobal(proxy), SLOT_LEGACY_HOOK);
+  if (!hook.isObject()) {
+    rval.setUndefined();
+    return true;
+  }
+  JS::RootedValue fn(cx, hook);
+  JS::RootedValueArray<4> argv(cx);
+  argv[0].setInt32(op);
+  argv[1].setObject(*proxy);
+  argv[2].set(key);
+  argv[3].set(value);
+  return JS_CallFunctionValue(cx, nullptr, fn, argv, rval);
+}
+
+// The array index `id` names (Web IDL's "is an array index"), as *index; false when it is none.
+static bool LegacyIndexOf(JS::HandleId id, uint32_t* index) {
+  if (id.isInt()) {
+    if (id.toInt() < 0) return false;
+    *index = uint32_t(id.toInt());
+    return true;
+  }
+  if (!id.isString()) return false;
+  return js::StringIsArrayIndex(id.toLinearString(), index);
+}
+
+class LegacyReflectorHandler : public js::ForwardingProxyHandler {
+ public:
+  static const char family;
+  constexpr LegacyReflectorHandler() : js::ForwardingProxyHandler(&family) {}
+
+  // The element's item at `index`, undefined when the index is not supported
+  static bool Item(JSContext* cx, JS::HandleObject proxy, uint32_t index, JS::MutableHandleValue v) {
+    JS::RootedValue key(cx, JS::NumberValue(index));
+    return CallLegacyHook(cx, proxy, HOOK_ITEM, key, JS::UndefinedHandleValue, v);
+  }
+  // The form's named item `id` when the name is visible (supported and no expando shadows it:
+  // [LegacyOverrideBuiltIns] skips the prototype chain), else undefined
+  static bool Named(JSContext* cx, JS::HandleObject proxy, JS::HandleId id, JS::MutableHandleValue v) {
+    v.setUndefined();
+    if (LegacyKindOf(proxy) != LEGACY_FORM || !id.isString()) return true;
+    JS::RootedObject target(cx, js::GetProxyTargetObject(proxy));
+    bool own;
+    if (!JS_HasOwnPropertyById(cx, target, id, &own)) return false;
+    if (own) return true;
+    JS::RootedValue key(cx, JS::StringValue(id.toString()));
+    return CallLegacyHook(cx, proxy, HOOK_NAMED_ITEM, key, JS::UndefinedHandleValue, v);
+  }
+  // an expando keeps the reflector alive (Reflector_addProperty)
+  static void Preserve(JSObject* proxy) {
+    int32_t node = js::GetProxyReservedSlot(proxy, LEGACY_SLOT_NODE).toInt32();
+    if (tJs && size_t(node) < tJs->preserved.size()) tJs->preserved[node] = 1;
+  }
+
+  bool getOwnPropertyDescriptor(JSContext* cx, JS::HandleObject proxy, JS::HandleId id,
+                                JS::MutableHandle<mozilla::Maybe<JS::PropertyDescriptor>> desc) const override {
+    uint32_t index;
+    JS::RootedValue v(cx);
+    if (LegacyIndexOf(id, &index)) {
+      if (!Item(cx, proxy, index, &v)) return false;
+      if (!v.isUndefined()) {
+        // writable when there is an indexed setter (the select's)
+        unsigned attrs = JSPROP_ENUMERATE | (LegacyKindOf(proxy) == LEGACY_SELECT ? 0 : JSPROP_READONLY);
+        desc.set(mozilla::Some(JS::PropertyDescriptor::Data(v, attrs)));
+        return true;
+      }
+    } else {
+      if (!Named(cx, proxy, id, &v)) return false;
+      if (!v.isUndefined()) {
+        desc.set(mozilla::Some(JS::PropertyDescriptor::Data(v, JSPROP_READONLY)));
+        return true;
+      }
+    }
+    return js::ForwardingProxyHandler::getOwnPropertyDescriptor(cx, proxy, id, desc);
+  }
+  bool defineProperty(JSContext* cx, JS::HandleObject proxy, JS::HandleId id, JS::Handle<JS::PropertyDescriptor> desc,
+                      JS::ObjectOpResult& result) const override {
+    uint32_t index;
+    if (LegacyIndexOf(id, &index)) {
+      // an index is never an expando: the indexed setter takes a data descriptor's value, ignoring
+      // its attributes; anything else is refused
+      if (LegacyKindOf(proxy) != LEGACY_SELECT || desc.isAccessorDescriptor()) return result.failNoIndexedSetter();
+      JS::RootedValue key(cx, JS::NumberValue(index)), value(cx, desc.hasValue() ? desc.value() : JS::UndefinedValue()), ignored(cx);
+      if (!CallLegacyHook(cx, proxy, HOOK_SET_INDEXED, key, value, &ignored)) return false;
+      return result.succeed();
+    }
+    // a supported name with no named setter cannot be redefined (an expando of that name can)
+    JS::RootedValue v(cx);
+    if (!Named(cx, proxy, id, &v)) return false;
+    if (!v.isUndefined()) return result.failNoNamedSetter();
+    Preserve(proxy);
+    return js::ForwardingProxyHandler::defineProperty(cx, proxy, id, desc, result);
+  }
+  // indices, the visible names, then the expandos
+  bool ownPropertyKeys(JSContext* cx, JS::HandleObject proxy, JS::MutableHandleIdVector props) const override {
+    JS::RootedValue length(cx);
+    if (!CallLegacyHook(cx, proxy, HOOK_LENGTH, JS::UndefinedHandleValue, JS::UndefinedHandleValue, &length)) return false;
+    uint32_t n = length.isNumber() ? uint32_t(length.toNumber()) : 0;
+    for (uint32_t i = 0; i < n; i++) {
+      if (!props.append(JS::PropertyKey::Int(int32_t(i)))) return false;
+    }
+    JS::RootedObject target(cx, js::GetProxyTargetObject(proxy));
+    if (LegacyKindOf(proxy) == LEGACY_FORM) {
+      JS::RootedValue names(cx);
+      if (!CallLegacyHook(cx, proxy, HOOK_NAMES, JS::UndefinedHandleValue, JS::UndefinedHandleValue, &names)) return false;
+      if (names.isObject()) {
+        JS::RootedObject list(cx, &names.toObject());
+        uint32_t count;
+        if (!JS::GetArrayLength(cx, list, &count)) return false;
+        JS::RootedValue name(cx);
+        JS::RootedId id(cx);
+        for (uint32_t i = 0; i < count; i++) {
+          if (!JS_GetElement(cx, list, i, &name) || !JS_ValueToId(cx, name, &id)) return false;
+          bool own;
+          if (!JS_HasOwnPropertyById(cx, target, id, &own)) return false;
+          if (!own && !props.append(id)) return false;
+        }
+      }
+    }
+    return js::GetPropertyKeys(cx, target, JSITER_OWNONLY | JSITER_HIDDEN | JSITER_SYMBOLS, props);
+  }
+  bool delete_(JSContext* cx, JS::HandleObject proxy, JS::HandleId id, JS::ObjectOpResult& result) const override {
+    uint32_t index;
+    JS::RootedValue v(cx);
+    if (LegacyIndexOf(id, &index)) {
+      if (!Item(cx, proxy, index, &v)) return false;
+      return v.isUndefined() ? result.succeed() : result.failCantDelete();
+    }
+    if (!Named(cx, proxy, id, &v)) return false;
+    if (!v.isUndefined()) return result.failCantDelete();
+    return js::ForwardingProxyHandler::delete_(cx, proxy, id, result);
+  }
+  bool hasOwn(JSContext* cx, JS::HandleObject proxy, JS::HandleId id, bool* bp) const override {
+    JS::Rooted<mozilla::Maybe<JS::PropertyDescriptor>> desc(cx);
+    if (!getOwnPropertyDescriptor(cx, proxy, id, &desc)) return false;
+    *bp = desc.isSome();
+    return true;
+  }
+  bool has(JSContext* cx, JS::HandleObject proxy, JS::HandleId id, bool* bp) const override {
+    if (!hasOwn(cx, proxy, id, bp)) return false;
+    return *bp || js::ForwardingProxyHandler::has(cx, proxy, id, bp);
+  }
+  bool get(JSContext* cx, JS::HandleObject proxy, JS::HandleValue receiver, JS::HandleId id,
+           JS::MutableHandleValue vp) const override {
+    uint32_t index;
+    if (LegacyIndexOf(id, &index)) {
+      if (!Item(cx, proxy, index, vp)) return false;
+    } else if (!Named(cx, proxy, id, vp)) {
+      return false;
+    }
+    if (!vp.isUndefined()) return true;
+    return js::ForwardingProxyHandler::get(cx, proxy, receiver, id, vp);
+  }
+  // Web IDL's [[Set]]: the indexed setter when the receiver is the object; named properties are
+  // ignored (LegacyPlatformObjectGetOwnProperty with ignoreNamedProps), so a built-in a name shadows
+  // still runs its setter
+  bool set(JSContext* cx, JS::HandleObject proxy, JS::HandleId id, JS::HandleValue v, JS::HandleValue receiver,
+           JS::ObjectOpResult& result) const override {
+    uint32_t index;
+    if (LegacyIndexOf(id, &index)) {
+      if (LegacyKindOf(proxy) == LEGACY_SELECT && receiver.isObject() && &receiver.toObject() == proxy) {
+        JS::RootedValue key(cx, JS::NumberValue(index)), ignored(cx);
+        if (!CallLegacyHook(cx, proxy, HOOK_SET_INDEXED, key, v, &ignored)) return false;
+        return result.succeed();
+      }
+      JS::RootedValue item(cx);
+      if (!Item(cx, proxy, index, &item)) return false;
+      if (!item.isUndefined()) return result.failReadOnly();
+    }
+    return js::ForwardingProxyHandler::set(cx, proxy, id, v, receiver, result);
+  }
+  bool getOwnEnumerablePropertyKeys(JSContext* cx, JS::HandleObject proxy, JS::MutableHandleIdVector props) const override {
+    return js::BaseProxyHandler::getOwnEnumerablePropertyKeys(cx, proxy, props);
+  }
+  bool enumerate(JSContext* cx, JS::HandleObject proxy, JS::MutableHandleIdVector props) const override {
+    return js::BaseProxyHandler::enumerate(cx, proxy, props);
+  }
+  // Gecko's DOM proxies cannot be made non-extensible
+  bool preventExtensions(JSContext* cx, JS::HandleObject proxy, JS::ObjectOpResult& result) const override {
+    return result.failCantPreventExtensions();
+  }
+  bool isExtensible(JSContext* cx, JS::HandleObject proxy, bool* extensible) const override {
+    *extensible = true;
+    return true;
+  }
+};
+const char LegacyReflectorHandler::family = 0;
+static const LegacyReflectorHandler kLegacyReflectorHandler;
+
+// The legacy kind of the element whose prototype slot is `slot` (0 for an ordinary reflector)
+static int LegacyKindOfSlot(int slot) {
+  static const int select = SLOT_HTML_INTERFACES + [] {
+    for (int i = 0; i < HTML_INTERFACE_COUNT; i++) if (!strcmp(kHTMLInterfaceNames[i], "HTMLSelectElement")) return i;
+    return -1000;
+  }();
+  static const int form = SLOT_HTML_INTERFACES + [] {
+    for (int i = 0; i < HTML_INTERFACE_COUNT; i++) if (!strcmp(kHTMLInterfaceNames[i], "HTMLFormElement")) return i;
+    return -1000;
+  }();
+  return slot == select ? LEGACY_SELECT : slot == form ? LEGACY_FORM : 0;
+}
+
+// A new reflector of node `id` with prototype `proto`: a legacy platform object's proxy for a
+// select or form, otherwise an ordinary object of kReflectorClass
+static JSObject* NewReflector(JSContext* cx, uint32_t id, int slot, JS::HandleObject proto) {
+  if (int kind = LegacyKindOfSlot(slot)) {
+    JS::RootedObject target(cx, JS_NewObjectWithGivenProto(cx, nullptr, proto));
+    if (!target) return nullptr;
+    js::ProxyOptions options;
+    options.setClass(&kLegacyReflectorClass).setLazyProto(true);
+    JS::RootedValue targetValue(cx, JS::ObjectValue(*target));
+    JSObject* proxy = js::NewProxyObject(cx, &kLegacyReflectorHandler, targetValue, nullptr, options);
+    if (!proxy) return nullptr;
+    js::SetProxyReservedSlot(proxy, LEGACY_SLOT_NODE, JS::Int32Value(int32_t(id)));
+    js::SetProxyReservedSlot(proxy, LEGACY_SLOT_KIND, JS::Int32Value(kind));
+    return proxy;
+  }
+  JSObject* obj = JS_NewObjectWithGivenProto(cx, &kReflectorClass, proto);
+  if (obj) JS_SetReservedSlot(obj, 0, JS::Int32Value(int32_t(id)));
+  return obj;
+}
+
+// The node id of reflector `obj` (either kind), 0 when it is not a reflector
+static uint32_t ReflectorNode(JSObject* obj) {
+  const JSClass* clasp = JS::GetClass(obj);
+  if (clasp == &kReflectorClass) return uint32_t(JS::GetReservedSlot(obj, 0).toInt32());
+  if (clasp == &kLegacyReflectorClass) return uint32_t(js::GetProxyReservedSlot(obj, LEGACY_SLOT_NODE).toInt32());
+  return 0;
+}
+
 static bool EnsureHTMLInterface(JSContext* cx, JS::HandleObject global, int i);
 
 // The reflector of node `id` (null for 0): the cached one, or a new one put in the cache.
@@ -933,9 +1183,8 @@ static bool Wrap(JSContext* cx, uint32_t id, JS::MutableHandleValue rval) {
   int slot = ProtoSlotOf(id);
   if (slot >= SLOT_HTML_INTERFACES && !EnsureHTMLInterface(cx, global, slot - SLOT_HTML_INTERFACES)) return false;
   JS::RootedObject proto(cx, &JS::GetReservedSlot(global, slot).toObject());
-  JS::RootedObject obj(cx, JS_NewObjectWithGivenProto(cx, &kReflectorClass, proto));
+  JS::RootedObject obj(cx, NewReflector(cx, id, slot, proto));
   if (!obj) return false;
-  JS_SetReservedSlot(obj, 0, JS::Int32Value(int32_t(id)));
   if (id >= js->cache.size()) {
     size_t n = std::max<size_t>(id + 1, js->cache.size() * 2);
     js->cache.resize(n);
@@ -957,8 +1206,7 @@ static uint32_t NodeOf(JS::HandleValue v) {
     obj = js::CheckedUnwrapStatic(obj);
     if (!obj) return 0;
   }
-  if (JS::GetClass(obj) != &kReflectorClass) return 0;
-  return uint32_t(JS::GetReservedSlot(obj, 0).toInt32());
+  return ReflectorNode(obj);
 }
 
 // ---- exceptions (Web IDL #js-exceptions) ----
@@ -4982,9 +5230,8 @@ static const JSFunctionSpec kHTMLSlotElementFns[] = {
 static bool WrapWithProto(JSContext* cx, uint32_t id, JS::HandleObject proto, JS::MutableHandleValue rval) {
   MrtJs* js = tJs;
   if (!(id < js->cache.size() && js->cache[id])) {
-    JS::RootedObject obj(cx, JS_NewObjectWithGivenProto(cx, &kReflectorClass, proto));
+    JS::RootedObject obj(cx, NewReflector(cx, id, ProtoSlotOf(id), proto));
     if (!obj) return false;
-    JS_SetReservedSlot(obj, 0, JS::Int32Value(int32_t(id)));
     if (id >= js->cache.size()) {
       size_t n = std::max<size_t>(id + 1, js->cache.size() * 2);
       js->cache.resize(n);
@@ -7247,6 +7494,8 @@ static bool Global_mrtReportException(JSContext* cx, unsigned argc, JS::Value* v
 static bool Global_mrtCallListener(JSContext* cx, unsigned argc, JS::Value* vp);
 static bool Global_mrtInvoke(JSContext* cx, unsigned argc, JS::Value* vp);
 static bool Global_mrtEmulateUndefined(JSContext* cx, unsigned argc, JS::Value* vp);
+static bool Global_mrtSetLegacyHook(JSContext* cx, unsigned argc, JS::Value* vp);
+static bool Global_mrtNamedSetterObject(JSContext* cx, unsigned argc, JS::Value* vp);
 
 // `doc`: the window's document (1, the page's, for the page's window). A frame's `document` can be
 // replaced when it navigates away from its initial about:blank (the window is reused, as Gecko
@@ -7454,6 +7703,8 @@ static bool InitGlobal(JSContext* cx, JS::HandleObject global, uint32_t doc = 1)
       !JS_DefineFunction(cx, global, "__mrtCallListener", Global_mrtCallListener, 5, 0) ||
       !JS_DefineFunction(cx, global, "__mrtInvoke", Global_mrtInvoke, 6, 0) ||
       !JS_DefineFunction(cx, global, "__mrtEmulateUndefined", Global_mrtEmulateUndefined, 1, 0) ||
+      !JS_DefineFunction(cx, global, "__mrtSetLegacyHook", Global_mrtSetLegacyHook, 1, 0) ||
+      !JS_DefineFunction(cx, global, "__mrtNamedSetterObject", Global_mrtNamedSetterObject, 1, 0) ||
       !JS_DefineFunction(cx, global, "__mrtWorker", Global_mrtWorker, 6, 0) ||
       !JS_DefineFunction(cx, global, "__mrtBlobURL", Global_mrtBlobURL, 6, 0) ||
       !JS_DefineFunction(cx, global, "__mrtCompression", Global_mrtCompression, 4, 0) ||
@@ -8429,7 +8680,7 @@ NATIVE(Global_mrtDebuggerEval) {
 // named by the worker global's class.
 static const char* SlotInterface(int slot, int* aParent) {
   *aParent = -1;
-  if (slot >= SLOT_HTML_INTERFACES && slot < SLOT_COUNT) {
+  if (slot >= SLOT_HTML_INTERFACES && slot < SLOT_HTML_INTERFACES + HTML_INTERFACE_COUNT) {
     int parent = kHTMLInterfaceParents[slot - SLOT_HTML_INTERFACES];
     *aParent = parent < 0 ? SLOT_HTML_ELEMENT : SLOT_HTML_INTERFACES + parent;
     return kHTMLInterfaceNames[slot - SLOT_HTML_INTERFACES];
@@ -8502,7 +8753,7 @@ static bool Global_mrtImplements(JSContext* cx, unsigned argc, JS::Value* vp) {
   const JSClass* clasp = JS::GetClass(obj);
   int slot;
   const char* kind = nullptr;
-  if (clasp == &kReflectorClass) slot = ProtoSlotOf(uint32_t(JS::GetReservedSlot(obj, 0).toInt32()));
+  if (uint32_t node = ReflectorNode(obj)) slot = ProtoSlotOf(node);
   else if (clasp == &kGlobalClass) slot = SLOT_WINDOW;
   else if (clasp == &kEventTargetClass) slot = SLOT_EVENT_TARGET;
   else if (clasp == &kCustomElementRegistryClass) slot = SLOT_CUSTOM_ELEMENT_REGISTRY;
@@ -9289,6 +9540,39 @@ const char EmulatesUndefinedHandler::family = 0;
 static const EmulatesUndefinedHandler kEmulatesUndefinedHandler;
 static const JSClass kHTMLAllCollectionClass = PROXY_CLASS_DEF("HTMLAllCollection", JSCLASS_HAS_RESERVED_SLOTS(1) | JSCLASS_EMULATES_UNDEFINED);
 
+// A named-setter object's proxy (DOMStringMap, Gecko's nsDOMStringMap binding): a JS Proxy cannot be
+// one, because defining a name with configurable:false must still run the setter
+// (#legacy-platform-object-defineownproperty ignores the descriptor's attributes) and the Proxy's
+// invariants refuse that. This handler hands the target's traps a data descriptor's value only, so
+// the inner trap runs the setter; refusals get Gecko's error codes as for document.all.
+class NamedSetterHandler : public EmulatesUndefinedHandler {
+ public:
+  bool defineProperty(JSContext* cx, JS::HandleObject proxy, JS::HandleId id, JS::Handle<JS::PropertyDescriptor> desc,
+                      JS::ObjectOpResult& result) const override {
+    if (id.isSymbol() || desc.isAccessorDescriptor()) return EmulatesUndefinedHandler::defineProperty(cx, proxy, id, desc, result);
+    JS::Rooted<JS::PropertyDescriptor> valueOnly(cx, JS::PropertyDescriptor::Empty());
+    valueOnly.setValue(desc.hasValue() ? JS::HandleValue(desc.value()) : JS::UndefinedHandleValue);
+    return EmulatesUndefinedHandler::defineProperty(cx, proxy, id, valueOnly, result);
+  }
+};
+static const NamedSetterHandler kNamedSetterHandler;
+static const JSClass kNamedSetterClass = PROXY_CLASS_DEF("Proxy", JSCLASS_HAS_RESERVED_SLOTS(1));
+
+// __mrtNamedSetterObject(target): a DOMStringMap's object over target, a JS Proxy with its traps
+static bool Global_mrtNamedSetterObject(JSContext* cx, unsigned argc, JS::Value* vp) {
+  JS::CallArgs args = JS::CallArgsFromVp(argc, vp);
+  if (!args.get(0).isObject()) {
+    JS_ReportErrorASCII(cx, "__mrtNamedSetterObject: (target)");
+    return false;
+  }
+  js::ProxyOptions options;
+  options.setClass(&kNamedSetterClass).setLazyProto(true);
+  JSObject* proxy = js::NewProxyObject(cx, &kNamedSetterHandler, args[0], nullptr, options);
+  if (!proxy) return false;
+  args.rval().setObject(*proxy);
+  return true;
+}
+
 // __mrtEmulateUndefined(target): document.all's object over target (its prototype is target's)
 static bool Global_mrtEmulateUndefined(JSContext* cx, unsigned argc, JS::Value* vp) {
   JS::CallArgs args = JS::CallArgsFromVp(argc, vp);
@@ -9301,6 +9585,20 @@ static bool Global_mrtEmulateUndefined(JSContext* cx, unsigned argc, JS::Value* 
   JSObject* proxy = js::NewProxyObject(cx, &kEmulatesUndefinedHandler, args[0], nullptr, options);
   if (!proxy) return false;
   args.rval().setObject(*proxy);
+  return true;
+}
+
+// __mrtSetLegacyHook(fn): bridge.js's hook for this window's legacy platform object reflectors
+// (LegacyReflectorHandler): fn(op, element, key, value)
+static bool Global_mrtSetLegacyHook(JSContext* cx, unsigned argc, JS::Value* vp) {
+  JS::CallArgs args = JS::CallArgsFromVp(argc, vp);
+  JS::RootedObject global(cx, JS::CurrentGlobalOrNull(cx));
+  if (!args.get(0).isObject() || !JS::IsCallable(&args[0].toObject()) || JS::GetClass(global) != &kGlobalClass) {
+    JS_ReportErrorASCII(cx, "__mrtSetLegacyHook: (function), on a window");
+    return false;
+  }
+  JS_SetReservedSlot(global, SLOT_LEGACY_HOOK, args[0]);
+  args.rval().setUndefined();
   return true;
 }
 

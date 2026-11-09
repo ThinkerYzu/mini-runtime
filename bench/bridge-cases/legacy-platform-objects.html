@@ -1,0 +1,120 @@
+<!doctype html>
+<!-- Legacy platform objects of HTML interfaces, against release Firefox: bench/compare_bridge.py
+     legacy-platform-objects (GAPS B288, task 9cf79). A <select>'s indexed getter and setter: own
+     writable data properties per option, Object.keys, defining an accessor refused, an assignment
+     and a data define running the setter (append, fill the gap with new options, replace, null
+     removes), a bad value's TypeError, delete, in, for-in; HTMLOptionsCollection's descriptors and
+     setter. A <form>'s indexed and named getters under [LegacyOverrideBuiltIns]: a control named
+     like a built-in shadows it, an assignment still runs the built-in setter, the past names map,
+     images, a RadioNodeList, own keys, expandos, defines and deletes of a name; method, enctype,
+     encoding, autocomplete, acceptCharset and length. DOMStringMap defines with configurable:false
+     and accessors. [PutForwards] when the forwarded [[Set]] returns false. -->
+<html><head><meta charset="utf-8"><title>legacy-platform-objects</title></head><body><p>legacy-platform-objects</p>
+<script>
+window.__log = [];
+const L = (...a) => window.__log.push(a.join(" "));
+const attempt = f => { try { return String(f()); } catch (e) { return "throws " + e.name; } };
+const describe = (o, k) => {
+  const d = Object.getOwnPropertyDescriptor(o, k);
+  if (!d) return "none";
+  return ("value" in d ? "data" + (d.writable ? " writable" : "") : "accessor") + (d.enumerable ? " enumerable" : "") + (d.configurable ? " configurable" : "");
+};
+const opt = t => { const o = document.createElement("option"); o.textContent = t; return o; };
+const texts = s => Array.from(s.options, o => o.textContent || "-").join(",");
+
+// select
+const s = document.createElement("select");
+document.body.append(s);
+L("select empty", describe(s, "0"), s[0], 0 in s, Object.keys(s).join(","));
+L("select accessor", attempt(() => Object.defineProperty(s, "0", { get() {} })), attempt(() => Object.defineProperty(s, "0", { set() {} })), describe(s, "0"));
+Object.defineProperty(s, "0", { value: opt("a"), writable: false, enumerable: false, configurable: false });
+L("select define", describe(s, "0"), texts(s), Object.isFrozen(s), Object.isExtensible(s));
+s[3] = opt("d");
+L("select gap", s.length, texts(s), Object.keys(s).join(","));
+s[1] = opt("b");
+L("select replace", texts(s), s[1].textContent);
+s[2] = null;
+L("select null", texts(s));
+L("select bad", attempt(() => { s[0] = "x"; }), attempt(() => { s[0] = document.createElement("div"); }), texts(s));
+s[1] = undefined;
+L("select undefined", texts(s));
+L("select delete", delete s[0], delete s[7], attempt(() => { "use strict"; delete s[0]; }), s.length);
+s.foo = 1;
+const keys = []; for (const k in s) if (/^\d|foo/.test(k)) keys.push(k);
+L("select keys", Object.keys(s).join(","), Object.getOwnPropertyNames(s).join(","), keys.join(","), "1" in s, s.hasOwnProperty("0"));
+L("select prevent", attempt(() => Object.preventExtensions(s)), Reflect.preventExtensions(s), Object.isExtensible(s));
+L("select proto", Object.getPrototypeOf(s) === HTMLSelectElement.prototype, s instanceof HTMLSelectElement, String(s), s.item(0) === s[0], s.namedItem("x"));
+const o = s.options;
+L("options", describe(o, "0"), describe(o, "5"));
+o[2] = opt("c");
+o[0] = null;
+L("options set", texts(s), attempt(() => { o[0] = 5; }), attempt(() => Object.defineProperty(o, "0", { get() {} })));
+Object.defineProperty(o, "0", { value: opt("z") });
+L("options define", texts(s));
+L("select remove()", attempt(() => s.remove()), s.isConnected);
+
+// form
+const f = document.createElement("form");
+document.body.append(f);
+L("form attrs", f.method, f.enctype, f.encoding, f.autocomplete, JSON.stringify(f.acceptCharset), f.length);
+f.setAttribute("method", "POST"); f.setAttribute("enctype", "TEXT/plain"); f.setAttribute("autocomplete", "x"); f.acceptCharset = "utf-8";
+L("form attrs set", f.method, f.enctype, f.encoding, f.autocomplete, f.acceptCharset);
+f.method = "dialog"; f.encoding = "multipart/form-data";
+L("form attrs set 2", f.getAttribute("method"), f.enctype, f.method);
+f.removeAttribute("method");
+const i = document.createElement("input"); i.name = "method"; i.id = "x1";
+f.append(i);
+L("form shadow", f.method === i, f.x1 === i, f[0] === i, f.length, describe(f, "method"), describe(f, "0"), describe(f, "x1"));
+f.method = "post";
+L("form set builtin", f.method === i, f.getAttribute("method"));
+L("form keys", Object.getOwnPropertyNames(f).join(","), Object.keys(f).join(","));
+L("form set index", attempt(() => { f[0] = 1; }), attempt(() => { "use strict"; f[0] = 1; }), f[0] === i, f[1] = 2, f[1]);
+L("form define name", attempt(() => Object.defineProperty(f, "x1", { value: 1 })), attempt(() => { "use strict"; f.x1 = 1; }), f.x1 === i);
+L("form delete", delete f.x1, attempt(() => { "use strict"; delete f.x1; }), delete f[0], f.x1 === i);
+f.exp = "e";
+const j = document.createElement("input"); j.name = "exp";
+f.append(j);
+L("form expando wins", f.exp, describe(f, "exp"));
+const r1 = document.createElement("input"); r1.type = "radio"; r1.name = "r";
+const r2 = document.createElement("input"); r2.type = "radio"; r2.name = "r";
+f.append(r1, r2);
+L("form radio", String(f.r), f.r === f.elements.r, f.r.length);
+const img = document.createElement("img"); img.name = "pic";
+f.append(img);
+L("form img", f.pic === img, f.elements.pic, Object.getOwnPropertyNames(f).join(","));
+// the past names map
+i.remove();
+L("form removed", f.method, f.x1, f.length);
+const k = document.createElement("input"); k.id = "past";
+f.append(k);
+L("form past 1", f.past === k);
+k.id = "renamed";
+L("form past 2", f.past === k, f.renamed === k, Object.getOwnPropertyNames(f).includes("past"));
+k.remove();
+L("form past 3", f.past, f.renamed);
+const named = document.createElement("input"); named.name = "submit";
+f.append(named);
+L("form submit shadowed", typeof f.submit, typeof HTMLFormElement.prototype.submit);
+L("form proto", String(f), f instanceof HTMLFormElement, Object.getPrototypeOf(f) === HTMLFormElement.prototype, document.forms[0] === f);
+
+// DOMStringMap
+const d = document.createElement("div").dataset;
+L("dataset accessor", attempt(() => Object.defineProperty(d, "foo", { get() {} })), describe(d, "foo"));
+Object.defineProperty(d, "foo", { value: "v", writable: false, enumerable: false, configurable: false });
+L("dataset define", describe(d, "foo"), d.foo);
+Object.defineProperty(d, "foo", { value: "w" });
+L("dataset redefine", d.foo, attempt(() => Object.defineProperty(d, "foo", { set() {} })), Object.keys(d).join(","));
+L("dataset bad", attempt(() => Object.defineProperty(d, "a-b", { value: 1 })), attempt(() => { d["a-b"] = 1; }));
+L("dataset symbol", attempt(() => Object.defineProperty(d, Symbol.iterator, { value: 1, configurable: false })), describe(d, Symbol.iterator));
+L("dataset prevent", attempt(() => Object.preventExtensions(d)), Object.isExtensible(d), String(d));
+
+// [PutForwards]
+const el = document.createElement("div");
+const style = el.style;
+Object.defineProperty(style, "cssText", { value: null, writable: false });
+L("putforwards", attempt(() => { el.style = "color: green"; }), attempt(() => { "use strict"; el.style = "color: red"; }), el.style === style, style.cssText);
+const a = document.createElement("a");
+Object.defineProperty(a.relList, "value", { value: "x", writable: false });
+L("putforwards relList", attempt(() => { "use strict"; a.relList = "noreferrer"; }), a.getAttribute("rel"));
+L("done");
+</script></body></html>
