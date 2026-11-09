@@ -97,6 +97,14 @@
     const p = realmOfNative(o);
     return p === null ? null : realms.get(p) ?? null;
   };
+  // The member `id` ("Interface.key") of the realm of `o`, this window's own when `o` is of this
+  // window or of no known realm; with `f`, sets this window's own instead (a member bridge.js keeps
+  // for the other windows, not one the page can replace: window.focus's "Element.focus")
+  const realmMember = (o, id, f) => {
+    if (f !== undefined) { ownRealm.members[id] = f; return f; }
+    const r = realmOf(o);
+    return (r !== null ? r.members[id] : undefined) ?? ownRealm.members[id];
+  };
   // Registers `o` (see "receiver checks" below) and, when `C` is given, applies Web IDL's prototype
   // fallback: `o` is new, made by the constructor of class `C`. When NewTarget's "prototype" was not
   // an object, the engine gave `o` NewTarget's realm's Object.prototype (ECMAScript's
@@ -4267,7 +4275,7 @@
   define(global, "__mrt", {
     elementsByTagName: (root, name, html) => elementsByTagName(root, name, html),
     // the receiver checks (bridge.js registers its objects and guards its interfaces)
-    brands: { brand, implementsInterface, guardInterface, nameMembers, nameGlobal, forwardToReceiverRealm },
+    brands: { brand, implementsInterface, guardInterface, nameMembers, nameGlobal, forwardToReceiverRealm, realmMember },
     makeDeclaration,
     setTransitionPrototype(proto) { transitionPrototypes.set(global, proto); },
     // an event's record and the helpers over it (bridge.js's event interfaces)

@@ -7288,6 +7288,63 @@ static bool Global_mrtImmutablePrototype(JSContext* cx, unsigned argc, JS::Value
   return JS_SetImmutablePrototype(cx, obj, &succeeded);
 }
 
+// ---- window.window and window.document, [LegacyUnforgeable] (Window.webidl; GAPS B287) ----
+//
+// Both are non-configurable accessors of the window itself, as Gecko's bindings make them. A getter
+// takes an undefined or null `this` as its own window (Web IDL #dfn-attribute-getter, step 1.1 for a
+// [Global] interface) and otherwise needs a window, or a WindowProxy of one (a same-origin wrapper of
+// either is looked through), else throws: Object.create(window).window and new Proxy(window,
+// {}).document throw. The window `this` names is the one read, so another frame's getter called on
+// this window gives this window's document.
+static bool WindowOfThis(JSContext* cx, const JS::CallArgs& args, const char* aLabel, JS::MutableHandleObject aWindow) {
+  if (args.thisv().isNullOrUndefined()) {
+    aWindow.set(JS::GetNonCCWObjectGlobal(&args.callee()));
+    return true;
+  }
+  if (args.thisv().isObject()) {
+    JSObject* obj = &args.thisv().toObject();
+    if (js::IsCrossCompartmentWrapper(obj)) obj = js::CheckedUnwrapStatic(obj);
+    if (obj) obj = js::ToWindowIfWindowProxy(obj);
+    if (obj && JS::GetClass(obj) == &kGlobalClass) {
+      aWindow.set(obj);
+      return true;
+    }
+  }
+  return ThrowTypeError(cx, "'%s' called on an object that does not implement interface Window.", aLabel);
+}
+
+static bool Window_getWindow(JSContext* cx, unsigned argc, JS::Value* vp) {
+  JS::CallArgs args = JS::CallArgsFromVp(argc, vp);
+  JS::RootedObject window(cx);
+  if (!WindowOfThis(cx, args, "get window", &window)) return false;
+  args.rval().setObject(*js::ToWindowProxyIfWindow(window));
+  return JS_WrapValue(cx, args.rval());
+}
+
+// The window's current document: the page's is document 1, a frame's the one its window holds now
+// (FrameWindow::doc, which a frame's navigation in the same window changes)
+static bool Window_getDocument(JSContext* cx, unsigned argc, JS::Value* vp) {
+  JS::CallArgs args = JS::CallArgsFromVp(argc, vp);
+  JS::RootedObject window(cx);
+  if (!WindowOfThis(cx, args, "get document", &window)) return false;
+  MrtJs::FrameWindow* w = FrameWindowOf(window);
+  uint32_t doc = w ? w->doc : 1;
+  {
+    JSAutoRealm ar(cx, window);
+    if (!Wrap(cx, doc, args.rval())) return false;
+  }
+  return JS_WrapValue(cx, args.rval());
+}
+
+// Defines `name` on `global` as a [LegacyUnforgeable] read-only attribute whose getter is `aGetter`
+static bool DefineUnforgeableGetter(JSContext* cx, JS::HandleObject global, const char* aName, JSNative aGetter) {
+  std::string label = std::string("get ") + aName;
+  JSFunction* fn = JS_NewFunction(cx, aGetter, 0, 0, label.c_str());
+  if (!fn) return false;
+  JS::RootedObject getter(cx, JS_GetFunctionObject(fn));
+  return JS_DefineProperty(cx, global, aName, getter, nullptr, JSPROP_ENUMERATE | JSPROP_PERMANENT);
+}
+
 static bool InitGlobal(JSContext* cx, JS::HandleObject global, uint32_t doc = 1) {
   // No JS::InitRealmStandardClasses: the built-in classes are made on first use by the resolve hook
   // of JS::DefaultGlobalClassOps, as on a Firefox window. Making all of them up front left about
@@ -7424,13 +7481,10 @@ static bool InitGlobal(JSContext* cx, JS::HandleObject global, uint32_t doc = 1)
       !JS_DefineProperty(cx, global, "console", console, 0)) {
     return false;
   }
-  JS::RootedValue docValue(cx);
-  if (!Wrap(cx, doc, &docValue)) return false;
   // (a frame's window and self are its WindowProxy)
   JS::RootedValue self(cx, JS::ObjectValue(*js::ToWindowProxyIfWindow(global)));
-  unsigned docAttrs = doc == 1 ? JSPROP_ENUMERATE | JSPROP_READONLY | JSPROP_PERMANENT : JSPROP_ENUMERATE | JSPROP_READONLY;
-  return JS_DefineProperty(cx, global, "document", docValue, docAttrs) &&
-         JS_DefineProperty(cx, global, "window", self, JSPROP_ENUMERATE | JSPROP_READONLY | JSPROP_PERMANENT) &&
+  return DefineUnforgeableGetter(cx, global, "document", Window_getDocument) &&
+         DefineUnforgeableGetter(cx, global, "window", Window_getWindow) &&
          JS_DefineProperty(cx, global, "self", self, JSPROP_ENUMERATE);
 }
 
@@ -8982,12 +9036,13 @@ static bool Global_mrtWindows(JSContext* cx, unsigned argc, JS::Value* vp) {
                     : mrt_dom_parse_typed_document(js->host, html.data(), html.size(), type.data(), type.size(), url.data(),
                                                    url.size(), true, false);
       mrt_dom_window_document_changed(js->host, w->doc, doc);
+      // (window.document reads w->doc: Window_getDocument)
       w->doc = doc;
       JS::RootedObject global(cx, *w->global);
       JS::RootedValue docValue(cx);
       {
         JSAutoRealm ar(cx, global);
-        if (!Wrap(cx, doc, &docValue) || !JS_DefineProperty(cx, global, "document", docValue, JSPROP_ENUMERATE | JSPROP_READONLY)) return false;
+        if (!Wrap(cx, doc, &docValue)) return false;
       }
       args.rval().set(docValue);
       return JS_WrapValue(cx, args.rval());

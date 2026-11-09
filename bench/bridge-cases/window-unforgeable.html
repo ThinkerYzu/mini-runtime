@@ -1,0 +1,70 @@
+<!doctype html>
+<!-- The window's [LegacyUnforgeable] window and document, status, and the window's members called
+     with a null `this` across windows, against release Firefox: bench/compare_bridge.py
+     window-unforgeable (GAPS B287, task 0b407). window and document are non-configurable accessors
+     whose getters take null/undefined as their own window and throw on anything that is not a
+     window (Object.create(window), a Proxy of it); another window's getter called on this window
+     reads this window. status keeps the string it is given. A frame's location setter and hash
+     setter, called with a null `this`, make a fragment navigation in the frame; a frame window's
+     focus() moves the page's focus to its <iframe>, and the page's focus() takes it back;
+     postMessage.call(null) posts to its own window. A frame's document after the frame's srcdoc
+     changes is the new one. -->
+<html><head><meta charset="utf-8"><title>window-unforgeable</title></head><body><p>window-unforgeable</p>
+<iframe id="f" src="window-unforgeable-child.html"></iframe>
+<script>
+window.__log = [];
+const L = (...a) => window.__log.push(a.join(" "));
+const attempt = f => { try { return f(); } catch (e) { return "throws " + e.name; } };
+const describe = (o, k) => {
+  const d = Object.getOwnPropertyDescriptor(o, k);
+  if (!d) return "none";
+  return ("value" in d ? "data" + (d.writable ? " writable" : "") : "accessor" + (d.get ? " get:" + d.get.name : "") + (d.set ? " set:" + d.set.name : ""))
+    + (d.enumerable ? " enumerable" : "") + (d.configurable ? " configurable" : "");
+};
+onload = () => {
+  const frame = document.getElementById("f"), child = frame.contentWindow;
+  for (const k of ["window", "document", "self", "status", "location", "top"]) L("descriptor", k, describe(window, k), describe(child, k));
+  const getWindow = Object.getOwnPropertyDescriptor(child, "window").get, getDocument = Object.getOwnPropertyDescriptor(child, "document").get;
+  L("child getters, null this", getWindow.call(null) === child, getDocument.call(undefined) === child.document, (() => getDocument())() === child.document);
+  L("child getters on the page", getWindow.call(window) === window, getDocument.call(window) === document);
+  L("Object.create", attempt(() => Object.create(child).window), attempt(() => Object.create(window).document));
+  L("Proxy", attempt(() => new Proxy(child, {}).window), attempt(() => new Proxy(window, {}).document));
+  L("other this", attempt(() => getDocument.call(document)), attempt(() => getWindow.call({})));
+  L("Reflect.get", Reflect.get(child, "document", null) === child.document, attempt(() => Reflect.get(child, "window", {})));
+  L("assign", attempt(() => { "use strict"; window.window = 1; }), attempt(() => { "use strict"; document = 1; }), window.window === window);
+  L("delete", delete window.document, window.document === document);
+  L("status", JSON.stringify(status), (status = 5, JSON.stringify(status)), (child.status = { toString: () => "x" }, child.status), JSON.stringify(status));
+  const setStatus = Object.getOwnPropertyDescriptor(child, "status").set;
+  L("status this", attempt(() => setStatus.call({}, "y")), attempt(() => setStatus.call(null, Symbol())), (setStatus.call(null, "z"), child.status));
+  // location's setter and hash, null this, in the frame
+  const setLocation = Object.getOwnPropertyDescriptor(child, "location").set;
+  const href = child.location.href;
+  L("child at", href.slice(href.lastIndexOf("/") + 1));
+  setLocation.call(null, href + "#one");
+  L("location setter", child.location.hash, child.history.length);
+  child.location.hash = "two";
+  L("hash setter", child.location.hash, child.document.URL === href + "#two");
+  child.addEventListener("hashchange", e => L("hashchange", e.newURL.slice(-4)));
+  // focus
+  L("focus before", document.activeElement === document.body);
+  frame.addEventListener("focus", () => L("iframe focus event"));
+  frame.addEventListener("blur", () => L("iframe blur event"));
+  const childFocus = child.focus;
+  (() => childFocus())();
+  L("child focus()", document.activeElement === frame, attempt(() => child.focus.call({})));
+  focus();
+  L("page focus()", document.activeElement === document.body);
+  // postMessage with a null this posts to its window
+  child.addEventListener("message", e => {
+    L("message", e.data, e.source === window);
+    // the frame takes another document: child.document is it
+    const old = child.document;
+    frame.onload = () => {
+      L("new document", child.document !== old, child.document.title, child.window === child);
+      L("done");
+    };
+    frame.srcdoc = "<!doctype html><title>second</title>";
+  });
+  child.postMessage.call(null, "m1", "*");
+};
+</script></body></html>

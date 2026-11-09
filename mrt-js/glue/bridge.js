@@ -36,7 +36,7 @@
   const trustEvent = global.__mrt.events.trust;
   // Registers a platform object this file makes with the interfaces of its prototype, for the members'
   // receiver checks (prelude.js, "receiver checks"; guarded at the end of this file)
-  const { brand, implementsInterface, guardInterface, nameMembers, nameGlobal, forwardToReceiverRealm } = global.__mrt.brands;
+  const { brand, implementsInterface, guardInterface, nameMembers, nameGlobal, forwardToReceiverRealm, realmMember } = global.__mrt.brands;
   const mathAbs = Math.abs, mathCeil = Math.ceil, mathCos = Math.cos, mathExp = Math.exp,
     mathFloor = Math.floor, mathFround = Math.fround, mathMax = Math.max, mathMin = Math.min,
     mathRandom = Math.random, mathRound = Math.round, mathSin = Math.sin, mathSqrt = Math.sqrt,
@@ -8312,13 +8312,17 @@
   // navigate(): `opts` {replace, reload, traverse, method, body, contentType, target, noReferrer,
   // referrerPolicy, user, link} (link: from a hyperlink, whose bad URL is ignored, not thrown)
   function navigateTo(u, opts) {
-    if (!navigable) { report("console", "warn", ["navigation is not supported:", u]); return; }
+    // (a frame's window makes only a navigation within its document: GAPS B52)
+    const refuse = () => { report("console", "warn", ["navigation is not supported:", u]); };
+    if (!navigable && (isWorker || (opts.target && opts.target !== "_self"))) return refuse();
     let url;
     try { url = new URL(resolve(u, opts.base || documentBase())); }
     catch (e) {
       if (opts.link) return;
       throw new DOMException(`Location.href: '${u}' is not a valid URL.`, "SyntaxError");
     }
+    if (!navigable && (opts.reload || opts.traverse !== undefined || (opts.method || "GET") !== "GET" || !url.href.includes("#") ||
+        url.href.replace(/#.*$/s, "") !== pageURL.href.replace(/#.*$/s, ""))) return refuse();
     // a javascript: URL's script is not run (its result could replace the document); the usual
     // placeholders, whose result is undefined, do nothing in Firefox either
     if (url.protocol === "javascript:") {
@@ -10775,7 +10779,28 @@
   });
 
   // HTMLDivElement and the others are native interfaces since session 38 (glue/html_interfaces.h)
-  for (const m of ["focus", "blur", "print", "alert", "stop", "moveTo", "resizeTo"]) define(global, m, () => {});
+  for (const m of ["blur", "print", "alert", "stop", "moveTo", "resizeTo"]) define(global, m, () => {});
+  // window.status: Gecko keeps the string and shows nothing (nsGlobalWindowInner::SetStatus);
+  // guardGlobal makes it an accessor over windowValues
+  define(global, "status", "");
+  // window.focus(), as nsGlobalWindowOuter::FocusOuter: a window whose focused element is an
+  // <iframe> clears its focus (blur at the iframe), then a frame's window moves its parent document's
+  // focus to its frame element (without scrolling), through the parent window's own code (its realm
+  // record's "Window.focusFrame", B286). The top window is not raised: the tab's window is the owner's.
+  // Focus that enters or leaves a frame fires no focus or blur at its frame element (Gecko sends
+  // them to the frame's window and document, which the runtime does not fire: GAPS B153).
+  if (!isWorker) realmMember(null, "Window.focusFrame", el => {
+    if (el.ownerDocument !== global.document || !isFocusable(el)) return;
+    if (global.document.activeElement !== el) { focus.element = el; focus.seq++; }
+  });
+  define(global, "focus", { focus() {
+    if (isWorker) return;
+    if (focus.element && focus.element.localName === "iframe" && focus.element.namespaceURI === XHTML_NS &&
+        global.document.activeElement === focus.element) { focus.element = null; focus.seq++; }
+    if (!isFrameWindow) return;
+    const frame = __mrtWindows(3);
+    if (frame) realmMember(frame, "Window.focusFrame")(frame);
+  } }.focus);
   define(global, "scroll", function scroll() { scrollTo(arguments, "Window.scroll"); });
   define(global, "scrollTo", function scrollTo_() { scrollTo(arguments, "Window.scrollTo"); });
   define(global, "scrollBy", function scrollBy_() { scrollBy(arguments, "Window.scrollBy"); });
@@ -14307,7 +14332,7 @@
       if (rootFrameId === null) shared.frameProcess = true;
       isFrameRuntime = true;
       defineOwn(global, "parent", { get: () => crossOriginWindow("parent"), configurable: true, enumerable: true });
-      defineOwn(global, "top", { get: () => crossOriginWindow("parent"), configurable: true, enumerable: true });
+      setUnforgeableTop(() => crossOriginWindow("parent"));
     },
   });
 
@@ -14935,11 +14960,12 @@
   // (the event handlers' accessors check in prelude.js's defineEventHandlers), and turns the
   // attributes kept as data properties into enumerable accessors: a [Replaceable] one's setter
   // defines an own data property in its place (and throws when that fails, as when a page made it
-  // non-configurable), the others are read-only. Runs at the end of this file, before the page's
-  // scripts: whatever function the window has then is the runtime's. Left as they are: ECMAScript's
-  // own globals, the interface objects and namespaces, the [LegacyUnforgeable] members (not
-  // configurable), postMessage (a native that reads its caller's window, which a wrapper would
-  // hide), and the runtime's `_` names. windowValues holds the converted attributes' values;
+  // non-configurable), status (WINDOW_STRINGS) keeps the string it is given, the others are
+  // read-only; the [LegacyUnforgeable] location and top become non-configurable accessors (GAPS
+  // B287). Runs at the end of this file, before the page's scripts: whatever function the window
+  // has then is the runtime's. Left as they are: ECMAScript's own globals, the interface objects
+  // and namespaces, window and document (the C++ layer's unforgeable accessors), postMessage (a
+  // native that reads its caller's window, which a wrapper would hide), and the runtime's `_` names. windowValues holds the converted attributes' values;
   // setWindowValue changes one (the viewer's resize).
   const immutablePrototype = global.__mrtImmutablePrototype;
   delete global.__mrtImmutablePrototype;
@@ -14956,13 +14982,37 @@
   const WINDOW_READONLY = new Set(["customElements", "isSecureContext", "crossOriginIsolated", "navigator", "clientInformation",
     "localStorage", "sessionStorage", "history", "crypto", "indexedDB", "closed", "frameElement", "trustedTypes", "scheduler", "caches",
     "speechSynthesis", "cookieStore"]);
+  // (plain DOMString attributes kept in windowValues: status, which Gecko keeps and does not show)
+  const WINDOW_STRINGS = new Set(["status"]);
   const windowValues = objectCreate(null);
+  // The [LegacyUnforgeable] location and top, made non-configurable accessors by guardGlobal (window
+  // and document are the C++ layer's): what each one reads and writes, here so that a frame runtime
+  // (becomeFrameRuntime) can still point top at its embedder.
+  const unforgeable = objectCreate(null);
+  const setUnforgeableTop = get => {
+    if (unforgeable.top !== undefined) unforgeable.top.get = get;
+    else defineOwn(global, "top", { __proto__: null, get, configurable: true, enumerable: true });
+  };
   function guardGlobal() {
     const self = (v, label) => {
       const t = v ?? global;
       if (t !== global && !implementsInterface(t, "Window")) throw new TypeError(`'${label}' called on an object that does not implement interface Window.`);
       return t;
     };
+    for (const key of ["location", "top"]) {
+      const d = objectGetOwnPropertyDescriptor(global, key);
+      if (d === undefined || !d.configurable || d.get === undefined) continue;
+      unforgeable[key] = { get: d.get, set: key === "location" ? d.set : undefined };
+      const label = `get ${key}`, setLabel = `set ${key}`;
+      defineOwn(global, key, {
+        __proto__: null,
+        get: { [label]() { return reflectApply(unforgeable[key].get, self(this, label), []); } }[label],
+        set: unforgeable[key].set === undefined ? undefined
+          : { [setLabel](v) { return reflectApply(unforgeable[key].set, self(this, setLabel), [v]); } }[setLabel],
+        enumerable: true,
+        configurable: false,
+      });
+    }
     const replace = name => ({ [`set ${name}`](v) {
       self(this, `set ${name}`);
       objectDefineProperty(global, name, { __proto__: null, value: v, writable: true, enumerable: true, configurable: true });
@@ -14988,13 +15038,14 @@
         const g = { [key](...args) { return reflectApply(f, self(this, key), args); } }[key];
         defineOwn(g, "length", { __proto__: null, value: f.length, configurable: true });
         defineOwn(global, key, { __proto__: null, value: g, writable: true, enumerable: true, configurable: true });
-      } else if (WINDOW_REPLACEABLE.has(key) || WINDOW_READONLY.has(key)) {
+      } else if (WINDOW_REPLACEABLE.has(key) || WINDOW_READONLY.has(key) || WINDOW_STRINGS.has(key)) {
         windowValues[key] = d.value;
-        const label = `get ${key}`;
+        const label = `get ${key}`, setLabel = `set ${key}`;
         defineOwn(global, key, {
           __proto__: null,
           get: { [label]() { self(this, label); return windowValues[key]; } }[label],
-          set: WINDOW_REPLACEABLE.has(key) ? replace(key) : undefined,
+          set: WINDOW_REPLACEABLE.has(key) ? replace(key)
+            : WINDOW_STRINGS.has(key) ? { [setLabel](v) { self(this, setLabel); windowValues[key] = `${v}`; } }[setLabel] : undefined,
           enumerable: true,
           configurable: true,
         });
