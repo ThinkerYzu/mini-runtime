@@ -680,7 +680,12 @@
     }
     stopPropagation() { eventState(this, "Event", "stopPropagation")._stop = true; }
     stopImmediatePropagation() { const s = eventState(this, "Event", "stopImmediatePropagation"); s._stop = s._stopNow = true; }
-    preventDefault() { const s = eventState(this, "Event", "preventDefault"); if (s.cancelable) s.defaultPrevented = true; }
+    // Event::PreventDefaultInternal: nothing in a passive listener, but a console warning once
+    preventDefault() {
+      const s = eventState(this, "Event", "preventDefault");
+      if (s._inPassiveListener) warnPassivePreventDefault(s.type);
+      else if (s.cancelable) s.defaultPrevented = true;
+    }
     // Event::InitEvent: nothing while the event is being dispatched (its path is set); otherwise the
     // type and flags anew, the stop and canceled flags cleared and the target forgotten
     initEvent(type, bubbles = false, cancelable = false) {
@@ -747,7 +752,7 @@
   // A Map of lists with a record per listener cost about 400 bytes a listener (1,600 listeners:
   // 0.6 MB); Gecko keeps its listeners in C++ (EventListenerManager).
   const LISTENERS = share("LISTENERS", () => Symbol("listeners"));
-  const CAPTURE = 1, ONCE = 2, HANDLER = 4, STRIDE = 4;
+  const CAPTURE = 1, ONCE = 2, HANDLER = 4, PASSIVE = 8, STRIDE = 4;
   // An event handler's place in the list (GAPS B71): an entry with flag HANDLER and this marker as
   // its callback, which no page can pass to removeEventListener; dispatch runs the handler's
   // current value there. As Gecko's EventListenerManager::SetEventHandler, the first non-null value
@@ -760,7 +765,8 @@
     if (!list) return;
     let i = 0;
     while (i < list.length && !(list[i] === type && list[i + 1] === HANDLER_MARK)) i += STRIDE;
-    if (active && i >= list.length) list.push(type, HANDLER_MARK, HANDLER, undefined);
+    // (SetEventHandlerInternal marks a new handler passive as a listener without the option)
+    if (active && i >= list.length) list.push(type, HANDLER_MARK, HANDLER | (defaultPassive(target, type) ? PASSIVE : 0), undefined);
     else if (!active && i < list.length) list.splice(i, STRIDE);
   }
   // Before a listener of `type` is added: an event handler content attribute the parser or a clone
@@ -796,7 +802,35 @@
     }
     return target[LISTENERS];
   }
-  const captureOf = options => (typeof options === "boolean" ? options : !!(options && options.capture));
+  // The options argument, Web IDL's (AddEventListenerOptions or boolean): an object (a function
+  // too) is the dictionary, undefined and null its defaults, anything else a boolean, the capture
+  // flag. The dictionary's members are read in Web IDL's order, the inherited dictionary's first:
+  // capture, then once and passive (signal, also read by Firefox, is GAPS B109). `passive` is
+  // undefined when not given (Optional<bool> not passed).
+  const isDictionary = v => (typeof v === "object" && v !== null) || typeof v === "function";
+  const captureOf = options => (isDictionary(options) ? !!options.capture : !!options);
+  function listenerOptionsOf(options) {
+    if (!isDictionary(options)) return { capture: !!options, once: false, passive: undefined };
+    const capture = !!options.capture, once = !!options.once, passive = options.passive;
+    return { capture, once, passive: passive === undefined ? undefined : !!passive };
+  }
+  // Gecko's MaybeMarkPassive (IsDefaultPassiveWhenOnRoot, IsRootEventTarget; DOM's "default
+  // passive value"): a listener of these types without the passive option, and an event handler,
+  // is passive on a window, a document, its root element or its body, as they are when it is added.
+  // The touch types only with touch events (bridge.js's shared.touchEvents, as the bridge tab's
+  // Firefox has them): without, Gecko's event table has no touchstart (InitializeTouchEventTable)
+  // and its listeners are of an unknown type, as on desktop Firefox without a touchscreen.
+  const DEFAULT_PASSIVE_TYPES = new Set(["wheel", "DOMMouseScroll", "MozMousePixelScroll"]);
+  const TOUCH_PASSIVE_TYPES = new Set(["touchstart", "touchmove"]);
+  function defaultPassive(target, type) {
+    if (isWorker) return false;
+    if (!DEFAULT_PASSIVE_TYPES.has(type) && !(TOUCH_PASSIVE_TYPES.has(type) && shared.touchEvents !== false)) return false;
+    if (target === global) return true;
+    if (!isNode(target)) return false;
+    if (target.nodeType === 9) return true;
+    const doc = target.ownerDocument;
+    return target === doc.documentElement || target === doc.body;
+  }
   function find(list, type, callback, capture) {
     for (let i = 0; i < list.length; i += STRIDE) {
       if (list[i] === type && list[i + 1] === callback && !!(list[i + 2] & CAPTURE) === capture) return i;
@@ -820,22 +854,28 @@
   function addListener(incumbent, type, callback, options) {
     targetOf(this, "addEventListener");
     if (arguments.length < 3) throw notEnoughArguments("EventTarget.addEventListener", 2, arguments.length - 1);
-    if (callback == null) return;
+    // (the binding converts every argument before the call: options are read for a null callback)
     type = String(type);
+    const { capture, once, passive } = listenerOptionsOf(options);
+    if (callback == null) return;
     observeTransitions(type);
-    const capture = captureOf(options);
-    const once = !!(options && typeof options === "object" && options.once);
-    placeUnseenHandler(this ?? global, type);
-    const list = listenersOf(this ?? global, true);
-    if (find(list, type, callback, capture) < 0) list.push(type, callback, (capture ? CAPTURE : 0) | (once ? ONCE : 0), incumbent);
+    const target = this ?? global;
+    placeUnseenHandler(target, type);
+    const list = listenersOf(target, true);
+    if (find(list, type, callback, capture) < 0) {
+      const passiveFlag = (passive === undefined ? defaultPassive(target, type) : passive) ? PASSIVE : 0;
+      list.push(type, callback, (capture ? CAPTURE : 0) | (once ? ONCE : 0) | passiveFlag, incumbent);
+    }
     watchResize(this ?? global, type);
   }
   function removeEventListener(type, callback, options) {
     const target = targetOf(this, "removeEventListener");
     if (arguments.length < 2) throw notEnoughArguments("EventTarget.removeEventListener", 2, arguments.length);
+    type = String(type);
+    const capture = captureOf(options);
     const list = listenersOf(target, false);
     if (!list) return;
-    const i = find(list, String(type), callback, captureOf(options));
+    const i = find(list, type, callback, capture);
     if (i >= 0) list.splice(i, STRIDE);
   }
   // An exception a callback threw and nobody caught (a listener's, a timer's). In a window it is
@@ -876,6 +916,14 @@
   function report(kind, level, args, win = global) {
     applyNative(nativeConsole[level], undefined, args);
     notifyReport(kind, level, args, win);
+  }
+  // Document::WarnOnceAbout(ePreventDefaultFromPassiveListener): the first preventDefault() in a
+  // passive listener of this window's document (dom.properties' wording)
+  let warnedPassivePreventDefault = false;
+  function warnPassivePreventDefault(type) {
+    if (warnedPassivePreventDefault || isWorker) return;
+    warnedPassivePreventDefault = true;
+    report("console", "warn", [`Ignoring \u2018preventDefault()\u2019 call on event of type \u2018${type}\u2019 from a listener registered as \u2018passive\u2019.`]);
   }
   function notifyReport(kind, level, args, win = global) {
     const observer = shared.reportObserver;
@@ -919,7 +967,7 @@
       const callback = now[i], flags = now[i + 1];
       if (flags & HANDLER) {
         // (a handler runs in the bubbling and target phases only)
-        if (!capturePhase) runHandler(target, event, s, eventHandlerOf(target, "on" + s.type));
+        if (!capturePhase) runHandler(target, event, s, eventHandlerOf(target, "on" + s.type), !!(flags & PASSIVE));
         continue;
       }
       if (!!(flags & CAPTURE) !== capturePhase) continue;
@@ -929,8 +977,11 @@
       const swap = win && win[SWAP_EVENT];
       const old = swap && swap(event);
       enterCallback();
+      // (HandleEventSingleListener sets mInPassiveListener around the call)
+      s._inPassiveListener = !!(flags & PASSIVE);
       // WidgetEvent::mFlags.mExceptionWasRaised: IndexedDB aborts a transaction on it
       if (callListener(callback, target, event, "uncaught exception in a listener:", REPORTED) === REPORTED) s._exceptionWasRaised = true;
+      s._inPassiveListener = false;
       // the checkpoint with window.event still this event (nsAutoMicroTask's scope ends before
       // HandleEventSingleListener puts the old one back)
       leaveCallback();
@@ -944,8 +995,9 @@
     if (d && "value" in d) runHandler(target, event, s, d.value);
   }
   // Calls `handler`, the current value of `target`'s handler for event `event` (record `s`), if it
-  // is a function (an object is not called: JSEventHandler needs a callable)
-  function runHandler(target, event, s, handler) {
+  // is a function (an object is not called: JSEventHandler needs a callable); `passive`: its entry's
+  // flag, under which its returning false cancels nothing either
+  function runHandler(target, event, s, handler, passive = false) {
     if (typeof handler !== "function") return;
     s.currentTarget = target;
     // a handler's window is the target's (WindowFromListener without a WebIDL callback)
@@ -956,9 +1008,11 @@
     // (OnErrorEventHandlerNonNull, JSEventHandler::HandleEvent); every other handler gets the event,
     // and false cancels it
     const parts = s._onErrorArgs, onError = parts && s.type === "error";
+    s._inPassiveListener = passive;
     const result = invokeReporting(handler, handler, target, onError ? parts : [event], "uncaught exception in a listener:");
     if (result === REPORTED) s._exceptionWasRaised = true;
     else if (onError ? result === true : result === false) event.preventDefault();
+    s._inPassiveListener = false;
     leaveCallback();
     if (swap) swap(old);
   }

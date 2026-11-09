@@ -1287,6 +1287,29 @@ setTimeout(() => { for (const k of Object.keys(out).sort()) console.log(k, out[k
         ],
     ),
     (
+        "passive listeners with touch events",
+        // GAPS B145: without the bridge the runtime has touch events (as Fenix): touchstart and
+        // touchmove listeners are passive by default on the window, the document, the
+        // root element and the body (Gecko's MaybeMarkPassive), not on another element; the first
+        // preventDefault() ignored warns once (Document::WarnOnceAbout)
+        r#"<script>
+        const r = [];
+        for (const [name, t] of [["window", window], ["document", document], ["html", document.documentElement], ["body", document.body], ["div", document.createElement("div")]]) {
+          for (const type of ["touchstart", "touchmove", "touchend"]) {
+            t.addEventListener(type, e => e.preventDefault());
+            const e = new Event(type, { cancelable: true });
+            t.dispatchEvent(e);
+            r.push(`${name} ${type} ${e.defaultPrevented}`);
+          }
+        }
+        console.log(r.join(", "));
+        </script>"#,
+        &[
+            "Ignoring \u{2018}preventDefault()\u{2019} call on event of type \u{2018}touchstart\u{2019} from a listener registered as \u{2018}passive\u{2019}.",
+            "window touchstart false, window touchmove false, window touchend true, document touchstart false, document touchmove false, document touchend true, html touchstart false, html touchmove false, html touchend true, body touchstart false, body touchmove false, body touchend true, div touchstart true, div touchmove true, div touchend true",
+        ],
+    ),
+    (
         "two scripts in order",
         r#"<script>var shared = 1; document.body.appendChild(document.createElement("i"));</script>
         <script>console.log(shared + 1, document.querySelectorAll("i").length);</script>"#,

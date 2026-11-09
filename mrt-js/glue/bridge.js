@@ -224,6 +224,8 @@
   // Fenix has both. X draws its touch layout (a pull-to-refresh wrapper) when `"ontouchstart" in
   // div` (task 3843). Kept when the bridge did not list its names.
   const touchEnabled = !env.names || !env.names.HTMLElement || env.names.HTMLElement.includes("ontouchstart");
+  // (prelude.js's default passive listeners: Gecko knows the touch types only then, GAPS B145)
+  shared.touchEvents = touchEnabled;
 
   // ---- URL and URLSearchParams (enough for resolving and reading URLs) ----
 

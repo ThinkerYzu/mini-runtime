@@ -122,6 +122,9 @@ from a local server, and the two logs it writes to `window.__log` are diffed. Th
   click-targets  which element a click activates when several on its path have activation behavior
                 (GAPS B290): every pair of WPT Event-dispatch-single-activation-behavior.html's
                 elements, links in and around buttons and labels, a shadow tree in a submit button
+  passive-listeners  addEventListener's passive option (GAPS B145): the options' reads, primitives as
+                capture, preventDefault in a passive listener, the default on the window, the document,
+                the root element and the body
   compare-position  Node.compareDocumentPosition (task 9caa0): siblings, ancestors, text and comment nodes,
                 a shadow tree, nodes of another tree
   create-event  document.createEvent over Gecko's table, initEvent, initCustomEvent, initUIEvent,

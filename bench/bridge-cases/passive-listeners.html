@@ -1,0 +1,184 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>passive-listeners</title>
+<!-- GAPS B145 (task 6622b): addEventListener's passive option. The options dictionary's members
+     are read in order, once each; a primitive is the capture flag; preventDefault(), returnValue =
+     false and a handler's `return false` do nothing in a passive listener; without the option,
+     wheel listeners and handlers (and touchstart/touchmove ones where Firefox has
+     touch events: not desktop Firefox without a touchscreen) are passive on the window, the document, the
+     root element and the body, as they are when added; a second add of the same listener with
+     another passive value is ignored. Logged lines are compared with Firefox. -->
+<body>
+<div id="div"></div>
+<script>
+window.__log = [];
+const log = s => window.__log.push(s);
+
+// the members read, and how often
+const reads = [];
+const o = {};
+for (const k of ["capture", "once", "passive", "mozSystemGroup", "wantUntrusted"]) {
+  Object.defineProperty(o, k, { get() { reads.push(k); return undefined; } });
+}
+const div = document.getElementById("div");
+div.addEventListener("x", () => {}, o);
+log(`add reads: ${reads.join()}`);
+reads.length = 0;
+div.removeEventListener("x", () => {}, o);
+log(`remove reads: ${reads.join()}`);
+const fo = function() {};
+fo.passive = true;
+div.addEventListener("fn", e => { e.preventDefault(); log(`function as options: ${e.defaultPrevented}`); }, fo);
+div.dispatchEvent(new Event("fn", { cancelable: true }));
+
+// a primitive is the capture flag
+for (const v of [1, 0, "x", "", null, undefined, true]) {
+  const outer = document.createElement("div"), inner = document.createElement("div");
+  outer.append(inner);
+  const seq = [];
+  outer.addEventListener("p", () => seq.push("outer"), v);
+  inner.addEventListener("p", () => seq.push("inner"));
+  inner.dispatchEvent(new Event("p", { bubbles: true }));
+  log(`capture ${JSON.stringify(v) ?? "undefined"}: ${seq.join()}`);
+}
+
+// preventDefault, returnValue and a handler's false in passive listeners
+const fire = (target, type, label) => {
+  const e = new Event(type, { cancelable: true, bubbles: false });
+  const r = target.dispatchEvent(e);
+  log(`${label}: dispatch ${r}, defaultPrevented ${e.defaultPrevented}`);
+};
+const t = document.createElement("div");
+t.addEventListener("a", e => { e.preventDefault(); log(`in passive: ${e.defaultPrevented} ${e.returnValue}`); }, { passive: true });
+fire(t, "a", "passive true");
+t.addEventListener("b", e => { e.returnValue = false; }, { passive: true });
+fire(t, "b", "returnValue in passive");
+t.addEventListener("c", e => e.preventDefault(), { passive: true });
+t.addEventListener("c", e => { log(`later listener sees ${e.defaultPrevented}`); e.preventDefault(); });
+fire(t, "c", "passive then active");
+t.addEventListener("d", e => e.preventDefault(), { passive: false });
+fire(t, "d", "passive false");
+t.addEventListener("e", e => e.preventDefault(), { passive: 0 });
+fire(t, "e", "passive 0");
+t.addEventListener("f", e => e.preventDefault(), { passive: "yes" });
+fire(t, "f", "passive 'yes'");
+const same = e => e.preventDefault();
+t.addEventListener("g", same);
+t.addEventListener("g", same, { passive: true });
+fire(t, "g", "second add with passive ignored");
+t.addEventListener("h", same, { passive: true });
+t.removeEventListener("h", same);
+fire(t, "h", "remove ignores passive");
+t.addEventListener("wheel", same);
+fire(t, "wheel", "wheel on a div");
+
+// default passive on the root targets, for listeners and handlers
+const roots = { window, document, html: document.documentElement, body: document.body, div };
+for (const type of ["wheel", "touchstart", "touchmove", "mousewheel", "DOMMouseScroll", "MozMousePixelScroll", "scroll", "touchend", "Wheel"]) {
+  const r = [];
+  for (const [name, target] of Object.entries(roots)) {
+    const f = e => e.preventDefault();
+    target.addEventListener(type, f);
+    const e = new Event(type, { cancelable: true });
+    target.dispatchEvent(e);
+    target.removeEventListener(type, f);
+    r.push(`${name} ${e.defaultPrevented}`);
+  }
+  log(`default ${type}: ${r.join(", ")}`);
+}
+for (const [name, target] of Object.entries(roots)) {
+  const r = [];
+  for (const passive of [false, true]) {
+    const f = e => e.preventDefault();
+    target.addEventListener("wheel", f, { passive });
+    const e = new Event("wheel", { cancelable: true });
+    target.dispatchEvent(e);
+    target.removeEventListener("wheel", f);
+    r.push(`${passive} ${e.defaultPrevented}`);
+  }
+  log(`explicit wheel on ${name}: ${r.join(", ")}`);
+}
+for (const [name, target] of Object.entries(roots)) {
+  const r = [];
+  // (no touch handlers: desktop Firefox has none without a touchscreen; the runtime's are GAPS B298)
+  for (const type of ["wheel", "click"]) {
+    target["on" + type] = () => false;
+    const e = new Event(type, { cancelable: true });
+    target.dispatchEvent(e);
+    target["on" + type] = null;
+    r.push(`${type} ${e.defaultPrevented}`);
+  }
+  log(`handler on ${name}: ${r.join(", ")}`);
+}
+// a content attribute's handler on the body and on a div
+for (const el of [document.body, div]) {
+  el.setAttribute("onwheel", "return false");
+  const e = new Event("wheel", { cancelable: true });
+  el.dispatchEvent(e);
+  log(`${el.localName} onwheel attribute: ${e.defaultPrevented}`);
+  el.removeAttribute("onwheel");
+}
+
+// passive is decided when the listener is added: a div made the body later keeps its flag, and
+// a body's listener stays passive after it is replaced
+{
+  const oldBody = document.body, newBody = document.createElement("body");
+  const fNew = e => e.preventDefault(), fOld = e => e.preventDefault();
+  newBody.addEventListener("wheel", fNew);
+  oldBody.addEventListener("wheel", fOld);
+  oldBody.replaceWith(newBody);
+  const e1 = new Event("wheel", { cancelable: true });
+  newBody.dispatchEvent(e1);
+  const e2 = new Event("wheel", { cancelable: true });
+  oldBody.dispatchEvent(e2);
+  newBody.replaceWith(oldBody);
+  log(`added before it was the body: ${e1.defaultPrevented}; added while it was: ${e2.defaultPrevented}`);
+}
+
+// an object listener's handleEvent, and once with passive
+{
+  const e = new Event("wheel", { cancelable: true });
+  window.addEventListener("wheel", { handleEvent(ev) { ev.preventDefault(); } }, { once: true });
+  window.dispatchEvent(e);
+  const e2 = new Event("wheel", { cancelable: true });
+  window.addEventListener("wheel", e => e.preventDefault(), { once: true, passive: false });
+  window.dispatchEvent(e2);
+  const e3 = new Event("wheel", { cancelable: true });
+  window.dispatchEvent(e3);
+  log(`window wheel object listener: ${e.defaultPrevented}; once passive false: ${e2.defaultPrevented}; after once: ${e3.defaultPrevented}`);
+}
+
+// the flag ends with the listener: a nested dispatch in a passive listener, and after the dispatch
+{
+  const outer = document.createElement("div"), inner = document.createElement("div");
+  let innerPrevented;
+  outer.addEventListener("o", e => {
+    const ie = new Event("i", { cancelable: true });
+    inner.dispatchEvent(ie);
+    innerPrevented = ie.defaultPrevented;
+    e.preventDefault();
+  }, { passive: true });
+  inner.addEventListener("i", e => e.preventDefault());
+  const e = new Event("o", { cancelable: true });
+  outer.dispatchEvent(e);
+  e.preventDefault();
+  log(`nested: inner ${innerPrevented}, outer during ${e.defaultPrevented}`);
+  const e2 = new Event("o2", { cancelable: true });
+  outer.addEventListener("o2", () => {}, { passive: true });
+  outer.dispatchEvent(e2);
+  e2.preventDefault();
+  log(`after a passive dispatch: ${e2.defaultPrevented}`);
+}
+
+// a feature test as pages write it
+{
+  let supportsPassive = false;
+  const opts = Object.defineProperty({}, "passive", { get() { supportsPassive = true; return false; } });
+  window.addEventListener("testPassive", null, opts);
+  window.removeEventListener("testPassive", null, opts);
+  log(`feature test with null callback: ${supportsPassive}`);
+  window.addEventListener("testPassive", () => {}, opts);
+  log(`feature test: ${supportsPassive}`);
+}
+</script>
+</body>
