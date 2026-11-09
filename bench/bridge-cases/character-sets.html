@@ -1,0 +1,56 @@
+<!doctype html><meta charset="utf-8"><title>Character sets</title>
+<body>
+<script>
+// Documents' characterSet and contentType (GAPS B282): frames loaded from legacy-encoded, BOM and
+// unlabelled responses, a same-origin frame's inherited encoding, text, CSS, JSON, script and image
+// responses, another origin's and a data: URL's frames (they post theirs), and the documents script
+// makes. Each frame's children are listed in its own file.
+(async () => {
+  const log = window.__log = [], L = (...a) => log.push(a.join(' '));
+  const other = new URLSearchParams(location.search).get('other');
+  const info = d => [d.characterSet, d.charset, d.inputEncoding, d.contentType, d.compatMode].join(' ');
+  const frame = src => new Promise(resolve => {
+    const f = document.createElement('iframe');
+    f.onload = () => resolve(f);
+    f.src = src;
+    document.body.append(f);
+  });
+  const messages = [];
+  addEventListener('message', e => messages.push(e.data));
+  L('top', info(document));
+  for (const name of ['1252.html', 'latin2.html', 'bom.html', 'utf16.html', 'unlabelled.html', 'text.txt', 'style.css', 'data.json', 'script.js', 'image.png', 'feed.xml']) {
+    const f = await frame('character-sets-' + name.replace('.', '-child.'));
+    const d = f.contentDocument;
+    L(name, info(d), JSON.stringify(d.documentElement.textContent.slice(0, 40)));
+    if (/\.(txt|css|json|js)$/.test(name)) L(name, d.documentElement.outerHTML.replace(/>[^<]*<\/pre>/, '>…</pre>'));
+    if (name === 'image.png') {
+      L(name, 'title', JSON.stringify(d.title), [...d.head.children].map(e => e.localName + (e.getAttribute('href') || e.getAttribute('name') || '')).join(','));
+      const img = d.body.firstElementChild;
+      L(name, img.localName, img.getAttribute('src') === f.src, img.getAttribute('alt') === f.src, d.body.children.length);
+    }
+    const inner = d.querySelector && d.querySelector('iframe');
+    if (inner) L(name, 'inner', info(inner.contentDocument), JSON.stringify(inner.contentDocument.body.textContent));
+  }
+  // the initial about:blank, srcdoc, and documents made by script
+  const blank = document.createElement('iframe');
+  document.body.append(blank);
+  L('about:blank', info(blank.contentDocument));
+  const sd = document.createElement('iframe');
+  await new Promise(r => { sd.onload = r; sd.srcdoc = '<meta charset=gbk><p>x'; document.body.append(sd); });
+  // (its compatMode is GAPS B314's)
+  L('srcdoc', info(sd.contentDocument).replace(/ \w+Compat$/, ''));
+  L('createHTMLDocument', info(document.implementation.createHTMLDocument('t')));
+  L('createDocument', info(document.implementation.createDocument(null, 'a')));
+  L('new Document', info(new Document()));
+  L('DOMParser html', info(new DOMParser().parseFromString('<meta charset=gbk><p>x', 'text/html')));
+  L('DOMParser xml', info(new DOMParser().parseFromString('<?xml version="1.0" encoding="iso-8859-2"?><a/>', 'application/xml')));
+  const xhr = await new Promise(r => { const x = new XMLHttpRequest(); x.open('GET', 'character-sets-1252-child.html'); x.responseType = 'document'; x.onload = () => r(x.response); x.send(); });
+  L('XHR document', info(xhr), JSON.stringify(xhr.body.textContent));
+  // another origin of the site, and data: URLs with a charset parameter and without one
+  await frame(`http://localhost:${other}/character-sets-post-child.html`);
+  await frame('data:text/html;charset=koi8-r,' + encodeURIComponent('<p>x') + '%C1' + encodeURIComponent(`<script>parent.postMessage([location.protocol, document.characterSet, document.contentType, document.body.textContent].join(' '), '*')<\/script>`));
+  await frame('data:text/plain,abc');
+  await new Promise(r => setTimeout(r, 200));
+  for (const m of messages.sort()) L('message', m);
+})();
+</script>

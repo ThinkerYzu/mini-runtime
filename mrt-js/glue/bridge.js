@@ -1234,9 +1234,15 @@
     _documentResponse() {
       const mime = this._overrideMimeType || this._responseHeaders.get("content-type") || "text/xml";
       const essence = mime.split(";")[0].trim().toLowerCase();
-      if (essence === "text/html") return this.responseType === "document" ? __mrtParseDocument(this.responseText) : null;
+      const url = this.responseURL || this._url;
+      // from the response's bytes, decoded by XHR's rules (B282); from its text when there are none
+      const bytes = this._responseBytes;
+      if (essence === "text/html") {
+        if (this.responseType !== "document") return null;
+        return bytes ? __mrtResponseDocument(bytes, mime, url, true, false) : __mrtParseDocument(this.responseText);
+      }
       if (!(essence === "text/xml" || essence === "application/xml" || essence.endsWith("+xml"))) return null;
-      return __mrtParseXML(this.responseText, mime, this.responseURL || this._url, true);
+      return bytes ? __mrtResponseDocument(bytes, mime, url, false, true) : __mrtParseXML(this.responseText, mime, url, true);
     }
     abort() { this._aborted = true; }
     send(body = null) {
@@ -1275,6 +1281,7 @@
           this._responseHeaders = new Headers(r.headers);
           this._rawHeaders = r.rawHeaders || null;
           const bytes = r.bodyBase64 != null ? fromBase64(r.bodyBase64) : r.bytes || null;
+          this._responseBytes = bytes;
           this.responseText = bytes ? this._decodeText(bytes) : r.body == null ? "" : r.body;
           if (this.responseType === "json") { try { this.response = jsonParse(this.responseText); } catch (e) { this.response = null; } }
           else if (this.responseType === "arraybuffer") this.response = freshBuffer(bytes || bodyAsBytes(this.responseText));
@@ -4872,9 +4879,7 @@
   // Document::GetDefaultView: the window whose document this is; null for one that has no window
   // (DOMParser's, createHTMLDocument's, XHR's)
   if (!isWorker) getter(Document.prototype, "defaultView", function () { return this === global.document ? global : null; });
-  if (!isWorker) getter(Document.prototype, "characterSet", () => "UTF-8");
-  if (!isWorker) getter(Document.prototype, "charset", () => "UTF-8");
-  if (!isWorker) getter(Document.prototype, "inputEncoding", () => "UTF-8");
+  // characterSet, charset and inputEncoding are native (the document's encoding, B282)
   // compatMode is native (GAPS D26); Gecko: Document::GetScrollingElement
   if (!isWorker) getter(Document.prototype, "scrollingElement", function () {
     return this.compatMode === "BackCompat" ? this.body : this.documentElement;
@@ -10601,7 +10606,13 @@
     st.force = st.force || force;
     if (st.task) return;
     st.task = true;
-    promiseResolve().then(() => { if (st.task) runImageTask(el, st.force); });
+    // the queued task delays the document's load until it runs (ImageLoadTask's BlockOnload), so a
+    // frame's load cannot fire before its images start loading
+    const unblock = blockOnload("image task");
+    promiseResolve().then(() => {
+      if (st.task) runImageTask(el, st.force);
+      unblock();
+    });
   };
   if (!isWorker) {
     global.__mrt.imageSrcChanged = el => queueImageTask(el, true);
@@ -13454,6 +13465,9 @@
     if (html === null) {
       let abs;
       try { abs = resolve(url, pageURL.href); } catch (e) { unblock(); return; }
+      // a data: URL: a window of an opaque origin in this runtime (Firefox loads a data: frame in its
+      // creator's process)
+      if (/^data:/i.test(abs)) { openDataFrame(el, abs, unblock); return; }
       if (new URL(abs).origin !== global.origin) {
         // of this runtime's site: a window in this runtime, as Firefox keeps a site's frames in one
         // process (SPEC decision 19); of another site: a runtime of its own
@@ -13475,7 +13489,8 @@
       }
       let r;
       try {
-        r = bridge("fetch", { url: abs, method: "GET", headers: [["accept", "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8"]] });
+        // as bytes: the runtime decodes them as the document's type and encoding say (B282)
+        r = bridge("fetch", { url: abs, method: "GET", bytes: true, headers: [["accept", "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8"]] });
       } catch (e) { unblock(); return; }
       // the document keeps the fragment it was asked for, which Response.url never has (Gecko's
       // HttpBaseChannel::PropagateReferenceIfNeeded, across redirects too; GAPS D71)
@@ -13483,7 +13498,12 @@
       if (abs.includes("#") && !docURL.includes("#")) docURL += abs.slice(abs.indexOf("#"));
       // loaded when its answer arrives (SPEC decision 20)
       const type = ((r.headers || []).find(([k]) => k.toLowerCase() === "content-type") || [, ""])[1];
-      afterNetwork(r, () => loadFrameDocument(el, r.body || "", docURL, unblock, type));
+      // (a reply without bytes, from a bridge that sent text, is parsed as that text)
+      const bytes = r.bodyBase64 != null ? fromBase64(r.bodyBase64) : r.body || "";
+      // the parent's encoding is the fallback of a same-origin response's (TryParentCharset)
+      let sameOrigin = false;
+      try { sameOrigin = new URL(docURL).origin === global.origin; } catch (e) {}
+      afterNetwork(r, () => loadFrameDocument(el, bytes, docURL, unblock, type, sameOrigin));
       return;
     }
     loadFrameDocument(el, html, url, unblock);
@@ -13768,7 +13788,9 @@
     try { r = bridge("frameContext", { url, width, height, origin: global.origin, referrer: document.URL }); } catch (e) { unblock(); return; }
     if (!r || r.loaded === false) { unblock(); return; }
     const before = frameWindowOf(el);
-    const win = __mrtWindows(10, el, r.body, r.origin, r.secure, r.isolated);
+    // (the response's bytes when the driver sent them, decoded here as their type says, B282)
+    const body = r.bodyBase64 != null ? fromBase64(r.bodyBase64) : r.body;
+    const win = __mrtWindows(10, el, body, r.origin, r.secure, r.isolated, r.type || "", r.url);
     if (!win) { unblock(); return; }
     // the browsing context keeps its name
     if (before) setContextName(win, contextNames.byWindow.get(before) ?? "");
@@ -13777,6 +13799,27 @@
     win.__mrt.runDocument(() => {
       el.dispatchEvent(trustEvent(new Event("load")));
       unblock();
+    });
+  }
+  // A frame's data: URL document (B282): its bytes and type from the data: URL processor, in a new
+  // window of an opaque origin, secure and isolated as this window is (an opaque origin's document
+  // takes its creator's), decoded as its type says with no parent encoding to inherit
+  function openDataFrame(el, url, unblock) {
+    let r;
+    try { r = bridge("fetch", { url, method: "GET", bytes: true, headers: [] }); } catch (e) { unblock(); return; }
+    afterNetwork(r, () => {
+      if (!r || r.status === undefined) { unblock(); return; }
+      const type = ((r.headers || []).find(([k]) => k.toLowerCase() === "content-type") || [, ""])[1];
+      const bytes = r.bodyBase64 != null ? fromBase64(r.bodyBase64) : r.body || "";
+      const before = frameWindowOf(el);
+      const win = __mrtWindows(10, el, bytes, "null", global.isSecureContext, global.crossOriginIsolated, type, url);
+      if (!win) { unblock(); return; }
+      if (before) setContextName(win, contextNames.byWindow.get(before) ?? "");
+      win.__mrt.frameNavigated(url);
+      win.__mrt.runDocument(() => {
+        el.dispatchEvent(trustEvent(new Event("load")));
+        unblock();
+      });
     });
   }
   // Another window of this runtime, of another origin, as this window sees it (ViewOfWindow in the
@@ -13972,7 +14015,9 @@
   // window here, as Firefox runs it in the site's process (SPEC decision 19); it loads its document
   // as a frame runtime's first window does, and its load goes to the driver.
   function openRootWindow(m) {
-    const win = __mrtWindows(14, m.html, m.origin, m.secure, m.isolated, m.width, m.height);
+    // (the response's bytes when the driver sent them, decoded here as their type says, B282)
+    const body = m.bodyBase64 != null ? fromBase64(m.bodyBase64) : m.html;
+    const win = __mrtWindows(14, body, m.origin, m.secure, m.isolated, m.width, m.height, m.type || "", m.url);
     if (!win) return;
     share("rootWindows", () => new Map()).set(m.frame, win);
     win.__mrt.becomeRootFrame(m.frame, `mrt-frame-${m.frame}`);

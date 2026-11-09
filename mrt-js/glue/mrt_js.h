@@ -181,6 +181,12 @@ uint32_t mrt_dom_create_document(void* host, int32_t flags);
 // a node's flags (mrt_dom TEXT_CDATA, COMMENT_PI, DOC_*), -1 for no node; a doctype's ids (0 public, 1 system)
 int32_t mrt_dom_node_flags(void* host, uint32_t id);
 void mrt_dom_doctype_id(void* host, uint32_t id, int32_t which, const char** out, size_t* len);
+uint32_t mrt_dom_load_document(void* host, const uint8_t* bytes, size_t len, const char* type, size_t type_len, const char* url,
+                               size_t url_len, uint32_t parent);
+uint32_t mrt_dom_load_response_document(void* host, const uint8_t* bytes, size_t len, const char* type, size_t type_len,
+                                        const char* url, size_t url_len, bool html, bool nullOnError);
+void mrt_dom_document_charset(void* host, uint32_t doc, const char** out, size_t* len);
+void mrt_dom_document_content_type(void* host, uint32_t doc, const char** out, size_t* len);
 uint32_t mrt_dom_clone(void* host, uint32_t id, int32_t deep);
 // innerHTML: the markup parsed as body content into a new fragment; returns the fragment.
 // markup parsed into a new fragment in the context of element `context` (0: a <body>)

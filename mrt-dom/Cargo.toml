@@ -5,6 +5,10 @@ edition = "2024"
 
 # Stage 2a: the arena DOM. Firefox's HTML parser (../parser, C++) fills it through the MrtSink callbacks.
 [dependencies]
+# Decoding a loaded document: the Encoding Standard (encoding_rs) and, for an unlabelled one,
+# Gecko's detector (chardetng), the crates Firefox vendors (B282)
+encoding_rs = "=0.8.42"
+chardetng = "=1.0.0"
 
 [profile.release]
 debug = false

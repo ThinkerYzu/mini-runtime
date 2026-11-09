@@ -4411,14 +4411,38 @@ static bool DoctypeId(JSContext* cx, unsigned argc, JS::Value* vp, int which) {
 NATIVE(DocumentType_publicId) { return DoctypeId(cx, argc, vp, 0); }
 NATIVE(DocumentType_systemId) { return DoctypeId(cx, argc, vp, 1); }
 
-// Document.contentType (DOM #concept-document-content-type).
+// A Uint8Array's bytes copied into `out` (a GC may move a small array's inline data); false for any
+// other value.
+static bool CopyUint8Array(JS::HandleValue v, std::vector<uint8_t>& out) {
+  if (!v.isObject()) return false;
+  JS::AutoCheckCannotGC nogc;
+  JSObject* array = JS::Uint8Array::unwrap(&v.toObject()).asObject();
+  if (!array) return false;
+  size_t length;
+  bool shared;
+  uint8_t* data;
+  js::GetUint8ArrayLengthAndData(array, &length, &shared, &data);
+  out.assign(data, data + length);
+  return true;
+}
+
+// Document.contentType (DOM #concept-document-content-type): the CT_* bits' type, or a loaded
+// image, text or media document's own (mrt_dom::Dom::content_type).
 NATIVE(Document_contentType) {
   THIS_NODE;
-  // (mrt_dom::CONTENT_TYPES)
-  static const char* kTypes[] = {"text/html", "application/xml", "application/xhtml+xml", "image/svg+xml", "text/xml",
-                                 "application/xml", "application/xml", "application/xml"};
-  const char* type = kTypes[(mrt_dom_node_flags(tJs->host, self) & DOC_CONTENT_TYPE) >> 1];
-  return NewString(cx, type, strlen(type), args.rval());
+  const char* s;
+  size_t len;
+  mrt_dom_document_content_type(tJs->host, self, &s, &len);
+  return NewString(cx, s, len, args.rval());
+}
+// Document.characterSet, and its aliases charset and inputEncoding (DOM #dom-document-characterset):
+// the encoding's name, UTF-8 unless the document was decoded from another (B282).
+NATIVE(Document_characterSet) {
+  THIS_NODE;
+  const char* s;
+  size_t len;
+  mrt_dom_document_charset(tJs->host, self, &s, &len);
+  return NewString(cx, s, len, args.rval());
 }
 
 NATIVE(Document_getElementById) {
@@ -5449,6 +5473,27 @@ NATIVE(Global_mrtParseXML) {
   return Wrap(cx, doc, args.rval());
 }
 
+// __mrtResponseDocument(bytes, type, url, html, nullOnError): an XMLHttpRequest response's document
+// from its bytes, decoded by XHR's rules (B282): HTML when `html`, else XML of MIME type `type`; null
+// for an XML one that is not well-formed with `nullOnError`.
+NATIVE(Global_mrtResponseDocument) {
+  JS::CallArgs args = JS::CallArgsFromVp(argc, vp);
+  std::vector<uint8_t> bytes;
+  std::string type, url;
+  if (!CopyUint8Array(args.get(0), bytes)) {
+    JS_ReportErrorASCII(cx, "__mrtResponseDocument: bytes must be a Uint8Array");
+    return false;
+  }
+  if (!ArgUTF8(cx, args.get(1), type) || !ArgUTF8(cx, args.get(2), url)) return false;
+  uint32_t doc = mrt_dom_load_response_document(tJs->host, bytes.data(), bytes.size(), type.data(), type.size(), url.data(),
+                                                url.size(), JS::ToBoolean(args.get(3)), JS::ToBoolean(args.get(4)));
+  if (!doc) {
+    args.rval().setNull();
+    return true;
+  }
+  return Wrap(cx, doc, args.rval());
+}
+
 // __mrtCEReactions(fn, thisArg, ...args): a bridge.js method made of several DOM changes (innerHTML,
 // replaceChildren, ...) run as one [CEReactions] method: its reactions run once, after all of it.
 // __mrtLink(node, which): a shadow root's host (LINK_HOST), an element's shadow root (LINK_SHADOW_ROOT)
@@ -5990,6 +6035,9 @@ static const JSPropertySpec kDocumentProps[] = {
     JS_PSG("head", Document_head, JSPROP_ENUMERATE),
     JS_PSG("doctype", Document_doctype, JSPROP_ENUMERATE),
     JS_PSG("compatMode", Document_compatMode, JSPROP_ENUMERATE),
+    JS_PSG("characterSet", Document_characterSet, JSPROP_ENUMERATE),
+    JS_PSG("charset", Document_characterSet, JSPROP_ENUMERATE),
+    JS_PSG("inputEncoding", Document_characterSet, JSPROP_ENUMERATE),
     JS_PSG("contentType", Document_contentType, JSPROP_ENUMERATE),
     JS_PS_END};
 static const JSPropertySpec kDocumentTypeProps[] = {
@@ -7299,6 +7347,7 @@ static bool InitGlobal(JSContext* cx, JS::HandleObject global, uint32_t doc = 1)
       !JS_DefineFunction(cx, global, "__mrtNodeFlags", Global_mrtNodeFlags, 1, 0) ||
       !JS_DefineFunction(cx, global, "__mrtParseDocument", Global_mrtParseDocument, 1, 0) ||
       !JS_DefineFunction(cx, global, "__mrtParseXML", Global_mrtParseXML, 4, 0) ||
+      !JS_DefineFunction(cx, global, "__mrtResponseDocument", Global_mrtResponseDocument, 5, 0) ||
       !JS_DefineFunction(cx, global, "__mrtSheet", Global_mrtSheet, 3, 0) ||
       !JS_DefineFunction(cx, global, "__mrtBorderBox", Global_mrtBorderBox, 1, 0) ||
       !JS_DefineFunction(cx, global, "__mrtClientScroll", Global_mrtClientScroll, 1, 0) ||
@@ -8884,18 +8933,26 @@ static bool Global_mrtWindows(JSContext* cx, unsigned argc, JS::Value* vp) {
       return true;
     }
     case 6: {
-      // (element, html, type, url): the frame's new document, of the response's MIME type (an XML
-      // one is an XML document) at `url`
+      // (element, html or bytes, type, url, sameOrigin): the frame's new document at `url`. From a
+      // string (srcdoc, about:blank): parsed as the MIME type says (an XML one is an XML document).
+      // From a response's bytes (a Uint8Array): decoded and made into the document its type makes
+      // (mrt_dom::Dom::load_document, B282); `sameOrigin` when the response is same-origin with the
+      // frame's parent document, whose encoding it then inherits as a fallback (TryParentCharset)
       uint32_t el = NodeOf(args.get(1));
       MrtJs::FrameWindow* w = el ? OpenWindowOfFrame(el) : nullptr;
       std::string html, type, url;
-      if (!w || !ArgUTF8(cx, args.get(2), html) || (args.get(3).isString() && !ArgUTF8(cx, args.get(3), type)) ||
+      std::vector<uint8_t> bytes;
+      bool fromBytes = w && CopyUint8Array(args.get(2), bytes);
+      if (!w || (!fromBytes && !ArgUTF8(cx, args.get(2), html)) || (args.get(3).isString() && !ArgUTF8(cx, args.get(3), type)) ||
           (args.get(4).isString() && !ArgUTF8(cx, args.get(4), url))) {
         args.rval().setNull();
         return true;
       }
-      uint32_t doc = mrt_dom_parse_typed_document(js->host, html.data(), html.size(), type.data(), type.size(), url.data(),
-                                                  url.size(), true, false);
+      uint32_t doc =
+          fromBytes ? mrt_dom_load_document(js->host, bytes.data(), bytes.size(), type.data(), type.size(), url.data(), url.size(),
+                                            JS::ToBoolean(args.get(5)) ? mrt_dom_node_document(js->host, el) : 0)
+                    : mrt_dom_parse_typed_document(js->host, html.data(), html.size(), type.data(), type.size(), url.data(),
+                                                   url.size(), true, false);
       mrt_dom_window_document_changed(js->host, w->doc, doc);
       w->doc = doc;
       JS::RootedObject global(cx, *w->global);
@@ -8920,18 +8977,25 @@ static bool Global_mrtWindows(JSContext* cx, unsigned argc, JS::Value* vp) {
       return true;
     }
     case 10: {
-      // (element, html, origin, secure, isolated): the frame navigates to a document of another
-      // origin of this runtime's site, in a new window of that origin (Gecko makes a new inner window
-      // for a cross-origin navigation; SPEC decision 19): returns the new window
+      // (element, html or bytes, origin, secure, isolated, type, url): the frame navigates to a
+      // document of another origin of this runtime's site, or to a data: URL's (an opaque origin, in
+      // its creator's process as Firefox runs it), in a new window of that origin (Gecko makes a new
+      // inner window for a cross-origin navigation; SPEC decision 19): returns the new window. From
+      // a response's bytes (a Uint8Array) the document is the one its `type` makes, decoded, with no
+      // parent encoding to inherit (B282)
       uint32_t el = NodeOf(args.get(1));
       MrtJs::FrameWindow* w = el ? OpenWindowOfFrame(el) : nullptr;
-      std::string html, origin;
-      if (!w || !ArgUTF8(cx, args.get(2), html) || !ArgUTF8(cx, args.get(3), origin)) {
+      std::string html, origin, type, url;
+      std::vector<uint8_t> bytes;
+      bool fromBytes = w && CopyUint8Array(args.get(2), bytes);
+      if (!w || (!fromBytes && !ArgUTF8(cx, args.get(2), html)) || !ArgUTF8(cx, args.get(3), origin) ||
+          (args.get(6).isString() && !ArgUTF8(cx, args.get(6), type)) || (args.get(7).isString() && !ArgUTF8(cx, args.get(7), url))) {
         args.rval().setNull();
         return true;
       }
       size_t index = size_t(w - js->windows.data());
-      uint32_t doc = mrt_dom_parse_frame_document(js->host, html.data(), html.size());
+      uint32_t doc = fromBytes ? mrt_dom_load_document(js->host, bytes.data(), bytes.size(), type.data(), type.size(), url.data(), url.size(), 0)
+                               : mrt_dom_parse_frame_document(js->host, html.data(), html.size());
       JS::RootedObject global(cx, CreateWindowGlobal(cx, el, doc, origin, JS::ToBoolean(args.get(4)), JS::ToBoolean(args.get(5))));
       if (!global) return false;
       // the old window, the frame's initial about:blank, is gone
@@ -8971,16 +9035,21 @@ static bool Global_mrtWindows(JSContext* cx, unsigned argc, JS::Value* vp) {
       return ViewOfWindow(cx, *frames[size_t(index)]->global, args.rval());
     }
     case 14: {
-      // (html, origin, secure, isolated, width, height): a root window, a frame whose embedder is in
-      // another runtime, of this runtime's site (Firefox runs all the tab's frames of a site in its
-      // process, SPEC decision 19): a document parsed from `html` in a new window of `origin`, laid out
-      // at the frame's size, returned
-      std::string html, origin;
-      if (!ArgUTF8(cx, args.get(1), html) || !ArgUTF8(cx, args.get(2), origin)) {
+      // (html or bytes, origin, secure, isolated, width, height, type, url): a root window, a frame
+      // whose embedder is in another runtime, of this runtime's site (Firefox runs all the tab's frames
+      // of a site in its process, SPEC decision 19): a document parsed from `html`, or loaded from a
+      // response's bytes as its `type` makes it (B282), in a new window of `origin`, laid out at the
+      // frame's size, returned
+      std::string html, origin, type, url;
+      std::vector<uint8_t> bytes;
+      bool fromBytes = CopyUint8Array(args.get(1), bytes);
+      if ((!fromBytes && !ArgUTF8(cx, args.get(1), html)) || !ArgUTF8(cx, args.get(2), origin) ||
+          (args.get(7).isString() && !ArgUTF8(cx, args.get(7), type)) || (args.get(8).isString() && !ArgUTF8(cx, args.get(8), url))) {
         args.rval().setNull();
         return true;
       }
-      uint32_t doc = mrt_dom_parse_frame_document(js->host, html.data(), html.size());
+      uint32_t doc = fromBytes ? mrt_dom_load_document(js->host, bytes.data(), bytes.size(), type.data(), type.size(), url.data(), url.size(), 0)
+                               : mrt_dom_parse_frame_document(js->host, html.data(), html.size());
       int32_t width = args.get(5).isNumber() ? int32_t(args.get(5).toNumber()) : 300;
       int32_t height = args.get(6).isNumber() ? int32_t(args.get(6).toNumber()) : 150;
       JS::RootedObject global(cx, CreateWindowGlobal(cx, 0, doc, origin, JS::ToBoolean(args.get(3)), JS::ToBoolean(args.get(4)), width, height));

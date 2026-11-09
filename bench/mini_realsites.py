@@ -1546,6 +1546,45 @@ def fetch_reply(reply):
     return reply
 
 
+def document_bytes(reply):
+    """A document fetched with `bytes` (B282): its response's own bytes kept as ok["raw"], for realsite
+    --bytes to decode as Gecko decodes a document, and ok["body"] their UTF-8 reading, which the policy
+    scans (a CSP <meta>) and the windows opened from text (frameContext, a site's frame host) take as
+    before. A reply without bytes (a bridge that sent text) is left as it is."""
+    ok = reply.get("ok") if isinstance(reply, dict) else None
+    if isinstance(ok, dict) and ok.get("bodyBase64") is not None and ok.get("raw") is None:
+        import base64
+        ok["raw"] = base64.b64decode(ok["bodyBase64"])
+        if ok.get("body") is None:
+            ok["body"] = ok["raw"].decode("utf-8", "replace")
+    return reply
+
+
+def document_fields(ok):
+    """What a runtime needs to load a fetched document itself (B282): its bytes and Content-Type,
+    when it was fetched as bytes; nothing for a document that came as text."""
+    if ok.get("bodyBase64") is None:
+        return {}
+    return {"bodyBase64": ok["bodyBase64"], "type": next((v for k, v in ok.get("headers") or [] if k.lower() == "content-type"), "")}
+
+
+def write_document(path, ok):
+    """Write a fetched document for realsite: its bytes when it has them, else its text; returns
+    realsite's arguments for it (--bytes, and --content-type with the response's type)."""
+    args = []
+    if ok.get("raw") is not None:
+        with open(path, "wb") as f:
+            f.write(ok["raw"])
+        args.append("--bytes")
+    else:
+        with open(path, "w") as f:
+            f.write(ok.get("body") or "")
+    content_type = next((v for k, v in ok.get("headers") or [] if k.lower() == "content-type"), "")
+    if content_type:
+        args += ["--content-type", content_type]
+    return args
+
+
 def api_net_env(m, proxy, recorded=None):
     """The environment of an mrt-api that makes the page's requests: through the replay's proxy, its CA
     trusted (bench/replay.py; mitmproxy's own CA); Firefox's User-Agent, and its Accept-Language from
@@ -1850,9 +1889,9 @@ class Frames:
         # foreign-ancestor bit, as its requests will (bridge.js foreignAncestor)
         top_site = self.page.site or (self.site(self.page_url) if self.page_url else None)
         ancestor = (bool(req.get("ancestor")) or parent is not self.page) and top_site is not None and self.site(req["url"]) == top_site
-        doc = self.doc_fetch({"op": "fetch", "url": req["url"], "method": "GET", "cache": "reload",
+        doc = document_bytes(self.doc_fetch({"op": "fetch", "url": req["url"], "method": "GET", "cache": "reload", "bytes": True,
                           "headers": [["accept", "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8"]], "body": None,
-                          **({"ancestor": True} if ancestor else {})})
+                          **({"ancestor": True} if ancestor else {})}))
         if "err" in doc:
             return {"err": "frame document: " + doc["err"]}
         origin, secure, isolated = self.m.execute_script("return [window.origin, window.isSecureContext, window.crossOriginIsolated];", sandbox="bridge")
@@ -1871,7 +1910,7 @@ class Frames:
             # a root window in the site's runtime, opened at its next turn from the opener's time
             host.frames.append((fid, url))
             self.frame_host[fid] = host
-            host.queue.append({"kind": "open", "frame": fid, "url": url, "html": doc["ok"]["body"] or "", "origin": origin,
+            host.queue.append({"kind": "open", "frame": fid, "url": url, "html": doc["ok"]["body"] or "", **document_fields(doc["ok"]), "origin": origin,
                                "secure": bool(secure), "isolated": bool(isolated), "width": w, "height": h,
                                "time": float(req.get("time") or parent.time)})
             return {"ok": {"id": fid}}
@@ -1886,9 +1925,9 @@ class Frames:
         self.runtimes.append(rt)
         self.frame_host[fid] = rt
         html_file = os.path.join(OUT_DIR, f"{self.name}-frame{fid}.html")
-        open(html_file, "w").write(doc["ok"]["body"] or "")
+        doc_args = write_document(html_file, doc["ok"])
         args = [REALSITE, html_file, url, "--origin", origin, "--secure-context", str(int(bool(secure))),
-                "--cross-origin-isolated", str(int(bool(isolated))), "--viewport", str(w), str(h), "--frame", str(req.get("time") or 0)]
+                "--cross-origin-isolated", str(int(bool(isolated))), "--viewport", str(w), str(h), "--frame", str(req.get("time") or 0)] + doc_args
         args += shlex.split(os.environ.get("REALSITE_ARGS", "")) + (["--interactive"] if REAL_FRAMES else [])
         rt.log_path = os.path.join(OUT_DIR, f"{self.name}-frame{fid}.log")
         log = open(rt.log_path, "w")
@@ -1926,12 +1965,12 @@ class Frames:
         if not self.frame_navigated(FRAME_WAIT):
             return {"ok": {"loaded": False}}
         self.context_loaded.add(cid)
-        doc = self.doc_fetch({"op": "fetch", "url": req["url"], "method": "GET", "cache": "reload",
-                          "headers": [["accept", "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8"]], "body": None})
+        doc = document_bytes(self.doc_fetch({"op": "fetch", "url": req["url"], "method": "GET", "cache": "reload", "bytes": True,
+                          "headers": [["accept", "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8"]], "body": None}))
         if "err" in doc:
             return {"ok": {"loaded": False, "error": doc["err"]}}
         origin, secure, isolated = self.m.execute_script("return [window.origin, window.isSecureContext, window.crossOriginIsolated];", sandbox="bridge")
-        return {"ok": {"ctx": ctx, "url": document_url(doc["ok"]["url"], req["url"]), "body": doc["ok"]["body"] or "",
+        return {"ok": {"ctx": ctx, "url": document_url(doc["ok"]["url"], req["url"]), "body": doc["ok"]["body"] or "", **document_fields(doc["ok"]),
                        "origin": origin, "secure": bool(secure), "isolated": bool(isolated)}}
 
     def open_context_standalone(self, rt, req):
@@ -1947,7 +1986,7 @@ class Frames:
         url = document_url(doc["ok"]["url"], req["url"])
         origin, secure, isolated = document_global(url, doc["ok"].get("headers"))
         self.context_loaded.add(cid)
-        return {"ok": {"ctx": f"mrt-ctx-{cid}", "url": url, "body": doc["ok"]["body"] or "",
+        return {"ok": {"ctx": f"mrt-ctx-{cid}", "url": url, "body": doc["ok"]["body"] or "", **document_fields(doc["ok"]),
                        "origin": origin, "secure": bool(secure), "isolated": bool(isolated)}}
 
     def open_standalone(self, parent, req):
@@ -1985,9 +2024,9 @@ class Frames:
         rt.csp = trusted_types_of(csp_policies(doc["ok"].get("headers"), doc["ok"]["body"], url))
         rt.doc = doc_policies(doc["ok"].get("headers"), doc["ok"]["body"], url)
         html_file = os.path.join(OUT_DIR, f"{self.name}-frame{fid}.html")
-        open(html_file, "w").write(doc["ok"]["body"] or "")
+        doc_args = write_document(html_file, doc["ok"])
         args = [REALSITE, html_file, url, "--origin", origin, "--secure-context", str(int(bool(secure))),
-                "--cross-origin-isolated", str(int(bool(isolated))), "--viewport", str(w), str(h), "--frame", "0"]
+                "--cross-origin-isolated", str(int(bool(isolated))), "--viewport", str(w), str(h), "--frame", "0"] + doc_args
         args += shlex.split(os.environ.get("REALSITE_ARGS", "")) + ["--interactive"]
         log = open(os.path.join(OUT_DIR, f"{self.name}-frame{fid}.log"), "w")
         env = dict(os.environ, MRT_DUMP_CONSOLE=os.path.join(CONSOLE_DIR, f"{self.name}-mini-frame{fid}.json"))
@@ -2821,7 +2860,7 @@ def run(name, url, app=None):
         site_of = psl_site if "env" in API_ROUTED else (lambda u: firefox_site(m, u))
         # from the server (or the replay proxy), not the HTTP cache: the bridge tab's own load cached
         # it, and a bridge case changed since would be read as it was
-        doc_req = {"op": "fetch", "url": final, "method": "GET", "cache": "reload", "headers": [["accept", "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8"]], "body": None}
+        doc_req = {"op": "fetch", "url": final, "method": "GET", "cache": "reload", "bytes": True, "headers": [["accept", "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8"]], "body": None}
         if "fetch" in API_ROUTED:
             # the API process fetches the document too, so its Set-Cookie lands in the page's jar: as the
             # tab's fetch did, from the tab's document (its origin and URL; with no tab, the page's own)
@@ -2841,10 +2880,10 @@ def run(name, url, app=None):
                        "headers": [["content-type", WINDOW["contentType"]]] if WINDOW.get("contentType") else [],
                        "body": WINDOW.get("body"), "origin": WINDOW.get("origin") or "null", "referrer": WINDOW.get("referrer") or "",
                        "referrerPolicy": WINDOW.get("referrerPolicy") or "", "metaReferrer": WINDOW.get("metaReferrer") or "",
-                       "initiatorSite": WINDOW.get("initiatorSite"), "user": bool(WINDOW.get("user")), "cache": "default"}
+                       "initiatorSite": WINDOW.get("initiatorSite"), "user": bool(WINDOW.get("user")), "cache": "default", "bytes": True}
             if WINDOW.get("doc"):
                 nav_req["doc"] = WINDOW["doc"]
-            doc = fetch_reply(api.call(doc_site, doc_site, nav_req))
+            doc = document_bytes(fetch_reply(api.call(doc_site, doc_site, nav_req)))
             why = doc.get("err")
             if "ok" in doc:
                 got_headers = {k.lower(): v for k, v in doc["ok"].get("headers") or []}
@@ -2858,7 +2897,7 @@ def run(name, url, app=None):
             if why:
                 return {"url": url, "error": "document: " + why}
         else:
-            doc = doc_fetch(doc_req)
+            doc = document_bytes(doc_fetch(doc_req))
         if "err" in doc:
             # Docs' recording first answers its document with a redirect to the login page and back, which
             # a fetch of the page's origin cannot follow across origins (task 6da8; a profile without the
@@ -2867,7 +2906,7 @@ def run(name, url, app=None):
         if "err" in doc:
             return {"url": url, "error": "document: " + doc["err"]}
         html_file = os.path.join(OUT_DIR, name + ".html")
-        open(html_file, "w").write(doc["ok"]["body"] or "")
+        doc_args = write_document(html_file, doc["ok"])
         log_path = os.path.join(OUT_DIR, name + ".log")
         log = open(log_path, "w")
         # REALSITE_WRAP: a command to run realsite under, e.g. "heaptrack -o FILE" (with
@@ -2896,10 +2935,9 @@ def run(name, url, app=None):
         if forced_viewport:
             view_w, view_h = forced_viewport
         global_args += ["--viewport", str(view_w), str(view_h)]
-        # the response's type: an XML MIME type makes an XML document (realsite --content-type)
-        doc_type = next((v for k, v in doc["ok"].get("headers") or [] if k.lower() == "content-type"), "")
-        if doc_type:
-            global_args += ["--content-type", doc_type]
+        # the response's bytes (realsite --bytes decodes them, B282) and type: an XML MIME type makes an
+        # XML document (realsite --content-type)
+        global_args += doc_args
         args = shlex.split(os.environ.get("REALSITE_WRAP", "")) + [REALSITE, html_file, document_url(doc["ok"]["url"], final)] + global_args + shlex.split(os.environ.get("REALSITE_ARGS", "")) + (["--render"] if RENDER else []) + (["--interactive"] if INTERACTIVE or VIEWER_HTTP else [])
         dom_file = os.path.join(OUT_DIR, name + ".dom")
         # the runtime's console, next to Firefox's from firefox_realsites.py (GAPS B20; not in git)
@@ -2975,13 +3013,13 @@ def run(name, url, app=None):
             """A frame's document without Firefox (B201, task d0ea9): a navigation of the frame
             (destination iframe), from the embedding window `rt`, in the frame site's partition
             under the page's top-level site; `frame_site` None for a window of `rt`'s own site."""
-            fetch_req = {"op": "fetch", "navigate": True, "frame": True, "url": req["url"], "method": "GET", "headers": [], "body": None,
+            fetch_req = {"op": "fetch", "navigate": True, "frame": True, "url": req["url"], "method": "GET", "headers": [], "body": None, "bytes": True,
                          "origin": req.get("origin") or rt.origin, "referrer": req.get("referrer") or rt.url or "",
                          "referrerPolicy": req.get("referrerPolicy") or "", "initiatorSite": api_site(rt), "cache": "default",
                          **({"ancestor": True} if ancestor else {})}
             if rt.doc:
                 fetch_req["doc"] = rt.doc
-            reply = fetch_reply(api_of(rt).call(frame_site or api_site(rt), top_of(rt), fetch_req))
+            reply = document_bytes(fetch_reply(api_of(rt).call(frame_site or api_site(rt), top_of(rt), fetch_req)))
             log_fetch(rt, fetch_req, reply)
             if "err" in reply:
                 return reply
@@ -3355,12 +3393,12 @@ def run(name, url, app=None):
                          "headers": [["content-type", req["contentType"]]] if req.get("contentType") else [],
                          "body": req.get("body"), "origin": req.get("origin") or rt.origin, "referrer": req.get("referrer") or "",
                          "referrerPolicy": req.get("referrerPolicy") or "", "metaReferrer": req.get("metaReferrer") or "",
-                         "initiatorSite": api_site(rt), "user": bool(req.get("user")), "cache": "reload" if req.get("reload") else "default"}
+                         "initiatorSite": api_site(rt), "user": bool(req.get("user")), "cache": "reload" if req.get("reload") else "default", "bytes": True}
             if rt.doc:
                 fetch_req["doc"] = rt.doc
             if req.get("traverse") is not None:
                 fetch_req.update(referrer=entry_referrer.get(url, ""), referrerPolicy="", metaReferrer="")
-            reply = fetch_reply(new_api.call(dest_site, dest_site, fetch_req))
+            reply = document_bytes(fetch_reply(new_api.call(dest_site, dest_site, fetch_req)))
             log_fetch(rt, fetch_req, reply)
             if "err" in reply:
                 return None, reply["err"]
@@ -3379,10 +3417,10 @@ def run(name, url, app=None):
             if env_key(secure, isolated) not in load_env(env_path)["entries"]:
                 return None, f"{env_path} has no {env_key(secure, isolated)} environment"
             html = os.path.join(OUT_DIR, f"{name}-nav{n}.html")
-            open(html, "w").write(got.get("body") or "")
+            doc_args = write_document(html, got)
             width, height = frames.viewer.viewport
             args = [REALSITE, html, dest, "--origin", origin, "--secure-context", str(int(bool(secure))),
-                    "--cross-origin-isolated", str(int(bool(isolated))), "--viewport", str(width), str(height)] + shlex.split(os.environ.get("REALSITE_ARGS", "")) + ["--interactive"]
+                    "--cross-origin-isolated", str(int(bool(isolated))), "--viewport", str(width), str(height)] + doc_args + shlex.split(os.environ.get("REALSITE_ARGS", "")) + ["--interactive"]
             env = dict(os.environ, MRT_DUMP_CONSOLE=os.path.join(CONSOLE_DIR, f"{name}-mini-nav{n}.json"))
             new = Runtime(start_realsite(args, open(os.path.join(OUT_DIR, f"{name}-nav{n}.log"), "w"), env), None, origin,
                           open(os.path.join(OUT_DIR, f"{name}-nav{n}-requests.jsonl"), "w"), None)

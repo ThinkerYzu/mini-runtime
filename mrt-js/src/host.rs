@@ -3265,6 +3265,46 @@ extern "C" fn mrt_dom_parse_typed_document(h: *mut c_void, src: *const c_char, l
     }
 }
 
+/// A frame's document loaded from its response's bytes, of the kind its Content-Type makes, decoded
+/// (mrt_dom::Dom::load_document, B282). `parent`: the frame's parent document when it is
+/// same-origin with the response (its encoding is the fallback), else 0.
+#[unsafe(no_mangle)]
+extern "C" fn mrt_dom_load_document(h: *mut c_void, bytes: *const u8, len: usize, ty: *const c_char, ty_len: usize, url: *const c_char, url_len: usize, parent: u32) -> u32 {
+    let h = unsafe { host(h) };
+    let bytes = if len == 0 { &[][..] } else { unsafe { std::slice::from_raw_parts(bytes, len) } };
+    let (ty, url) = unsafe { (text(ty, ty_len), text(url, url_len)) };
+    let parent = (parent != 0 && valid(h, parent)).then(|| h.dom.encoding(parent));
+    h.dom.load_document(bytes, ty, url, parent).0
+}
+
+/// An `XMLHttpRequest` response's document from its bytes (mrt_dom::Dom::load_response_document):
+/// HTML when `html`, else XML of type `ty`; 0 for an XML one that is not well-formed when
+/// `null_on_error`.
+#[unsafe(no_mangle)]
+extern "C" fn mrt_dom_load_response_document(h: *mut c_void, bytes: *const u8, len: usize, ty: *const c_char, ty_len: usize, url: *const c_char, url_len: usize, html: bool, null_on_error: bool) -> u32 {
+    let h = unsafe { host(h) };
+    let bytes = if len == 0 { &[][..] } else { unsafe { std::slice::from_raw_parts(bytes, len) } };
+    let (ty, url) = unsafe { (text(ty, ty_len), text(url, url_len)) };
+    let (doc, ok) = h.dom.load_response_document(bytes, ty, url, html);
+    if ok || !null_on_error { doc } else { NONE }
+}
+
+/// A document's encoding name (`Document.characterSet`).
+#[unsafe(no_mangle)]
+extern "C" fn mrt_dom_document_charset(h: *mut c_void, doc: u32, out: *mut *const c_char, len: *mut usize) {
+    let h = unsafe { host(h) };
+    let s = if valid(h, doc) { h.dom.encoding(doc).name() } else { "UTF-8" };
+    h.give(s.to_string(), out, len);
+}
+
+/// A document's content type (`Document.contentType`).
+#[unsafe(no_mangle)]
+extern "C" fn mrt_dom_document_content_type(h: *mut c_void, doc: u32, out: *mut *const c_char, len: *mut usize) {
+    let h = unsafe { host(h) };
+    let s = if valid(h, doc) { h.dom.content_type(doc).to_string() } else { "text/html".to_string() };
+    h.give(s, out, len);
+}
+
 /// A frame's document parsed from its HTML, scripting on (mrt_dom::Dom::parse_frame_document).
 #[unsafe(no_mangle)]
 extern "C" fn mrt_dom_parse_frame_document(h: *mut c_void, html: *const c_char, len: usize) -> u32 {

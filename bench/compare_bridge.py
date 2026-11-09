@@ -45,6 +45,10 @@ from a local server, and the two logs it writes to `window.__log` are diffed. Th
                 and window[name] / frames[name] lookup, including reCAPTCHA's sibling lookup through its parent
   blob-workers  blob: URLs (Gecko's BlobURLProtocolHandler, GAPS D98): fetch and XHR of them, and classic,
                 module and shared workers from blob: and data: URLs
+  character-sets  documents' characterSet and contentType (GAPS B282): frames of legacy-encoded, BOM,
+                UTF-16 and unlabelled responses, an inherited encoding, text, CSS, JSON, script, image
+                and XML responses, another origin's and data: frames, and the documents script makes
+  character-sets-page  a page's own document in windows-1252, decoded from its bytes (realsite --bytes)
   plugins       navigator.plugins and navigator.mimeTypes (Gecko's nsPluginArray, GAPS D99)
   worker-apis   the bridge's APIs inside a worker (W2): fetch, XHR, Blob, FileReader, FileReaderSync,
                 crypto, IndexedDB, WebSocket, nested workers
@@ -212,7 +216,7 @@ def lines(text, tag):
 
 # what some cases are loaded with after their path: a fragment, which the document keeps (location,
 # GAPS D71); the port of the second server (sframes)
-URL_SUFFIXES = {"location": "#inbox", "sframes": f"?other={SECOND_PORT}", "xsite": f"?other={SECOND_PORT}", "websocket": f"?ws={WS_PORT}", "worker-apis": f"?ws={WS_PORT}", "bridge-recovery": f"?ws={WS_PORT}", "cookie": f"?ws={WS_PORT}", "fetch": f"?ws={WS_PORT}", "fetch-bytes": f"?ws={WS_PORT}", "images-api": f"?ws={WS_PORT}", "images-formats": f"?ws={WS_PORT}", "storage-edges": f"?other={SECOND_PORT}", "fetch-xframe": f"?ws={WS_PORT}", "webgl-native": f"?other={SECOND_PORT}"}
+URL_SUFFIXES = {"character-sets": f"?other={SECOND_PORT}", "location": "#inbox", "sframes": f"?other={SECOND_PORT}", "xsite": f"?other={SECOND_PORT}", "websocket": f"?ws={WS_PORT}", "worker-apis": f"?ws={WS_PORT}", "bridge-recovery": f"?ws={WS_PORT}", "cookie": f"?ws={WS_PORT}", "fetch": f"?ws={WS_PORT}", "fetch-bytes": f"?ws={WS_PORT}", "images-api": f"?ws={WS_PORT}", "images-formats": f"?ws={WS_PORT}", "storage-edges": f"?other={SECOND_PORT}", "fetch-xframe": f"?ws={WS_PORT}", "webgl-native": f"?other={SECOND_PORT}"}
 
 
 # a case whose document needs response headers: served by ws_echo.py's /doc/ with <case>.html.headers

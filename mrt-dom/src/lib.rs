@@ -1,7 +1,9 @@
 //! The arena DOM: a page's tree kept in a few flat arrays, with 32-bit node ids instead of pointers.
 //! Firefox's HTML parser builds it through the `MrtSink` callbacks in `sink.rs`.
 
+pub mod encoding;
 mod forms;
+pub mod loaded;
 mod sink;
 mod xml;
 pub use forms::*;
@@ -280,6 +282,12 @@ pub struct Dom {
     /// dirty value's emptiness, checkedness, a custom error, option selectedness). Only elements with
     /// a bit set have an entry. Page state, kept through hibernation.
     pub form_state: HashMap<NodeId, u16>,
+    /// Each document's character encoding other than UTF-8 (`Document::mCharacterSet`): a document
+    /// decoded from a response in another (loaded.rs, B282). Page state, kept through hibernation.
+    pub document_encodings: HashMap<NodeId, &'static encoding_rs::Encoding>,
+    /// The content type of each document whose type the `CT_*` bits do not name: a loaded image,
+    /// text or media document's (its response's MIME type essence). Kept through hibernation.
+    pub document_content_types: HashMap<NodeId, Box<str>>,
 }
 
 /// A change a script made to a sheet's rules through the CSSOM, kept as the script gave it: replayed
@@ -398,6 +406,8 @@ impl Dom {
             manual_slot_nodes: HashMap::new(),
             manual_slot_of: HashMap::new(),
             form_state: HashMap::new(),
+            document_encodings: HashMap::new(),
+            document_content_types: HashMap::new(),
         }
     }
 
@@ -985,7 +995,10 @@ impl Dom {
     }
 
     /// The content type of document `doc`.
-    pub fn content_type(&self, doc: NodeId) -> &'static str {
+    pub fn content_type(&self, doc: NodeId) -> &str {
+        if let Some(t) = self.document_content_types.get(&doc) {
+            return t;
+        }
         CONTENT_TYPES[((self.node(doc).flags & DOC_CONTENT_TYPE) >> 1) as usize]
     }
 
@@ -2108,6 +2121,21 @@ impl Dom {
             u32s(&mut out, e);
             u32s(&mut out, bits as u32);
         }
+        // documents' encodings and content types (format 12): count, then document and name
+        let mut encodings: Vec<_> = self.document_encodings.iter().collect();
+        encodings.sort_by_key(|&(&d, _)| d);
+        u32s(&mut out, encodings.len() as u32);
+        for (&doc, e) in encodings {
+            u32s(&mut out, doc);
+            string(&mut out, e.name());
+        }
+        let mut types: Vec<_> = self.document_content_types.iter().collect();
+        types.sort_by_key(|&(&d, _)| d);
+        u32s(&mut out, types.len() as u32);
+        for (&doc, t) in types {
+            u32s(&mut out, doc);
+            string(&mut out, t);
+        }
         out
     }
 
@@ -2246,6 +2274,25 @@ impl Dom {
                 return None;
             }
         }
+        let is_doc = |d: u32| (d as usize) < nn && nodes[d as usize].kind == Kind::Document;
+        let nencodings = r.u32()? as usize;
+        let mut document_encodings = HashMap::with_capacity(nencodings.min(1 << 16));
+        for _ in 0..nencodings {
+            let doc = r.u32()?;
+            let e = encoding::by_name(&r.string()?)?;
+            if !is_doc(doc) || document_encodings.insert(doc, e).is_some() {
+                return None;
+            }
+        }
+        let ntypes = r.u32()? as usize;
+        let mut document_content_types = HashMap::with_capacity(ntypes.min(1 << 16));
+        for _ in 0..ntypes {
+            let doc = r.u32()?;
+            let t: Box<str> = r.string()?.into();
+            if !is_doc(doc) || document_content_types.insert(doc, t).is_some() {
+                return None;
+            }
+        }
         if element_prefix_pairs.len() % 2 != 0
             || element_prefix_pairs.chunks(2).any(|p| p[0] as usize >= nn || nodes[p[0] as usize].kind != Kind::Element || p[1] == 0 || p[1] as usize > prefixes.len())
         {
@@ -2309,7 +2356,7 @@ impl Dom {
         {
             return None;
         }
-        Some(Dom { nodes, attrs, text, names, namespaces, prefixes, element_prefixes, target_elements, template_contents, shadow_roots, mode: mode as i32, constructed_sheets, owner_sheets, adopted_sheets, node_documents, document_modes, script_positions: HashMap::new(), doctype_ids, manual_slot_nodes, manual_slot_of, form_state })
+        Some(Dom { nodes, attrs, text, names, namespaces, prefixes, element_prefixes, target_elements, template_contents, shadow_roots, mode: mode as i32, constructed_sheets, owner_sheets, adopted_sheets, node_documents, document_modes, script_positions: HashMap::new(), doctype_ids, manual_slot_nodes, manual_slot_of, form_state, document_encodings, document_content_types })
     }
 
     // ---- inspection ----
@@ -2425,7 +2472,7 @@ fn ops_bytes(ops: &Vec<RuleOp>) -> usize {
 }
 
 /// The first bytes of a saved DOM (`Dom::to_bytes`): a name and a format version.
-const SAVE_MAGIC: &[u8; 8] = b"MRTDOM11";
+const SAVE_MAGIC: &[u8; 8] = b"MRTDOM12";
 
 struct Reader<'a> {
     b: &'a [u8],

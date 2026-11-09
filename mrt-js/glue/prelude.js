@@ -3889,17 +3889,37 @@
   // A frame's document from its HTML (srcdoc) or its URL (bridge.js fetches it): the frame's window
   // takes the new document, sets its URL and runs its scripts; once the frame's window has its load
   // event, the frame element gets its own, and the parent document's load is unblocked.
+  // `html`: srcdoc's or about:blank's text, or a fetched response's bytes (a Uint8Array), which the
+  // runtime decodes and makes into the document its type makes (B282).
   // `type`: the response's Content-Type (an XML MIME type makes an XML document); none for srcdoc.
-  function loadFrame(el, html, url, unblock = () => {}, type = "") {
+  // `sameOrigin`: the response is same-origin with the frame's parent document.
+  function loadFrame(el, html, url, unblock = () => {}, type = "", sameOrigin = false) {
     if (html === null) { unblock(); return; }
-    const doc = __mrtWindows(WINDOWS.navigate, el, html, type, url);
+    const doc = __mrtWindows(WINDOWS.navigate, el, html, type, url, sameOrigin);
     const win = el.contentWindow;
     if (!doc || !win) { unblock(); return; }
     win.__mrt.frameNavigated(url);
     win.__mrt.runDocument(() => {
+      imageDocumentSized(doc);
       el.dispatchEvent(trustEvent(new Event("load")));
       unblock();
     });
+  }
+  // An image document's title once its image has a size (ImageDocument::UpdateTitleAndCharset with
+  // the image's width and height): "t.png (PNG Image, 1 × 1 pixels)"; at the image's load when it
+  // has none yet (ImageDocument listens for its image's load)
+  function imageDocumentSized(doc) {
+    const type = doc.contentType;
+    if (!type.startsWith("image/") || type === "image/svg+xml") return;
+    const img = doc.body && doc.body.firstElementChild;
+    const title = doc.head && doc.head.querySelector("title");
+    if (!img || img.localName !== "img" || !title) return;
+    const sized = () => {
+      if (!(img.naturalWidth > 0 && img.naturalHeight > 0)) return false;
+      title.textContent = title.textContent.replace(/ Image\)$/, ` Image, ${img.naturalWidth}\u00a0\u00d7\u00a0${img.naturalHeight} pixels)`);
+      return true;
+    };
+    if (!sized()) img.addEventListener("load", sized, { once: true });
   }
 
   // ---- Trusted Types (Gecko's dom/security/trusted-types) ----

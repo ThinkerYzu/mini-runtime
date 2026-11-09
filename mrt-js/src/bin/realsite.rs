@@ -670,7 +670,7 @@ fn take_input(page: &mut Page, reply: &str, hib: &mut Hibernation, upkeep: &mut 
     page.eval_number(&format!("(({reply}).ok || {{}}).stop ? 1 : 0"), "driver") == 1.0
 }
 
-fn run(html: String, url: String, content_type: Option<String>, global: GlobalOptions, echo: bool, timer_limit: u32, max_flushes: usize, render: bool, frame: Option<f64>, interactive: bool) {
+fn run(html: String, encoding: String, url: String, content_type: Option<String>, global: GlobalOptions, echo: bool, timer_limit: u32, max_flushes: usize, render: bool, frame: Option<f64>, interactive: bool) {
     let t0 = Instant::now();
     let mut steps = vec![step("start")];
     // the document starts empty: it is parsed at its scripts' pace below (Firefox's parser stops at
@@ -683,7 +683,16 @@ fn run(html: String, url: String, content_type: Option<String>, global: GlobalOp
     };
     drop(html);
     steps.push(step("parser_started"));
-    let mut page = Page::with_global(Dom::new(), &global);
+    // the document's encoding, and a +xml type that the CT_* bits record as application/xml
+    let mut dom = Dom::new();
+    if let Some(e) = mrt_js::mrt_style::mrt_dom::encoding::by_name(&encoding) {
+        dom.set_encoding(mrt_js::mrt_style::mrt_dom::DOCUMENT, e);
+    }
+    let essence = content_type.as_deref().map(mrt_js::mrt_style::mrt_dom::loaded::essence).unwrap_or_default();
+    if mrt_js::mrt_style::mrt_dom::xml_document_flags(&essence).is_some_and(|f| mrt_js::mrt_style::mrt_dom::CONTENT_TYPES[(f >> 1) as usize & 7] != essence) {
+        dom.set_content_type(mrt_js::mrt_style::mrt_dom::DOCUMENT, &essence);
+    }
+    let mut page = Page::with_global(dom, &global);
     page.echo_console(echo);
     page.enable_bridge();
     page.set_max_flushes(max_flushes);
@@ -1032,7 +1041,7 @@ fn is_potentially_trustworthy(url: &str) -> bool {
 fn main() {
     set_arena_max();
     let args: Vec<String> = std::env::args().collect();
-    let usage = "usage: realsite <document.html> <url> [--console] [--timer-limit MS] [--max-flushes N] [--render] [--origin O] [--secure-context 0|1] [--cross-origin-isolated 0|1] [--viewport W H] [--frame START_MS] [--interactive] [--content-type T]";
+    let usage = "usage: realsite <document.html> <url> [--console] [--timer-limit MS] [--max-flushes N] [--render] [--origin O] [--secure-context 0|1] [--cross-origin-isolated 0|1] [--viewport W H] [--frame START_MS] [--interactive] [--content-type T] [--bytes]";
     let file = args.get(1).expect(usage).clone();
     let url = args.get(2).expect(usage).clone();
     let echo = args.iter().any(|a| a == "--console");
@@ -1071,10 +1080,19 @@ fn main() {
     // (MRT_FRAME_REAL_CLOCK=1, the background driver of task 9ccca)
     let interactive = args.iter().any(|a| a == "--interactive")
         && (frame.is_none() || std::env::var_os("VIEWER_HTTP").is_some() || std::env::var_os("MRT_FRAME_REAL_CLOCK").is_some());
-    let html = String::from_utf8_lossy(&std::fs::read(&file).unwrap()).into_owned();
     // the document response's Content-Type: an XML MIME type makes an XML document
     let content_type = text_opt("--content-type");
+    // --bytes: the file holds the response's bytes, decoded here as Gecko decodes a document (BOM,
+    // the Content-Type's charset, a <meta>, chardetng's guess; B282); without it, UTF-8 text
+    let raw = std::fs::read(&file).unwrap();
+    let (html, encoding) = if args.iter().any(|a| a == "--bytes") {
+        let (text, used) = mrt_js::mrt_style::mrt_dom::loaded::decode_page_bytes(&raw, content_type.as_deref().unwrap_or(""), &url);
+        (text, used.name().to_string())
+    } else {
+        (String::from_utf8_lossy(&raw).into_owned(), "UTF-8".to_string())
+    };
+    drop(raw);
     // a thread with a big stack, as jscount: the page nests deeply, and the JS context belongs to it
-    std::thread::Builder::new().stack_size(2 << 30).spawn(move || run(html, url, content_type, global, echo, timer_limit, max_flushes, render, frame, interactive)).unwrap().join().unwrap();
+    std::thread::Builder::new().stack_size(2 << 30).spawn(move || run(html, encoding, url, content_type, global, echo, timer_limit, max_flushes, render, frame, interactive)).unwrap().join().unwrap();
     mrt_js::shutdown();
 }
