@@ -7,6 +7,64 @@
    "reason": "WPT marks tentative tests as not yet backed by a standard (web-platform-tests docs, 'Tentative tests'); the features (Observable: WICG proposal; OpaqueRange/createValueRange; moveBefore variants marked tentative) are not in the pinned DOM Standard text. Recorded and run, not acceptance."
   },
   {
+   "match": "^/dom/nodes/moveBefore/(continue-css-|css-animation-|css-transition-)",
+   "scope": "dom",
+   "needs": [
+    "css-animations"
+   ],
+   "reason": "DOM #concept-node-move does not run the removing and insertion steps, so a moved element keeps its running CSS animations and transitions (CSS Animations/Transitions define what is kept); the runtime runs none (gap B81, a prerequisite of 3ac91). Stage 7 (d0272) implements the move itself."
+  },
+  {
+   "match": "^/dom/nodes/moveBefore/(fire-focusin-focusout|focus-preserve|focus-within)\\.html$",
+   "scope": "other-standard",
+   "reason": "Focus, focusin/focusout, :focus-within and the focus fixup after a move are HTML (https://html.spec.whatwg.org/#focus-fixup-rule and the focus moving steps); the runtime's focus() does nothing (gap B153). DOM's part, a move without the removing steps, is covered by Node-moveBefore.html and stage 7's (d0272) regression case."
+  },
+  {
+   "match": "^/dom/nodes/moveBefore/popover-preserve\\.html$",
+   "scope": "other-standard",
+   "reason": "Popover state and :popover-open are HTML (https://html.spec.whatwg.org/#the-popover-attribute: its removing steps hide a popover, its moving steps do not); showPopover is not built in the runtime."
+  },
+  {
+   "match": "^/dom/nodes/moveBefore/modal-dialog\\.html$",
+   "scope": "other-standard",
+   "reason": "A modal dialog (showModal, the top layer) is HTML (https://html.spec.whatwg.org/#the-dialog-element); dialog.showModal is not built in the runtime."
+  },
+  {
+   "match": "^/dom/nodes/moveBefore/fullscreen-preserve\\.html$",
+   "scope": "other-standard",
+   "reason": "Document.fullscreenElement and requestFullscreen are the Fullscreen API Standard (https://fullscreen.spec.whatwg.org/); the runtime rejects every fullscreen request."
+  },
+  {
+   "match": "^/dom/nodes/moveBefore/select-option-optgroup\\.html$",
+   "scope": "other-standard",
+   "reason": "An option's selectedness when it enters or leaves a select is HTML's selectedness setting algorithm (https://html.spec.whatwg.org/#selectedness-setting-algorithm), run from the option's insertion, removing and moving steps."
+  },
+  {
+   "match": "^/dom/nodes/moveBefore/relevant-mutations\\.html$",
+   "scope": "other-standard",
+   "reason": "An img's relevant mutations from its picture's source children are HTML (https://html.spec.whatwg.org/#relevant-mutations); the runtime has no picture/srcset selection (gap B133)."
+  },
+  {
+   "match": "^/dom/nodes/moveBefore/moveBefore-dir\\.html$",
+   "scope": "other-standard",
+   "reason": "The directionality of a moved element and :dir() are HTML (https://html.spec.whatwg.org/#the-directionality) and Selectors 4; :dir() does not parse in the runtime (gap B2)."
+  },
+  {
+   "match": "^/dom/nodes/moveBefore/moveBefore-size-query\\.html$",
+   "scope": "other-standard",
+   "reason": "Size container queries are CSS Conditional Rules 5 (https://drafts.csswg.org/css-conditional-5/#container-queries), which the runtime's style engine does not support."
+  },
+  {
+   "match": "^/dom/nodes/moveBefore/nonce\\.html$",
+   "scope": "other-standard",
+   "reason": "Hiding the nonce content attribute of an element in a document delivered with a CSP header is HTML (https://html.spec.whatwg.org/#nonce-attributes) and CSP; the runtime does not hide it."
+  },
+  {
+   "match": "^/dom/nodes/moveBefore/listed-form-element-reset\\.html$",
+   "scope": "other-standard",
+   "reason": "A listed element's form owner and its reset on insertion and on a move are HTML (https://html.spec.whatwg.org/#reset-the-form-owner); the runtime's form-associated elements have no form IDL attribute."
+  },
+  {
    "match": "^/dom/events/scrolling/",
    "scope": "other-standard",
    "reason": "scrollend, scroll and wheel event timing are CSSOM View (https://drafts.csswg.org/cssom-view/#scrolling-events) and UI Events, not the DOM Standard; also need testdriver input. The runtime scroll model is gap B155."
@@ -67,6 +125,60 @@
    "subtest": "a.relList in http://www.w3.org/2000/svg namespace should be DOMTokenList.",
    "scope": "other-standard",
    "reason": "SVGAElement's relList attribute is defined by SVG 2 (https://svgwg.org/svg2-draft/linking.html#InterfaceSVGAElement), not by the DOM Standard; the runtime has no per-element SVG interfaces (gap B281). DOMTokenList itself and the HTML elements' lists are covered by the file's other subtests."
+  },
+  {
+   "test": "/dom/nodes/insertion-removing-steps/Node-append-form-and-script-from-fragment.html",
+   "subtest": "When adding a script+form in a fragment and the form matches an associated element, the script that checks whether the button is associated to the form should run after inserting the form",
+   "scope": "other-standard",
+   "reason": "A form-associated element's form owner, set by its insertion steps, is HTML (https://html.spec.whatwg.org/#reset-the-form-owner); the runtime's form-associated elements have no form IDL attribute. DOM's part, the order of the insertion and post-connection steps, is covered by the other subtests of insertion-removing-steps/ and stage 7's (d0272) regression case."
+  },
+  {
+   "test": "/dom/nodes/insertion-removing-steps/Node-appendChild-script-and-button-from-div.html",
+   "subtest": "Script inserted before a form-associated button can observe the button's form, because by the time the script executes, the DOM insertion that associates the button with the form is already done",
+   "scope": "other-standard",
+   "reason": "A form-associated element's form owner, set by its insertion steps, is HTML (https://html.spec.whatwg.org/#reset-the-form-owner); the runtime's form-associated elements have no form IDL attribute. DOM's part, the order of the insertion and post-connection steps, is covered by the other subtests of insertion-removing-steps/ and stage 7's (d0272) regression case."
+  },
+  {
+   "test": "/dom/nodes/insertion-removing-steps/Node-appendChild-script-and-default-style-meta-from-fragment.html",
+   "subtest": "Inserting <meta> that uses alternate stylesheets, applies the style during DOM post-insertion steps",
+   "scope": "other-standard",
+   "reason": "The default-style pragma (<meta http-equiv=default-style>) and alternative style sheet sets are HTML (https://html.spec.whatwg.org/#attr-meta-http-equiv-default-style) and CSSOM; the runtime applies no alternative sheet sets. Gecko's metadata expects FAIL too. DOM's part, the order of the insertion and post-connection steps, is covered by the other subtests of insertion-removing-steps/ and stage 7's (d0272) regression case."
+  },
+  {
+   "test": "/dom/nodes/insertion-removing-steps/Node-appendChild-script-and-source-from-fragment.html",
+   "subtest": "Empty <source> immediately sets media.networkState during DOM insertion, so that an earlier-running script can observe networkState",
+   "scope": "other-standard",
+   "reason": "A media element's networkState and its resource selection, started by a source child's insertion steps, are HTML (https://html.spec.whatwg.org/#concept-media-load-algorithm); the runtime has no media playback. DOM's part, the order of the insertion and post-connection steps, is covered by the other subtests of insertion-removing-steps/ and stage 7's (d0272) regression case."
+  },
+  {
+   "test": "/dom/nodes/insertion-removing-steps/Node-appendChild-script-and-style.html",
+   "subtest": "Earlier-inserted <script> (via a DocumentFragment) synchronously observes a later-inserted <link rel=stylesheet>'s CSSStyleSheet creation",
+   "scope": "other-standard",
+   "reason": "When a <link rel=stylesheet>'s CSSStyleSheet is made is HTML's link processing (https://html.spec.whatwg.org/#link-type-stylesheet, 'fetch and process the linked resource'): the runtime makes it when the sheet's response is processed, so a script that runs earlier in the same insertion sees null; Gecko's metadata expects FAIL too. DOM's part, the order of the insertion and post-connection steps, is covered by the other subtests of insertion-removing-steps/ and stage 7's (d0272) regression case."
+  },
+  {
+   "test": "/dom/nodes/insertion-removing-steps/Node-appendChild-script-and-style.html",
+   "subtest": "Earlier-inserted <script> (via a div) synchronously observes a later-inserted <link rel=stylesheet>'s CSSStyleSheet creation",
+   "scope": "other-standard",
+   "reason": "When a <link rel=stylesheet>'s CSSStyleSheet is made is HTML's link processing (https://html.spec.whatwg.org/#link-type-stylesheet, 'fetch and process the linked resource'): the runtime makes it when the sheet's response is processed, so a script that runs earlier in the same insertion sees null; Gecko's metadata expects FAIL too. DOM's part, the order of the insertion and post-connection steps, is covered by the other subtests of insertion-removing-steps/ and stage 7's (d0272) regression case."
+  },
+  {
+   "test": "/dom/nodes/insertion-removing-steps/Node-appendChild-script-and-style.html",
+   "subtest": "Earlier-inserted <script> (via a append()) synchronously observes a later-inserted <link rel=stylesheet>'s CSSStyleSheet creation",
+   "scope": "other-standard",
+   "reason": "When a <link rel=stylesheet>'s CSSStyleSheet is made is HTML's link processing (https://html.spec.whatwg.org/#link-type-stylesheet, 'fetch and process the linked resource'): the runtime makes it when the sheet's response is processed, so a script that runs earlier in the same insertion sees null; Gecko's metadata expects FAIL too. DOM's part, the order of the insertion and post-connection steps, is covered by the other subtests of insertion-removing-steps/ and stage 7's (d0272) regression case."
+  },
+  {
+   "test": "/dom/nodes/Node-appendChild-cereactions-vs-script.window.html",
+   "subtest": "Custom element reactions follow script execution",
+   "scope": "other-standard",
+   "reason": "The test defines a customized built-in element (customElements.define with extends), an HTML feature (https://html.spec.whatwg.org/#customized-built-in-element) the runtime refuses (gap B276, deferred). The order of custom element reactions and script execution on insertion is covered by insertion-removing-steps/Node-appendChild-script-and-custom-from-fragment.html."
+  },
+  {
+   "test": "/dom/nodes/remove-and-adopt-thcrash.html",
+   "subtest": "Check that removing a node and then adopting its parent into a different window/document doesn't crash.",
+   "scope": "other-standard",
+   "reason": "The other document is a popup's: window.open() is HTML (https://html.spec.whatwg.org/#dom-open) and returns null in the standalone runner, which has no second top-level window; the test also reads elements as window properties (B66 8a4c9). Adoption into another window's document is covered by adoption.window.html and Node-moveBefore.html."
   }
  ],
  "needs_by_include": {

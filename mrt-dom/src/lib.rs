@@ -1608,19 +1608,67 @@ impl Dom {
         self.check_insert_or_replace(parent, node, child, true)
     }
 
-    fn check_insert_or_replace(&self, parent: NodeId, child: NodeId, before: NodeId, replacing: bool) -> Result<(), &'static str> {
-        if !matches!(self.node(parent).kind, Kind::Document | Kind::Element | Kind::Fragment | Kind::ShadowRoot) {
+    /// The checks of the DOM's "move" (#concept-node-move, steps 1 to 6) for
+    /// `parent.moveBefore(node, before)`: `Err` with the `DOMException` name to throw. The two
+    /// nodes must share their shadow-including root (so both are connected, or both in one
+    /// disconnected tree), and only an element or character data moves; a document takes the
+    /// element rules of pre-insertion and no text.
+    pub fn check_move(&self, parent: NodeId, node: NodeId, before: NodeId) -> Result<(), &'static str> {
+        if self.shadow_including_root(parent) != self.shadow_including_root(node) {
             return Err("HierarchyRequestError");
         }
-        if self.is_host_including_inclusive_descendant(parent, child) || self.node(child).kind == Kind::Document {
+        if self.is_host_including_inclusive_descendant(parent, node) {
             return Err("HierarchyRequestError");
         }
         if before != NONE && self.node(before).parent != parent {
             return Err("NotFoundError");
         }
-        // steps 4 to 6: what the node may be, and a document's one doctype and one element
-        // (DOM #concept-node-ensure-pre-insertion-validity; Gecko's EnsureAllowedAsChild)
+        let kind = self.node(node).kind;
+        if !matches!(kind, Kind::Element | Kind::Text | Kind::Comment) {
+            return Err("HierarchyRequestError");
+        }
+        // (a node whose parent is NONE shares its root only with itself or its descendants, which
+        // the ancestor step refuses; a node under a document always has a parent)
+        if self.node(parent).kind == Kind::Document {
+            if kind == Kind::Text {
+                return Err("HierarchyRequestError");
+            }
+            if kind == Kind::Element {
+                let has_element = self.children(parent).any(|c| self.node(c).kind == Kind::Element);
+                let mut doctype_following = false;
+                let mut c = before;
+                while c != NONE {
+                    if self.node(c).kind == Kind::Doctype {
+                        doctype_following = true;
+                        break;
+                    }
+                    c = self.node(c).next_sibling;
+                }
+                if has_element || doctype_following {
+                    return Err("HierarchyRequestError");
+                }
+            }
+        }
+        Ok(())
+    }
+
+    fn check_insert_or_replace(&self, parent: NodeId, child: NodeId, before: NodeId, replacing: bool) -> Result<(), &'static str> {
+        if !matches!(self.node(parent).kind, Kind::Document | Kind::Element | Kind::Fragment | Kind::ShadowRoot) {
+            return Err("HierarchyRequestError");
+        }
+        if self.is_host_including_inclusive_descendant(parent, child) {
+            return Err("HierarchyRequestError");
+        }
+        if before != NONE && self.node(before).parent != parent {
+            return Err("NotFoundError");
+        }
+        // steps 4 to 6: what the node may be (a document is not a child), and a document's one
+        // doctype and one element (DOM #concept-node-ensure-pre-insertion-validity; Gecko's
+        // EnsureAllowedAsChild). Step 4 comes after the NotFoundError of step 3.
         let kind = self.node(child).kind;
+        if kind == Kind::Document {
+            return Err("HierarchyRequestError");
+        }
         let is_text = kind == Kind::Text;
         let parent_is_document = self.node(parent).kind == Kind::Document;
         if (is_text && parent_is_document) || (kind == Kind::Doctype && !parent_is_document) {
@@ -2371,6 +2419,48 @@ mod tests {
         assert_eq!(d.check_replace(body, element, html), Err("NotFoundError"));
         // and the inserting checks take the replaced node as present
         assert_eq!(d.check_insert(doc, element, html), hre);
+    }
+
+    #[test]
+    fn move_validity_and_check_order() {
+        // DOM #concept-node-move steps 1 to 6, and pre-insertion's NotFoundError (step 3) before
+        // the node-type check (step 4)
+        let mut d = Dom::parse("<!doctype html><html><body><p>x</p><div></div></body></html>");
+        let doc = 1;
+        let doctype = d.children(doc).next().unwrap();
+        let html = d.children(doc).nth(1).unwrap();
+        let body = d.children(html).last().unwrap();
+        let p = d.children(body).next().unwrap();
+        let div = d.children(body).nth(1).unwrap();
+        let x = d.children(p).next().unwrap();
+        let hre = Err("HierarchyRequestError");
+        let detached = d.create_element("span");
+        let stray = d.create_element("b");
+        // (another document: the page's own is the body's ancestor, step 2)
+        let doc2 = d.create_document(0);
+        assert_eq!(d.check_insert(body, doc2, stray), Err("NotFoundError"));
+        assert_eq!(d.check_insert(body, doc2, NONE), hre);
+        // same tree: elements and character data move; ancestors, fragments and doctypes do not
+        assert_eq!(d.check_move(div, p, NONE), Ok(()));
+        assert_eq!(d.check_move(div, x, NONE), Ok(()));
+        assert_eq!(d.check_move(p, body, NONE), hre);
+        assert_eq!(d.check_move(body, doctype, NONE), hre);
+        assert_eq!(d.check_move(body, p, stray), Err("NotFoundError"));
+        // a different shadow-including root: connected into detached, detached into connected
+        assert_eq!(d.check_move(detached, p, NONE), hre);
+        assert_eq!(d.check_move(body, detached, NONE), hre);
+        // two nodes of one detached tree move
+        d.insert_child(detached, stray, NONE);
+        let em = d.create_element("em");
+        d.insert_child(detached, em, NONE);
+        assert_eq!(d.check_move(stray, em, NONE), Ok(()));
+        // a document: no text, no second element, nothing before its doctype
+        assert_eq!(d.check_move(doc, x, NONE), hre);
+        assert_eq!(d.check_move(doc, p, NONE), hre);
+        assert_eq!(d.check_move(doc, html, doctype), hre);
+        let comment = d.create_comment("c");
+        d.insert_child(body, comment, NONE);
+        assert_eq!(d.check_move(doc, comment, doctype), Ok(()));
     }
 
     #[test]

@@ -2130,6 +2130,18 @@ extern "C" fn mrt_dom_check_replace(h: *mut c_void, parent: u32, node: u32, chil
     }
 }
 
+/// The checks of `parent.moveBefore(node, child)` (DOM #concept-node-move, steps 1 to 6): 0, or
+/// the error code as `mrt_dom_check_insert` gives it.
+#[unsafe(no_mangle)]
+extern "C" fn mrt_dom_check_move(h: *mut c_void, parent: u32, node: u32, child: u32) -> i32 {
+    let h = unsafe { host(h) };
+    match h.dom.check_move(parent, node, child) {
+        Ok(()) => 0,
+        Err("NotFoundError") => 2,
+        Err(_) => 1,
+    }
+}
+
 #[unsafe(no_mangle)]
 extern "C" fn mrt_dom_insert(h: *mut c_void, parent: u32, child: u32, before: u32) -> i32 {
     let h = unsafe { host(h) };

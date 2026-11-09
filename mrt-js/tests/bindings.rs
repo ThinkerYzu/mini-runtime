@@ -220,7 +220,7 @@ const CASES: &[(&str, &str, &[&str])] = &[
         const s = document.createElementNS("http://www.w3.org/2000/svg", "svg:rect");
         console.log(x.namespaceURI, x.prefix, x.localName, x.tagName, x.nodeName, h.tagName, h.prefix, n.namespaceURI, n.prefix, s.tagName, s.localName);
         console.log(Object.getPrototypeOf(x) === Element.prototype, Object.getPrototypeOf(n) === Element.prototype, h instanceof HTMLUnknownElement, s instanceof SVGElement);
-        d.append(x, h, n, s);
+        for (const c of [x, h, n, s]) d.appendChild(c); // (append is bridge.js's)
         console.log(document.getElementsByTagName("e:Abc").length, document.getElementsByTagName("Abc").length, document.getElementsByTagName("h:Abc").length,
           document.getElementsByTagName("H:ABC").length, document.getElementsByTagName("div").length, d.querySelectorAll("|div").length, d.querySelector("|div") === n);
         const c = x.cloneNode(true);
@@ -378,6 +378,42 @@ const CASES: &[(&str, &str, &[&str])] = &[
             "\"abcdef\":2-DIV:3 DIV:2-DIV:3 | DIV:1-DIV:2 DIV:1-DIV:2 | \"aXYbcdef\":6-\"aXYbcdef\":8 | \"def\":1-\"def\":3 | \"def!\":1-\"def!\":3 | \"abcdef\":0-\"abcdef\":0 | \"def\":1-P:2 \"def\" | \"abcdef\":4-P:1 1",
             "P0 | P1 | DIV0",
             "HierarchyRequestError,HierarchyRequestError,HierarchyRequestError,none,HierarchyRequestError,none,HierarchyRequestError,3",
+        ],
+    ),
+    (
+        // DOM/Web IDL stage 7 (d0272): the native move (__mrtMoveBefore, DOM #concept-node-move):
+        // its checks, a childList record for each parent, live boundaries moved as by a removal
+        // and an insertion, custom element callbacks, and the pre-insertion check order.
+        // (ParentNode.moveBefore and the other mixin methods are bridge.js's:
+        // bench/bridge-cases/node-tree.html)
+        "moveBefore: the native move",
+        r##"<div id=a><p id=p>xy</p><i></i></div><div id=b><u></u></div><script>
+        const a = document.getElementById("a"), b = document.getElementById("b"), p = document.getElementById("p");
+        const err = f => { try { f(); return "none"; } catch (e) { return e.name; } };
+        const name = n => n.nodeType === 3 ? `"${n.data}"` : n.nodeName;
+        const detached = document.createElement("div");
+        console.log([err(() => __mrtMoveBefore(b, detached, null)), err(() => __mrtMoveBefore(detached, p, null)), err(() => __mrtMoveBefore(p, a, null)),
+          err(() => __mrtMoveBefore(b, p, a)), err(() => __mrtMoveBefore(b, document.createDocumentFragment(), null)),
+          err(() => __mrtMoveBefore(document, p.firstChild, null)), err(() => __mrtMoveBefore(document, p, null)),
+          err(() => b.insertBefore(document.implementation.createHTMLDocument(""), detached))].join());
+        const mo = new MutationObserver(() => {});
+        mo.observe(document.body, { childList: true, subtree: true });
+        const r = __mrtLiveBoundary(0, p.firstChild, 1, a, 2);
+        __mrtMoveBefore(b, p, b.firstChild);
+        const recs = mo.takeRecords().map(x => `${x.target.id}+${x.addedNodes.length}-${x.removedNodes.length}:${x.previousSibling && x.previousSibling.nodeName}/${x.nextSibling && x.nextSibling.nodeName}`);
+        console.log(`${recs.join(" ")} | ${name(__mrtBoundaryGet(r, 0))}:${__mrtBoundaryGet(r, 1)}-${name(__mrtBoundaryGet(r, 2))}:${__mrtBoundaryGet(r, 3)} | ${[...b.childNodes].map(name).join(" ")}`);
+        const calls = [];
+        customElements.define("m-a", class extends HTMLElement { connectedCallback() { calls.push("c"); } disconnectedCallback() { calls.push("d"); } connectedMoveCallback() { calls.push("m"); } });
+        customElements.define("m-b", class extends HTMLElement { connectedCallback() { calls.push("C"); } disconnectedCallback() { calls.push("D"); } });
+        const ea = document.createElement("m-a"), eb = document.createElement("m-b");
+        a.appendChild(ea); a.appendChild(eb);
+        __mrtMoveBefore(b, ea, null); __mrtMoveBefore(b, eb, null);
+        console.log(calls.join(""));
+        </script>"##,
+        &[
+            "HierarchyRequestError,HierarchyRequestError,HierarchyRequestError,NotFoundError,HierarchyRequestError,HierarchyRequestError,HierarchyRequestError,NotFoundError",
+            "a+0-1:null/I b+1-0:null/U | DIV:0-DIV:1 | P U",
+            "cCmDC",
         ],
     ),
     (

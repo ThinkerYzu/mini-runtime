@@ -1,0 +1,165 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>node-tree</title>
+<!-- DOM/Web IDL stage 7 (task d0272): node tree algorithms. ChildNode's before/after/replaceWith
+     at the viable sibling; ParentNode's append/prepend as one converted node, so a document fails
+     before inserting; the check order of pre-insertion; @@unscopables; moveBefore's checks,
+     mutation records, live ranges, a frame's window and custom element callbacks kept; the
+     default content slotchange; outerHTML's one record; scripts inserted together, a script's
+     children changed steps and textContent. The last line, "spec order", follows the DOM and
+     HTML Standards where Firefox 160 does not (WPT insertion-removing-steps, Gecko's metadata
+     expects FAIL): it differs on purpose. Logged lines are compared with Firefox. -->
+<div id="d"><x></x><y></y><z></z></div>
+<div id="slots"></div>
+<script>
+window.__log = [];
+const log = s => window.__log.push(s);
+const err = f => { try { f(); return "none"; } catch (e) { return e.name; } };
+const html = n => n.innerHTML;
+const d = document.getElementById("d");
+const [x, y, z] = d.children;
+
+// ChildNode at the viable sibling, with its own siblings as arguments
+const t = document.createElement("t");
+d.prepend(t);
+t.after(x, y, z); const c1 = html(d);
+z.before(t, x); const c2 = html(d);
+x.after(y, "1", z, "2"); const c3 = html(d);
+x.replaceWith(y, x, "r"); const c4 = html(d);
+t.replaceWith(); const c5 = html(d);
+log(`childnode: ${[c1, c2, c3, c4, c5].join(" | ")}`);
+
+// ParentNode on a document: checked once as one node
+const doc = document.implementation.createHTMLDocument("t");
+doc.documentElement.remove();
+const a1 = err(() => doc.append(doc.createElement("a"), doc.createElement("b")));
+const a2 = err(() => doc.prepend(doc.createElement("a"), doc.createElement("b")));
+const a3 = err(() => doc.append("text"));
+const n1 = doc.childNodes.length;
+doc.append(doc.createElement("html"), doc.createComment("c"));
+const f = document.createDocumentFragment(); f.append("a", document.createElement("b"), "c");
+const fbox = document.createElement("div"); fbox.prepend(f, "0");
+log(`parentnode: ${[a1, a2, a3, n1, doc.childNodes.length, f.childNodes.length, html(fbox)].join()}`);
+
+// pre-insertion: the child's parent is checked before the node's type
+const stray = document.createElement("s");
+log(`order: ${[err(() => d.insertBefore(document.implementation.createHTMLDocument(""), stray)), err(() => d.replaceChild(document.implementation.createHTMLDocument(""), stray)),
+  err(() => d.insertBefore(document.implementation.createHTMLDocument(""), null)), err(() => d.insertBefore(d, stray)), err(() => d.insertBefore(document.createAttribute("a"), stray))].join()}`);
+
+// [Unscopable]
+const keys = o => Object.getPrototypeOf(o[Symbol.unscopables]) + ":" + Object.keys(o[Symbol.unscopables]).join(" ");
+log(`unscopables: ${[Element.prototype, CharacterData.prototype, DocumentType.prototype, Document.prototype, DocumentFragment.prototype].map(keys).join(" | ")}`);
+
+// moveBefore: where it exists, its checks
+const m = document.createElement("div"); document.body.append(m);
+m.innerHTML = "<p>a</p><p>b</p><span>c</span>";
+const [pa, pb, sc] = m.childNodes;
+const detached = document.createElement("div"); detached.innerHTML = "<i></i><u></u>";
+const frameDoc = document.implementation.createHTMLDocument("");
+log(`move where: ${["moveBefore" in Element.prototype, "moveBefore" in Document.prototype, "moveBefore" in DocumentFragment.prototype, "moveBefore" in CharacterData.prototype,
+  Element.prototype.moveBefore.length, Element.prototype.moveBefore.name].join()}`);
+log(`move checks: ${[err(() => m.moveBefore(pa)), err(() => m.moveBefore(null, null)), err(() => m.moveBefore(pa, {})), err(() => m.moveBefore(detached.firstChild, null)),
+  err(() => detached.moveBefore(pa, null)), err(() => detached.moveBefore(detached.lastChild, detached.firstChild)), err(() => pa.moveBefore(m, null)),
+  err(() => m.moveBefore(pa, stray)), err(() => m.moveBefore(document.createDocumentFragment(), null)), err(() => document.moveBefore(document.body, null)),
+  err(() => document.moveBefore(document.documentElement, document.documentElement)), err(() => m.moveBefore(frameDoc.body, null)), err(() => m.moveBefore(document.doctype, null)),
+  err(() => m.moveBefore(document.createAttribute("a"), null)), err(() => document.moveBefore(pa.firstChild, null)), html(detached)].join()}`);
+m.moveBefore(sc, pa); const mv1 = html(m);
+m.moveBefore(sc, sc); const mv2 = html(m);
+m.moveBefore(pa.firstChild, null); const mv3 = html(m);
+m.moveBefore(m.lastChild, undefined); const mv4 = html(m);
+log(`move: ${[mv1, mv2, mv3, mv4].join(" | ")}`);
+
+// moveBefore: two childList records, live ranges as a removal and an insertion
+const records = [];
+const mo = new MutationObserver(() => {});
+mo.observe(document.body, { childList: true, subtree: true });
+const r = document.createRange(); r.setStart(pb.firstChild, 1); r.setEnd(m, 3);
+const q = document.createElement("q"); document.body.append(q);
+mo.takeRecords();
+q.moveBefore(pb, null);
+for (const rec of mo.takeRecords()) records.push(`${rec.target.nodeName}+${rec.addedNodes.length}-${rec.removedNodes.length}:${rec.previousSibling && rec.previousSibling.nodeName}/${rec.nextSibling && rec.nextSibling.nodeName}`);
+log(`move records: ${records.join(" ")} | ${r.startContainer.nodeName}:${r.startOffset}-${r.endContainer.nodeName}:${r.endOffset}`);
+
+// moveBefore: a frame keeps its window and document, a script does not run again
+const box1 = document.createElement("div"), box2 = document.createElement("div");
+document.body.append(box1, box2);
+const iframe = document.createElement("iframe"); box1.append(iframe);
+const win = iframe.contentWindow, idoc = iframe.contentDocument;
+idoc.body.textContent = "kept";
+window.scriptRuns = 0;
+const s = document.createElement("script"); s.textContent = "window.scriptRuns++"; box1.append(s);
+box2.moveBefore(iframe, null); box2.moveBefore(s, null);
+const kept = [iframe.contentWindow === win, iframe.contentDocument === idoc, iframe.contentDocument.body.textContent, window.scriptRuns];
+box1.append(iframe); box1.append(s);
+log(`move keeps: ${kept.join()} | after insert: ${[iframe.contentWindow === win, iframe.contentDocument.body.textContent, window.scriptRuns].join()}`);
+
+// custom elements: connectedMoveCallback, or disconnected then connected without one
+const calls = [];
+customElements.define("move-cb", class extends HTMLElement {
+  connectedCallback() { calls.push("c"); } disconnectedCallback() { calls.push("d"); } connectedMoveCallback() { calls.push("m"); }
+});
+customElements.define("move-nocb", class extends HTMLElement {
+  connectedCallback() { calls.push("C"); } disconnectedCallback() { calls.push("D"); }
+});
+const e1 = document.createElement("move-cb"), e2 = document.createElement("move-nocb");
+box1.append(e1, e2); calls.push("|");
+box2.moveBefore(e1, null); box2.moveBefore(e2, null); calls.push("|");
+const dt = document.createElement("div"), dt2 = document.createElement("div"), e3 = document.createElement("move-cb");
+dt.append(dt2, e3); dt2.moveBefore(e3, null);
+log(`move reactions: ${calls.join("")}`);
+
+// the default content of a slot: moved in and out, a slotchange each
+const host = document.getElementById("slots");
+const root = host.attachShadow({ mode: "open" });
+const slot = document.createElement("slot"); slot.name = "none";
+root.append(slot);
+const slotEvents = [];
+slot.addEventListener("slotchange", () => slotEvents.push("slotchange"));
+const def = root.appendChild(document.createElement("p"));
+slot.moveBefore(def, null);
+Promise.resolve().then(() => {
+  root.moveBefore(def, null);
+  return new Promise(res => setTimeout(res, 0));
+}).then(() => {
+  const s2 = slot.appendChild(document.createElement("b"));
+  return new Promise(res => setTimeout(res, 0));
+}).then(() => log(`slotchange: ${slotEvents.length}`));
+
+// outerHTML: one record
+const o = document.createElement("div"); o.innerHTML = "<p>old</p>"; document.body.append(o);
+mo.takeRecords();
+o.firstChild.outerHTML = "<p>new</p><i>two</i>";
+const outerRecords = mo.takeRecords().map(rec => `${rec.addedNodes.length}-${rec.removedNodes.length}`).join(" ");
+o.insertAdjacentHTML("beforeend", "<b>1</b><b>2</b>");
+o.firstChild.insertAdjacentHTML("afterend", "<u>3</u>4");
+log(`outerHTML: ${outerRecords} | insertAdjacentHTML: ${mo.takeRecords().map(rec => `${rec.addedNodes.length}-${rec.removedNodes.length}`).join(" ")} ${html(o)}`);
+mo.disconnect();
+
+// scripts inserted together, a script that gets its text later
+window.order = [];
+const s1 = document.createElement("script"), s2 = document.createElement("script"), s3 = document.createElement("script");
+s1.textContent = "s3.appendChild(new Text(\"order.push('s3')\")); order.push('s1')";
+s2.textContent = "order.push('s2')";
+const holder = document.createElement("div"); holder.append(s1, s2, s3);
+document.body.append(holder);
+const late = document.createElement("script"); document.body.append(late);
+late.textContent = "order.push('late')";
+late.textContent = "order.push('again')";
+const empty = document.createElement("script"); document.body.append(empty);
+const frag = document.createDocumentFragment(); frag.append(new Text("order.push('t1');"), new Text("order.push('t2')"));
+empty.appendChild(frag);
+empty.appendChild(new Text("order.push('t3')"));
+log(`scripts: ${order.join(" ")}`);
+
+// spec order: a script removed by an earlier one in the same insertion, and a frame after a script
+window.spec = [];
+const w1 = document.createElement("script"), w2 = document.createElement("script");
+window.w2 = w2;
+w1.textContent = "spec.push('w1'); w2.remove()"; w2.textContent = "spec.push('w2')";
+document.body.append(w1, w2);
+const f2 = document.createElement("iframe"), w3 = document.createElement("script");
+window.f2 = f2;
+w3.textContent = "spec.push(f2.contentWindow ? 'window' : 'no window')";
+document.body.append(w3, f2);
+log(`spec order: ${spec.join(" ")}`);
+</script>

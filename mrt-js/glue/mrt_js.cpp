@@ -119,7 +119,7 @@ static const int32_t NS_MATHML = 5;
 // CustomElementData::State, kept in the arena node's flags (mrt_dom::CE_*).
 enum CustomElementState { CE_UNCUSTOMIZED = 0, CE_UNDEFINED = 1, CE_FAILED = 2, CE_PRECUSTOMIZED = 3, CE_CUSTOM = 4 };
 
-enum class ElementCallbackType { eConnected, eDisconnected, eAdopted, eAttributeChanged };
+enum class ElementCallbackType { eConnected, eDisconnected, eAdopted, eAttributeChanged, eConnectedMove };
 
 // LifecycleCallbackArgs: the attribute's name, old and new values (nullopt is null) for
 // attributeChangedCallback; the namespace is always null (no namespaced attributes from script).
@@ -134,7 +134,8 @@ struct CustomElementDefinition {
   std::string mLocalName;  // the same: customized built-in elements are not supported
   JS::Heap<JSObject*> mConstructor;
   // LifecycleCallbacks; null when the prototype has none
-  JS::Heap<JSObject*> mConnectedCallback, mDisconnectedCallback, mAdoptedCallback, mAttributeChangedCallback;
+  JS::Heap<JSObject*> mConnectedCallback, mDisconnectedCallback, mAdoptedCallback, mAttributeChangedCallback,
+      mConnectedMoveCallback;
   std::vector<std::string> mObservedAttributes;
   bool mFormAssociated = false, mDisableInternals = false, mDisableShadow = false;
   // Elements being upgraded, innermost last; ALREADY_CONSTRUCTED_MARKER once its constructor ran.
@@ -427,6 +428,11 @@ struct MrtJs {
   std::vector<struct LiveBoundary*> ranges;
   ModuleLoader modules;
   MutationObservers mo;
+  // HTML's post-connection steps of an insertion that prelude.js runs (__mrtDeferFrames): the
+  // next InsertInternal takes deferNextFrames and leaves its frames' windows to be made in tree
+  // order with the inserted scripts (__mrtFrameInserted), or at __mrtFlushFrames
+  bool deferNextFrames = false, deferringFrames = false;
+  std::vector<uint32_t> deferredFrameRoots;
   // sessionStorage by origin (SessionStorageManager's caches)
   std::map<std::string, SessionStorageCache> sessionStorage;
   // The windows of same-origin frames (DESIGN, "Same-origin frames: the build plan"): each frame
@@ -660,7 +666,7 @@ static void TracePreserved(JSTracer* trc, void* data) {
   for (auto& def : js->ce.mDefinitions) {
     JS::TraceEdge(trc, &def->mConstructor, "custom element constructor");
     for (JS::Heap<JSObject*>* cb : {&def->mConnectedCallback, &def->mDisconnectedCallback, &def->mAdoptedCallback,
-                                    &def->mAttributeChangedCallback}) {
+                                    &def->mAttributeChangedCallback, &def->mConnectedMoveCallback}) {
       if (cb->unbarrieredGet()) JS::TraceEdge(trc, cb, "custom element callback");
     }
   }
@@ -1078,6 +1084,7 @@ static JSObject* CallbackOf(CustomElementDefinition* aDefinition, ElementCallbac
     case ElementCallbackType::eDisconnected: return aDefinition->mDisconnectedCallback;
     case ElementCallbackType::eAdopted: return aDefinition->mAdoptedCallback;
     case ElementCallbackType::eAttributeChanged: return aDefinition->mAttributeChangedCallback;
+    case ElementCallbackType::eConnectedMove: return aDefinition->mConnectedMoveCallback;
   }
   return nullptr;
 }
@@ -1635,6 +1642,10 @@ static void SignalSlotChange(JSContext* cx, uint32_t aSlot);
 // whose assigned nodes differ after it.
 struct SlotChangeWatch {
   std::vector<std::pair<uint32_t, SlotAssignments>> mTrees;
+  // slots in a shadow tree whose own children change: one with no assigned nodes shows them as
+  // its default content, so it signals a change (DOM #concept-node-insert step 7.4,
+  // #concept-node-remove step 13, #concept-node-move steps 11 and 15)
+  std::vector<uint32_t> mParentSlots;
   void Watch(uint32_t aShadowRoot) {
     if (!aShadowRoot) return;
     for (auto& t : mTrees) {
@@ -1644,6 +1655,7 @@ struct SlotChangeWatch {
   }
   // A change of `aParent`'s children that moves `aSubtree` (inserted or removed).
   void WatchChildren(uint32_t aParent, uint32_t aSubtree) {
+    if (IsSlot(aParent) && ContainingShadow(aParent)) mParentSlots.push_back(aParent);
     Watch(mrt_dom_link(tJs->host, aParent, LINK_SHADOW_ROOT));
     if (uint32_t shadow = ContainingShadow(aParent); shadow && SubtreeHasSlot(aSubtree)) Watch(shadow);
   }
@@ -1658,6 +1670,9 @@ struct SlotChangeWatch {
         bool gone = std::none_of(after.begin(), after.end(), [&](auto& a) { return a.first == slot; });
         if (gone && !nodes.empty()) SignalSlotChange(cx, slot);
       }
+    }
+    for (uint32_t slot : mParentSlots) {
+      if (ContainingShadow(slot) && mrt_dom_assigned_nodes(tJs->host, slot) == 0) SignalSlotChange(cx, slot);
     }
   }
 };
@@ -2390,6 +2405,8 @@ static void SignalSlotChange(JSContext* cx, uint32_t aSlot) {
 // children are taken out of it (back to front) and inserted in one batch on the parent.
 static int32_t InsertInternal(JSContext* cx, uint32_t parent, uint32_t child, uint32_t before) {
   AutoCEReaction ceReaction(cx);
+  bool deferFrames = tJs->deferNextFrames;
+  tJs->deferNextFrames = false;
   if (int32_t r = mrt_dom_check_insert(tJs->host, parent, child, before)) return r;
   SlotChangeWatch slotWatch;
   slotWatch.WatchChildren(parent, child);
@@ -2465,13 +2482,123 @@ static int32_t InsertInternal(JSContext* cx, uint32_t parent, uint32_t child, ui
       }
     }
   }
-  // the frames inserted get their windows (nsGenericHTMLFrameElement::BindToTree)
+  // the frames inserted get their windows (nsGenericHTMLFrameElement::BindToTree), now or, for
+  // prelude.js's insertions, in its post-connection steps
+  tJs->deferringFrames = deferFrames;
   if (isFragment) {
     for (uint32_t c : fragChildren) FramesInserted(cx, c);
   } else {
     FramesInserted(cx, child);
   }
+  tJs->deferringFrames = false;
   return 0;
+}
+
+// The DOM's "move" (#concept-node-move) for ParentNode.moveBefore after its reference child is
+// chosen: 0, or the DOMException code. The node leaves its old parent and enters the new one with
+// the live range and node iterator steps of a removal and an insertion and one childList record
+// for each parent, but without the removing and insertion steps: its frames keep their windows,
+// its scripts and links are not inserted again, and a custom element gets connectedMoveCallback
+// (or, without one, disconnectedCallback then connectedCallback, HTML's fallback) instead of the
+// two callbacks of a removal and an insertion. The arena keeps it in its node document (the
+// checks require the same shadow-including root). The caller ran mrt_dom_check_move.
+static void MoveInternal(JSContext* cx, uint32_t parent, uint32_t node, uint32_t before) {
+  AutoCEReaction ceReaction(cx);
+  SlotChangeWatch slotWatch;
+  slotWatch.WatchChildren(parent, node);
+  uint32_t oldParent = ParentNode(node);
+  slotWatch.WatchChildren(oldParent, node);
+  {
+    nsAutoMutationBatch mb(oldParent, true, true);
+    uint32_t previous = PreviousSibling(node), next = NextSibling(node);
+    LiveRangesRemoving(oldParent, node);
+    NotifyContentWillBeRemoved(oldParent, node);
+    mrt_dom_remove(tJs->host, oldParent, node);
+    if (nsAutoMutationBatch::GetCurrentBatch() == &mb) {
+      mb.RemovalDone();
+      mb.SetPrevSibling(previous);
+      mb.SetNextSibling(next);
+    }
+  }
+  mrt_dom_insert(tJs->host, parent, node, before);
+  LiveRangesInserted(parent, node);
+  NotifyChildAdded(parent, node, !before);
+  slotWatch.Finish(cx);
+  if (!tJs->ce.mDefinitions.empty() && IsConnected(parent)) {
+    for (uint32_t n = node; n; n = NextInSubtree(n, node)) {
+      if (mrt_dom_ce_state(tJs->host, n) != CE_CUSTOM) continue;
+      CustomElementDefinition* definition = GetCustomElementDefinition(n);
+      if (!definition || definition->mLocalName != LocalName(n)) continue;
+      if (definition->mConnectedMoveCallback) {
+        EnqueueLifecycleCallback(ElementCallbackType::eConnectedMove, n, {}, definition);
+      } else {
+        EnqueueLifecycleCallback(ElementCallbackType::eDisconnected, n, {}, definition);
+        EnqueueLifecycleCallback(ElementCallbackType::eConnected, n, {}, definition);
+      }
+    }
+  }
+}
+
+static uint32_t WindowDocumentOfTree(uint32_t aNode);
+static bool IsFrameElement(uint32_t aNode);
+static MrtJs::FrameWindow* OpenWindowOfFrame(uint32_t aFrame);
+static bool CreateFrameWindow(JSContext* cx, uint32_t aFrame);
+static void CallWindowHook(JSContext* cx, JS::HandleObject global, const char* name, const JS::HandleValueArray& args);
+
+// __mrtDeferFrames(on): whether the next insertion leaves its frames' windows to the
+// post-connection steps (prelude.js clears it after the insertion, which may have thrown first).
+static bool Global_mrtDeferFrames(JSContext* cx, unsigned argc, JS::Value* vp) {
+  JS::CallArgs args = JS::CallArgsFromVp(argc, vp);
+  tJs->deferNextFrames = JS::ToBoolean(args.get(0));
+  args.rval().setUndefined();
+  return true;
+}
+
+// The window of one frame element, made as FramesInserted makes it, unless it has one or is not
+// in a window's document.
+static void FrameInserted(JSContext* cx, uint32_t aFrame) {
+  if (!WindowDocumentOfTree(aFrame) || !IsFrameElement(aFrame) || OpenWindowOfFrame(aFrame)) return;
+  if (!CreateFrameWindow(cx, aFrame)) return;
+  JS::RootedObject parent(cx, WindowGlobalForDoc(mrt_dom_node_document(tJs->host, aFrame)));
+  JS::RootedValue el(cx);
+  if (parent && Wrap(cx, aFrame, &el)) CallWindowHook(cx, parent, "frameInserted", JS::HandleValueArray(el));
+}
+
+// __mrtFrameInserted(el): HTML's iframe post-connection steps for one frame element.
+static bool Global_mrtFrameInserted(JSContext* cx, unsigned argc, JS::Value* vp) {
+  JS::CallArgs args = JS::CallArgsFromVp(argc, vp);
+  uint32_t el;
+  if (!ArgNode(cx, args, 0, &el)) return false;
+  FrameInserted(cx, el);
+  args.rval().setUndefined();
+  return true;
+}
+
+// __mrtFlushFrames(): the deferred frames that the post-connection steps did not reach (in a
+// shadow tree, or removed and inserted again by a script) get their windows if still connected.
+static bool Global_mrtFlushFrames(JSContext* cx, unsigned argc, JS::Value* vp) {
+  JS::CallArgs args = JS::CallArgsFromVp(argc, vp);
+  std::vector<uint32_t> roots = std::move(tJs->deferredFrameRoots);
+  tJs->deferredFrameRoots.clear();
+  for (uint32_t root : roots) {
+    for (uint32_t n = root; n; n = NextInSubtree(n, root)) FrameInserted(cx, n);
+  }
+  args.rval().setUndefined();
+  return true;
+}
+
+// __mrtMoveBefore(parent, node, child): ParentNode.moveBefore (DOM #dom-parentnode-movebefore);
+// child may be null.
+static bool Global_mrtMoveBefore(JSContext* cx, unsigned argc, JS::Value* vp) {
+  JS::CallArgs args = JS::CallArgsFromVp(argc, vp);
+  uint32_t parent, node, child = 0;
+  if (!ArgNode(cx, args, 0, &parent) || !ArgNode(cx, args, 1, &node) || !ArgNode(cx, args, 2, &child, true)) return false;
+  // (the move's checks see the reference child: node's next sibling when child is node)
+  uint32_t referenceChild = child == node ? NextSibling(node) : child;
+  if (int32_t r = mrt_dom_check_move(tJs->host, parent, node, referenceChild)) return ThrowDOMException(cx, r);
+  MoveInternal(cx, parent, node, referenceChild);
+  args.rval().setUndefined();
+  return true;
 }
 
 static void RemoveChildInternal(JSContext* cx, uint32_t parent, uint32_t child);
@@ -4638,7 +4765,7 @@ NATIVE(CustomElementRegistry_define) {
     if (!GetLifecycleCallback(cx, proto, "adoptedCallback", &definition->mAdoptedCallback) ||
         !GetLifecycleCallback(cx, proto, "attributeChangedCallback", &definition->mAttributeChangedCallback) ||
         !GetLifecycleCallback(cx, proto, "connectedCallback", &definition->mConnectedCallback) ||
-        !GetLifecycleCallback(cx, proto, "connectedMoveCallback", nullptr) ||
+        !GetLifecycleCallback(cx, proto, "connectedMoveCallback", &definition->mConnectedMoveCallback) ||
         !GetLifecycleCallback(cx, proto, "disconnectedCallback", &definition->mDisconnectedCallback)) {
       return false;
     }
@@ -6373,6 +6500,10 @@ static bool InitGlobal(JSContext* cx, JS::HandleObject global, uint32_t doc = 1)
       !JS_DefineFunction(cx, global, "__mrtModuleStats", Global_mrtModuleStats, 0, 0) ||
       !JS_DefineFunction(cx, global, "__mrtSetInnerHTML", Global_mrtSetInnerHTML, 2, 0) ||
       !JS_DefineFunction(cx, global, "__mrtReplaceChildren", Global_mrtReplaceChildren, 2, 0) ||
+      !JS_DefineFunction(cx, global, "__mrtMoveBefore", Global_mrtMoveBefore, 3, 0) ||
+      !JS_DefineFunction(cx, global, "__mrtDeferFrames", Global_mrtDeferFrames, 1, 0) ||
+      !JS_DefineFunction(cx, global, "__mrtFrameInserted", Global_mrtFrameInserted, 1, 0) ||
+      !JS_DefineFunction(cx, global, "__mrtFlushFrames", Global_mrtFlushFrames, 0, 0) ||
       !JS_DefineFunction(cx, global, "__mrtLiveBoundary", Global_mrtLiveBoundary, 5, 0) ||
       !JS_DefineFunction(cx, global, "__mrtBoundarySet", Global_mrtBoundarySet, 5, 0) ||
       !JS_DefineFunction(cx, global, "__mrtBoundaryGet", Global_mrtBoundaryGet, 2, 0) ||
@@ -7530,10 +7661,15 @@ static void ImageSrcChanged(uint32_t aElement) {
 // without script (Gecko queues their image task when the parser sets src).
 static void FramesInserted(JSContext* cx, uint32_t aRoot) {
   if (!WindowDocumentOfTree(aRoot)) return;
+  bool defer = tJs->deferringFrames;
+  if (defer) tJs->deferredFrameRoots.push_back(aRoot);
   std::vector<uint32_t> inserted, images;
   for (uint32_t n = aRoot; n; n = NextInSubtree(n, aRoot)) {
-    if (IsFrameElement(n) && !OpenWindowOfFrame(n) && CreateFrameWindow(cx, n)) inserted.push_back(n);
-    else if (IsImageElement(n)) images.push_back(n);
+    if (IsFrameElement(n)) {
+      if (!defer && !OpenWindowOfFrame(n) && CreateFrameWindow(cx, n)) inserted.push_back(n);
+    } else if (IsImageElement(n)) {
+      images.push_back(n);
+    }
   }
   if (!images.empty()) {
     JS::RootedObject global(cx, WindowGlobalForDoc(mrt_dom_node_document(tJs->host, aRoot)));

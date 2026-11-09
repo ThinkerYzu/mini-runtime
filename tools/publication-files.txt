@@ -121,6 +121,7 @@ bench/bridge-cases/media.html
 bench/bridge-cases/message-ports-shared.js
 bench/bridge-cases/message-ports-worker.js
 bench/bridge-cases/message-ports.html
+bench/bridge-cases/node-tree.html
 bench/bridge-cases/noscript.html
 bench/bridge-cases/notification-worker.js
 bench/bridge-cases/notification.html

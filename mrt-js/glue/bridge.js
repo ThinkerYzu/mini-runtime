@@ -1701,8 +1701,20 @@
     prefetched.set(el, f);
     return f;
   }
+  // a script's source: its child text content (HTML #prepare-the-script-element, step 4: the
+  // data of its Text children, CDATA sections included, not of a script element nested in it)
+  const childText = el => {
+    let text = "";
+    for (let c = el.firstChild; c !== null; c = c.nextSibling) if (c.nodeType === 3 || c.nodeType === 4) text += c.data;
+    return text;
+  };
+  global.__mrt.scriptText = childText;
   function runScriptElement(el, dynamic) {
     if (ran.has(el)) return;
+    // an inline script with no text is not started (HTML #prepare-the-script-element, step 5,
+    // before "already started" is set): it runs once it gets children (its children changed
+    // steps, prelude.js's scriptChildrenChanged)
+    if (!el.hasAttribute("src") && childText(el) === "") return;
     ran.add(el);
     const type = (el.getAttribute("type") || "").trim().toLowerCase();
     if (!CLASSIC.has(type)) { scripts.not_js++; return; }
@@ -1731,7 +1743,7 @@
       if (dynamic) scripts.dynamic++;
       else scripts.external++;
     } else {
-      text = el.textContent;
+      text = childText(el);
       scripts.inline++;
     }
     // its place for its errors and stacks (ScriptLoader::FillCompileOptionsForRequest): an external
@@ -1795,7 +1807,7 @@
         if (orderedScripts.length === 1) global.__mrt.queueAt(runOrderedScripts, ready);
       } else afterNetwork(f.r, run);
     }
-    else if (node.textContent) runScriptElement(node, true);
+    else if (childText(node)) runScriptElement(node, true);
   };
 
   // ---- reflected attributes (Firefox's bindings reflect these; the mini ones only id and class) ----
@@ -2064,7 +2076,7 @@
   //   pointerlockerror), setCapture/releaseCapture/hasPointerCapture (no capture), checkVisibility
   //   (rendered boxes, with the options' visibility and opacity checks), mozMatchesSelector (matches),
   //   getHTML/setHTMLUnsafe (the innerHTML serializer and parser), setHTML (scripts, handlers and
-  //   javascript: URLs dropped first), moveBefore (insertBefore), ariaNotify (nothing to announce)
+  //   javascript: URLs dropped first), ariaNotify (nothing to announce)
   // - prefix, part (a DOMTokenList), scrollTopMax/scrollLeftMax, currentCSSZoom (1),
   //   customElementRegistry (the window's), onfullscreenchange/onfullscreenerror, and ARIAMixin:
   //   role and the aria-* strings (null without the attribute), the element references (null
@@ -2186,10 +2198,6 @@
       }
       this.replaceChildren(...[...box.childNodes].map(n => document.importNode(n, true)));
     }, 1);
-    method(EP, "moveBefore", function (node, child) {
-      if (arguments.length < 2) throw new TypeError(`Element.moveBefore: At least 2 arguments required, but only ${arguments.length} passed`);
-      this.insertBefore(node, child);
-    }, 2);
     method(EP, "ariaNotify", function (announcement) {
       if (arguments.length < 1) throw new TypeError("Element.ariaNotify: At least 1 argument required, but only 0 passed");
     }, 1);
@@ -2457,8 +2465,9 @@
     const parent = this.parentNode;
     if (!parent) return;
     if (parent.nodeType === 9) throw new DOMException("Modifications are not allowed for this document", "NoModificationAllowedError");
-    parent.insertBefore(parsedFragment(String(html), parent.nodeType === 1 ? parent : null), this);
-    this.remove();
+    // replace this element with the fragment within its parent (DOM #concept-node-replace): one
+    // childList record with the element removed and the fragment's nodes added
+    reflectApply(protoReplaceChild, parent, [parsedFragment(String(html), parent.nodeType === 1 ? parent : null), this]);
   }));
   // DOM #insert-adjacent: null when the element has no parent for beforebegin or afterend, a
   // SyntaxError for any other position (ASCII case-insensitive)
@@ -3434,21 +3443,113 @@
   });
   // matches, webkitMatchesSelector, closest, getRootNode, attachShadow and shadowRoot are native
   // (glue/mrt_js.cpp)
-  const nodesOf = args => args.map(n => (typeof n === "object" && n !== null ? n : document.createTextNode(String(n))));
-  // ChildNode (DOM #interface-childnode): Element, CharacterData and DocumentType
+  // DOM "convert nodes into a node" (nsINode::ConvertNodesOrStringsIntoNode): each string a Text
+  // node of `self`'s node document, then the one node, or a new fragment holding them all (null
+  // for none). The pre-insertion that follows checks that one node once, so ParentNode.append of
+  // two elements to a document throws before inserting either, and a script among the nodes runs
+  // after all of them are in the tree.
+  const protoInsertBefore = !isWorker ? Node.prototype.insertBefore : null, protoAppendChild = !isWorker ? Node.prototype.appendChild : null;
+  const nodeDocumentOf = self => (nodeTypeOf(self) === 9 ? self : self.ownerDocument);
+  // (replaceChild is defined below)
+  let protoReplaceChild = null;
+  const convertNodes = (self, args) => {
+    const doc = nodeDocumentOf(self);
+    const nodes = args.map(n => (typeof n === "object" && n !== null ? n : doc.createTextNode(String(n))));
+    if (nodes.length === 0) return null;
+    if (nodes.length === 1) return nodes[0];
+    const fragment = doc.createDocumentFragment();
+    for (const x of nodes) reflectApply(protoAppendChild, fragment, [x]);
+    return fragment;
+  };
+  // ChildNode (DOM #interface-childnode): Element, CharacterData and DocumentType. before and after
+  // insert at the viable sibling, the nearest one that is not among the arguments (they may be
+  // this node's own siblings, moved by the insertion); replaceWith replaces this node, unless the
+  // conversion took it out of its parent (it was in a fragment argument's subtree).
+  const viableSibling = (self, nodes, next) => {
+    const set = new Set(nodes.filter(n => typeof n === "object" && n !== null));
+    let s = next ? self.nextSibling : self.previousSibling;
+    while (s !== null && set.has(s)) s = next ? s.nextSibling : s.previousSibling;
+    return s;
+  };
   if (!isWorker) for (const proto of [Element.prototype, CharacterData.prototype, DocumentType.prototype]) {
-    define(proto, "before", ceReactions(function (...n) { const p = this.parentNode; if (p) for (const x of nodesOf(n)) p.insertBefore(x, this); }));
-    define(proto, "after", ceReactions(function (...n) { const p = this.parentNode, next = this.nextSibling; if (p) for (const x of nodesOf(n)) p.insertBefore(x, next); }));
-    define(proto, "replaceWith", ceReactions(function (...n) { const p = this.parentNode; if (p) { for (const x of nodesOf(n)) p.insertBefore(x, this); p.removeChild(this); } }));
+    define(proto, "before", ceReactions(function (...n) {
+      const parent = this.parentNode;
+      if (!parent) return;
+      let viable = viableSibling(this, n, false);
+      const node = convertNodes(this, n);
+      viable = viable === null ? parent.firstChild : viable.nextSibling;
+      if (node !== null) reflectApply(protoInsertBefore, parent, [node, viable]);
+    }));
+    define(proto, "after", ceReactions(function (...n) {
+      const parent = this.parentNode;
+      if (!parent) return;
+      const viable = viableSibling(this, n, true);
+      const node = convertNodes(this, n);
+      if (node !== null) reflectApply(protoInsertBefore, parent, [node, viable]);
+    }));
+    define(proto, "replaceWith", ceReactions(function (...n) {
+      const parent = this.parentNode;
+      if (!parent) return;
+      const viable = viableSibling(this, n, true);
+      const node = convertNodes(this, n);
+      if (this.parentNode === parent) {
+        if (node !== null) reflectApply(protoReplaceChild, parent, [node, this]);
+        else parent.removeChild(this);
+      } else if (node !== null) reflectApply(protoInsertBefore, parent, [node, viable]);
+    }));
   }
   if (!isWorker) for (const proto of [Element.prototype, Document.prototype, DocumentFragment.prototype]) {
+    // ParentNode (DOM #interface-parentnode): one converted node, pre-inserted once
+    define(proto, "prepend", ceReactions(function (...n) {
+      const node = convertNodes(this, n);
+      if (node !== null) reflectApply(protoInsertBefore, this, [node, this.firstChild]);
+    }));
+    define(proto, "append", ceReactions(function (...n) {
+      const node = convertNodes(this, n);
+      if (node !== null) reflectApply(protoInsertBefore, this, [node, null]);
+    }));
     // nsINode::ReplaceChildren: the nodes made into one (ConvertNodesOrStringsIntoNode), then one batch
     define(proto, "replaceChildren", ceReactions(function (...n) {
-      const nodes = nodesOf(n);
-      let node = nodes[0] || null;
-      if (nodes.length > 1) { node = document.createDocumentFragment(); for (const x of nodes) node.appendChild(x); }
-      __mrtReplaceChildren(this, node);
+      const node = convertNodes(this, n);
+      global.__mrt.insertionSteps(this, node, () => __mrtReplaceChildren(this, node));
     }));
+    // DOM #dom-parentnode-movebefore: native (mrt_js.cpp's MoveInternal). An Attr has its own
+    // shadow-including root, so moving one fails the move's first check.
+    const nativeMoveBefore = __mrtMoveBefore;
+    // (the move runs its custom element reactions itself; a node of another window is a Node)
+    const iface = proto === Document.prototype ? "Document" : proto === Element.prototype ? "Element" : "DocumentFragment";
+    define(proto, "moveBefore", { moveBefore(node, child) {
+      if (arguments.length < 2) throw new TypeError(`${iface}.moveBefore: At least 2 arguments required, but only ${arguments.length} passed`);
+      if (!isAttr(node) && !nodeTypeOf(node)) throw new TypeError(`${iface}.moveBefore: Argument 1 is not an object.`);
+      if (child === undefined) child = null;
+      if (child !== null && !isAttr(child) && !nodeTypeOf(child)) throw new TypeError(`${iface}.moveBefore: Argument 2 is not an object.`);
+      if (isAttr(node)) throw new DOMException("Node cannot be inserted at the specified point in the hierarchy", "HierarchyRequestError");
+      if (isAttr(child)) throw new DOMException("Child to insert before is not a child of this node", "NotFoundError");
+      nativeMoveBefore(this, node, child);
+    } }.moveBefore);
+  }
+  // (Web IDL operations are enumerable: #define-the-operations)
+  if (!isWorker) for (const [proto, names] of [
+    [Element.prototype, ["before", "after", "replaceWith", "remove", "prepend", "append", "replaceChildren", "moveBefore"]],
+    [CharacterData.prototype, ["before", "after", "replaceWith", "remove"]],
+    [DocumentType.prototype, ["before", "after", "replaceWith", "remove"]],
+    [Document.prototype, ["prepend", "append", "replaceChildren", "moveBefore"]],
+    [DocumentFragment.prototype, ["prepend", "append", "replaceChildren", "moveBefore"]],
+  ]) {
+    for (const name of names) objectDefineProperty(proto, name, { enumerable: true });
+  }
+  // [Unscopable] members (Web IDL #create-an-interface-prototype-object, step 8): each prototype's
+  // @@unscopables, a null-prototype object naming them, in Gecko's member order
+  if (!isWorker) for (const [proto, names] of [
+    [Element.prototype, ["slot", "before", "after", "replaceWith", "remove", "prepend", "append", "replaceChildren"]],
+    [CharacterData.prototype, ["before", "after", "replaceWith", "remove"]],
+    [DocumentType.prototype, ["before", "after", "replaceWith", "remove"]],
+    [Document.prototype, ["fullscreen", "prepend", "append", "replaceChildren"]],
+    [DocumentFragment.prototype, ["prepend", "append", "replaceChildren"]],
+  ]) {
+    const unscopables = Object.create(null);
+    for (const name of names) unscopables[name] = true;
+    objectDefineProperty(proto, Symbol.unscopables, { value: unscopables, writable: false, enumerable: false, configurable: true });
   }
   // replaceChild (DOM #concept-node-replace, as Gecko's ReplaceOrInsertBefore orders it): native; an
   // Attr argument fails insertBefore's checks, which match replace's steps 1 to 4 for it
@@ -3457,9 +3558,10 @@
     define(Node.prototype, "replaceChild", ceReactions({ replaceChild(node, child) {
       if (arguments.length < 2) throw new TypeError(`Node.replaceChild: At least 2 arguments required, but only ${arguments.length} passed`);
       if (isAttr(node) || isAttr(child)) global.__mrt.insertingAttr(this, node, child);
-      return nativeReplaceChild(this, node, child);
+      return global.__mrt.insertionSteps(this, node, () => nativeReplaceChild(this, node, child));
     } }.replaceChild));
   }
+  if (!isWorker) protoReplaceChild = Node.prototype.replaceChild;
   if (!isWorker) define(Node.prototype, "isSameNode", function (o) { return this === o; });
   // Gecko: nsINode::IsEqualNode. Two nodes are equal when their types, names and namespaces, their
   // attributes as a set (the same count, each name with the same value), their character data or

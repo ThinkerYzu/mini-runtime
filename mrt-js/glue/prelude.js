@@ -2432,8 +2432,6 @@
   });
   if (!isWorker) define(Document.prototype, "getAnimations", function () { return [...animations]; });
 
-  const toNode = n => (typeof n === "object" && n !== null ? n : document.createTextNode(String(n)));
-
   // getElementsByTagName's descendants of `root` with the qualified name `name`: never throws (GAPS B233).
   //
   // DOM's "list of elements with qualified name" (Gecko's NS_GetContentList, nsContentList::Match):
@@ -2514,14 +2512,7 @@
   };
   if (!isWorker) for (const proto of [Element.prototype, Document.prototype, DocumentFragment.prototype]) {
     const qsa = proto.querySelectorAll;
-    // one [CEReactions] method each: custom element reactions run once, at the end
-    define(proto, "append", function (...nodes) { return __mrtCEReactions(function () { for (const n of nodes) this.appendChild(toNode(n)); }, this); });
-    define(proto, "prepend", function (...nodes) {
-      return __mrtCEReactions(function () {
-        const first = this.firstChild;
-        for (const n of nodes) this.insertBefore(toNode(n), first);
-      }, this);
-    });
+    // (append and prepend are bridge.js's, with the rest of ParentNode)
     define(proto, "getElementsByTagName", function getElementsByTagName(qualifiedName) { return byTagName(this, qsa, qualifiedName); });
     // (bridge.js's live lists: the document's HTML-ness taken when the list is made)
     if (proto === Element.prototype) elementsByTagName = (root, name, html) => byTagName(root, qsa, name, html);
@@ -2788,7 +2779,7 @@
     let result;
     // the module's evaluation is page code (ScriptLoader::EvaluateScript's nsAutoMicroTask)
     if (src === null) {
-      result = callPage(__mrtModuleScript, undefined, [global.__mrt.baseURL(), el.textContent]);
+      result = callPage(__mrtModuleScript, undefined, [global.__mrt.baseURL(), global.__mrt.scriptText ? global.__mrt.scriptText(el) : el.textContent]);
     } else {
       // an empty or unparsable src: the error event, nothing fetched
       const url = src.trim() === "" ? null : global.__mrt.resolveURL(src, global.__mrt.baseURL());
@@ -2798,16 +2789,76 @@
     else if (src !== null) el.dispatchEvent(new Event("load"));
     return result;
   }
-  // A script element inserted by script is prepared once it is in the document (ScriptElement's
-  // MaybeProcessScript, from its BindToTree): the inserted node itself or any script in its subtree,
-  // in tree order once the insertion is done; one already started does not run again.
-  // __mrt.insertedScript decides how it runs. Here only module scripts, each in a task of its own
-  // (its graph is ready later in Gecko; an inline one, AsyncExecuteInlineModule); bridge.js also runs
-  // classic ones. A <link> inserted by script starts its sheet's load (LinkStyle::BindToTree);
-  // __mrt.insertedLink does nothing here, bridge.js fetches the sheet. The links inside a subtree
-  // that was already in the document (a move) are left alone.
+  // HTML's insertion steps after a script's insertion, as DOM's insert orders them
+  // (#concept-node-insert, steps 7 to 11), for appendChild, insertBefore, replaceChild and
+  // replaceChildren (and so for ParentNode's and ChildNode's methods, which insert one node):
+  // 1. A <link> inserted by script starts its sheet's load (LinkStyle::BindToTree):
+  //    __mrt.insertedLink does nothing here, bridge.js fetches the sheet, which is complete at once.
+  //    These are the links' insertion steps, so every inserted link has its sheet before any
+  //    inserted script runs. The links inside a subtree that was already in the document (a move)
+  //    are left alone.
+  // 2. The parent's children changed steps: a connected script element that has not started
+  //    (an empty one inserted before) is prepared when it gets children (HTML
+  //    #script-processing-model).
+  // 3. The post-connection steps of each inserted node and its descendants, in tree order, each
+  //    only while it is still connected: a script is prepared (__mrt.insertedScript decides how
+  //    it runs; one already started does not run again), and a frame gets its window
+  //    (__mrtFrameInserted; the C++ layer defers them for the insertion, and __mrtFlushFrames makes
+  //    the rest). So a script sees the nodes inserted with it, but not the windows of the frames
+  //    after it, and a script removed by an earlier one does not run.
+  // A script runs only in this window's document: one without a browsing context
+  // (createHTMLDocument's, new Document()'s) has its script loader disabled, as in Gecko.
   const isModuleScript = el => (el.getAttribute("type") || "").trim().toLowerCase() === "module";
   const isHTMLNamed = (el, name) => el.localName === name && el.namespaceURI === "http://www.w3.org/1999/xhtml";
+  const deferFrames = !isWorker ? __mrtDeferFrames : null, frameWindowMade = !isWorker ? __mrtFrameInserted : null;
+  const flushFrames = !isWorker ? __mrtFlushFrames : null;
+  const scriptChildrenChanged = el => {
+    if (el && el.nodeType === 1 && isHTMLNamed(el, "script") && el.isConnected && el.ownerDocument === global.document) global.__mrt.insertedScript(el);
+  };
+  const insertionSteps = (parent, node, insert) => {
+    const inserted = node && node.nodeType === 11 ? arrayFrom(node.childNodes) : [node];
+    const moved = inserted.map(n => !!n && n.isConnected);
+    deferFrames(true);
+    let r;
+    try {
+      r = insert();
+    } finally {
+      deferFrames(false);
+    }
+    try {
+      const elements = inserted.filter(n => n && n.nodeType === 1 && n.isConnected);
+      for (const n of elements) {
+        if (isHTMLNamed(n, "link")) global.__mrt.insertedLink(n);
+        else if (!moved[inserted.indexOf(n)] && n.firstElementChild) {
+          for (const el of n.querySelectorAll("link")) if (isHTMLNamed(el, "link")) global.__mrt.insertedLink(el);
+        }
+      }
+      scriptChildrenChanged(parent);
+      for (const n of elements) {
+        const scripting = n.ownerDocument === global.document;
+        for (const el of n.firstElementChild ? [n, ...n.querySelectorAll("script, iframe")] : [n]) {
+          if (!el.isConnected || el.namespaceURI !== "http://www.w3.org/1999/xhtml") continue;
+          if (el.localName === "script") { if (scripting) global.__mrt.insertedScript(el); }
+          else if (el.localName === "iframe") frameWindowMade(el);
+        }
+      }
+    } finally {
+      flushFrames();
+    }
+    return r;
+  };
+  // textContent (and so a script's text) replaces the children: the script's children changed
+  // steps follow
+  if (!isWorker) {
+    const desc = objectGetOwnPropertyDescriptor(Node.prototype, "textContent");
+    const set = desc.set;
+    // (a setter named "set textContent" with length 1, as the native one)
+    const wrapped = objectGetOwnPropertyDescriptor({ set textContent(v) {
+      reflectApply(set, this, [v]);
+      if (this.localName === "script") scriptChildrenChanged(this);
+    } }, "textContent").set;
+    objectDefineProperty(Node.prototype, "textContent", { ...desc, set: wrapped });
+  }
   if (!isWorker) for (const m of ["appendChild", "insertBefore"]) {
     const orig = Node.prototype[m];
     define(Node.prototype, m, function (node, ...rest) {
@@ -2817,26 +2868,7 @@
       if ((type === 2 || (m === "insertBefore" && rest[0] && rest[0].nodeType === 2)) && (m === "appendChild" || rest.length) && global.__mrt.insertingAttr) {
         global.__mrt.insertingAttr(this, node, rest[0]);
       }
-      const inserted = type === 11 ? arrayFrom(node.childNodes) : [node];
-      const moved = inserted.map(n => !!n && n.isConnected);
-      const r = orig.call(this, node, ...rest);
-      for (let i = 0; i < inserted.length; i++) {
-        const n = inserted[i];
-        if (!n || n.nodeType !== 1 || !n.isConnected) continue;
-        // (an HTML element by local name and namespace: its tagName is lowercase in an XML document).
-        // A script runs only in this window's document: one without a browsing context
-        // (createHTMLDocument's, new Document()'s) has its script loader disabled, as in Gecko
-        const scripting = n.ownerDocument === global.document;
-        if (isHTMLNamed(n, "script")) { if (scripting) global.__mrt.insertedScript(n); }
-        else if (isHTMLNamed(n, "link")) global.__mrt.insertedLink(n);
-        else if (n.firstElementChild) {
-          for (const el of n.querySelectorAll(moved[i] ? "script" : "script, link")) {
-            if (isHTMLNamed(el, "script")) { if (scripting) global.__mrt.insertedScript(el); }
-            else if (isHTMLNamed(el, "link")) global.__mrt.insertedLink(el);
-          }
-        }
-      }
-      return r;
+      return insertionSteps(this, node, () => orig.call(this, node, ...rest));
     });
   }
 
@@ -3289,6 +3321,10 @@
       if (isModuleScript(el) && !alreadyStarted.has(el)) addTimer(() => runModuleScript(el), 0, [], false);
     },
     insertedLink(el) {},
+    // (the insertion steps above, for bridge.js's replaceChild, replaceChildren and the script
+    // text setters)
+    insertionSteps,
+    scriptChildrenChanged,
     runTimers,
     // for a driver that merges runtimes' event loops (DESIGN, "Cross-origin frames in runtimes of
     // their own"): the virtual time of the next task, -1 when none is left; the clock set (a frame
