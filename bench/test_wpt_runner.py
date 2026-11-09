@@ -107,6 +107,11 @@ class WptRunner(unittest.TestCase):
         r = self.run_test("/mrt-tests/EventListener-addEventListener-cross-origin-window.sub.html")
         self.assertEqual((r["status"], len(passed(r))), ("OK", 1), r)
 
+    def test_driver_send_keys(self):
+        """test_driver.send_keys types into a number input (an HTML file, used here for the executor)."""
+        r = self.run_test("/html/semantics/forms/the-input-element/maxlength-number.html")
+        self.assertEqual((r["status"], len(passed(r))), ("OK", 1), r)
+
 
 if __name__ == "__main__":
     unittest.main()

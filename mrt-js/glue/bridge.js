@@ -12691,7 +12691,7 @@
     try { fireInputDefault(target, e, ev); } finally { navigation.input--; }
     if (ev.after) ev.after(e);
   }
-  const DRIVER_INTERFACES = new Set(["Event", "UIEvent", "MouseEvent", "PointerEvent", "WheelEvent", "KeyboardEvent", "TouchEvent"]);
+  const DRIVER_INTERFACES = new Set(["Event", "UIEvent", "MouseEvent", "PointerEvent", "WheelEvent", "KeyboardEvent", "TouchEvent", "InputEvent"]);
   // WebDriver's normalized key values for the keys a test names by code point (keys "" on)
   const DRIVER_KEYS = { "": "Backspace", "": "Tab", "": "Enter", "": "Enter", "": "Shift",
     "": "Control", "": "Alt", "": "Escape", "": " ", "": "ArrowLeft", "": "ArrowUp",
@@ -12909,10 +12909,45 @@
         }
       }
     }
+    // WebDriver's Element Send Keys: the element takes the focus, then each character is a key press
+    // at it; in a text <input> or <textarea> a printable one is typed at its selection (keydown,
+    // keypress, beforeinput, the insertion, input, keyup; a cancelled keydown, keypress or
+    // beforeinput types nothing), as Gecko's editor does. Not built: other editing hosts, the
+    // modifier keys' state.
+    async function sendKeys(element, keys) {
+      if (!(element instanceof Element)) throw new TypeError("send_keys: an element");
+      if (focus.element !== element) { if (isFocusable(element)) moveFocus(element); }
+      // (a control the editor types into: a textarea, or an input of a text or number type; at its
+      // selection, or at the end when it has none, as a number input)
+      const text = isControl(element) && (element.localName === "textarea" ||
+        /^(|text|search|url|tel|email|password|number)$/.test((element.getAttribute("type") || "").toLowerCase()));
+      for (const ch of String(keys)) {
+        const f = keyFields(ch);
+        let prevented = false;
+        const stop = e => { if (e.defaultPrevented) prevented = true; };
+        const typed = f.key.length === 1;
+        const recs = [record("keydown", "KeyboardEvent", element, f, { after: stop })];
+        if (typed || f.key === "Enter")
+          recs.push(record("keypress", "KeyboardEvent", element, { ...f, charCode: f.key === "Enter" ? 13 : f.key.charCodeAt(0), keyCode: 0 }, { skip: () => prevented, after: stop }));
+        if (typed && text) {
+          const edit = { inputType: "insertText", data: f.key, isComposing: false };
+          recs.push(record("beforeinput", "InputEvent", element, edit, { skip: () => prevented, after: e => {
+            if (e.defaultPrevented) { prevented = true; return; }
+            const v = element.value, ranged = typeof element.selectionStart === "number";
+            const start = ranged ? element.selectionStart : v.length, end = ranged ? element.selectionEnd : v.length;
+            element.value = v.slice(0, start) + f.key + v.slice(end);
+            if (ranged) element.setSelectionRange(start + 1, start + 1);
+          } }));
+          recs.push({ ...record("input", "InputEvent", element, edit, { skip: () => prevented }), cancelable: false });
+        }
+        await group(recs);
+        await group([record("keyup", "KeyboardEvent", element, f)]);
+      }
+    }
     // WebDriver's Element Click at testdriver.js's in-view center point: move there, press, release
     const click = (element, coords) => actions([{ type: "pointer", id: "\0click", parameters: { pointerType: "mouse" },
       actions: [{ type: "pointerMove", x: coords.x, y: coords.y }, { type: "pointerDown", button: 0 }, { type: "pointerUp", button: 0 }] }]);
-    defineOwn(global, "__mrtTestDriver", { value: objectFreeze({ actions, click }), writable: false, enumerable: false, configurable: true });
+    defineOwn(global, "__mrtTestDriver", { value: objectFreeze({ actions, click, sendKeys }), writable: false, enumerable: false, configurable: true });
   }
 
   // the document as the tab should have it, one line a node, for the driver to compare with the tab

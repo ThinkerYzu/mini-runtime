@@ -15,6 +15,9 @@
   window.test_driver_internal.click = function(element, coords) {
     return driverOf(element.ownerDocument.defaultView).click(element, coords);
   };
+  window.test_driver_internal.send_keys = function(element, keys) {
+    return driverOf(element.ownerDocument.defaultView).sendKeys(element, keys);
+  };
   window.test_driver_internal.action_sequence = function(actions, context) {
     return driverOf(context).actions(actions);
   };
