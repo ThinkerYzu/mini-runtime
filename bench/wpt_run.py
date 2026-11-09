@@ -110,6 +110,27 @@ def stop_server(proc):
         proc.wait()
 
 
+# Firefox's WPT preferences that change what the page sees (testing/profiles/unittest-features/user.js
+# dom.w3c_touch_events.enabled=1, and testing/web-platform/meta/dom/events/__dir__.ini's
+# dom.w3c_touch_events.legacy_apis.enabled): TouchEvent and the ontouch* handlers. The runtime takes
+# them from its environment recording's names (bridge.js touchEnabled), so the runner gives it the
+# native default environment with those names added.
+TOUCH_HANDLERS = ["ontouchstart", "ontouchend", "ontouchmove", "ontouchcancel"]
+
+
+def write_environment(work):
+    """API_ENV for every test: mrt-api's default environment as Firefox's WPT profile changes it."""
+    api = os.environ.get("API_BIN", str(HERE.parent / "mrt-api" / "target" / "release" / "mrt-api"))
+    env = json.loads(subprocess.check_output([api, "--default-env"], text=True))
+    for entry in env["entries"].values():
+        names = entry.setdefault("names", {})
+        for owner in ("HTMLElement", "Document", "window"):
+            names[owner] = sorted(set(names.get(owner, [])) | set(TOUCH_HANDLERS))
+    path = work / "wpt-env.json"
+    path.write_text(json.dumps(env, indent=1))
+    return path
+
+
 def test_files(paths):
     """The testharness test URLs under `paths`, as wptrunner names them (bench/wpt_serve.py list)."""
     out = subprocess.run([SERVE_PYTHON, str(HERE / "wpt_serve.py"), "list", str(WPT_ROOT), *paths],
@@ -129,7 +150,7 @@ def run_one(test, port, work):
     env.update(NO_FIREFOX="1", FIREFOX_BIN="/nonexistent/firefox",
                REALSITES_PROFILE=str(work / "empty-profile"), ONLY=case,
                EXTRA_SITES=json.dumps({case: url}), MINI_OUT=str(out), MINI_DIR=str(logs),
-               REALSITE_ARGS="--console", WALL_LIMIT=str(TIMEOUT),
+               REALSITE_ARGS="--console", WALL_LIMIT=str(TIMEOUT), API_ENV=str(work / "wpt-env.json"),
                MISSING_LOG="0")   # its proxies would sit in the prototype chains the tests walk
     t0 = time.time()
     # Its own process group, so a timeout also ends the realsite and mrt-api it started.
@@ -172,6 +193,7 @@ def main():
     paths = sys.argv[1:] or ["dom", "webidl"]
     tests = [t for t in test_files(paths) if FILTER.search(t)]
     work = Path(tempfile.mkdtemp(prefix="mrt-wpt-"))
+    write_environment(work)
     server, port = start_server(work)
     results = []
     print(f"{len(tests)} test files, {JOBS} at a time; work dir {work}", flush=True)

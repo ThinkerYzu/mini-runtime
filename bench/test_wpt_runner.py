@@ -25,6 +25,7 @@ class WptRunner(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.work = Path(tempfile.mkdtemp(prefix="mrt-wpt-check-"))
+        wpt_run.write_environment(cls.work)
         cls.server, cls.port = wpt_run.start_server(cls.work)
 
     @classmethod
