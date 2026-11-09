@@ -1,0 +1,105 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>handler-order</title>
+<!-- GAPS B71 (task 588d5): an event handler's place among the listeners. A handler (IDL or
+     content attribute) takes its place in the listener list when first set, keeps it when replaced,
+     loses it when set to null or its attribute is removed; the parser's attributes come before a
+     script's listeners; <body onload> comes after a load listener a script added before the body
+     and before one added after; a capture listener at the target runs before the handler; an
+     attribute that does not compile keeps its place; a handler's `return false` is seen by later listeners; a FileReader's handlers. Logged lines are
+     compared with Firefox. -->
+<script>
+window.__log = [];
+const log = s => window.__log.push(s);
+const loadSeq = [];
+addEventListener("load", () => loadSeq.push("head listener"));
+</script>
+<body onload="loadSeq.push('body onload')">
+<div id="parsed" onclick="this.seq.push('attr')"></div>
+<div id="read" onclick="this.seq.push('attr')"></div>
+<script>
+addEventListener("load", () => {
+  loadSeq.push("late listener");
+  log(`load: ${loadSeq.join()}`);
+});
+const run = (el, label) => { el.seq = []; el.click(); log(`${label}: ${el.seq.join()}`); };
+const add = (el, name, capture = false) => el.addEventListener("click", function() { this.seq.push(name); }, capture);
+
+const d = document.createElement("div");
+add(d, "A");
+d.onclick = function() { this.seq.push("h1"); };
+add(d, "B");
+run(d, "handler between listeners");
+d.onclick = function() { this.seq.push("h2"); };
+run(d, "replaced keeps place");
+d.onclick = null;
+d.onclick = function() { this.seq.push("h3"); };
+run(d, "null then set goes last");
+add(d, "E");
+d.onclick = 5;
+d.onclick = function() { this.seq.push("h4"); };
+run(d, "non-object then set goes last");
+add(d, "C", true);
+run(d, "capture at target first");
+
+const a = document.createElement("div");
+add(a, "A");
+a.setAttribute("onclick", "this.seq.push('attr1')");
+add(a, "B");
+run(a, "attribute between listeners");
+a.setAttribute("onclick", "this.seq.push('attr2')");
+run(a, "attribute changed keeps place");
+a.onclick = function() { this.seq.push("idl"); };
+run(a, "idl over attribute keeps place");
+a.removeAttribute("onclick");
+run(a, "attribute removed");
+a.setAttribute("onclick", "this.seq.push('attr3')");
+run(a, "attribute again goes last");
+
+const bad = document.createElement("div");
+add(bad, "1");
+bad.setAttribute("onclick", "}");
+add(bad, "3");
+log(`invalid attribute: ${bad.onclick}`);
+bad.onclick = function() { this.seq.push("2"); };
+run(bad, "invalid attribute keeps place");
+
+const p = document.getElementById("parsed");
+add(p, "A");
+run(p, "parsed attribute first");
+const r = document.getElementById("read");
+log(`read first: ${typeof r.onclick}`);
+add(r, "A");
+run(r, "parsed attribute read before a listener");
+const c = p.cloneNode();
+add(c, "A");
+run(c, "cloned attribute first");
+const host = document.createElement("div");
+host.innerHTML = "<span onclick=\"this.seq.push('attr')\"></span>";
+add(host.firstChild, "A");
+run(host.firstChild, "innerHTML attribute first");
+
+const parent = document.createElement("div");
+const child = document.createElement("span");
+parent.append(child);
+parent.addEventListener("click", function() { this.seq.push("P1"); });
+parent.onclick = function() { this.seq.push("Ph"); };
+parent.addEventListener("click", function() { this.seq.push("P2"); });
+parent.seq = [];
+child.click();
+log(`bubbling: ${parent.seq.join()}`);
+
+const f = document.createElement("div");
+f.onclick = () => false;
+f.addEventListener("click", e => log(`return false seen later: ${e.defaultPrevented}`));
+f.click();
+
+const fr = new FileReader();
+const frSeq = [];
+fr.addEventListener("load", () => frSeq.push("A"));
+fr.onload = () => frSeq.push("h");
+fr.addEventListener("load", () => frSeq.push("B"));
+fr.onloadend = () => log(`file reader: ${frSeq.join()}`);
+fr.readAsText(new Blob(["x"]));
+</script>
+</body>

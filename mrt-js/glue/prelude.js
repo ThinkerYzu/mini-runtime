@@ -107,14 +107,19 @@
   }
 
   // Event handler IDL attributes (`onload`, ...) defined as accessors on an interface's prototype or
-  // on the window: Gecko keeps the handler in the target's EventListenerManager; here in a table by
-  // target, which dispatch reads after the listeners, as it reads a handler set as an own property.
+  // on the window: Gecko keeps the handler in the target's EventListenerManager; here its value is in
+  // a table by target, and its place among the listeners is an entry in the target's listener list
+  // (see placeHandler below), which dispatch runs in turn.
   // EventHandler is [LegacyTreatNonObjectAsNull]: a value that is not an object is stored as null.
   const eventHandlers = share("eventHandlers", () => new WeakMap());
-  const setEventHandlerOf = (target, name, value) => {
+  // Sets `target`'s handler `name` to `value` (a function or object, a raw handler, or null) and
+  // gives it its place in the listener list; `keepPlace` (a compiled raw handler, which may have
+  // become null) leaves the list as it is.
+  const setEventHandlerOf = (target, name, value, keepPlace = false) => {
     let m = eventHandlers.get(target);
     if (!m) eventHandlers.set(target, (m = objectCreate(null)));
     m[name] = value;
+    if (!keepPlace) placeHandler(target, name.slice(2), value !== null && value !== undefined);
   };
   // ---- event handler content attributes (`onclick="..."`, GAPS B40) ----
   //
@@ -219,12 +224,16 @@
   function eventHandlerOf(target, name) {
     const m = eventHandlers.get(target);
     let h = m ? m[name] : undefined;
-    if (h === undefined && !isWorker) h = unseenAttributeHandler(target, name);
+    const unseen = h === undefined && !isWorker;
+    if (unseen) h = unseenAttributeHandler(target, name);
     if (h === undefined || h === null || !rawHandlers.has(h)) return h;
     const fn = compileEventHandler(target, name, h);
     const now = eventHandlers.get(target);
-    // (the compile reported an error, whose handlers may have set this one)
-    if (!now || now[name] === h || now[name] === undefined) setEventHandlerOf(target, name, fn);
+    // (the compile reported an error, whose handlers may have set this one; a handler unseen until
+    // now takes its place at the end of the list)
+    const was = now ? now[name] : undefined;
+    if (was === h) setEventHandlerOf(target, name, fn, true);
+    else if (unseen && was === undefined) setEventHandlerOf(target, name, fn);
     return fn;
   }
   // The refresh tick for the frames (see refreshWanted below): `at` when the next one runs (-1: none
@@ -738,7 +747,33 @@
   // A Map of lists with a record per listener cost about 400 bytes a listener (1,600 listeners:
   // 0.6 MB); Gecko keeps its listeners in C++ (EventListenerManager).
   const LISTENERS = share("LISTENERS", () => Symbol("listeners"));
-  const CAPTURE = 1, ONCE = 2, STRIDE = 4;
+  const CAPTURE = 1, ONCE = 2, HANDLER = 4, STRIDE = 4;
+  // An event handler's place in the list (GAPS B71): an entry with flag HANDLER and this marker as
+  // its callback, which no page can pass to removeEventListener; dispatch runs the handler's
+  // current value there. As Gecko's EventListenerManager::SetEventHandler, the first non-null value
+  // adds it at the end of the list, a new value keeps its place, and null removes it
+  // (RemoveEventHandler), so a handler set again after null comes after the listeners added
+  // meanwhile (HTML #activate-an-event-handler, #deactivate-an-event-handler).
+  const HANDLER_MARK = share("HANDLER_MARK", () => Object.freeze(objectCreate(null)));
+  function placeHandler(target, type, active) {
+    const list = listenersOf(target, active);
+    if (!list) return;
+    let i = 0;
+    while (i < list.length && !(list[i] === type && list[i + 1] === HANDLER_MARK)) i += STRIDE;
+    if (active && i >= list.length) list.push(type, HANDLER_MARK, HANDLER, undefined);
+    else if (!active && i < list.length) list.splice(i, STRIDE);
+  }
+  // Before a listener of `type` is added: an event handler content attribute the parser or a clone
+  // gave the target, which no hook saw, takes its place first. An element's attributes predate any
+  // listener; a window's handler from <body> exists only if the body was parsed before this call
+  // (Gecko adds both when the parser sets the attribute).
+  function placeUnseenHandler(target, type) {
+    if (isWorker || !EVENT_ATTRIBUTE_NAMES.has(type)) return;
+    const name = "on" + type, m = eventHandlers.get(target);
+    if (m && m[name] !== undefined) return;
+    const raw = unseenAttributeHandler(target, name);
+    if (raw !== undefined) setEventHandlerOf(target, name, raw);
+  }
   // window.event (nsGlobalWindowInner::GetEvent): the event a listener of this window is handling,
   // set around each call (nsPIDOMWindowInner::SetEvent). Another window of the runtime sets it
   // through the shared symbol, as a listener's window need not be the target's.
@@ -790,6 +825,7 @@
     observeTransitions(type);
     const capture = captureOf(options);
     const once = !!(options && typeof options === "object" && options.once);
+    placeUnseenHandler(this ?? global, type);
     const list = listenersOf(this ?? global, true);
     if (find(list, type, callback, capture) < 0) list.push(type, callback, (capture ? CAPTURE : 0) | (once ? ONCE : 0), incumbent);
     watchResize(this ?? global, type);
@@ -849,6 +885,8 @@
   const inShadowTree = target => isNode(target) && target.nodeType !== 11 && !!shadowHost(rootOf(target));
   // (`s` is the event's record, eventStates)
   function invoke(target, event, s, capturePhase) {
+    // (a content attribute's handler no read or listener found yet goes last)
+    if (!capturePhase) placeUnseenHandler(target, s.type);
     const list = listenersOf(target, false) || [];
     // the listeners of this type when dispatch reaches the target (a copy: listeners may change it)
     const now = [];
@@ -860,6 +898,11 @@
     for (let i = 0; i < now.length; i += 3) {
       if (s._stopNow) break;
       const callback = now[i], flags = now[i + 1];
+      if (flags & HANDLER) {
+        // (a handler runs in the bubbling and target phases only)
+        if (!capturePhase) runHandler(target, event, s, eventHandlerOf(target, "on" + s.type));
+        continue;
+      }
       if (!!(flags & CAPTURE) !== capturePhase) continue;
       if (flags & ONCE) removeEventListener.call(target, s.type, callback, !!(flags & CAPTURE));
       // EventListenerManager::HandleEventSingleListener: the listener's window's event while it runs
@@ -880,12 +923,16 @@
       leaveCallback();
       if (swap) swap(old);
     }
-    // The event handler property (`el.onload = f`), at the target and while bubbling. Gecko keeps it
-    // in the listener list at the place it was first set; here it runs after the listeners. Only an own
-    // property is read, so that the missing-API log does not count the lookup.
+    // A handler the runtime's own objects keep as an own data property (TextTrack's oncuechange),
+    // which has no place in the list: after the listeners. Only an own property is read, so that the
+    // missing-API log does not count the lookup.
     if (capturePhase === true || s._stopNow) return;
     const d = objectGetOwnPropertyDescriptor(target, "on" + s.type);
-    const handler = d ? ("value" in d ? d.value : d.get && d.get.call(target)) : eventHandlerOf(target, "on" + s.type);
+    if (d && "value" in d) runHandler(target, event, s, d.value);
+  }
+  // Calls `handler`, the current value of `target`'s handler for event `event` (record `s`), if it
+  // is a function (an object is not called: JSEventHandler needs a callable)
+  function runHandler(target, event, s, handler) {
     if (typeof handler !== "function") return;
     s.currentTarget = target;
     // a handler's window is the target's (WindowFromListener without a WebIDL callback)
