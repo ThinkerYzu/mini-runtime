@@ -95,6 +95,8 @@ int32_t mrt_dom_check_insert(void* host, uint32_t parent, uint32_t child, uint32
 int32_t mrt_dom_check_replace(void* host, uint32_t parent, uint32_t node, uint32_t child);
 int32_t mrt_dom_check_move(void* host, uint32_t parent, uint32_t node, uint32_t child);
 int32_t mrt_dom_remove(void* host, uint32_t parent, uint32_t child);
+// Whether the next mrt_dom_remove is moveBefore's (the element keeps its style data).
+void mrt_dom_set_moving(void* host, bool moving);
 int32_t mrt_dom_get_attr(void* host, uint32_t id, const char* name, size_t name_len, const char** out, size_t* len);
 void mrt_dom_set_attr(void* host, uint32_t id, const char* name, size_t name_len, const char* value, size_t value_len);
 void mrt_dom_remove_attr(void* host, uint32_t id, const char* name, size_t name_len);

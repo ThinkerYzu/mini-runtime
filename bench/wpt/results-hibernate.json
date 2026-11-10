@@ -1,7 +1,7 @@
 {
  "run_info": {
   "product": "mini-runtime realsite (NO_FIREFOX=1)",
-  "revision": "885c8b7",
+  "revision": "c567018",
   "server": "wptserve",
   "host": "localhost.localdomain",
   "hibernate_wake": true,
@@ -10,7 +10,7 @@
    "dom",
    "webidl"
   ],
-  "date": "2026-11-09T18:17:30-0800"
+  "date": "2026-11-09T18:50:38-0800"
  },
  "results": [
   {
@@ -29,7 +29,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.72,
+   "duration": 0.67,
    "hibernated": true
   },
   {
@@ -48,7 +48,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 1.17,
+   "duration": 1.12,
    "hibernated": true
   },
   {
@@ -127,7 +127,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.72,
+   "duration": 0.67,
    "hibernated": true
   },
   {
@@ -206,7 +206,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 1.22,
+   "duration": 1.17,
    "hibernated": true
   },
   {
@@ -220,7 +220,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.87,
+   "duration": 0.82,
    "hibernated": true
   },
   {
@@ -309,7 +309,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.72,
+   "duration": 0.67,
    "hibernated": true
   },
   {
@@ -412,7 +412,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.87,
+   "duration": 0.82,
    "hibernated": true
   },
   {
@@ -436,7 +436,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.72,
+   "duration": 0.67,
    "hibernated": true
   },
   {
@@ -460,7 +460,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 1.17,
+   "duration": 1.12,
    "hibernated": true
   },
   {
@@ -489,7 +489,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.72,
+   "duration": 0.66,
    "hibernated": true
   },
   {
@@ -508,7 +508,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.72,
+   "duration": 0.66,
    "hibernated": true
   },
   {
@@ -537,7 +537,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.72,
+   "duration": 0.66,
    "hibernated": true
   },
   {
@@ -581,7 +581,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.67,
+   "duration": 0.66,
    "hibernated": true
   },
   {
@@ -620,7 +620,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.67,
+   "duration": 0.66,
    "hibernated": true
   },
   {
@@ -654,7 +654,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.72,
+   "duration": 0.66,
    "hibernated": true
   },
   {
@@ -786,7 +786,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.67,
+   "duration": 0.66,
    "hibernated": true
   },
   {
@@ -820,7 +820,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.67,
+   "duration": 0.66,
    "hibernated": true
   },
   {
@@ -844,7 +844,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.67,
+   "duration": 0.66,
    "hibernated": true
   },
   {
@@ -858,7 +858,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.67,
+   "duration": 0.66,
    "hibernated": true
   },
   {
@@ -950,7 +950,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.66,
+   "duration": 0.67,
    "hibernated": true
   },
   {
@@ -984,7 +984,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 1.17,
+   "duration": 1.12,
    "hibernated": true
   },
   {
@@ -1112,7 +1112,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 1.17,
+   "duration": 1.12,
    "hibernated": true
   },
   {
@@ -1385,7 +1385,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.67,
+   "duration": 0.66,
    "hibernated": true
   },
   {
@@ -1689,7 +1689,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.67,
+   "duration": 0.66,
    "hibernated": true
   },
   {
@@ -1703,7 +1703,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.67,
+   "duration": 0.66,
    "hibernated": true
   },
   {
@@ -1945,7 +1945,7 @@
    ],
    "status": "TIMEOUT",
    "message": null,
-   "duration": 0.66,
+   "duration": 0.72,
    "hibernated": true
   },
   {
@@ -2114,7 +2114,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.67,
+   "duration": 0.66,
    "hibernated": true
   },
   {
@@ -2180,21 +2180,21 @@
     },
     {
      "name": "CSS Animation animationstart, animationiteration, animationend fire on disabled form elements",
-     "status": "TIMEOUT",
-     "message": "Test timed out"
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "CSS Animation's animationcancel event fires on disabled form elements",
-     "status": "NOTRUN",
+     "status": "PASS",
      "message": null
     },
     {
      "name": "Real clicks on disabled elements must not dispatch events.",
-     "status": "NOTRUN",
+     "status": "PASS",
      "message": null
     }
    ],
-   "status": "TIMEOUT",
+   "status": "OK",
    "message": null,
    "duration": 0.77,
    "hibernated": true
@@ -2224,7 +2224,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.67,
+   "duration": 0.66,
    "hibernated": true
   },
   {
@@ -2238,7 +2238,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.67,
+   "duration": 0.66,
    "hibernated": true
   },
   {
@@ -2252,7 +2252,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.72,
+   "duration": 0.66,
    "hibernated": true
   },
   {
@@ -2281,7 +2281,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.77,
+   "duration": 0.71,
    "hibernated": true
   },
   {
@@ -2834,12 +2834,12 @@
     {
      "name": "When clicking child <DETAILS><SUMMARY></SUMMARY></DETAILS> of parent <A></A>, only child should be activated.",
      "status": "FAIL",
-     "message": "assert_array_equals: expected property 0 to be Element node <details ontoggle=\"activated(this)\" class=\"activates test... but got \"http://localhost.localdomain:56089/dom/events/Event-dispatch-single-activation-behavior.html#test106_link\" (expected array [Element node <details ontoggle=\"activated(this)\" class=\"activates test...] got [\"http://localhost.localdomain:56089/dom/events/Event-dispatch-single-activation-behavior.html#test106_link\"])"
+     "message": "assert_array_equals: expected property 0 to be Element node <details ontoggle=\"activated(this)\" class=\"activates test... but got \"http://localhost.localdomain:34897/dom/events/Event-dispatch-single-activation-behavior.html#test106_link\" (expected array [Element node <details ontoggle=\"activated(this)\" class=\"activates test...] got [\"http://localhost.localdomain:34897/dom/events/Event-dispatch-single-activation-behavior.html#test106_link\"])"
     },
     {
      "name": "When clicking child <DETAILS><SUMMARY></SUMMARY></DETAILS> of parent <AREA></AREA>, only child should be activated.",
      "status": "FAIL",
-     "message": "assert_array_equals: expected property 0 to be Element node <details ontoggle=\"activated(this)\" class=\"activates test... but got \"http://localhost.localdomain:56089/dom/events/Event-dispatch-single-activation-behavior.html#test107_link\" (expected array [Element node <details ontoggle=\"activated(this)\" class=\"activates test...] got [\"http://localhost.localdomain:56089/dom/events/Event-dispatch-single-activation-behavior.html#test107_link\"])"
+     "message": "assert_array_equals: expected property 0 to be Element node <details ontoggle=\"activated(this)\" class=\"activates test... but got \"http://localhost.localdomain:34897/dom/events/Event-dispatch-single-activation-behavior.html#test107_link\" (expected array [Element node <details ontoggle=\"activated(this)\" class=\"activates test...] got [\"http://localhost.localdomain:34897/dom/events/Event-dispatch-single-activation-behavior.html#test107_link\"])"
     },
     {
      "name": "When clicking child <DETAILS><SUMMARY></SUMMARY></DETAILS> of parent <LABEL><INPUT type=checkbox></INPUT><SPAN></SPAN></LABEL>, only child should be activated.",
@@ -2944,12 +2944,12 @@
     {
      "name": "When clicking child <LABEL><BUTTON type=button></BUTTON></LABEL> of parent <A></A>, only child should be activated.",
      "status": "FAIL",
-     "message": "assert_array_equals: lengths differ, expected array [] length 0, got [\"http://localhost.localdomain:56089/dom/events/Event-dispatch-single-activation-behavior.html#test128_link\"] length 1"
+     "message": "assert_array_equals: lengths differ, expected array [] length 0, got [\"http://localhost.localdomain:34897/dom/events/Event-dispatch-single-activation-behavior.html#test128_link\"] length 1"
     },
     {
      "name": "When clicking child <LABEL><BUTTON type=button></BUTTON></LABEL> of parent <AREA></AREA>, only child should be activated.",
      "status": "FAIL",
-     "message": "assert_array_equals: lengths differ, expected array [] length 0, got [\"http://localhost.localdomain:56089/dom/events/Event-dispatch-single-activation-behavior.html#test129_link\"] length 1"
+     "message": "assert_array_equals: lengths differ, expected array [] length 0, got [\"http://localhost.localdomain:34897/dom/events/Event-dispatch-single-activation-behavior.html#test129_link\"] length 1"
     },
     {
      "name": "When clicking child <LABEL><BUTTON type=button></BUTTON></LABEL> of parent <DETAILS><SUMMARY></SUMMARY></DETAILS>, only child should be activated.",
@@ -2964,7 +2964,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 1.22,
+   "duration": 1.17,
    "hibernated": true
   },
   {
@@ -3011,7 +3011,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 1.17,
+   "duration": 1.22,
    "hibernated": true
   },
   {
@@ -3030,7 +3030,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.66,
+   "duration": 0.67,
    "hibernated": true
   },
   {
@@ -3147,7 +3147,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.72,
+   "duration": 0.66,
    "hibernated": true
   },
   {
@@ -3161,7 +3161,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 1.17,
+   "duration": 1.12,
    "hibernated": true
   },
   {
@@ -3205,7 +3205,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.72,
+   "duration": 0.66,
    "hibernated": true
   },
   {
@@ -3249,7 +3249,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.67,
+   "duration": 0.66,
    "hibernated": true
   },
   {
@@ -3263,7 +3263,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.71,
+   "duration": 0.66,
    "hibernated": true
   },
   {
@@ -3277,7 +3277,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.67,
+   "duration": 0.66,
    "hibernated": true
   },
   {
@@ -3531,7 +3531,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.72,
+   "duration": 0.66,
    "hibernated": true
   },
   {
@@ -3545,7 +3545,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.87,
+   "duration": 0.82,
    "hibernated": true
   },
   {
@@ -3574,7 +3574,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.67,
+   "duration": 0.66,
    "hibernated": true
   },
   {
@@ -3588,7 +3588,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.67,
+   "duration": 0.66,
    "hibernated": true
   },
   {
@@ -3687,7 +3687,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.87,
+   "duration": 0.82,
    "hibernated": true
   },
   {
@@ -3726,7 +3726,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.67,
+   "duration": 0.66,
    "hibernated": true
   },
   {
@@ -3740,7 +3740,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 1.17,
+   "duration": 1.12,
    "hibernated": true
   },
   {
@@ -3754,7 +3754,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 1.17,
+   "duration": 1.22,
    "hibernated": true
   },
   {
@@ -3772,28 +3772,28 @@
     },
     {
      "name": "Listener of animationend",
-     "status": "TIMEOUT",
-     "message": "Test timed out"
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "Legacy listener of animationend",
-     "status": "TIMEOUT",
-     "message": "Test timed out"
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "Listener of animationstart",
-     "status": "TIMEOUT",
-     "message": "Test timed out"
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "Legacy listener of animationstart",
-     "status": "TIMEOUT",
-     "message": "Test timed out"
+     "status": "PASS",
+     "message": null
     }
    ],
-   "status": "TIMEOUT",
+   "status": "OK",
    "message": null,
-   "duration": 0.72,
+   "duration": 0.71,
    "hibernated": true
   },
   {
@@ -3836,7 +3836,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.67,
+   "duration": 0.71,
    "hibernated": true
   },
   {
@@ -3850,7 +3850,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.67,
+   "duration": 0.72,
    "hibernated": true
   },
   {
@@ -3916,7 +3916,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.66,
+   "duration": 0.72,
    "hibernated": true
   },
   {
@@ -3940,7 +3940,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 1.07,
+   "duration": 1.17,
    "hibernated": true
   },
   {
@@ -4093,7 +4093,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.67,
+   "duration": 0.77,
    "hibernated": true
   },
   {
@@ -4107,7 +4107,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.67,
+   "duration": 0.66,
    "hibernated": true
   },
   {
@@ -4121,7 +4121,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 1.17,
+   "duration": 1.12,
    "hibernated": true
   },
   {
@@ -4198,7 +4198,7 @@
    ],
    "status": "ERROR",
    "message": "uncaught exception: Object",
-   "duration": 0.72,
+   "duration": 0.71,
    "hibernated": true
   },
   {
@@ -4212,7 +4212,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.67,
+   "duration": 0.66,
    "hibernated": true
   },
   {
@@ -4251,7 +4251,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.92,
+   "duration": 0.97,
    "hibernated": true
   },
   {
@@ -4265,7 +4265,7 @@
    ],
    "status": "TIMEOUT",
    "message": null,
-   "duration": 0.82,
+   "duration": 0.81,
    "hibernated": true
   },
   {
@@ -4279,7 +4279,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.97,
+   "duration": 0.92,
    "hibernated": true
   },
   {
@@ -4389,7 +4389,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.66,
+   "duration": 0.67,
    "hibernated": true
   },
   {
@@ -4403,7 +4403,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.72,
+   "duration": 0.71,
    "hibernated": true
   },
   {
@@ -4422,7 +4422,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.77,
+   "duration": 0.72,
    "hibernated": true
   },
   {
@@ -4441,7 +4441,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.77,
+   "duration": 0.71,
    "hibernated": true
   },
   {
@@ -4460,7 +4460,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.77,
+   "duration": 0.72,
    "hibernated": true
   },
   {
@@ -4474,7 +4474,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.67,
+   "duration": 0.66,
    "hibernated": true
   },
   {
@@ -4488,7 +4488,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.67,
+   "duration": 0.66,
    "hibernated": true
   },
   {
@@ -4502,7 +4502,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.72,
+   "duration": 0.71,
    "hibernated": true
   },
   {
@@ -4535,7 +4535,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.66,
+   "duration": 0.67,
    "hibernated": true
   },
   {
@@ -4549,7 +4549,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.71,
+   "duration": 0.72,
    "hibernated": true
   },
   {
@@ -4591,7 +4591,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.72,
+   "duration": 0.71,
    "hibernated": true
   },
   {
@@ -4605,7 +4605,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.72,
+   "duration": 0.71,
    "hibernated": true
   },
   {
@@ -4619,7 +4619,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.72,
+   "duration": 0.71,
    "hibernated": true
   },
   {
@@ -4717,7 +4717,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.72,
+   "duration": 0.71,
    "hibernated": true
   },
   {
@@ -4731,7 +4731,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.72,
+   "duration": 0.71,
    "hibernated": true
   },
   {
@@ -4745,7 +4745,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.72,
+   "duration": 0.71,
    "hibernated": true
   },
   {
@@ -4787,7 +4787,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.72,
+   "duration": 0.71,
    "hibernated": true
   },
   {
@@ -4815,7 +4815,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.72,
+   "duration": 0.71,
    "hibernated": true
   },
   {
@@ -4829,7 +4829,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.72,
+   "duration": 0.71,
    "hibernated": true
   },
   {
@@ -4843,7 +4843,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.72,
+   "duration": 0.71,
    "hibernated": true
   },
   {
@@ -4857,7 +4857,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.72,
+   "duration": 0.71,
    "hibernated": true
   },
   {
@@ -4871,7 +4871,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.72,
+   "duration": 0.71,
    "hibernated": true
   },
   {
@@ -4885,7 +4885,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.72,
+   "duration": 0.71,
    "hibernated": true
   },
   {
@@ -4927,7 +4927,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.72,
+   "duration": 0.71,
    "hibernated": true
   },
   {
@@ -4941,7 +4941,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.72,
+   "duration": 0.71,
    "hibernated": true
   },
   {
@@ -4983,7 +4983,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.72,
+   "duration": 0.71,
    "hibernated": true
   },
   {
@@ -4997,7 +4997,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.72,
+   "duration": 0.71,
    "hibernated": true
   },
   {
@@ -5011,7 +5011,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.72,
+   "duration": 0.71,
    "hibernated": true
   },
   {
@@ -5025,7 +5025,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.72,
+   "duration": 0.71,
    "hibernated": true
   },
   {
@@ -5039,7 +5039,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.71,
+   "duration": 0.72,
    "hibernated": true
   },
   {
@@ -5053,7 +5053,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.71,
+   "duration": 0.72,
    "hibernated": true
   },
   {
@@ -5081,7 +5081,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.72,
+   "duration": 0.71,
    "hibernated": true
   },
   {
@@ -5673,7 +5673,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.71,
+   "duration": 0.66,
    "hibernated": true
   },
   {
@@ -5759,7 +5759,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.67,
+   "duration": 0.66,
    "hibernated": true
   },
   {
@@ -5773,7 +5773,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.87,
+   "duration": 0.92,
    "hibernated": true
   },
   {
@@ -5800,7 +5800,7 @@
    ],
    "status": "TIMEOUT",
    "message": null,
-   "duration": 0.92,
+   "duration": 0.87,
    "hibernated": true
   },
   {
@@ -5814,7 +5814,7 @@
    ],
    "status": "TIMEOUT",
    "message": null,
-   "duration": 1.02,
+   "duration": 0.97,
    "hibernated": true
   },
   {
@@ -5843,7 +5843,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.72,
+   "duration": 0.71,
    "hibernated": true
   },
   {
@@ -5886,7 +5886,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.77,
+   "duration": 0.76,
    "hibernated": true
   },
   {
@@ -5900,7 +5900,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.71,
+   "duration": 0.72,
    "hibernated": true
   },
   {
@@ -5919,7 +5919,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.77,
+   "duration": 0.76,
    "hibernated": true
   },
   {
@@ -5938,7 +5938,7 @@
    ],
    "status": "TIMEOUT",
    "message": null,
-   "duration": 0.77,
+   "duration": 0.76,
    "hibernated": true
   },
   {
@@ -5952,7 +5952,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.72,
+   "duration": 0.71,
    "hibernated": true
   },
   {
@@ -5966,7 +5966,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.72,
+   "duration": 0.71,
    "hibernated": true
   },
   {
@@ -6008,7 +6008,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.71,
+   "duration": 0.72,
    "hibernated": true
   },
   {
@@ -6022,7 +6022,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.72,
+   "duration": 0.71,
    "hibernated": true
   },
   {
@@ -6036,7 +6036,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.72,
+   "duration": 0.71,
    "hibernated": true
   },
   {
@@ -6050,7 +6050,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.72,
+   "duration": 0.71,
    "hibernated": true
   },
   {
@@ -6064,7 +6064,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.77,
+   "duration": 0.72,
    "hibernated": true
   },
   {
@@ -6134,7 +6134,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.77,
+   "duration": 0.71,
    "hibernated": true
   },
   {
@@ -6148,7 +6148,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.77,
+   "duration": 0.72,
    "hibernated": true
   },
   {
@@ -6162,7 +6162,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.77,
+   "duration": 0.72,
    "hibernated": true
   },
   {
@@ -6176,7 +6176,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.77,
+   "duration": 0.71,
    "hibernated": true
   },
   {
@@ -6190,7 +6190,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.77,
+   "duration": 0.71,
    "hibernated": true
   },
   {
@@ -6204,7 +6204,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.71,
+   "duration": 0.72,
    "hibernated": true
   },
   {
@@ -6218,7 +6218,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.72,
+   "duration": 0.71,
    "hibernated": true
   },
   {
@@ -6279,7 +6279,7 @@
    ],
    "status": "TIMEOUT",
    "message": null,
-   "duration": 0.72,
+   "duration": 0.71,
    "hibernated": true
   },
   {
@@ -6293,7 +6293,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.71,
+   "duration": 0.72,
    "hibernated": true
   },
   {
@@ -6354,7 +6354,7 @@
    ],
    "status": "TIMEOUT",
    "message": null,
-   "duration": 0.92,
+   "duration": 0.87,
    "hibernated": true
   },
   {
@@ -6417,7 +6417,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.72,
+   "duration": 0.71,
    "hibernated": true
   },
   {
@@ -6441,7 +6441,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.77,
+   "duration": 0.72,
    "hibernated": true
   },
   {
@@ -6470,7 +6470,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.77,
+   "duration": 0.72,
    "hibernated": true
   },
   {
@@ -6504,7 +6504,7 @@
    ],
    "status": "TIMEOUT",
    "message": null,
-   "duration": 0.71,
+   "duration": 0.72,
    "hibernated": true
   },
   {
@@ -6518,7 +6518,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.72,
+   "duration": 0.71,
    "hibernated": true
   },
   {
@@ -6546,7 +6546,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.72,
+   "duration": 0.71,
    "hibernated": true
   },
   {
@@ -6560,7 +6560,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.77,
+   "duration": 0.71,
    "hibernated": true
   },
   {
@@ -6574,7 +6574,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.72,
+   "duration": 0.71,
    "hibernated": true
   },
   {
@@ -6588,7 +6588,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.71,
+   "duration": 0.72,
    "hibernated": true
   },
   {
@@ -6602,7 +6602,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.71,
+   "duration": 0.72,
    "hibernated": true
   },
   {
@@ -6616,7 +6616,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.72,
+   "duration": 0.71,
    "hibernated": true
   },
   {
@@ -6630,7 +6630,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.77,
+   "duration": 0.72,
    "hibernated": true
   },
   {
@@ -6644,7 +6644,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.77,
+   "duration": 0.72,
    "hibernated": true
   },
   {
@@ -6672,7 +6672,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.77,
+   "duration": 0.71,
    "hibernated": true
   },
   {
@@ -6700,7 +6700,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.71,
+   "duration": 0.72,
    "hibernated": true
   },
   {
@@ -6747,51 +6747,51 @@
     },
     {
      "name": "onwebkitanimationend event handler should trigger for an animation",
-     "status": "TIMEOUT",
-     "message": "Test timed out"
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "onwebkitanimationend event handler should not trigger if an unprefixed event handler also exists",
-     "status": "NOTRUN",
+     "status": "PASS",
      "message": null
     },
     {
      "name": "onwebkitanimationend event handler should not trigger if an unprefixed listener also exists",
-     "status": "NOTRUN",
+     "status": "PASS",
      "message": null
     },
     {
      "name": "event types for prefixed and unprefixed animationend event handlers should be named appropriately",
-     "status": "NOTRUN",
+     "status": "PASS",
      "message": null
     },
     {
      "name": "webkitAnimationEnd event listener should trigger for an animation",
-     "status": "NOTRUN",
+     "status": "PASS",
      "message": null
     },
     {
      "name": "webkitAnimationEnd event listener should not trigger if an unprefixed listener also exists",
-     "status": "NOTRUN",
+     "status": "PASS",
      "message": null
     },
     {
      "name": "webkitAnimationEnd event listener should not trigger if an unprefixed event handler also exists",
-     "status": "NOTRUN",
+     "status": "PASS",
      "message": null
     },
     {
      "name": "event types for prefixed and unprefixed animationend event listeners should be named appropriately",
-     "status": "NOTRUN",
+     "status": "PASS",
      "message": null
     },
     {
      "name": "webkitAnimationEnd event listener is case sensitive",
-     "status": "NOTRUN",
+     "status": "PASS",
      "message": null
     }
    ],
-   "status": "TIMEOUT",
+   "status": "OK",
    "message": null,
    "duration": 0.72,
    "hibernated": true
@@ -6821,53 +6821,53 @@
     },
     {
      "name": "onwebkitanimationiteration event handler should trigger for an animation",
-     "status": "TIMEOUT",
-     "message": "Test timed out"
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "onwebkitanimationiteration event handler should not trigger if an unprefixed event handler also exists",
-     "status": "NOTRUN",
+     "status": "PASS",
      "message": null
     },
     {
      "name": "onwebkitanimationiteration event handler should not trigger if an unprefixed listener also exists",
-     "status": "NOTRUN",
+     "status": "PASS",
      "message": null
     },
     {
      "name": "event types for prefixed and unprefixed animationiteration event handlers should be named appropriately",
-     "status": "NOTRUN",
+     "status": "PASS",
      "message": null
     },
     {
      "name": "webkitAnimationIteration event listener should trigger for an animation",
-     "status": "NOTRUN",
+     "status": "PASS",
      "message": null
     },
     {
      "name": "webkitAnimationIteration event listener should not trigger if an unprefixed listener also exists",
-     "status": "NOTRUN",
+     "status": "PASS",
      "message": null
     },
     {
      "name": "webkitAnimationIteration event listener should not trigger if an unprefixed event handler also exists",
-     "status": "NOTRUN",
+     "status": "PASS",
      "message": null
     },
     {
      "name": "event types for prefixed and unprefixed animationiteration event listeners should be named appropriately",
-     "status": "NOTRUN",
+     "status": "PASS",
      "message": null
     },
     {
      "name": "webkitAnimationIteration event listener is case sensitive",
-     "status": "NOTRUN",
+     "status": "PASS",
      "message": null
     }
    ],
-   "status": "TIMEOUT",
+   "status": "OK",
    "message": null,
-   "duration": 0.72,
+   "duration": 0.71,
    "hibernated": true
   },
   {
@@ -6895,53 +6895,53 @@
     },
     {
      "name": "onwebkitanimationstart event handler should trigger for an animation",
-     "status": "TIMEOUT",
-     "message": "Test timed out"
+     "status": "PASS",
+     "message": null
     },
     {
      "name": "onwebkitanimationstart event handler should not trigger if an unprefixed event handler also exists",
-     "status": "NOTRUN",
+     "status": "PASS",
      "message": null
     },
     {
      "name": "onwebkitanimationstart event handler should not trigger if an unprefixed listener also exists",
-     "status": "NOTRUN",
+     "status": "PASS",
      "message": null
     },
     {
      "name": "event types for prefixed and unprefixed animationstart event handlers should be named appropriately",
-     "status": "NOTRUN",
+     "status": "PASS",
      "message": null
     },
     {
      "name": "webkitAnimationStart event listener should trigger for an animation",
-     "status": "NOTRUN",
+     "status": "PASS",
      "message": null
     },
     {
      "name": "webkitAnimationStart event listener should not trigger if an unprefixed listener also exists",
-     "status": "NOTRUN",
+     "status": "PASS",
      "message": null
     },
     {
      "name": "webkitAnimationStart event listener should not trigger if an unprefixed event handler also exists",
-     "status": "NOTRUN",
+     "status": "PASS",
      "message": null
     },
     {
      "name": "event types for prefixed and unprefixed animationstart event listeners should be named appropriately",
-     "status": "NOTRUN",
+     "status": "PASS",
      "message": null
     },
     {
      "name": "webkitAnimationStart event listener is case sensitive",
-     "status": "NOTRUN",
+     "status": "PASS",
      "message": null
     }
    ],
-   "status": "TIMEOUT",
+   "status": "OK",
    "message": null,
-   "duration": 0.72,
+   "duration": 0.71,
    "hibernated": true
   },
   {
@@ -7015,7 +7015,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.72,
+   "duration": 0.71,
    "hibernated": true
   },
   {
@@ -7029,7 +7029,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.66,
+   "duration": 0.67,
    "hibernated": true
   },
   {
@@ -7043,7 +7043,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.67,
+   "duration": 0.66,
    "hibernated": true
   },
   {
@@ -7102,7 +7102,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.67,
+   "duration": 0.66,
    "hibernated": true
   },
   {
@@ -7511,7 +7511,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.72,
+   "duration": 0.67,
    "hibernated": true
   },
   {
@@ -8623,7 +8623,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 1.47,
+   "duration": 1.52,
    "hibernated": true
   },
   {
@@ -9727,7 +9727,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 1.57,
+   "duration": 1.52,
    "hibernated": true
   },
   {
@@ -16471,7 +16471,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 1.12,
+   "duration": 1.07,
    "hibernated": true
   },
   {
@@ -19545,7 +19545,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 1.02,
+   "duration": 0.97,
    "hibernated": true
   },
   {
@@ -19708,7 +19708,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.66,
+   "duration": 0.67,
    "hibernated": true
   },
   {
@@ -20592,7 +20592,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.72,
+   "duration": 0.66,
    "hibernated": true
   },
   {
@@ -20645,7 +20645,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.67,
+   "duration": 0.66,
    "hibernated": true
   },
   {
@@ -20713,7 +20713,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.72,
+   "duration": 0.67,
    "hibernated": true
   },
   {
@@ -20881,7 +20881,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.72,
+   "duration": 0.66,
    "hibernated": true
   },
   {
@@ -21079,7 +21079,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.67,
+   "duration": 0.66,
    "hibernated": true
   },
   {
@@ -21327,7 +21327,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.66,
+   "duration": 0.67,
    "hibernated": true
   },
   {
@@ -21476,7 +21476,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.66,
+   "duration": 0.67,
    "hibernated": true
   },
   {
@@ -21759,7 +21759,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.67,
+   "duration": 0.66,
    "hibernated": true
   },
   {
@@ -21993,7 +21993,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.67,
+   "duration": 0.66,
    "hibernated": true
   },
   {
@@ -24449,7 +24449,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.77,
+   "duration": 0.72,
    "hibernated": true
   },
   {
@@ -24868,7 +24868,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.66,
+   "duration": 0.67,
    "hibernated": true
   },
   {
@@ -24882,7 +24882,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.82,
+   "duration": 0.87,
    "hibernated": true
   },
   {
@@ -24956,7 +24956,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.66,
+   "duration": 0.72,
    "hibernated": true
   },
   {
@@ -25650,7 +25650,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.67,
+   "duration": 0.72,
    "hibernated": true
   },
   {
@@ -25664,7 +25664,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.82,
+   "duration": 0.92,
    "hibernated": true
   },
   {
@@ -25693,7 +25693,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.66,
+   "duration": 0.67,
    "hibernated": true
   },
   {
@@ -27277,7 +27277,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 16.74,
+   "duration": 19.92,
    "hibernated": true
   },
   {
@@ -28981,7 +28981,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 18.19,
+   "duration": 20.27,
    "hibernated": true
   },
   {
@@ -29010,7 +29010,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.67,
+   "duration": 0.77,
    "hibernated": true
   },
   {
@@ -29039,7 +29039,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.67,
+   "duration": 0.77,
    "hibernated": true
   },
   {
@@ -29073,7 +29073,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.67,
+   "duration": 0.82,
    "hibernated": true
   },
   {
@@ -29087,7 +29087,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.87,
+   "duration": 1.17,
    "hibernated": true
   },
   {
@@ -29101,7 +29101,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.87,
+   "duration": 1.27,
    "hibernated": true
   },
   {
@@ -29115,7 +29115,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.97,
+   "duration": 1.57,
    "hibernated": true
   },
   {
@@ -29129,7 +29129,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.87,
+   "duration": 1.47,
    "hibernated": true
   },
   {
@@ -29143,7 +29143,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.87,
+   "duration": 1.32,
    "hibernated": true
   },
   {
@@ -29157,7 +29157,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.87,
+   "duration": 1.23,
    "hibernated": true
   },
   {
@@ -29171,7 +29171,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.87,
+   "duration": 1.12,
    "hibernated": true
   },
   {
@@ -29185,7 +29185,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.87,
+   "duration": 1.22,
    "hibernated": true
   },
   {
@@ -29199,7 +29199,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.87,
+   "duration": 1.07,
    "hibernated": true
   },
   {
@@ -29213,7 +29213,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.87,
+   "duration": 1.27,
    "hibernated": true
   },
   {
@@ -29227,7 +29227,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.87,
+   "duration": 1.32,
    "hibernated": true
   },
   {
@@ -29241,7 +29241,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.87,
+   "duration": 1.22,
    "hibernated": true
   },
   {
@@ -29255,7 +29255,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.67,
+   "duration": 0.97,
    "hibernated": true
   },
   {
@@ -29269,7 +29269,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.67,
+   "duration": 0.92,
    "hibernated": true
   },
   {
@@ -29283,7 +29283,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.82,
+   "duration": 1.02,
    "hibernated": true
   },
   {
@@ -29569,7 +29569,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.66,
+   "duration": 0.72,
    "hibernated": true
   },
   {
@@ -29833,7 +29833,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 4.97,
+   "duration": 6.63,
    "hibernated": true
   },
   {
@@ -30577,7 +30577,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.97,
+   "duration": 1.22,
    "hibernated": true
   },
   {
@@ -33566,7 +33566,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 1.07,
+   "duration": 1.37,
    "hibernated": true
   },
   {
@@ -33590,7 +33590,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.67,
+   "duration": 0.82,
    "hibernated": true
   },
   {
@@ -34994,7 +34994,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.72,
+   "duration": 0.97,
    "hibernated": true
   },
   {
@@ -35063,7 +35063,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.67,
+   "duration": 0.87,
    "hibernated": true
   },
   {
@@ -35132,7 +35132,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.67,
+   "duration": 0.92,
    "hibernated": true
   },
   {
@@ -35171,7 +35171,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.67,
+   "duration": 0.92,
    "hibernated": true
   },
   {
@@ -35205,7 +35205,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.67,
+   "duration": 0.92,
    "hibernated": true
   },
   {
@@ -35224,7 +35224,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.67,
+   "duration": 0.82,
    "hibernated": true
   },
   {
@@ -35323,7 +35323,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.67,
+   "duration": 0.87,
    "hibernated": true
   },
   {
@@ -35337,7 +35337,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.67,
+   "duration": 0.87,
    "hibernated": true
   },
   {
@@ -35396,7 +35396,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.67,
+   "duration": 0.92,
    "hibernated": true
   },
   {
@@ -35495,7 +35495,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.67,
+   "duration": 0.92,
    "hibernated": true
   },
   {
@@ -35574,7 +35574,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.72,
+   "duration": 0.92,
    "hibernated": true
   },
   {
@@ -35593,7 +35593,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.67,
+   "duration": 0.82,
    "hibernated": true
   },
   {
@@ -35627,7 +35627,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.67,
+   "duration": 0.87,
    "hibernated": true
   },
   {
@@ -35646,7 +35646,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.66,
+   "duration": 0.87,
    "hibernated": true
   },
   {
@@ -35680,7 +35680,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.66,
+   "duration": 0.87,
    "hibernated": true
   },
   {
@@ -35694,7 +35694,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.67,
+   "duration": 0.87,
    "hibernated": true
   },
   {
@@ -35708,7 +35708,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.67,
+   "duration": 0.82,
    "hibernated": true
   },
   {
@@ -35722,7 +35722,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.67,
+   "duration": 0.72,
    "hibernated": true
   },
   {
@@ -35751,7 +35751,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.67,
+   "duration": 0.72,
    "hibernated": true
   },
   {
@@ -35765,7 +35765,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.67,
+   "duration": 0.72,
    "hibernated": true
   },
   {
@@ -35807,7 +35807,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.66,
+   "duration": 0.67,
    "hibernated": true
   },
   {
@@ -35821,7 +35821,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.67,
+   "duration": 0.66,
    "hibernated": true
   },
   {
@@ -35835,7 +35835,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.66,
+   "duration": 0.67,
    "hibernated": true
   },
   {
@@ -35849,7 +35849,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.67,
+   "duration": 0.66,
    "hibernated": true
   },
   {
@@ -35863,7 +35863,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.66,
+   "duration": 0.67,
    "hibernated": true
   },
   {
@@ -35877,7 +35877,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.67,
+   "duration": 0.66,
    "hibernated": true
   },
   {
@@ -35905,7 +35905,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.67,
+   "duration": 0.66,
    "hibernated": true
   },
   {
@@ -35919,7 +35919,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.67,
+   "duration": 0.66,
    "hibernated": true
   },
   {
@@ -35947,7 +35947,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.72,
+   "duration": 0.66,
    "hibernated": true
   },
   {
@@ -35980,7 +35980,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.72,
+   "duration": 0.66,
    "hibernated": true
   },
   {
@@ -43257,7 +43257,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.67,
+   "duration": 0.66,
    "hibernated": true
   },
   {
@@ -43285,7 +43285,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.67,
+   "duration": 0.66,
    "hibernated": true
   },
   {
@@ -43299,7 +43299,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.67,
+   "duration": 0.66,
    "hibernated": true
   },
   {
@@ -43313,7 +43313,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.67,
+   "duration": 0.66,
    "hibernated": true
   },
   {
@@ -43327,7 +43327,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.67,
+   "duration": 0.66,
    "hibernated": true
   },
   {
@@ -43341,7 +43341,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.67,
+   "duration": 0.66,
    "hibernated": true
   },
   {
@@ -43355,7 +43355,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.67,
+   "duration": 0.72,
    "hibernated": true
   },
   {
@@ -43379,7 +43379,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.67,
+   "duration": 0.72,
    "hibernated": true
   },
   {
@@ -43393,7 +43393,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.87,
+   "duration": 0.92,
    "hibernated": true
   },
   {
@@ -43497,7 +43497,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.66,
+   "duration": 0.72,
    "hibernated": true
   },
   {
@@ -43586,7 +43586,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.67,
+   "duration": 0.77,
    "hibernated": true
   },
   {
@@ -43605,7 +43605,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.71,
+   "duration": 0.77,
    "hibernated": true
   },
   {
@@ -43624,7 +43624,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.67,
+   "duration": 0.77,
    "hibernated": true
   },
   {
@@ -43716,7 +43716,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.67,
+   "duration": 0.72,
    "hibernated": true
   },
   {
@@ -43730,7 +43730,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.67,
+   "duration": 0.66,
    "hibernated": true
   },
   {
@@ -43744,7 +43744,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.72,
+   "duration": 0.66,
    "hibernated": true
   },
   {
@@ -43783,7 +43783,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.67,
+   "duration": 0.66,
    "hibernated": true
   },
   {
@@ -47151,7 +47151,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.66,
+   "duration": 0.67,
    "hibernated": true
   },
   {
@@ -47165,7 +47165,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.67,
+   "duration": 0.66,
    "hibernated": true
   },
   {
@@ -47179,7 +47179,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.66,
+   "duration": 0.67,
    "hibernated": true
   },
   {
@@ -47221,7 +47221,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.67,
+   "duration": 0.66,
    "hibernated": true
   },
   {
@@ -47269,7 +47269,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.67,
+   "duration": 0.66,
    "hibernated": true
   },
   {
@@ -47283,7 +47283,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.67,
+   "duration": 0.66,
    "hibernated": true
   },
   {
@@ -47297,7 +47297,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.72,
+   "duration": 0.67,
    "hibernated": true
   },
   {
@@ -47316,7 +47316,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.67,
+   "duration": 0.66,
    "hibernated": true
   },
   {
@@ -47330,7 +47330,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.66,
+   "duration": 0.67,
    "hibernated": true
   },
   {
@@ -47344,7 +47344,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.67,
+   "duration": 0.66,
    "hibernated": true
   },
   {
@@ -47358,7 +47358,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.67,
+   "duration": 0.66,
    "hibernated": true
   },
   {
@@ -50751,7 +50751,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.97,
+   "duration": 0.92,
    "hibernated": true
   },
   {
@@ -50970,7 +50970,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.72,
+   "duration": 0.66,
    "hibernated": true
   },
   {
@@ -51108,7 +51108,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.72,
+   "duration": 0.66,
    "hibernated": true
   },
   {
@@ -51340,7 +51340,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.72,
+   "duration": 0.66,
    "hibernated": true
   },
   {
@@ -51369,7 +51369,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.67,
+   "duration": 0.66,
    "hibernated": true
   },
   {
@@ -51393,7 +51393,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.72,
+   "duration": 0.66,
    "hibernated": true
   },
   {
@@ -51535,7 +51535,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.66,
+   "duration": 0.67,
    "hibernated": true
   },
   {
@@ -51613,7 +51613,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.87,
+   "duration": 0.82,
    "hibernated": true
   },
   {
@@ -51695,7 +51695,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.67,
+   "duration": 0.66,
    "hibernated": true
   },
   {
@@ -51734,7 +51734,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.67,
+   "duration": 0.66,
    "hibernated": true
   },
   {
@@ -51748,7 +51748,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.67,
+   "duration": 0.66,
    "hibernated": true
   },
   {
@@ -51786,7 +51786,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.67,
+   "duration": 0.66,
    "hibernated": true
   },
   {
@@ -52513,7 +52513,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.67,
+   "duration": 0.66,
    "hibernated": true
   },
   {
@@ -59742,7 +59742,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.77,
+   "duration": 0.76,
    "hibernated": true
   },
   {
@@ -59791,7 +59791,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.67,
+   "duration": 0.66,
    "hibernated": true
   },
   {
@@ -59840,7 +59840,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.67,
+   "duration": 0.66,
    "hibernated": true
   },
   {
@@ -67468,7 +67468,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.72,
+   "duration": 0.71,
    "hibernated": true
   },
   {
@@ -67693,7 +67693,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.67,
+   "duration": 0.66,
    "hibernated": true
   },
   {
@@ -68287,7 +68287,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.67,
+   "duration": 0.66,
    "hibernated": true
   },
   {
@@ -68316,7 +68316,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.67,
+   "duration": 0.66,
    "hibernated": true
   },
   {
@@ -72058,7 +72058,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.71,
+   "duration": 0.77,
    "hibernated": true
   },
   {
@@ -72207,7 +72207,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.87,
+   "duration": 0.82,
    "hibernated": true
   },
   {
@@ -72824,7 +72824,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.67,
+   "duration": 0.66,
    "hibernated": true
   },
   {
@@ -72867,7 +72867,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 3.22,
+   "duration": 3.12,
    "hibernated": true
   },
   {
@@ -72881,7 +72881,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 3.32,
+   "duration": 3.22,
    "hibernated": true
   },
   {
@@ -72909,7 +72909,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 5.93,
+   "duration": 5.82,
    "hibernated": true
   },
   {
@@ -72923,7 +72923,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 5.93,
+   "duration": 5.78,
    "hibernated": true
   },
   {
@@ -72937,7 +72937,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 5.97,
+   "duration": 6.02,
    "hibernated": true
   },
   {
@@ -73071,7 +73071,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.67,
+   "duration": 0.66,
    "hibernated": true
   },
   {
@@ -83088,7 +83088,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 1.07,
+   "duration": 1.02,
    "hibernated": true
   },
   {
@@ -92991,7 +92991,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.66,
+   "duration": 0.67,
    "hibernated": true
   },
   {
@@ -93340,7 +93340,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.67,
+   "duration": 0.66,
    "hibernated": true
   },
   {
@@ -93397,7 +93397,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.66,
+   "duration": 0.61,
    "hibernated": true
   },
   {
@@ -93598,7 +93598,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.67,
+   "duration": 0.66,
    "hibernated": true
   },
   {
@@ -93626,7 +93626,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.67,
+   "duration": 0.66,
    "hibernated": true
   },
   {
@@ -93821,7 +93821,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.67,
+   "duration": 0.66,
    "hibernated": true
   },
   {
@@ -93874,7 +93874,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.67,
+   "duration": 0.66,
    "hibernated": true
   },
   {
@@ -94267,7 +94267,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.72,
+   "duration": 0.71,
    "hibernated": true
   },
   {
@@ -95729,7 +95729,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.67,
+   "duration": 0.66,
    "hibernated": true
   },
   {
@@ -95757,7 +95757,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.67,
+   "duration": 0.66,
    "hibernated": true
   },
   {
@@ -95799,7 +95799,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.67,
+   "duration": 0.66,
    "hibernated": true
   },
   {
@@ -95813,7 +95813,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.66,
+   "duration": 0.67,
    "hibernated": true
   },
   {
@@ -95841,7 +95841,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.71,
+   "duration": 0.66,
    "hibernated": true
   },
   {
@@ -95869,7 +95869,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.67,
+   "duration": 0.66,
    "hibernated": true
   },
   {
@@ -95902,7 +95902,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.67,
+   "duration": 0.66,
    "hibernated": true
   },
   {
@@ -95916,7 +95916,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.66,
+   "duration": 0.67,
    "hibernated": true
   },
   {
@@ -96028,7 +96028,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.67,
+   "duration": 0.66,
    "hibernated": true
   },
   {
@@ -96042,7 +96042,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.67,
+   "duration": 0.66,
    "hibernated": true
   },
   {
@@ -96056,7 +96056,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.67,
+   "duration": 0.66,
    "hibernated": true
   },
   {
@@ -96070,7 +96070,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.72,
+   "duration": 0.66,
    "hibernated": true
   },
   {
@@ -96084,7 +96084,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.67,
+   "duration": 0.66,
    "hibernated": true
   },
   {
@@ -96112,7 +96112,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.67,
+   "duration": 0.66,
    "hibernated": true
   },
   {
@@ -96126,7 +96126,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.87,
+   "duration": 0.81,
    "hibernated": true
   },
   {
@@ -96140,7 +96140,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.81,
+   "duration": 0.82,
    "hibernated": true
   },
   {
@@ -96169,7 +96169,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.67,
+   "duration": 0.66,
    "hibernated": true
   },
   {
@@ -96193,7 +96193,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.67,
+   "duration": 0.66,
    "hibernated": true
   },
   {
@@ -96332,7 +96332,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.67,
+   "duration": 0.66,
    "hibernated": true
   },
   {
@@ -96411,7 +96411,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.67,
+   "duration": 0.66,
    "hibernated": true
   },
   {
@@ -96425,7 +96425,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.71,
+   "duration": 0.67,
    "hibernated": true
   },
   {
@@ -96434,7 +96434,7 @@
     {
      "name": "<meta name=referrer> gets processed and applied in the post-insertion steps",
      "status": "FAIL",
-     "message": "assert_equals: preMetaReferrer is the full URL; by the time the first script runs in its post-insertion steps, the later-inserted meta tag has not run its post-insertion steps, which is where meta tags are processed expected \"http://localhost.localdomain:56089/dom/nodes/insertion-removing-steps/Node-append-meta-referrer-and-script-from-fragment.html\" but got \"\""
+     "message": "assert_equals: preMetaReferrer is the full URL; by the time the first script runs in its post-insertion steps, the later-inserted meta tag has not run its post-insertion steps, which is where meta tags are processed expected \"http://localhost.localdomain:34897/dom/nodes/insertion-removing-steps/Node-append-meta-referrer-and-script-from-fragment.html\" but got \"\""
     }
    ],
    "status": "OK",
@@ -96481,7 +96481,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.72,
+   "duration": 0.71,
    "hibernated": true
   },
   {
@@ -96524,7 +96524,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 1.22,
+   "duration": 1.12,
    "hibernated": true
   },
   {
@@ -96538,7 +96538,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.66,
+   "duration": 0.67,
    "hibernated": true
   },
   {
@@ -96572,7 +96572,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.67,
+   "duration": 0.66,
    "hibernated": true
   },
   {
@@ -96586,7 +96586,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.72,
+   "duration": 0.66,
    "hibernated": true
   },
   {
@@ -96600,7 +96600,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.72,
+   "duration": 0.66,
    "hibernated": true
   },
   {
@@ -96614,7 +96614,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.67,
+   "duration": 0.66,
    "hibernated": true
   },
   {
@@ -96628,7 +96628,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.67,
+   "duration": 0.66,
    "hibernated": true
   },
   {
@@ -96642,7 +96642,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.67,
+   "duration": 0.66,
    "hibernated": true
   },
   {
@@ -96675,7 +96675,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.72,
+   "duration": 0.71,
    "hibernated": true
   },
   {
@@ -96704,7 +96704,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 1.67,
+   "duration": 1.52,
    "hibernated": true
   },
   {
@@ -96737,7 +96737,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.66,
+   "duration": 0.67,
    "hibernated": true
   },
   {
@@ -96920,7 +96920,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 1.12,
+   "duration": 1.07,
    "hibernated": true
   },
   {
@@ -96942,106 +96942,8 @@
    "subtests": [
     {
      "name": "Node.moveBefore should preserve CSS animation state (left)",
-     "status": "TIMEOUT",
-     "message": "Test timed out"
-    }
-   ],
-   "status": "TIMEOUT",
-   "message": null,
-   "duration": 0.72,
-   "hibernated": true
-  },
-  {
-   "test": "/dom/nodes/moveBefore/continue-css-animation-transform.html",
-   "subtests": [
-    {
-     "name": "Node.moveBefore should preserve CSS animation state (transform)",
-     "status": "TIMEOUT",
-     "message": "Test timed out"
-    }
-   ],
-   "status": "TIMEOUT",
-   "message": null,
-   "duration": 0.66,
-   "hibernated": true
-  },
-  {
-   "test": "/dom/nodes/moveBefore/continue-css-transition-left-pseudo.html",
-   "subtests": [
-    {
-     "name": "Node.moveBefore should preserve CSS transition state on pseudo-elements (left)",
-     "status": "TIMEOUT",
-     "message": "Test timed out"
-    }
-   ],
-   "status": "TIMEOUT",
-   "message": null,
-   "duration": 0.72,
-   "hibernated": true
-  },
-  {
-   "test": "/dom/nodes/moveBefore/continue-css-transition-left.html",
-   "subtests": [
-    {
-     "name": "Node.moveBefore should preserve CSS transition state (left)",
-     "status": "FAIL",
-     "message": "assert_less_than: expected a number less than 399 but got 400"
-    }
-   ],
-   "status": "OK",
-   "message": null,
-   "duration": 0.77,
-   "hibernated": true
-  },
-  {
-   "test": "/dom/nodes/moveBefore/continue-css-transition-transform-pseudo.html",
-   "subtests": [
-    {
-     "name": "Node.moveBefore should preserve CSS transition state on pseudo-elements (transform)",
-     "status": "TIMEOUT",
-     "message": "Test timed out"
-    }
-   ],
-   "status": "TIMEOUT",
-   "message": null,
-   "duration": 0.72,
-   "hibernated": true
-  },
-  {
-   "test": "/dom/nodes/moveBefore/continue-css-transition-transform.html",
-   "subtests": [
-    {
-     "name": "Node.moveBefore should preserve CSS transition state (transform)",
-     "status": "FAIL",
-     "message": "assert_equals: expected 200 but got 400"
-    }
-   ],
-   "status": "OK",
-   "message": null,
-   "duration": 0.72,
-   "hibernated": true
-  },
-  {
-   "test": "/dom/nodes/moveBefore/css-animation-commit-styles.html",
-   "subtests": [
-    {
-     "name": "Calling commitStyles after Node.moveBefore should commit mid-transition value",
-     "status": "TIMEOUT",
-     "message": "Test timed out"
-    }
-   ],
-   "status": "TIMEOUT",
-   "message": null,
-   "duration": 0.67,
-   "hibernated": true
-  },
-  {
-   "test": "/dom/nodes/moveBefore/css-transition-cross-document.html",
-   "subtests": [
-    {
-     "name": "Moving a transition across documents should reset its state",
-     "status": "FAIL",
-     "message": "assert_less_than: expected a number less than 20 but got 400"
+     "status": "PASS",
+     "message": null
     }
    ],
    "status": "OK",
@@ -97050,17 +96952,115 @@
    "hibernated": true
   },
   {
-   "test": "/dom/nodes/moveBefore/css-transition-cross-shadow.html",
+   "test": "/dom/nodes/moveBefore/continue-css-animation-transform.html",
    "subtests": [
     {
-     "name": "Moving an element with a transition across shadow boundaries preserves the transition",
-     "status": "FAIL",
-     "message": "assert_less_than: expected a number less than 400 but got 400"
+     "name": "Node.moveBefore should preserve CSS animation state (transform)",
+     "status": "PASS",
+     "message": null
     }
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.72,
+   "duration": 0.97,
+   "hibernated": true
+  },
+  {
+   "test": "/dom/nodes/moveBefore/continue-css-transition-left-pseudo.html",
+   "subtests": [
+    {
+     "name": "Node.moveBefore should preserve CSS transition state on pseudo-elements (left)",
+     "status": "PASS",
+     "message": null
+    }
+   ],
+   "status": "OK",
+   "message": null,
+   "duration": 0.92,
+   "hibernated": true
+  },
+  {
+   "test": "/dom/nodes/moveBefore/continue-css-transition-left.html",
+   "subtests": [
+    {
+     "name": "Node.moveBefore should preserve CSS transition state (left)",
+     "status": "PASS",
+     "message": null
+    }
+   ],
+   "status": "OK",
+   "message": null,
+   "duration": 0.87,
+   "hibernated": true
+  },
+  {
+   "test": "/dom/nodes/moveBefore/continue-css-transition-transform-pseudo.html",
+   "subtests": [
+    {
+     "name": "Node.moveBefore should preserve CSS transition state on pseudo-elements (transform)",
+     "status": "PASS",
+     "message": null
+    }
+   ],
+   "status": "OK",
+   "message": null,
+   "duration": 0.87,
+   "hibernated": true
+  },
+  {
+   "test": "/dom/nodes/moveBefore/continue-css-transition-transform.html",
+   "subtests": [
+    {
+     "name": "Node.moveBefore should preserve CSS transition state (transform)",
+     "status": "PASS",
+     "message": null
+    }
+   ],
+   "status": "OK",
+   "message": null,
+   "duration": 0.87,
+   "hibernated": true
+  },
+  {
+   "test": "/dom/nodes/moveBefore/css-animation-commit-styles.html",
+   "subtests": [
+    {
+     "name": "Calling commitStyles after Node.moveBefore should commit mid-transition value",
+     "status": "PASS",
+     "message": null
+    }
+   ],
+   "status": "OK",
+   "message": null,
+   "duration": 0.92,
+   "hibernated": true
+  },
+  {
+   "test": "/dom/nodes/moveBefore/css-transition-cross-document.html",
+   "subtests": [
+    {
+     "name": "Moving a transition across documents should reset its state",
+     "status": "PASS",
+     "message": null
+    }
+   ],
+   "status": "OK",
+   "message": null,
+   "duration": 1.07,
+   "hibernated": true
+  },
+  {
+   "test": "/dom/nodes/moveBefore/css-transition-cross-shadow.html",
+   "subtests": [
+    {
+     "name": "Moving an element with a transition across shadow boundaries preserves the transition",
+     "status": "PASS",
+     "message": null
+    }
+   ],
+   "status": "OK",
+   "message": null,
+   "duration": 0.87,
    "hibernated": true
   },
   {
@@ -97068,13 +97068,13 @@
    "subtests": [
     {
      "name": "Moving an element with a transition to a disconnected document should reset the transitionm state",
-     "status": "FAIL",
-     "message": "assert_between_inclusive: expected a number greater than or equal to 0 and less than or equal to 20 but got 400"
+     "status": "PASS",
+     "message": null
     }
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.77,
+   "duration": 0.87,
    "hibernated": true
   },
   {
@@ -97082,13 +97082,13 @@
    "subtests": [
     {
      "name": "Node.moveBefore should trigger CSS transition state (left) if needed",
-     "status": "FAIL",
-     "message": "assert_equals: expected 200 but got 400"
+     "status": "PASS",
+     "message": null
     }
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.72,
+   "duration": 0.81,
    "hibernated": true
   },
   {
@@ -97141,7 +97141,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.77,
+   "duration": 0.71,
    "hibernated": true
   },
   {
@@ -97218,7 +97218,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.77,
+   "duration": 0.72,
    "hibernated": true
   },
   {
@@ -97252,7 +97252,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.77,
+   "duration": 0.72,
    "hibernated": true
   },
   {
@@ -97285,7 +97285,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.77,
+   "duration": 0.72,
    "hibernated": true
   },
   {
@@ -97329,7 +97329,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 2.02,
+   "duration": 1.92,
    "hibernated": true
   },
   {
@@ -97343,7 +97343,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.72,
+   "duration": 0.66,
    "hibernated": true
   },
   {
@@ -97367,7 +97367,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.72,
+   "duration": 0.67,
    "hibernated": true
   },
   {
@@ -97381,7 +97381,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.71,
+   "duration": 0.66,
    "hibernated": true
   },
   {
@@ -97395,7 +97395,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.66,
+   "duration": 0.67,
    "hibernated": true
   },
   {
@@ -97409,7 +97409,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.72,
+   "duration": 0.66,
    "hibernated": true
   },
   {
@@ -97438,7 +97438,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.72,
+   "duration": 0.67,
    "hibernated": true
   },
   {
@@ -97452,7 +97452,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.67,
+   "duration": 0.66,
    "hibernated": true
   },
   {
@@ -97476,7 +97476,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.72,
+   "duration": 0.66,
    "hibernated": true
   },
   {
@@ -97490,7 +97490,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.72,
+   "duration": 0.66,
    "hibernated": true
   },
   {
@@ -97518,7 +97518,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.71,
+   "duration": 0.66,
    "hibernated": true
   },
   {
@@ -97532,7 +97532,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.72,
+   "duration": 0.67,
    "hibernated": true
   },
   {
@@ -97546,7 +97546,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.67,
+   "duration": 0.66,
    "hibernated": true
   },
   {
@@ -97579,7 +97579,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.67,
+   "duration": 0.66,
    "hibernated": true
   },
   {
@@ -97593,7 +97593,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.67,
+   "duration": 0.66,
    "hibernated": true
   },
   {
@@ -97682,7 +97682,7 @@
    ],
    "status": "TIMEOUT",
    "message": null,
-   "duration": 0.66,
+   "duration": 0.67,
    "hibernated": true
   },
   {
@@ -97759,7 +97759,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.77,
+   "duration": 0.71,
    "hibernated": true
   },
   {
@@ -97788,7 +97788,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.66,
+   "duration": 0.67,
    "hibernated": true
   },
   {
@@ -97802,7 +97802,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.72,
+   "duration": 0.66,
    "hibernated": true
   },
   {
@@ -97816,7 +97816,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.87,
+   "duration": 0.82,
    "hibernated": true
   },
   {
@@ -97884,7 +97884,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.66,
+   "duration": 0.67,
    "hibernated": true
   },
   {
@@ -97898,7 +97898,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.87,
+   "duration": 0.82,
    "hibernated": true
   },
   {
@@ -97940,7 +97940,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.67,
+   "duration": 0.66,
    "hibernated": true
   },
   {
@@ -98163,7 +98163,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 1.17,
+   "duration": 1.12,
    "hibernated": true
   },
   {
@@ -98406,7 +98406,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.67,
+   "duration": 0.66,
    "hibernated": true
   },
   {
@@ -98460,7 +98460,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 1.17,
+   "duration": 1.12,
    "hibernated": true
   },
   {
@@ -98689,7 +98689,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.72,
+   "duration": 0.67,
    "hibernated": true
   },
   {
@@ -98947,7 +98947,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 1.17,
+   "duration": 1.12,
    "hibernated": true
   },
   {
@@ -99035,7 +99035,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 1.17,
+   "duration": 1.02,
    "hibernated": true
   },
   {
@@ -99083,7 +99083,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 1.17,
+   "duration": 1.12,
    "hibernated": true
   },
   {
@@ -99102,7 +99102,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.66,
+   "duration": 0.67,
    "hibernated": true
   },
   {
@@ -99220,7 +99220,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 1.17,
+   "duration": 1.12,
    "hibernated": true
   },
   {
@@ -99298,7 +99298,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 1.17,
+   "duration": 1.12,
    "hibernated": true
   },
   {
@@ -99416,7 +99416,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 1.17,
+   "duration": 1.12,
    "hibernated": true
   },
   {
@@ -99455,7 +99455,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.66,
+   "duration": 0.67,
    "hibernated": true
   },
   {
@@ -99494,7 +99494,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 1.17,
+   "duration": 1.12,
    "hibernated": true
   },
   {
@@ -99528,7 +99528,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.67,
+   "duration": 0.66,
    "hibernated": true
   },
   {
@@ -99562,7 +99562,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 1.17,
+   "duration": 1.12,
    "hibernated": true
   },
   {
@@ -99606,7 +99606,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.66,
+   "duration": 0.67,
    "hibernated": true
   },
   {
@@ -99650,7 +99650,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 1.07,
+   "duration": 1.17,
    "hibernated": true
   },
   {
@@ -99728,7 +99728,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 1.17,
+   "duration": 1.12,
    "hibernated": true
   },
   {
@@ -99747,7 +99747,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.97,
+   "duration": 0.92,
    "hibernated": true
   },
   {
@@ -99996,7 +99996,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.71,
+   "duration": 0.67,
    "hibernated": true
   },
   {
@@ -100393,7 +100393,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 1.17,
+   "duration": 1.12,
    "hibernated": true
   },
   {
@@ -100427,7 +100427,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.72,
+   "duration": 0.66,
    "hibernated": true
   },
   {
@@ -100461,7 +100461,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 1.17,
+   "duration": 1.12,
    "hibernated": true
   },
   {
@@ -100500,7 +100500,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.66,
+   "duration": 0.67,
    "hibernated": true
   },
   {
@@ -100539,7 +100539,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 1.02,
+   "duration": 1.12,
    "hibernated": true
   },
   {
@@ -100602,7 +100602,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.66,
+   "duration": 0.67,
    "hibernated": true
   },
   {
@@ -100651,7 +100651,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 1.17,
+   "duration": 1.12,
    "hibernated": true
   },
   {
@@ -100695,7 +100695,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.66,
+   "duration": 0.67,
    "hibernated": true
   },
   {
@@ -100739,7 +100739,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 1.17,
+   "duration": 1.12,
    "hibernated": true
   },
   {
@@ -100778,7 +100778,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.66,
+   "duration": 0.67,
    "hibernated": true
   },
   {
@@ -100817,7 +100817,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 1.17,
+   "duration": 1.12,
    "hibernated": true
   },
   {
@@ -100895,7 +100895,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 1.17,
+   "duration": 1.02,
    "hibernated": true
   },
   {
@@ -101033,7 +101033,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 1.17,
+   "duration": 1.12,
    "hibernated": true
   },
   {
@@ -101052,7 +101052,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.97,
+   "duration": 0.92,
    "hibernated": true
   },
   {
@@ -101130,7 +101130,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 1.07,
+   "duration": 1.12,
    "hibernated": true
   },
   {
@@ -102117,7 +102117,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 1.72,
+   "duration": 1.62,
    "hibernated": true
   },
   {
@@ -102436,7 +102436,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.71,
+   "duration": 0.66,
    "hibernated": true
   },
   {
@@ -103414,7 +103414,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.67,
+   "duration": 0.66,
    "hibernated": true
   },
   {
@@ -103738,7 +103738,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.67,
+   "duration": 0.66,
    "hibernated": true
   },
   {
@@ -150312,7 +150312,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 1.17,
+   "duration": 1.12,
    "hibernated": true
   },
   {
@@ -150336,7 +150336,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.66,
+   "duration": 0.67,
    "hibernated": true
   },
   {
@@ -178245,7 +178245,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.97,
+   "duration": 1.07,
    "hibernated": true
   },
   {
@@ -178893,7 +178893,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 1.72,
+   "duration": 1.63,
    "hibernated": true
   },
   {
@@ -178907,7 +178907,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.72,
+   "duration": 0.67,
    "hibernated": true
   },
   {
@@ -178921,7 +178921,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.87,
+   "duration": 0.82,
    "hibernated": true
   },
   {
@@ -179865,7 +179865,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 1.77,
+   "duration": 1.63,
    "hibernated": true
   },
   {
@@ -179884,7 +179884,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.66,
+   "duration": 0.67,
    "hibernated": true
   },
   {
@@ -179903,7 +179903,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.72,
+   "duration": 0.66,
    "hibernated": true
   },
   {
@@ -189112,7 +189112,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 11.34,
+   "duration": 10.28,
    "hibernated": true
   },
   {
@@ -189140,7 +189140,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.67,
+   "duration": 0.66,
    "hibernated": true
   },
   {
@@ -200943,7 +200943,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.87,
+   "duration": 0.82,
    "hibernated": true
   },
   {
@@ -229617,7 +229617,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 1.07,
+   "duration": 0.97,
    "hibernated": true
   },
   {
@@ -229976,7 +229976,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.77,
+   "duration": 0.72,
    "hibernated": true
   },
   {
@@ -245954,7 +245954,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 2.07,
+   "duration": 1.97,
    "hibernated": true
   },
   {
@@ -248783,7 +248783,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.97,
+   "duration": 0.92,
    "hibernated": true
   },
   {
@@ -251200,7 +251200,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.73,
+   "duration": 0.72,
    "hibernated": true
   },
   {
@@ -251509,7 +251509,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.74,
+   "duration": 0.71,
    "hibernated": true
   },
   {
@@ -313915,7 +313915,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 1.22,
+   "duration": 1.17,
    "hibernated": true
   },
   {
@@ -323158,7 +323158,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 11.23,
+   "duration": 9.78,
    "hibernated": true
   },
   {
@@ -323252,7 +323252,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.72,
+   "duration": 0.67,
    "hibernated": true
   },
   {
@@ -323346,7 +323346,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.72,
+   "duration": 0.67,
    "hibernated": true
   },
   {
@@ -323370,7 +323370,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.72,
+   "duration": 0.68,
    "hibernated": true
   },
   {
@@ -323404,7 +323404,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.72,
+   "duration": 0.68,
    "hibernated": true
   },
   {
@@ -323503,7 +323503,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.77,
+   "duration": 0.72,
    "hibernated": true
   },
   {
@@ -323818,7 +323818,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.67,
+   "duration": 0.66,
    "hibernated": true
   },
   {
@@ -324208,7 +324208,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.67,
+   "duration": 0.66,
    "hibernated": true
   },
   {
@@ -324247,7 +324247,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.72,
+   "duration": 0.67,
    "hibernated": true
   },
   {
@@ -324261,7 +324261,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.67,
+   "duration": 0.66,
    "hibernated": true
   },
   {
@@ -324309,7 +324309,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.72,
+   "duration": 0.66,
    "hibernated": true
   },
   {
@@ -324328,7 +324328,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.72,
+   "duration": 0.67,
    "hibernated": true
   },
   {
@@ -328408,7 +328408,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.66,
+   "duration": 0.67,
    "hibernated": true
   },
   {
@@ -328447,7 +328447,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.72,
+   "duration": 0.67,
    "hibernated": true
   },
   {
@@ -328476,7 +328476,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.67,
+   "duration": 0.66,
    "hibernated": true
   },
   {
@@ -328547,7 +328547,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.97,
+   "duration": 0.92,
    "hibernated": true
   },
   {
@@ -328586,7 +328586,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.71,
+   "duration": 0.66,
    "hibernated": true
   },
   {
@@ -332496,7 +332496,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.67,
+   "duration": 0.66,
    "hibernated": true
   },
   {
@@ -332703,7 +332703,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.67,
+   "duration": 0.66,
    "hibernated": true
   },
   {
@@ -332717,7 +332717,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.71,
+   "duration": 0.66,
    "hibernated": true
   },
   {
@@ -332755,7 +332755,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.72,
+   "duration": 0.66,
    "hibernated": true
   },
   {
@@ -332828,7 +332828,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.72,
+   "duration": 0.67,
    "hibernated": true
   },
   {
@@ -332945,7 +332945,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 1.17,
+   "duration": 1.12,
    "hibernated": true
   },
   {
@@ -333072,7 +333072,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.66,
+   "duration": 0.67,
    "hibernated": true
   },
   {
@@ -333091,7 +333091,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.97,
+   "duration": 0.92,
    "hibernated": true
   },
   {
@@ -333619,7 +333619,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 1.22,
+   "duration": 1.17,
    "hibernated": true
   },
   {
@@ -333643,7 +333643,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.67,
+   "duration": 0.66,
    "hibernated": true
   },
   {
@@ -333667,7 +333667,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 1.17,
+   "duration": 1.12,
    "hibernated": true
   },
   {
@@ -333906,7 +333906,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.67,
+   "duration": 0.66,
    "hibernated": true
   },
   {
@@ -334145,7 +334145,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 1.07,
+   "duration": 1.17,
    "hibernated": true
   },
   {
@@ -334229,7 +334229,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.67,
+   "duration": 0.66,
    "hibernated": true
   },
   {
@@ -334341,7 +334341,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 1.07,
+   "duration": 1.12,
    "hibernated": true
   },
   {
@@ -334395,7 +334395,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.66,
+   "duration": 0.67,
    "hibernated": true
   },
   {
@@ -334513,7 +334513,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.87,
+   "duration": 0.82,
    "hibernated": true
   },
   {
@@ -334532,7 +334532,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.67,
+   "duration": 0.66,
    "hibernated": true
   },
   {
@@ -334559,7 +334559,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 1.17,
+   "duration": 1.12,
    "hibernated": true
   },
   {
@@ -334617,7 +334617,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 1.47,
+   "duration": 1.42,
    "hibernated": true
   },
   {
@@ -334671,7 +334671,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.72,
+   "duration": 0.66,
    "hibernated": true
   },
   {
@@ -334679,7 +334679,7 @@
    "subtests": [],
    "status": "ERROR",
    "message": "Unhandled rejection: can't access property \"getRegistration\", navigator.serviceWorker is undefined",
-   "duration": 0.67,
+   "duration": 0.66,
    "hibernated": true
   },
   {
@@ -334757,7 +334757,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 1.22,
+   "duration": 1.17,
    "hibernated": true
   },
   {
@@ -334800,7 +334800,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.67,
+   "duration": 0.66,
    "hibernated": true
   },
   {
@@ -334848,7 +334848,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.67,
+   "duration": 0.66,
    "hibernated": true
   },
   {
@@ -334886,7 +334886,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 1.07,
+   "duration": 1.02,
    "hibernated": true
   },
   {
@@ -334910,7 +334910,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.67,
+   "duration": 0.66,
    "hibernated": true
   },
   {
@@ -334939,7 +334939,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.67,
+   "duration": 0.66,
    "hibernated": true
   },
   {
@@ -335016,7 +335016,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.67,
+   "duration": 0.66,
    "hibernated": true
   },
   {
@@ -335069,7 +335069,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.67,
+   "duration": 0.66,
    "hibernated": true
   },
   {
@@ -335103,7 +335103,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.67,
+   "duration": 0.66,
    "hibernated": true
   },
   {
@@ -335167,7 +335167,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.67,
+   "duration": 0.66,
    "hibernated": true
   },
   {
@@ -335196,7 +335196,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.67,
+   "duration": 0.66,
    "hibernated": true
   },
   {
@@ -335225,7 +335225,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 1.17,
+   "duration": 1.12,
    "hibernated": true
   },
   {
@@ -335239,7 +335239,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.67,
+   "duration": 0.66,
    "hibernated": true
   },
   {
@@ -335468,7 +335468,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 0.67,
+   "duration": 0.66,
    "hibernated": true
   },
   {
@@ -335542,7 +335542,7 @@
    ],
    "status": "OK",
    "message": null,
-   "duration": 2.72,
+   "duration": 2.77,
    "hibernated": true
   },
   {

@@ -562,8 +562,8 @@ pub struct Animation {
     /// The name of this animation as defined by the style.
     pub name: Atom,
 
-    /// The properties that change in this animation.
-    properties_changed: PropertyDeclarationIdSet,
+    /// The properties that change in this animation (mrt: public, for commitStyles).
+    pub properties_changed: PropertyDeclarationIdSet,
 
     /// The computed style for each keyframe of this animation.
     computed_steps: Box<[ComputedKeyframe]>,
@@ -755,7 +755,13 @@ impl Animation {
         if self.delay != old_delay {
             // `started_at` incorporates the delay, so changing the delay necessarily changes `started_at`.
             // Note: `started_at` may actually be in the future.
-            self.started_at = old_started_at + (self.delay - old_delay);
+            // mrt: `started_at` also moved on by each iteration done; the new delay counts from the
+            // start of the first iteration, or a seek by a more negative delay misses the iterations
+            // done (tab-hibernation B81, ca52c; WPT Event-dispatch-on-disabled-elements.html)
+            let old_iterations = match old_iteration_state {
+                KeyframesIterationState::Finite(current, _) | KeyframesIterationState::Infinite(current) => current,
+            };
+            self.started_at = old_started_at - old_iterations * old_duration + (self.delay - old_delay);
 
             match old_state {
                 Paused(old_progress) => {
@@ -777,7 +783,8 @@ impl Animation {
                     let new_starting_progress = (now - self.started_at) / self.duration;
                     match self.iteration_state {
                         KeyframesIterationState::Finite(ref mut current, _) => *current = 0.0,
-                        _ => {},
+                        // mrt: an infinite one is counted again from 0 too
+                        KeyframesIterationState::Infinite(ref mut current) => *current = 0.0,
                     }
                     if let AnimationState::Paused(starting_progress) = &mut self.state {
                         *starting_progress = new_starting_progress;

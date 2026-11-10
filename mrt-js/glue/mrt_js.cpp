@@ -3018,7 +3018,9 @@ static void MoveInternal(JSContext* cx, uint32_t parent, uint32_t node, uint32_t
     uint32_t previous = PreviousSibling(node), next = NextSibling(node);
     LiveRangesRemoving(oldParent, node);
     NotifyContentWillBeRemoved(oldParent, node);
+    mrt_dom_set_moving(tJs->host, true);
     mrt_dom_remove(tJs->host, oldParent, node);
+    mrt_dom_set_moving(tJs->host, false);
     if (nsAutoMutationBatch::GetCurrentBatch() == &mb) {
       mb.RemovalDone();
       mb.SetPrevSibling(previous);
@@ -6151,7 +6153,8 @@ NATIVE(Global_mrtStyle) {
 }
 
 // __mrtComputed(op, element, pseudo, name): mrt_dom_computed_style for the prelude's getComputedStyle;
-// the element is ignored for ops 1 and 2. Op 3 drains transition-change rows, op 4 enables observation, op 5 flushes observed documents.
+// the element is ignored for ops 1 to 8. Op 3 takes the CSS animation events, op 5 flushes every
+// document, op 6 is a refresh tick's time, op 7 whether an animation runs, op 8 getAnimations().
 NATIVE(Global_mrtComputed) {
   JS::CallArgs args = JS::CallArgsFromVp(argc, vp);
   int32_t op = 0;
@@ -6163,23 +6166,41 @@ NATIVE(Global_mrtComputed) {
   const char* out = nullptr;
   size_t len = 0;
   mrt_dom_computed_style(tJs->host, id, op, pseudo.data(), pseudo.size(), name.data(), name.size(), &out, &len);
-  if (op != 3) return NewString(cx, out, len, args.rval());
-  // Transition batches are data from the style thread; return the target's ordinary reflector
-  // in this realm, including cross-compartment wrapping for a frame window.
+  if (op != 3 && op != 8) return NewString(cx, out, len, args.rval());
+  // Animation rows are data from the style thread whose first member is a node id: each becomes
+  // the node's ordinary reflector in this realm, including cross-compartment wrapping for a frame
+  // window. Op 3's rows are the events; op 8's are `[doc, rows]` per document.
   JS::RootedValue text(cx), parsed(cx);
   if (!NewString(cx, out, len, &text)) return false;
   JS::RootedString json(cx, text.toString());
   if (!JS_ParseJSON(cx, json, &parsed)) return false;
+  auto wrapRows = [cx](JS::HandleObject rows) {
+    uint32_t count = 0;
+    if (!JS::GetArrayLength(cx, rows, &count)) return false;
+    for (uint32_t i = 0; i < count; ++i) {
+      JS::RootedValue item(cx), idValue(cx), node(cx);
+      if (!JS_GetElement(cx, rows, i, &item)) return false;
+      JS::RootedObject row(cx, &item.toObject());
+      if (!JS_GetElement(cx, row, 0, &idValue)) return false;
+      uint32_t id = 0;
+      if (!JS::ToUint32(cx, idValue, &id) || !Wrap(cx, id, &node) || !JS_SetElement(cx, row, 0, node)) return false;
+    }
+    return true;
+  };
   JS::RootedObject rows(cx, &parsed.toObject());
-  uint32_t count = 0;
-  if (!JS::GetArrayLength(cx, rows, &count)) return false;
-  for (uint32_t i = 0; i < count; ++i) {
-    JS::RootedValue item(cx), idValue(cx), node(cx);
-    if (!JS_GetElement(cx, rows, i, &item)) return false;
-    JS::RootedObject row(cx, &item.toObject());
-    if (!JS_GetElement(cx, row, 0, &idValue)) return false;
-    uint32_t id = 0;
-    if (!JS::ToUint32(cx, idValue, &id) || !Wrap(cx, id, &node) || !JS_SetElement(cx, row, 0, node)) return false;
+  if (op == 3) {
+    if (!wrapRows(rows)) return false;
+  } else {
+    uint32_t docs = 0;
+    if (!JS::GetArrayLength(cx, rows, &docs)) return false;
+    for (uint32_t i = 0; i < docs; ++i) {
+      JS::RootedValue item(cx), inner(cx);
+      if (!JS_GetElement(cx, rows, i, &item)) return false;
+      JS::RootedObject pair(cx, &item.toObject());
+      if (!JS_GetElement(cx, pair, 1, &inner)) return false;
+      JS::RootedObject innerRows(cx, &inner.toObject());
+      if (!wrapRows(innerRows)) return false;
+    }
   }
   args.rval().set(parsed);
   return true;

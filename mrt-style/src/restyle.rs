@@ -251,6 +251,17 @@ impl RestyleRecorder {
     /// Call before `old_child` is removed from its parent.
     // Gecko: layout/style/RestyleManager.cpp RestyleManager::ContentWillBeRemoved
     pub fn content_will_be_removed(&mut self, dom: &Dom, old_child: NodeId) {
+        self.content_will_be_removed_or_moved(dom, old_child, false);
+    }
+
+    /// As `content_will_be_removed`, for `moveBefore` (DOM #concept-node-move): the element keeps
+    /// its style data, which is its before-change style for transitions at its new place (Gecko
+    /// keeps the style of a node being moved), and its subtree is restyled there.
+    pub fn content_will_be_moved(&mut self, dom: &Dom, old_child: NodeId) {
+        self.content_will_be_removed_or_moved(dom, old_child, true);
+    }
+
+    fn content_will_be_removed_or_moved(&mut self, dom: &Dom, old_child: NodeId, moved: bool) {
         let container = dom.node(old_child).parent;
         if container == NONE {
             return;
@@ -259,7 +270,11 @@ impl RestyleRecorder {
         // Computed style data isn't useful for detached nodes, and we'll need to
         // recompute it anyway if we ever insert the nodes back into a document.
         if dom.node(old_child).kind == Kind::Element {
-            self.push(RestyleOp::ClearSubtree(old_child));
+            if moved {
+                self.push(RestyleOp::Hint(old_child, RestyleHint::restyle_subtree()));
+            } else {
+                self.push(RestyleOp::ClearSubtree(old_child));
+            }
         }
 
         let selector_flags = self.selector_flags(container) & all_simple_restyle_flags();

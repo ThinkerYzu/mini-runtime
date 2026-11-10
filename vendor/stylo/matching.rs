@@ -770,9 +770,16 @@ trait PrivateMatchMethods: TElement {
             .transitions
             .retain(|transition| transition.state != AnimationState::Finished);
 
-        animation_set
-            .animations
-            .retain(|animation| animation.state != AnimationState::Finished);
+        // mrt: a finished animation that fills forwards keeps its last keyframe's values until
+        // its style changes, as Gecko's does (tab-hibernation B81, ca52c)
+        animation_set.animations.retain(|animation| {
+            animation.state != AnimationState::Finished
+                || matches!(
+                    animation.fill_mode,
+                    crate::values::computed::AnimationFillMode::Forwards
+                        | crate::values::computed::AnimationFillMode::Both
+                )
+        });
 
         // If the ElementAnimationSet is empty, and don't store it in order to
         // save memory and to avoid extra processing later.
@@ -1007,19 +1014,14 @@ pub trait MatchMethods: TElement {
         mut new_styles: ResolvedElementStyles,
         important_rules_changed: bool,
     ) -> RestyleHint {
-        // mrt: the mini runtime has no animation timeline (its `animations` set is new at each
-        // style build and its time stays 0), so a transition or animation started here would pin
-        // its start value into the element's rules until a full re-match. Styles are the
-        // after-change styles instead, as Firefox's are once a transition has run.
-        #[cfg(feature = "gecko")]
+        // mrt: the Servo build processes animations too, against the runtime's persistent
+        // animation set and its refresh-tick time (tab-hibernation B81, ca52c)
         self.process_animations(
             context,
             &mut data.styles,
             &mut new_styles,
             important_rules_changed,
         );
-        #[cfg(feature = "servo")]
-        let _ = (important_rules_changed, &mut new_styles);
 
         // First of all, update the styles.
         let old_styles = data.set_styles(new_styles);

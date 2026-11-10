@@ -20,10 +20,14 @@ pub struct Host {
     /// The result of the last query.
     results: Vec<NodeId>,
     pub console: Vec<String>,
-    /// CSS transition completion observation is opt-in at the first transition listener.
-    transition_observation: bool,
-    /// Undrained style-change batches, serialized for the JS scheduler. No per-node cache.
-    transition_changes: Vec<String>,
+    /// The animation timeline's time in seconds: the last refresh tick's that asked for it
+    /// (`__mrtComputed` op 6). Each document's layout moves its timeline there at its next flush.
+    animation_time: f64,
+    /// The CSS animation and transition events the flushes reported and the page has not taken yet
+    /// (op 3), each a JSON row `[node, pseudo, type, name, elapsedTime]`.
+    animation_events: Vec<String>,
+    /// See `mrt_dom_set_moving`.
+    moving: bool,
     pub echo_console: bool,
     /// Bumped by every change of the DOM; a document's boxes are for one generation.
     generation: u64,
@@ -189,7 +193,12 @@ struct PresShell {
     /// flush whose layout panicked ends it.
     layout_thread: Option<LayoutThread>,
     /// The parsed sheets kept through hibernation (SPEC decision 22), for the next layout thread.
+    /// They carry the document's CSS animations and transitions too (mrt_style::animations).
     kept_sheets: Option<SheetCache>,
+    /// The animation time the layout thread's timeline is at, and whether it has an animation or
+    /// transition that is pending or running (the refresh driver must tick), from its last flush.
+    animation_time: f64,
+    animating: bool,
     /// For one DOM generation and viewport, the elements whose boxes were read since its flush: the
     /// bounding client rect (x, y, width, height), then the client area and scroll size (clientWidth,
     /// clientHeight, scrollWidth, scrollHeight), in CSS px; None for an element without a frame. Filled
@@ -228,6 +237,8 @@ impl PresShell {
             frame_ops: Vec::new(),
             layout_thread: None,
             kept_sheets: None,
+            animation_time: 0.0,
+            animating: false,
             boxes: None,
             boxes_complete: false,
             boxes_scroll: (0, 0),
@@ -247,8 +258,9 @@ impl Host {
             scratch: String::new(),
             results: Vec::new(),
             console: Vec::new(),
-            transition_observation: false,
-            transition_changes: Vec::new(),
+            animation_time: 0.0,
+            animation_events: Vec::new(),
+            moving: false,
             echo_console: false,
             generation: 0,
             flushes: 0,
@@ -651,7 +663,7 @@ impl Host {
             // the DOM goes to the layout thread for the flush and comes back with the boxes (nothing
             // else runs meanwhile); the frames read it while they are built and reflowed
             let request = LayoutRequest {
-                observe_transitions: self.transition_observation,
+                animation_time: (shell.animation_time != self.animation_time).then_some(self.animation_time),
                 doc,
                 viewport,
                 dom: std::mem::take(&mut self.dom),
@@ -668,7 +680,9 @@ impl Host {
             let thread = shell.layout_thread.get_or_insert_with(|| LayoutThread::start(shell.kept_sheets.take()));
             let reply = thread.flush(request);
             self.dom = reply.dom;
-            if !reply.computed.is_empty() { self.transition_changes.push(reply.computed); }
+            if !reply.computed.is_empty() { self.animation_events.push(reply.computed); }
+            shell.animation_time = self.animation_time;
+            shell.animating = reply.animating;
             shell.boxes_complete = reply.boxes.is_none();
             let subdocuments = match reply.boxes {
                 Some(_) => {
@@ -1115,7 +1129,8 @@ impl Host {
 /// stay valid after a removal (GAPS B10), so a change can name a node that is no longer in the tree.
 /// What a flush hands the layout thread.
 struct LayoutRequest {
-    observe_transitions: bool,
+    /// The time to move the animation timeline to before the restyle (seconds), when it moved.
+    animation_time: Option<f64>,
     /// The document laid out (Tree::doc) and its viewport.
     doc: NodeId,
     viewport: (i32, i32),
@@ -1140,8 +1155,11 @@ struct LayoutReply {
     /// The answer to a Boxes query; for a flush, Some (empty) when its layout did not panic.
     boxes: Option<HashMap<NodeId, [f64; 8]>>,
     restyle_state: (HashMap<NodeId, u32>, std::collections::HashSet<NodeId>),
-    /// A ComputedValue answer, or compact transition-change rows on a Flush (empty when none).
+    /// A ComputedValue or Animations answer; on a Flush, the animation events' JSON rows (empty
+    /// when none).
     computed: String,
+    /// On a Flush: whether an animation or transition is pending or running.
+    animating: bool,
     /// The size each frame element gives its document (nsSubDocumentFrame::GetSubdocumentSize).
     subdocuments: HashMap<NodeId, (i32, i32)>,
     /// The answer to an OffsetRect query.
@@ -1181,6 +1199,9 @@ enum LayoutMessage {
     /// The boxes of one element (`read_box`), or of every element with a frame (None), with the DOM
     /// as for ComputedValue.
     Boxes { dom: Dom, node: Option<NodeId> },
+    /// The document's CSS animations and transitions (`getAnimations()`), after canceling the
+    /// `cancel`th of them first if given, with the DOM as for ComputedValue.
+    Animations { dom: Dom, cancel: Option<usize> },
 }
 
 /// A question an IntersectionObserver's update asks a document's frames, in app units relative to
@@ -1222,35 +1243,39 @@ impl LayoutThread {
                     match message {
                         LayoutMessage::DropStyle(dom) => {
                             let dom = state.clear(dom);
-                            let _ = reply_tx.send(LayoutReply { dom, boxes: None, restyle_state: Default::default(), computed: String::new(), subdocuments: HashMap::new(), offsets: None, resize_boxes: Vec::new(), intersections: Vec::new(), hits: Vec::new(), inner_text: None });
+                            let _ = reply_tx.send(LayoutReply { dom, boxes: None, restyle_state: Default::default(), computed: String::new(), subdocuments: HashMap::new(), offsets: None, resize_boxes: Vec::new(), intersections: Vec::new(), hits: Vec::new(), inner_text: None, animating: false });
                         }
                         LayoutMessage::ComputedValue { dom, node, pseudo, name } => {
                             let (dom, computed) = computed_value(&mut state, dom, node, pseudo, &name);
-                            let _ = reply_tx.send(LayoutReply { dom, boxes: None, restyle_state: Default::default(), computed, subdocuments: HashMap::new(), offsets: None, resize_boxes: Vec::new(), intersections: Vec::new(), hits: Vec::new(), inner_text: None });
+                            let _ = reply_tx.send(LayoutReply { dom, boxes: None, restyle_state: Default::default(), computed, subdocuments: HashMap::new(), offsets: None, resize_boxes: Vec::new(), intersections: Vec::new(), hits: Vec::new(), inner_text: None, animating: false });
                         }
                         LayoutMessage::OffsetRect { dom, node } => {
                             let (dom, offsets) = offset_rect(&mut state, dom, node);
-                            let _ = reply_tx.send(LayoutReply { dom, boxes: None, restyle_state: Default::default(), computed: String::new(), subdocuments: HashMap::new(), offsets, resize_boxes: Vec::new(), intersections: Vec::new(), hits: Vec::new(), inner_text: None });
+                            let _ = reply_tx.send(LayoutReply { dom, boxes: None, restyle_state: Default::default(), computed: String::new(), subdocuments: HashMap::new(), offsets, resize_boxes: Vec::new(), intersections: Vec::new(), hits: Vec::new(), inner_text: None, animating: false });
                         }
                         LayoutMessage::ResizeObserverBoxes { dom, nodes } => {
                             let (dom, resize_boxes) = resize_observer_boxes(&mut state, dom, &nodes);
-                            let _ = reply_tx.send(LayoutReply { dom, boxes: None, restyle_state: Default::default(), computed: String::new(), subdocuments: HashMap::new(), offsets: None, resize_boxes, intersections: Vec::new(), hits: Vec::new(), inner_text: None });
+                            let _ = reply_tx.send(LayoutReply { dom, boxes: None, restyle_state: Default::default(), computed: String::new(), subdocuments: HashMap::new(), offsets: None, resize_boxes, intersections: Vec::new(), hits: Vec::new(), inner_text: None, animating: false });
                         }
                         LayoutMessage::Intersections { dom, asks, scroll_margin } => {
                             let (dom, intersections) = intersection_answers(&mut state, dom, &asks, &scroll_margin);
-                            let _ = reply_tx.send(LayoutReply { dom, boxes: None, restyle_state: Default::default(), computed: String::new(), subdocuments: HashMap::new(), offsets: None, resize_boxes: Vec::new(), intersections, hits: Vec::new(), inner_text: None });
+                            let _ = reply_tx.send(LayoutReply { dom, boxes: None, restyle_state: Default::default(), computed: String::new(), subdocuments: HashMap::new(), offsets: None, resize_boxes: Vec::new(), intersections, hits: Vec::new(), inner_text: None, animating: false });
                         }
                         LayoutMessage::NodesFromPoint { dom, point, port } => {
                             let (dom, hits) = nodes_from_point(&mut state, dom, point, port);
-                            let _ = reply_tx.send(LayoutReply { dom, boxes: None, restyle_state: Default::default(), computed: String::new(), subdocuments: HashMap::new(), offsets: None, resize_boxes: Vec::new(), intersections: Vec::new(), hits, inner_text: None });
+                            let _ = reply_tx.send(LayoutReply { dom, boxes: None, restyle_state: Default::default(), computed: String::new(), subdocuments: HashMap::new(), offsets: None, resize_boxes: Vec::new(), intersections: Vec::new(), hits, inner_text: None, animating: false });
                         }
                         LayoutMessage::InnerText { dom, node } => {
                             let (dom, inner_text) = inner_text(&mut state, dom, node);
-                            let _ = reply_tx.send(LayoutReply { dom, boxes: None, restyle_state: Default::default(), computed: String::new(), subdocuments: HashMap::new(), offsets: None, resize_boxes: Vec::new(), intersections: Vec::new(), hits: Vec::new(), inner_text });
+                            let _ = reply_tx.send(LayoutReply { dom, boxes: None, restyle_state: Default::default(), computed: String::new(), subdocuments: HashMap::new(), offsets: None, resize_boxes: Vec::new(), intersections: Vec::new(), hits: Vec::new(), inner_text, animating: false });
                         }
                         LayoutMessage::Boxes { dom, node } => {
                             let (dom, boxes) = boxes_of(&mut state, dom, node);
-                            let _ = reply_tx.send(LayoutReply { dom, boxes: Some(boxes), restyle_state: Default::default(), computed: String::new(), subdocuments: HashMap::new(), offsets: None, resize_boxes: Vec::new(), intersections: Vec::new(), hits: Vec::new(), inner_text: None });
+                            let _ = reply_tx.send(LayoutReply { dom, boxes: Some(boxes), restyle_state: Default::default(), computed: String::new(), subdocuments: HashMap::new(), offsets: None, resize_boxes: Vec::new(), intersections: Vec::new(), hits: Vec::new(), inner_text: None, animating: false });
+                        }
+                        LayoutMessage::Animations { dom, cancel } => {
+                            let (dom, computed) = animation_list(&mut state, dom, cancel);
+                            let _ = reply_tx.send(LayoutReply { dom, boxes: None, restyle_state: Default::default(), computed, subdocuments: HashMap::new(), offsets: None, resize_boxes: Vec::new(), intersections: Vec::new(), hits: Vec::new(), inner_text: None, animating: false });
                         }
                         LayoutMessage::Flush(request) => {
                             if let Some(recorder) = recorder.as_mut().filter(|_| request.doc == mrt_style::mrt_dom::DOCUMENT) {
@@ -1329,6 +1354,11 @@ impl LayoutThread {
     fn boxes(&self, dom: Dom, node: Option<NodeId>) -> (Dom, HashMap<NodeId, [f64; 8]>) {
         let reply = self.ask(LayoutMessage::Boxes { dom, node });
         (reply.dom, reply.boxes.unwrap_or_default())
+    }
+
+    fn animations(&self, dom: Dom, cancel: Option<usize>) -> (Dom, String) {
+        let reply = self.ask(LayoutMessage::Animations { dom, cancel });
+        (reply.dom, reply.computed)
     }
 
     fn drop_style(&self, dom: Dom) -> Dom {
@@ -1652,15 +1682,18 @@ fn layout_flush(state: &mut LayoutState, request: LayoutRequest) -> (LayoutReply
                 }
             }
         }
-        let before = if request.observe_transitions && !first { sd.transition_snapshot() } else { Vec::new() };
         let everything = if first { true } else { sd.apply_restyle_ops(&request.ops) };
+        // the refresh tick's time: the animating elements restyled at it (mrt_style::animations)
+        if let Some(time) = request.animation_time {
+            sd.set_animation_time(time);
+        }
         let t2 = std::time::Instant::now();
         sd.flush_stylist();
         let t3 = std::time::Instant::now();
         sd.resolve();
-        let changes = sd.transition_changes(&before);
-        let transition_data = changes.iter().map(|(node, property, duration, delay, value)|
-            format!("[{}, {}, {}, {}, {}]", node, crate::js_string(property), duration, delay, crate::js_string(value))).collect::<Vec<_>>().join(",");
+        sd.finish_animations();
+        let transition_data = sd.take_animation_events().iter().map(|e|
+            format!("[{}, {}, {}, {}, {}]", e.node, crate::js_string(e.pseudo), crate::js_string(e.kind), crate::js_string(&e.name), e.elapsed)).collect::<Vec<_>>().join(",");
         let damaged = sd.take_damage();
         let t4 = std::time::Instant::now();
         let rebuilt = everything || frames.is_none();
@@ -1724,18 +1757,36 @@ fn layout_flush(state: &mut LayoutState, request: LayoutRequest) -> (LayoutReply
             }
             let t8 = std::time::Instant::now();
             let sd = state.style.as_mut().unwrap();
+            let animating = sd.needs_animation_ticks();
             let restyle_state = sd.restyle_state();
             let dom = sd.detach_dom();
             add_task_times(|tt| tt.state_ms += t8.elapsed().as_secs_f64() * 1000.0);
-            (LayoutReply { dom, boxes: Some(boxes), restyle_state, computed: transition_data, subdocuments, offsets: None, resize_boxes: Vec::new(), intersections: Vec::new(), hits: Vec::new(), inner_text: None }, false)
+            (LayoutReply { dom, boxes: Some(boxes), restyle_state, computed: transition_data, subdocuments, offsets: None, resize_boxes: Vec::new(), intersections: Vec::new(), hits: Vec::new(), inner_text: None, animating }, false)
         }
         Err(_) => {
             // (the frames are left to the thread's end: their stores may be half built)
             std::mem::forget(state.frames.take());
             let dom = state.style.take().unwrap().detach_dom();
-            (LayoutReply { dom, boxes: None, restyle_state: Default::default(), computed: String::new(), subdocuments: HashMap::new(), offsets: None, resize_boxes: Vec::new(), intersections: Vec::new(), hits: Vec::new(), inner_text: None }, true)
+            (LayoutReply { dom, boxes: None, restyle_state: Default::default(), computed: String::new(), subdocuments: HashMap::new(), offsets: None, resize_boxes: Vec::new(), intersections: Vec::new(), hits: Vec::new(), inner_text: None, animating: false }, true)
         }
     }
+}
+
+/// The document's animations and transitions as JSON rows `[node, pseudo, isCSSAnimation, name,
+/// startTime, currentTime, playState, [properties], index]` (mrt_style::animations::AnimationInfo), after
+/// canceling one if asked (the next flush restyles its element and reports the cancel event).
+fn animation_list(state: &mut LayoutState, dom: Dom, cancel: Option<usize>) -> (Dom, String) {
+    let Some(sd) = state.style.as_mut() else {
+        return (dom, "[]".to_string());
+    };
+    sd.attach_dom_unchanged(dom);
+    if let Some(index) = cancel {
+        sd.cancel_animation(index);
+    }
+    let rows = sd.animation_list().iter().enumerate().map(|(i, a)| format!("[{}, {}, {}, {}, {}, {}, {}, [{}], {i}]", a.node, crate::js_string(a.pseudo), a.css_animation,
+        crate::js_string(&a.name), a.start_time, a.current_time, crate::js_string(a.play_state),
+        a.properties.iter().map(|p| crate::js_string(p)).collect::<Vec<_>>().join(","))).collect::<Vec<_>>().join(",");
+    (state.style.as_mut().unwrap().detach_dom(), format!("[{rows}]"))
 }
 
 /// A computed value on the layout thread, from the style data and frames of the last flush (which the
@@ -1851,7 +1902,7 @@ pub fn replay_flushes(dir: &std::path::Path, range: std::ops::RangeInclusive<usi
                 let mut state = LayoutState::default();
                 for (i, &flush) in list.iter().enumerate() {
                     let r = crate::flushrec::read_flush(&dir, flush);
-                    let request = LayoutRequest { observe_transitions: false, doc: mrt_style::mrt_dom::DOCUMENT, viewport: crate::viewport(), dom: r.dom, link_sheets: r.sheets, ops: r.ops, frame_ops: r.frame_ops, flush, scroll: (0, 0), element_scroll: Vec::new() };
+                    let request = LayoutRequest { animation_time: None, doc: mrt_style::mrt_dom::DOCUMENT, viewport: crate::viewport(), dom: r.dom, link_sheets: r.sheets, ops: r.ops, frame_ops: r.frame_ops, flush, scroll: (0, 0), element_scroll: Vec::new() };
                     let (_, panicked) = layout_flush(&mut state, request);
                     if panicked {
                         return (i + 1, true);
@@ -2177,12 +2228,24 @@ extern "C" fn mrt_dom_insert(h: *mut c_void, parent: u32, child: u32, before: u3
     }
 }
 
+/// Whether the next `mrt_dom_remove` is the first half of a `moveBefore` (the C++ layer's
+/// MoveInternal sets it around the removal): the element keeps its style data, so its
+/// transitions see its style before the move (B81, ca52c).
+#[unsafe(no_mangle)]
+extern "C" fn mrt_dom_set_moving(h: *mut c_void, moving: bool) {
+    unsafe { host(h) }.moving = moving;
+}
+
 #[unsafe(no_mangle)]
 extern "C" fn mrt_dom_remove(h: *mut c_void, parent: u32, child: u32) -> i32 {
     let h = unsafe { host(h) };
     if h.dom.node(child).parent == parent && parent != NONE {
         form_state_will_change(h, child, parent, None);
-        h.restyle(child, |r, d| r.content_will_be_removed(d, child));
+        if h.moving {
+            h.restyle(child, |r, d| r.content_will_be_moved(d, child));
+        } else {
+            h.restyle(child, |r, d| r.content_will_be_removed(d, child));
+        }
         h.frame_will_be_removed(child);
         h.sheets_moved(parent, child);
     }
@@ -3187,11 +3250,41 @@ extern "C" fn mrt_dom_computed_style(
                 _ => String::new(),
             }
         }
+        // the animation events the flushes reported since the last call
         3 => {
-            let changes = std::mem::take(&mut h.transition_changes);
+            let changes = std::mem::take(&mut h.animation_events);
             format!("[{}]", changes.join(","))
         }
-        4 => { h.transition_observation = true; String::new() }
+        // a refresh tick at `name` ms: the timeline moves, and the documents with animations are
+        // restyled and laid out at it (and report their events)
+        6 => {
+            let time = name.parse::<f64>().unwrap_or(0.0) / 1000.0;
+            if time != h.animation_time {
+                h.animation_time = time;
+                if h.shells.values().any(|s| s.animating) { h.changed(); }
+            }
+            let docs: Vec<NodeId> = h.shells.keys().copied().collect();
+            for doc in docs { h.flush_document(doc); }
+            String::new()
+        }
+        // whether a document has an animation or transition pending or running
+        7 => if h.shells.values().any(|s| s.animating && s.layout_thread.is_some()) { "1".into() } else { String::new() },
+        // getAnimations(): `[doc, rows]` for each document that has animations, after a flush; with
+        // `name` "doc,index", that animation canceled first
+        8 => {
+            let cancel = name.split_once(',').and_then(|(d, i)| Some((d.parse::<NodeId>().ok()?, i.parse::<usize>().ok()?)));
+            let docs: Vec<NodeId> = h.shells.keys().copied().collect();
+            let mut out = Vec::new();
+            for doc in docs {
+                if !h.flush_document(doc) { continue; }
+                let Some(thread) = &h.shells[&doc].layout_thread else { continue };
+                let (dom, rows) = thread.animations(std::mem::take(&mut h.dom), cancel.filter(|c| c.0 == doc).map(|c| c.1));
+                h.dom = dom;
+                if rows != "[]" { out.push(format!("[{doc}, {rows}]")); }
+            }
+            if cancel.is_some() { h.changed(); }
+            format!("[{}]", out.join(","))
+        }
         5 => {
             let docs: Vec<NodeId> = h.shells.keys().copied().collect();
             for doc in docs { h.flush_document(doc); }

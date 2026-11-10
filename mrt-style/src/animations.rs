@@ -1,0 +1,308 @@
+//! The document's CSS animations and transitions on its animation timeline (tab-hibernation B81,
+//! ca52c).
+//!
+//! Stylo's Servo animation engine does the work: during a restyle it starts, updates and cancels
+//! each element's animations and transitions in the document's `DocumentAnimationSet`, and the
+//! element's animation and transition rules (traits.rs) give their values at the timeline's time.
+//! What Servo's script thread adds is here (servo/components/script/animations.rs): the timeline
+//! moves at each refresh tick (`set_animation_time`), which starts the pending animations, iterates
+//! and finishes the running ones and marks their elements for a restyle; after a restyle
+//! (`finish_animations`) an element no longer in the document loses its animations, and the
+//! canceled and new ones are reported. Each change of state is an event, kept until the runtime
+//! takes them (`take_animation_events`) and dispatches them at its next tick.
+//!
+//! Gecko keeps an element's animations on the element (EffectSet), so they outlive its style data:
+//! the set is in the sheet cache, which outlives dropped style data too. An element moved with
+//! `moveBefore` is still connected when the next flush ends, so it keeps them.
+
+use crate::StyleDom;
+use mrt_dom::NodeId;
+use style::animation::{AnimationSetKey, AnimationState, ElementAnimationSet, KeyframesIterationState};
+use style::invalidation::element::restyle_hints::RestyleHint;
+use style::selector_parser::PseudoElement;
+
+/// An animation or transition event for the runtime to dispatch.
+pub struct AnimationEvent {
+    pub node: NodeId,
+    /// "", "::before" or "::after".
+    pub pseudo: &'static str,
+    /// The event type: transitionrun, transitionstart, transitionend, transitioncancel,
+    /// animationstart, animationiteration, animationend or animationcancel.
+    pub kind: &'static str,
+    /// The animation's name, or the transition's property.
+    pub name: String,
+    /// The event's elapsedTime, in seconds.
+    pub elapsed: f64,
+}
+
+/// One of an element's animations or transitions, as `getAnimations()` reports it.
+pub struct AnimationInfo {
+    pub node: NodeId,
+    pub pseudo: &'static str,
+    /// Whether it is a CSS animation (else a CSS transition).
+    pub css_animation: bool,
+    /// The animation's name, or the transition's property.
+    pub name: String,
+    /// Its start time and current time on the timeline, in milliseconds.
+    pub start_time: f64,
+    pub current_time: f64,
+    /// "running", "paused" or "finished".
+    pub play_state: &'static str,
+    /// The longhands it animates.
+    pub properties: Vec<String>,
+}
+
+fn pseudo_name(key: &AnimationSetKey) -> &'static str {
+    match key.pseudo_element {
+        Some(PseudoElement::Before) => "::before",
+        Some(PseudoElement::After) => "::after",
+        _ => "",
+    }
+}
+
+fn iteration_of(state: &KeyframesIterationState) -> f64 {
+    match *state {
+        KeyframesIterationState::Finite(current, _) | KeyframesIterationState::Infinite(current) => current,
+    }
+}
+
+/// Servo's add_animation_event: the elapsedTime of an animation event (seconds, no -0).
+fn animation_elapsed(animation: &style::animation::Animation, kind: &str, now: f64) -> f64 {
+    let iteration = iteration_of(&animation.iteration_state);
+    let active = match animation.iteration_state {
+        KeyframesIterationState::Finite(_, max) => max * animation.duration,
+        KeyframesIterationState::Infinite(_) => f64::MAX,
+    };
+    let elapsed = match kind {
+        "animationiteration" => iteration * animation.duration,
+        "animationstart" => (-animation.delay).max(0.).min(active),
+        "animationend" => active,
+        _ => iteration * animation.duration + (now - animation.started_at).max(0.),
+    };
+    elapsed.abs()
+}
+
+/// Servo's add_transition_event: the elapsedTime of a transition event.
+fn transition_elapsed(transition: &style::animation::Transition, kind: &str, now: f64) -> f64 {
+    let duration = transition.property_animation.duration;
+    let elapsed = match kind {
+        "transitionrun" | "transitionstart" => duration.min((-transition.delay).max(0.)),
+        "transitionend" => duration,
+        _ => (now - transition.start_time).max(0.),
+    };
+    elapsed.abs()
+}
+
+impl StyleDom {
+    fn animation_event(&mut self, key: &AnimationSetKey, kind: &'static str, name: String, elapsed: f64) {
+        self.animation_events.push(AnimationEvent { node: key.node.0 as NodeId, pseudo: pseudo_name(key), kind, name, elapsed });
+    }
+
+    /// Move the timeline to `now` (seconds), as a refresh tick does (Servo's
+    /// update_for_new_timeline_value): pending animations whose start time came start, running
+    /// ones iterate and finish. The elements of every animation that was ticking are marked to be
+    /// restyled at the next `resolve`, with their values at the new time.
+    pub fn set_animation_time(&mut self, now: f64) {
+        self.sheet_cache.animation_time = now;
+        let animations = self.sheet_cache.animations.clone();
+        let mut sets = animations.sets.write();
+        let mut restyle = Vec::new();
+        let mut keys: Vec<AnimationSetKey> = sets.keys().cloned().collect();
+        keys.sort_by_key(|k| (k.node.0, pseudo_name(k)));
+        for key in keys {
+            let set: &mut ElementAnimationSet = sets.get_mut(&key).unwrap();
+            if !set.needs_animation_ticks() {
+                continue;
+            }
+            restyle.push(key.node.0 as NodeId);
+            let mut events = Vec::new();
+            for animation in set.animations.iter_mut() {
+                if animation.state == AnimationState::Pending && animation.started_at <= now {
+                    animation.state = AnimationState::Running;
+                    events.push(("animationstart", animation.name.to_string(), animation_elapsed(animation, "animationstart", now)));
+                }
+            }
+            for transition in set.transitions.iter_mut() {
+                if transition.state == AnimationState::Pending && transition.start_time <= now {
+                    transition.state = AnimationState::Running;
+                    let name = transition.property_animation.property_id().name().to_string();
+                    events.push(("transitionstart", name, transition_elapsed(transition, "transitionstart", now)));
+                }
+            }
+            for animation in set.animations.iter_mut() {
+                // an iteration the timeline crossed, or one a restyle moved to (a new negative
+                // delay seeks the animation: update_from_other), once per tick, as Gecko's
+                // CSSAnimation::QueueEvents compares the current iteration with the last tick's
+                let id = (key.clone(), animation.name.to_string());
+                let iterated = animation.iterate_if_necessary(now);
+                let current = iteration_of(&animation.iteration_state);
+                let last = self.animation_iterations.insert(id, current);
+                if iterated || (animation.state == AnimationState::Running && last.is_some_and(|l| current > l) && !animation.has_ended(now)) {
+                    events.push(("animationiteration", animation.name.to_string(), animation_elapsed(animation, "animationiteration", now)));
+                }
+            }
+            for animation in set.animations.iter_mut() {
+                if animation.state == AnimationState::Running && animation.has_ended(now) {
+                    animation.state = AnimationState::Finished;
+                    events.push(("animationend", animation.name.to_string(), animation_elapsed(animation, "animationend", now)));
+                }
+            }
+            for transition in set.transitions.iter_mut() {
+                if transition.state == AnimationState::Running && transition.has_ended(now) {
+                    transition.state = AnimationState::Finished;
+                    let name = transition.property_animation.property_id().name().to_string();
+                    events.push(("transitionend", name, transition_elapsed(transition, "transitionend", now)));
+                }
+            }
+            for (kind, name, elapsed) in events {
+                self.animation_event(&key, kind, name, elapsed);
+            }
+        }
+        drop(sets);
+        restyle.dedup();
+        for node in restyle {
+            self.restyle_for_animation(node);
+        }
+    }
+
+    /// Mark `node` for a restyle with its rules matched again (which reads its animation and
+    /// transition rules at the timeline's time), as Servo's script marks an animating node dirty.
+    fn restyle_for_animation(&self, node: NodeId) {
+        let dom = &self.tree.dom;
+        if !dom.is_connected_to(node, self.tree.doc) {
+            return;
+        }
+        let Some(slot) = self.tree.slot(node).filter(|s| s.has_data()) else { return };
+        slot.data.borrow_mut().hint.insert(RestyleHint::RESTYLE_SELF);
+        self.note_dirty_ancestors(node);
+    }
+
+    /// After a `resolve` (Servo's do_post_reflow_update): the animations of an element that is
+    /// no longer rendered in the document (removed, `display: none` or in such a subtree) are
+    /// canceled, as Gecko's are (Servo's layout cancels them there);
+    /// canceled ones are reported and dropped, new transitions reported (`transitionrun`).
+    pub fn finish_animations(&mut self) {
+        let now = self.sheet_cache.animation_time;
+        let animations = self.sheet_cache.animations.clone();
+        let mut sets = animations.sets.write();
+        let mut keys: Vec<AnimationSetKey> = sets.keys().cloned().collect();
+        keys.sort_by_key(|k| (k.node.0, pseudo_name(k)));
+        for key in keys {
+            let node = key.node.0 as NodeId;
+            let styled = self.tree.dom.is_connected_to(node, self.tree.doc)
+                && self.computed(node).is_some_and(|style| !style.get_box().clone_display().is_none());
+            let set = sets.get_mut(&key).unwrap();
+            if !styled {
+                set.cancel_all_animations();
+            }
+            let mut events = Vec::new();
+            for transition in &set.transitions {
+                if transition.state == AnimationState::Canceled {
+                    let name = transition.property_animation.property_id().name().to_string();
+                    events.push(("transitioncancel", name, transition_elapsed(transition, "transitioncancel", now)));
+                }
+            }
+            for animation in &set.animations {
+                if animation.state == AnimationState::Canceled {
+                    events.push(("animationcancel", animation.name.to_string(), animation_elapsed(animation, "animationcancel", now)));
+                }
+            }
+            set.clear_canceled_animations();
+            for animation in set.animations.iter_mut() {
+                animation.is_new = false;
+            }
+            for transition in set.transitions.iter_mut() {
+                if transition.is_new {
+                    transition.is_new = false;
+                    let name = transition.property_animation.property_id().name().to_string();
+                    events.push(("transitionrun", name, transition_elapsed(transition, "transitionrun", now)));
+                }
+            }
+            if set.is_empty() {
+                sets.remove(&key);
+            }
+            let names: Vec<String> = sets.get(&key).map(|set| set.animations.iter().map(|a| a.name.to_string()).collect()).unwrap_or_default();
+            self.animation_iterations.retain(|(k, name), _| k != &key || names.contains(name));
+            for (kind, name, elapsed) in events {
+                self.animation_events.push(AnimationEvent { node, pseudo: pseudo_name(&key), kind, name, elapsed });
+            }
+        }
+    }
+
+    /// The events since the last call, in the order they happened.
+    pub fn take_animation_events(&mut self) -> Vec<AnimationEvent> {
+        std::mem::take(&mut self.animation_events)
+    }
+
+    /// Whether an animation or transition is pending or running: the refresh driver must tick.
+    pub fn needs_animation_ticks(&self) -> bool {
+        self.sheet_cache.animations.sets.read().values().any(|s| s.needs_animation_ticks())
+    }
+
+    /// The document's animations and transitions, for `getAnimations()`: by element in node
+    /// order, its transitions first, then its animations, the element's own before its
+    /// pseudo-elements'.
+    pub fn animation_list(&self) -> Vec<AnimationInfo> {
+        let now = self.sheet_cache.animation_time;
+        let sets = self.sheet_cache.animations.sets.read();
+        let mut keys: Vec<&AnimationSetKey> = sets.keys().collect();
+        keys.sort_by_key(|k| (k.node.0, pseudo_name(k)));
+        let mut out = Vec::new();
+        let state_name = |s: &AnimationState| match s {
+            AnimationState::Paused(_) => "paused",
+            AnimationState::Finished => "finished",
+            _ => "running",
+        };
+        for key in keys {
+            let set = &sets[key];
+            for t in &set.transitions {
+                if t.state == AnimationState::Canceled {
+                    continue;
+                }
+                let start = (t.start_time - t.delay) * 1000.0;
+                out.push(AnimationInfo { node: key.node.0 as NodeId, pseudo: pseudo_name(key), css_animation: false,
+                    name: t.property_animation.property_id().name().to_string(), start_time: start, current_time: now * 1000.0 - start,
+                    play_state: state_name(&t.state), properties: vec![t.property_animation.property_id().name().to_string()] });
+            }
+            for a in &set.animations {
+                if a.state == AnimationState::Canceled {
+                    continue;
+                }
+                let start = (a.started_at - a.delay - iteration_of(&a.iteration_state) * a.duration) * 1000.0;
+                let current = match a.state {
+                    AnimationState::Paused(p) => (a.delay + (iteration_of(&a.iteration_state) + p) * a.duration) * 1000.0,
+                    _ => now * 1000.0 - start,
+                };
+                out.push(AnimationInfo { node: key.node.0 as NodeId, pseudo: pseudo_name(key), css_animation: true,
+                    name: a.name.to_string(), start_time: start, current_time: current, play_state: state_name(&a.state),
+                    properties: a.properties_changed.iter().map(|p| p.name().to_string()).collect() });
+            }
+        }
+        out
+    }
+
+    /// `animation.cancel()` for the `index`th entry of `animation_list` (Web Animations: the
+    /// animation is canceled, its element restyled without it, an `animationcancel` or
+    /// `transitioncancel` reported at the next `finish_animations`).
+    pub fn cancel_animation(&mut self, index: usize) {
+        let list = self.animation_list();
+        let Some(info) = list.get(index) else { return };
+        let animations = self.sheet_cache.animations.clone();
+        let mut sets = animations.sets.write();
+        for (key, set) in sets.iter_mut() {
+            if key.node.0 as NodeId != info.node || pseudo_name(key) != info.pseudo {
+                continue;
+            }
+            set.dirty = true;
+            if info.css_animation {
+                if let Some(a) = set.animations.iter_mut().find(|a| a.state != AnimationState::Canceled && *a.name.to_string() == info.name) {
+                    a.state = AnimationState::Canceled;
+                }
+            } else if let Some(t) = set.transitions.iter_mut().find(|t| t.state != AnimationState::Canceled && t.property_animation.property_id().name() == info.name) {
+                t.state = AnimationState::Canceled;
+            }
+        }
+        drop(sets);
+        self.restyle_for_animation(info.node);
+    }
+}

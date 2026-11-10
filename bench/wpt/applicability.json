@@ -25,7 +25,7 @@
    "needs": [
     "css-animations"
    ],
-   "reason": "Its CSS Animation subtests wait for animation events (gap B81 ca52c, a prerequisite of 3ac91); the real-click subtest after them runs only once they finish."
+   "reason": "Its CSS Animation subtests wait for animation events: CSS animations and transitions on the refresh ticks' timeline (gap B81 ca52c, done); the real-click subtest after them runs only once they finish."
   },
   {
    "match": "^/dom/events/non-cancelable-when-passive/(non-)?passive-mousewheel-",
@@ -64,7 +64,7 @@
    "needs": [
     "css-animations"
    ],
-   "reason": "DOM #concept-node-move does not run the removing and insertion steps, so a moved element keeps its running CSS animations and transitions (CSS Animations/Transitions define what is kept); the runtime runs none (gap B81, a prerequisite of 3ac91). Stage 7 (d0272) implements the move itself."
+   "reason": "DOM #concept-node-move does not run the removing and insertion steps, so a moved element keeps its running CSS animations and transitions (CSS Animations/Transitions define what is kept): B81 (ca52c) runs them, and a move keeps the element's style and animations. Stage 7 (d0272) implements the move itself."
   },
   {
    "match": "^/dom/nodes/moveBefore/(fire-focusin-focusout|focus-preserve|focus-within)\\.html$",
@@ -127,7 +127,7 @@
    "needs": [
     "css-animations"
    ],
-   "reason": "DOM Standard 'legacy event types' in dispatch (#concept-event-listener-inner-invoke step 8) applies, but animationstart/iteration/end come from CSS Animations, not built (B81). The webkit-transition-end file passes since stage 6 (8e05e): transitions fire transitionend (B81's completion timing)."
+   "reason": "DOM Standard 'legacy event types' in dispatch (#concept-event-listener-inner-invoke step 8) applies; animationstart/iteration/end come from CSS Animations (B81 ca52c). The webkit-transition-end file passes since stage 6 (8e05e)."
   },
   {
    "match": "^/dom/events/EventListener-invoke-legacy\\.html$",
@@ -135,7 +135,7 @@
    "needs": [
     "css-animations"
    ],
-   "reason": "Legacy event types (#concept-event-listener-inner-invoke step 8): the transitionend subtests pass since stage 6 (8e05e); the four animationstart/animationend subtests need CSS animations to fire the events (B81)."
+   "reason": "Legacy event types (#concept-event-listener-inner-invoke step 8): the transitionend subtests pass since stage 6 (8e05e); the four animationstart/animationend subtests need CSS animations to fire the events (B81 ca52c, done)."
   },
   {
    "match": "^/dom/events/EventListener-incumbent-global-[12]\\.sub\\.html$|^/dom/events/EventListener-addEventListener\\.sub\\.window\\.html$",
@@ -412,7 +412,7 @@
   "testdriver": "Needs WebDriver-driven input (test_driver.click / action_sequence). Since task df66f the runtime performs it itself in WPT runs (DESIGN 'WebDriver input for the WPT runner'); send_keys and editing are not built.",
   "cross-origin": "Needs a second origin (get-host-info). Since task df66f the runner serves WPT's hosts through wptserve: www/www1/www2.localhost.localdomain (same site) and the alt host localhost (another site), two HTTP ports.",
   "xml-documents": "Needs XML/XHTML/SVG documents and createDocument-made XML documents.",
-  "css-animations": "Needs CSS animations/transitions (gap B81).",
+  "css-animations": "Needs CSS animations/transitions (gap B81 ca52c, built: Stylo's Servo animation engine on the refresh ticks' timeline).",
   "html-activation": "Needs HTML element activation behaviors.",
   "selectors": "Selector-engine coverage (Stylo).",
   "real-clock": "Needs time to pass while script runs: the runtime's virtual clock (gap B56 a0351).",

@@ -170,16 +170,21 @@
     }
   }
 
-  // CSS transition completion timing (B81, c6203): the style thread supplies before/after
-  // changes; only active transitions retain nodes. No interpolation or CSS keyframe timeline.
+  // CSS animations and transitions (B81, ca52c) run in the style engine on the documents' animation
+  // timeline, which moves at each refresh tick (refreshTick); their events come back from the
+  // flushes and are dispatched at the tick. A tick is wanted while one is pending or running, and,
+  // once a page listens for one of their events, after every DOM change: the flush at the tick
+  // starts the transitions and animations the change caused (Gecko's refresh driver ticks for any
+  // pending restyle; here only a page that can see the result pays for it).
   const nativeComputed = !isWorker ? __mrtComputed : null;
-  const transitionPrototypes = share("transitionPrototypes", () => new WeakMap());
-  const transitionEvents = share("transitionEvents", () => ({ enabled: false, generation: -1, pending: null }));
+  // TransitionEvent.prototype and AnimationEvent.prototype by window (bridge.js)
+  const animationEventPrototypes = share("animationEventPrototypes", () => new WeakMap());
+  const animationEvents = share("animationEvents", () => ({ enabled: false, generation: -1 }));
   function observeTransitions(type) {
-    if (isWorker || transitionEvents.enabled || !/^(transition(run|start|end|cancel)|webkit[Tt]ransition[Ee]nd)$/.test(type)) return;
-    nativeComputed(4, null, "", "");
-    transitionEvents.enabled = true;
+    if (isWorker || animationEvents.enabled || !/^(transition(run|start|end|cancel)|animation(start|iteration|end|cancel)|webkit(Transition|Animation)[A-Z][a-z]+)$/i.test(type)) return;
+    animationEvents.enabled = true;
   }
+  const animationsRunning = () => !isWorker && nativeComputed(7, null, "", "") === "1";
 
   // Event handler IDL attributes (`onload`, ...) defined as accessors on an interface's prototype or
   // on the window: Gecko keeps the handler in the target's EventListenerManager; here its value is in
@@ -1572,7 +1577,8 @@
     if (isWorker || refresh.at >= 0) return false;
     if (visibility.background) return refresh.opens.length > 0;
     if (refresh.opens.length > 0 || refresh.paints.size > 0 || refresh.scrolls.length > 0 || __mrtRefresh(0)) return true;
-    if (transitionEvents.enabled && __mrtRefresh(1) !== transitionEvents.generation) return true;
+    if (animationEvents.enabled && __mrtRefresh(1) !== animationEvents.generation) return true;
+    if (animationsRunning()) return true;
     if (resizeObservers.scheduled) return true;
     if (resizeObservers.docs.some(d => d.observers.length > 0) && __mrtRefresh(1) !== resizeObservers.generation) return true;
     if (intersectionObservers.scheduled) return true;
@@ -1586,10 +1592,14 @@
       return;
     }
     __mrtRefresh(3);
-    if (refresh.watchers > 0 || transitionEvents.enabled) {
-      if (transitionEvents.enabled) nativeComputed(5, null, "", ""); else __mrtRefresh(2);
+    // the animation timeline at the tick's time: the documents with animations restyled at it,
+    // then the events of their changes of state (HTML's "update animations and send events")
+    const animating = animationsRunning();
+    if (refresh.watchers > 0 || animationEvents.enabled || animating) {
+      if (animationEvents.enabled || animating) nativeComputed(6, null, "", String(clock.now)); else __mrtRefresh(2);
       refresh.generation = __mrtRefresh(1);
-      transitionEvents.generation = refresh.generation;
+      animationEvents.generation = refresh.generation;
+      dispatchAnimationEvents();
     }
     // the cross-origin frames inserted since the last tick get their size from this layout, and their
     // runtimes
@@ -1641,59 +1651,34 @@
   // frame's, after its callbacks, as Gecko's refresh driver runs them before the layout phase: now
   // when the task that just ran was one of them, else with the earliest frame callback waiting, else
   // 16 ms on.
-  function transitionEvent(record, type, elapsed) {
-    const win = record.node.ownerDocument.defaultView || (record.node.ownerDocument === global.document ? global : null);
-    if (!win || windowClosed(win)) return;
-    // TransitionEvent's prototype plus its native fields, without invoking a page constructor: Event
-    // constructed with a new.target whose prototype is the window's TransitionEvent.prototype (so its
-    // isTrusted getter is TransitionEvent's)
-    const proto = transitionPrototypes.get(win);
-    const newTarget = function () {};
-    if (proto) newTarget.prototype = proto;
-    const event = proto ? reflectConstruct(Event, [type, { bubbles: true }], newTarget) : new Event(type, { bubbles: true });
-    // (without bridge.js, as in the bindings tests, there is no TransitionEvent: own fields)
-    const fields = { propertyName: record.property, elapsedTime: elapsed, pseudoElement: "" };
-    if (proto) { objectAssign(eventStates.get(event), fields); eventStates.get(event).ifaces.TransitionEvent = true; }
-    else setEventFields(event, fields);
-    trustEvent(event);
-    record.node.dispatchEvent(event);
-  }
-  function cancelTransition(record) {
-    for (const id of record.tasks) timers.delete(id);
-    const pending = transitionEvents.pending;
-    pending.delete(record.key);
-    addTimer(() => transitionEvent(record, "transitioncancel", mathMin(record.duration, mathMax(0, (clock.now - record.at - record.delay) / 1000))), 0, [], false);
-  }
-  function scheduleTransitions() {
-    if (isWorker || !transitionEvents.enabled) return;
-    // Removal must not leave an end event queued for a node no longer in its document.
-    if (transitionEvents.pending) for (const record of transitionEvents.pending.values()) {
-      if (!record.node.isConnected || windowClosed(record.node.ownerDocument.defaultView)) cancelTransition(record);
-    }
-    const changes = nativeComputed(3, null, "", "");
-    if (!changes.length) return;
-    const pending = transitionEvents.pending ??= new Map();
-    for (const [node, property, duration, delay, value] of changes) {
-      if (!node) continue;
-      // Node identity (not a selector) survives style flushes and window/frame changes.
-      let key = null, old = null;
-      for (const [k, r] of pending) if (r.node === node && r.property === property) { key = k; old = r; break; }
-      if (old && old.value === value && duration + delay > 0) continue;
-      if (old) cancelTransition(old);
-      if (duration < 0 || duration + delay <= 0 || !node.isConnected) continue;
-      const record = { key: key || {}, node, property, duration, delay: delay * 1000, value, at: clock.now, tasks: [] };
-      pending.set(record.key, record);
-      const initialElapsed = mathMin(duration, mathMax(0, -delay));
-      record.tasks.push(addTimer(() => transitionEvent(record, "transitionrun", initialElapsed), 0, [], false));
-      record.tasks.push(addTimer(() => transitionEvent(record, "transitionstart", initialElapsed), mathMax(0, delay * 1000), [], false));
-      record.tasks.push(addTimer(() => {
-        pending.delete(record.key);
-        if (record.node.isConnected) transitionEvent(record, "transitionend", duration);
-      }, (duration + delay) * 1000, [], false));
+  // The CSS animation and transition events the flushes reported since the last tick, each at its
+  // target (the element; a pseudo-element's at its element, with its name as pseudoElement), as a
+  // trusted TransitionEvent or AnimationEvent: Event constructed with a new.target whose prototype
+  // is the window's interface prototype, its fields in its record (bridge.js), without invoking a
+  // page constructor. Legacy webkit types are the dispatch's (LEGACY_EVENT_TYPES).
+  function dispatchAnimationEvents() {
+    const rows = nativeComputed(3, null, "", "");
+    for (const [node, pseudo, type, name, elapsed] of rows) {
+      if (!node || !node.isConnected) continue;
+      const doc = node.ownerDocument;
+      const win = doc.defaultView || (doc === global.document ? global : null);
+      if (!win || windowClosed(win)) continue;
+      const iface = type.startsWith("transition") ? "TransitionEvent" : "AnimationEvent";
+      const proto = animationEventPrototypes.get(win)?.[iface];
+      const newTarget = function () {};
+      if (proto) newTarget.prototype = proto;
+      // (CSS Animations and Transitions: every one bubbles and none is cancelable)
+      const event = proto ? reflectConstruct(Event, [type, { bubbles: true }], newTarget) : new Event(type, { bubbles: true });
+      const fields = iface === "TransitionEvent" ? { propertyName: name, elapsedTime: elapsed, pseudoElement: pseudo }
+        : { animationName: name, elapsedTime: elapsed, pseudoElement: pseudo };
+      // (without bridge.js, as in the bindings tests, there are no such interfaces: own fields)
+      if (proto) { objectAssign(eventStates.get(event), fields); eventStates.get(event).ifaces[iface] = true; }
+      else setEventFields(event, fields);
+      trustEvent(event);
+      try { node.dispatchEvent(event); } catch (e) { reportException(e, "uncaught exception in an animation event:"); }
     }
   }
   function nextDueTimer() {
-    scheduleTransitions();
     if (refreshWanted()) {
       let at = clock.now + 16;
       if (clock.ranFrame) at = clock.now;
@@ -3120,7 +3105,7 @@
   // globals (YouTube's web-animations polyfill does, and its Animation calls animate), and Gecko's
   // animate never looks them up (task c5403)
   let NativeKeyframeEffect = null, NativeAnimation = null;
-  const ensureAnimations = lazyGlobals(["KeyframeEffect", "Animation"], () => {
+  const ensureAnimations = lazyGlobals(["KeyframeEffect", "Animation", "CSSAnimation", "CSSTransition"], () => {
     // ---- Element.animate (dom/animation): the timing, and some properties' values ----
     //
     // What a page can see of an animation's timing is kept: playState, currentTime on the runtime's
@@ -3279,8 +3264,97 @@
     NativeAnimation = Animation;
     define(global, "KeyframeEffect", KeyframeEffect);
     define(global, "Animation", Animation);
+
+    // ---- CSSAnimation and CSSTransition (B81, ca52c): the style engine's animations ----
+    //
+    // getAnimations() makes one object per running CSS animation or transition (cssAnimationOf),
+    // over its row from the style engine (`__mrtComputed` op 8): timing as of the last refresh
+    // tick, its element and pseudo-element as its effect's target. cancel() cancels it in the
+    // style engine; commitStyles() writes its properties' current values into the element's style
+    // attribute. Playback control (pause, play, playbackRate, currentTime's setter) is not built.
+    const cssRow = a => cssAnimationRows.get(a);
+    const illegal = () => { throw new TypeError("Illegal constructor."); };
+    const cssMembers = C => {
+      for (const name of ["playState", "currentTime", "startTime"]) {
+        const get = function () {
+          const row = cssRow(this);
+          if (!row) return objectGetOwnPropertyDescriptor(Animation.prototype, name).get.call(this);
+          if (row.canceled) return name === "playState" ? "idle" : null;
+          return name === "playState" ? row.row[6] : name === "currentTime" ? row.row[5] : row.row[4];
+        };
+        defineOwn(C.prototype, name, { get, configurable: true, enumerable: true });
+      }
+      define(C.prototype, "cancel", function cancel() {
+        const row = cssRow(this);
+        if (!row || row.canceled) return;
+        const [node, pseudo, isAnimation, name] = row.row;
+        for (const [doc, rows] of nativeComputed(8, null, "", "")) {
+          const now = rows.find(r => r[0] === node && r[1] === pseudo && r[2] === isAnimation && r[3] === name);
+          if (now) { nativeComputed(8, null, "", `${doc},${now[8]}`); break; }
+        }
+        row.canceled = true;
+        animationOf(this).reject(new DOMException("The operation was aborted. ", "AbortError"));
+      });
+      define(C.prototype, "commitStyles", function commitStyles() {
+        const row = cssRow(this);
+        if (!row) return;
+        const [node, pseudo] = row.row;
+        if (pseudo) throw new DOMException("Animation.commitStyles: Target is not capable of having a style attribute", "NoModificationAllowedError");
+        const style = global.getComputedStyle(node);
+        for (const property of row.row[7]) node.style.setProperty(property, style.getPropertyValue(property));
+      });
+    };
+    class CSSAnimation extends Animation {
+      constructor() { illegal(); super(); }
+      get animationName() { return cssRow(this).row[3]; }
+    }
+    class CSSTransition extends Animation {
+      constructor() { illegal(); super(); }
+      get transitionProperty() { return cssRow(this).row[3]; }
+    }
+    cssMembers(CSSAnimation);
+    cssMembers(CSSTransition);
+    define(global, "CSSAnimation", CSSAnimation);
+    define(global, "CSSTransition", CSSTransition);
+    cssAnimationClasses.CSSAnimation = CSSAnimation;
+    cssAnimationClasses.CSSTransition = CSSTransition;
   });
   const animations = share("animations", () => new Set());
+  // getAnimations()'s CSS animation and transition objects: their rows, and by element the object
+  // of each (pseudo-element, kind, name), so a second call gives the same object
+  const cssAnimationRows = share("cssAnimationRows", () => new WeakMap());
+  const cssAnimationObjects = share("cssAnimationObjects", () => new WeakMap());
+  const cssAnimationClasses = objectCreate(null);
+  // The CSS animations and transitions running now whose element passes `keep`, as CSSAnimation
+  // and CSSTransition objects in Web Animations' composite order: the transitions, then the
+  // animations, each by element in node order (the style engine's order), an element's own
+  // before its pseudo-elements'.
+  function cssAnimations(keep) {
+    const out = [];
+    if (isWorker) return out;
+    ensureAnimations();
+    for (const [, rows] of nativeComputed(8, null, "", "")) {
+      for (const row of rows) {
+        const [node, pseudo, isAnimation, name] = row;
+        if (!node || !keep(node)) continue;
+        let objects = cssAnimationObjects.get(node);
+        if (!objects) cssAnimationObjects.set(node, (objects = new Map()));
+        const key = `${pseudo}|${isAnimation}|${name}`;
+        let a = objects.get(key);
+        if (!a || cssAnimationRows.get(a).canceled) {
+          const C = cssAnimationClasses[isAnimation ? "CSSAnimation" : "CSSTransition"];
+          // (an object of the class without running its constructor, which pages cannot call)
+          a = reflectConstruct(NativeAnimation, [new NativeKeyframeEffect(node, [], {})], C);
+          effectStates.get(a.effect).pseudoElement = pseudo || null;
+          objects.set(key, a);
+          cssAnimationRows.set(a, { row, canceled: false });
+        }
+        cssAnimationRows.get(a).row = row;
+        out.push(a);
+      }
+    }
+    return [...out.filter(a => !cssAnimationRows.get(a).row[2]), ...out.filter(a => cssAnimationRows.get(a).row[2])];
+  }
   const effectStates = share("effectStates", () => new WeakMap());
   const animationStates = share("animationStates", () => new WeakMap());
 
@@ -3525,10 +3599,16 @@
     animation.play();
     return animation;
   });
-  if (!isWorker) define(Element.prototype, "getAnimations", function () {
-    return [...animations].filter(a => a.effect && a.effect.target === this);
+  // CSS transitions and animations come before script animations (Web Animations' composite
+  // order, as Gecko's getAnimations sorts them)
+  if (!isWorker) define(Element.prototype, "getAnimations", function (options) {
+    const subtree = options !== null && typeof options === "object" && !!options.subtree;
+    const keep = node => node === this || (subtree && this.contains(node));
+    return [...cssAnimations(keep), ...[...animations].filter(a => a.effect && keep(a.effect.target))];
   });
-  if (!isWorker) define(Document.prototype, "getAnimations", function () { return [...animations]; });
+  if (!isWorker) define(Document.prototype, "getAnimations", function () {
+    return [...cssAnimations(node => node.isConnected && node.ownerDocument === this), ...animations];
+  });
 
   // getElementsByTagName's descendants of `root` with the qualified name `name`: never throws (GAPS B233).
   //
@@ -4425,7 +4505,11 @@
     makeDeclaration,
     // Web IDL's buffer source conversion checks ([AllowResizable], [AllowShared])
     bufferChecks,
-    setTransitionPrototype(proto) { transitionPrototypes.set(global, proto); },
+    setAnimationEventPrototype(name, proto) {
+      let protos = animationEventPrototypes.get(global);
+      if (!protos) animationEventPrototypes.set(global, (protos = objectCreate(null)));
+      protos[name] = proto;
+    },
     // an event's record and the helpers over it (bridge.js's event interfaces)
     events: { state: eventState, recordOf: e => eventStates.get(e), initDict: eventInitDict, notEnoughArguments, defineAttributes: defineEventAttributes, setFields: setEventFields,
       trust: trustEvent, trustedDispatch: e => eventStates.get(e)?._trustedDispatch === true,
@@ -4439,9 +4523,11 @@
       } },
     // slotchange at a slot of the signal slot list (the C++ layer's FireSlotChangeEvents)
     slotChange(slot) { return slot.dispatchEvent(trustEvent(new Event("slotchange", { bubbles: true }))); },
-    // Before style data is discarded, preserve transition timing in the task queue.
+    // Before hibernation drops the style data: a flush, so the transitions and animations the
+    // page's last changes start exist and are kept with the sheets through it (Host::hibernate);
+    // their events wait for the first tick after the wake.
     prepareTransitions() {
-      if (transitionEvents.enabled && !visibility.background) { nativeComputed(5, null, "", ""); scheduleTransitions(); }
+      if ((animationEvents.enabled || animationsRunning()) && !visibility.background) nativeComputed(5, null, "", "");
     },
     url: { URL_RE, removeDots, resolve },
     trustedTypes,

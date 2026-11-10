@@ -551,6 +551,7 @@ mrt-style/assets/firefox-ua/quirk.css
 mrt-style/assets/firefox-ua/scrollbars.css
 mrt-style/assets/firefox-ua/svg.css
 mrt-style/assets/firefox-ua/ua.css
+mrt-style/src/animations.rs
 mrt-style/src/bin/stylecount.rs
 mrt-style/src/computed.rs
 mrt-style/src/cssom.rs

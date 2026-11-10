@@ -5230,7 +5230,7 @@
   // `any error` has no default, so it is undefined)
   const EVENT_INIT_DEFAULTS = { view: null, relatedTarget: null, data: null, origin: "", lastEventId: "", source: null, wasClean: false, reason: "", message: "", filename: "", error: undefined };
   // an interface's own defaults where a field name means something else elsewhere (KeyboardEvent's key)
-  const EVENT_INIT_DEFAULTS_OF = { TransitionEvent: { propertyName: "", elapsedTime: 0, pseudoElement: "" }, StorageEvent: { key: null, oldValue: null, newValue: null, url: "", storageArea: null },
+  const EVENT_INIT_DEFAULTS_OF = { TransitionEvent: { propertyName: "", elapsedTime: 0, pseudoElement: "" }, AnimationEvent: { animationName: "", elapsedTime: 0, pseudoElement: "" }, StorageEvent: { key: null, oldValue: null, newValue: null, url: "", storageArea: null },
     KeyboardEvent: { key: "", code: "" }, CompositionEvent: { data: "", locale: "" },
     PointerEvent: { width: 1, height: 1, altitudeAngle: Math.PI / 2, pointerType: "" }, InputEvent: { inputType: "" }, TrackEvent: { track: null },
     AnimationPlaybackEvent: { currentTime: null, timelineTime: null },
@@ -5250,7 +5250,7 @@
     ["KeyboardEvent", ["key", "code", "location", "keyCode", "charCode", "which", "ctrlKey", "shiftKey", "altKey", "metaKey", "repeat", "isComposing"]], ["FocusEvent", ["relatedTarget"]], ["CompositionEvent", ["data", "locale"]],
     ["MessageEvent", ["data", "origin", "lastEventId", "source", "ports"]], ["CloseEvent", ["wasClean", "code", "reason"]], ["ErrorEvent", ["message", "filename", "lineno", "colno", "error"]], ["PopStateEvent", ["state"]],
     ["StorageEvent", ["key", "oldValue", "newValue", "url", "storageArea"]], ["ProgressEvent", ["loaded", "total", "lengthComputable"]], ["PageTransitionEvent", ["persisted"]],
-    ["HashChangeEvent", ["oldURL", "newURL"]], ["AnimationEvent", ["animationName"]], ["TransitionEvent", ["propertyName", "elapsedTime", "pseudoElement"]], ["WheelEvent", ["deltaX", "deltaY", "deltaZ", "deltaMode"]],
+    ["HashChangeEvent", ["oldURL", "newURL"]], ["AnimationEvent", ["animationName", "elapsedTime", "pseudoElement"]], ["TransitionEvent", ["propertyName", "elapsedTime", "pseudoElement"]], ["WheelEvent", ["deltaX", "deltaY", "deltaZ", "deltaMode"]],
     ["TouchEvent", ["touches"]], ["InputEvent", ["data", "inputType", "isComposing"]], ["SubmitEvent", ["submitter"]], ["PromiseRejectionEvent", ["promise", "reason"]],
     ["TrackEvent", ["track"]], ["AnimationPlaybackEvent", ["currentTime", "timelineTime"]],
     ["SecurityPolicyViolationEvent", ["documentURI", "referrer", "blockedURI", "violatedDirective", "effectiveDirective", "originalPolicy", "sourceFile", "sample",
@@ -5291,7 +5291,7 @@
     eventInterfaces[name] = C;
     defineOwn(C.prototype, Symbol.toStringTag, { value: name, configurable: true });
     define(global, name, C);
-    if (name === "TransitionEvent") global.__mrt.setTransitionPrototype(C.prototype);
+    if (name === "TransitionEvent" || name === "AnimationEvent") global.__mrt.setAnimationEventPrototype(name, C.prototype);
   }
   // UIEvent::InitUIEvent and MouseEvent::InitMouseEvent (the legacy initializers of createEvent's
   // events): nothing while the event is being dispatched; the WebIDL long arguments ToInt32

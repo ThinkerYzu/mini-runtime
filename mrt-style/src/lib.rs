@@ -8,6 +8,7 @@ mod traits;
 pub mod cssom;
 pub mod computed;
 pub mod restyle;
+pub mod animations;
 
 use std::cell::Cell;
 use std::collections::HashMap;
@@ -236,6 +237,10 @@ pub struct StyleDom {
     /// `ElementData::styles.pseudos`, which costs 8 bytes per element and a small array only for
     /// elements that have one.)
     markers: Mutex<Markers>,
+    /// The animation and transition events not taken yet (animations.rs).
+    animation_events: Vec<animations::AnimationEvent>,
+    /// Each CSS animation's current iteration at the last tick, by element and name.
+    animation_iterations: HashMap<(style::animation::AnimationSetKey, String), f64>,
 }
 
 /// The `::marker` styles made so far. Two list items whose marker matched the same rules and
@@ -661,6 +666,8 @@ impl StyleDom {
             viewport,
             sheets_signature: Vec::new(),
             markers: Mutex::default(),
+            animation_events: Vec::new(),
+            animation_iterations: HashMap::new(),
         };
         sd.update_style_set();
         sd
@@ -1184,8 +1191,8 @@ impl StyleDom {
                 options: GLOBAL_STYLE_DATA.options.clone(),
                 guards,
                 visited_styles_enabled: false,
-                animations: Default::default(),
-                current_time_for_animations: 0.0,
+                animations: self.sheet_cache.animations.clone(),
+                current_time_for_animations: self.sheet_cache.animation_time,
                 snapshot_map: &tree.snapshots,
                 registered_speculative_painters: &NoPainters,
             };
@@ -1213,51 +1220,6 @@ impl StyleDom {
             }
         }
         self.tree.snapshots.clear();
-    }
-
-    /// Temporary before-change references for transition event timing. Kept only across a
-    /// restyle, and only when script has registered a transition listener (B81, c6203).
-    pub fn transition_snapshot(&self) -> Vec<(NodeId, ServoArc<ComputedValues>)> {
-        self.tree.slot_of.iter().enumerate().filter_map(|(n, &slot)| {
-            if slot == u32::MAX { return None; }
-            self.computed(n as NodeId).map(|s| (n as NodeId, s))
-        }).collect()
-    }
-
-    /// Changed interpolable longhands and their after-change timing; zero duration cancels.
-    /// Values remain the immediate after-change values, as before, without interpolation.
-    pub fn transition_changes(&self, before: &[(NodeId, ServoArc<ComputedValues>)]) -> Vec<(NodeId, String, f32, f32, String)> {
-        use style::properties::{LonghandId, PropertyDeclarationId};
-        use style::properties::animated_properties::AnimationValue;
-        let mut out = Vec::new();
-        for (node, old) in before {
-            let Some(new) = self.computed(*node) else { continue };
-            if ServoArc::ptr_eq(old, &new) { continue; }
-            let enabled = |s: &ComputedValues| s.get_ui().transition_duration_iter().any(|d| d.seconds() > 0.0);
-            if !enabled(old) && !enabled(&new) { continue; }
-            let mut props: HashMap<LonghandId, (f32, f32)> = HashMap::new();
-            for t in old.transition_properties() {
-                if let PropertyDeclarationId::Longhand(p) = t.property.as_borrowed().to_physical(old.writing_mode) {
-                    props.insert(p, (0.0, 0.0));
-                }
-            }
-            for t in new.transition_properties() {
-                if let PropertyDeclarationId::Longhand(p) = t.property.as_borrowed().to_physical(new.writing_mode) {
-                    props.insert(p, (new.get_ui().transition_duration_mod(t.index).seconds(), new.get_ui().transition_delay_mod(t.index).seconds()));
-                }
-            }
-            let displayed = !new.get_box().clone_display().is_none() && self.tree.dom.shadow_including_root(*node) == self.tree.doc;
-            for (p, (duration, delay)) in props {
-                let id = PropertyDeclarationId::Longhand(p);
-                if !id.is_animatable() || id.is_discrete_animatable() { continue; }
-                let (Some(from), Some(to)) = (AnimationValue::from_computed_values(id, old), AnimationValue::from_computed_values(id, &new)) else { continue };
-                if from == to && displayed { continue; }
-                let duration = if displayed && from.interpolable_with(&to) { duration } else { 0.0 };
-                out.push((*node, p.name().to_string(), duration, delay, new.computed_value_to_string(id)));
-            }
-        }
-        out.sort_by(|a, b| (a.0, &a.1).cmp(&(b.0, &b.1)));
-        out
     }
 
     /// The style of an anonymous box (one with no element, such as the box around a text node, a list
@@ -1385,8 +1347,8 @@ impl StyleDom {
             options: GLOBAL_STYLE_DATA.options.clone(),
             guards,
             visited_styles_enabled: false,
-            animations: Default::default(),
-            current_time_for_animations: 0.0,
+            animations: self.sheet_cache.animations.clone(),
+            current_time_for_animations: self.sheet_cache.animation_time,
             snapshot_map: &tree.snapshots,
             registered_speculative_painters: &NoPainters,
         };
@@ -1610,15 +1572,22 @@ impl std::hash::Hash for H<'_> {
 /// The parsed sheets of a page, kept from one style build to the next (Gecko keeps a sheet parsed for
 /// as long as its owner has it). Sheets are guarded by the cache's lock, so every build that uses
 /// them shares it (`Tree::with_guard`).
+///
+/// It also carries the document's CSS animations and transitions and the time of its animation
+/// timeline (animations.rs, B81): like the sheets, they outlive dropped style data (memory
+/// pressure, hibernation), as Gecko keeps an element's animations on the element, not in its style.
 pub struct SheetCache {
     guard: SharedRwLock,
     sheets: HashMap<SheetKey, (DocumentStyleSheet, usize)>,
     used: std::collections::HashSet<SheetKey>,
+    animations: style::animation::DocumentAnimationSet,
+    /// The timeline's time in seconds (the last refresh tick's).
+    animation_time: f64,
 }
 
 impl Default for SheetCache {
     fn default() -> SheetCache {
-        SheetCache { guard: SharedRwLock::new(), sheets: HashMap::new(), used: Default::default() }
+        SheetCache { guard: SharedRwLock::new(), sheets: HashMap::new(), used: Default::default(), animations: Default::default(), animation_time: 0.0 }
     }
 }
 

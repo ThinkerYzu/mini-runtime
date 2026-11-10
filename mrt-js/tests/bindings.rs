@@ -1596,11 +1596,55 @@ fn transition_completion_checks() -> usize {
     usize::from(!ok)
 }
 
+/// CSS transitions and animations on the refresh ticks' timeline (B81, ca52c): a box read in the
+/// middle of a transition has its value then, an animation that fills forwards keeps its last
+/// keyframe, the events fire with their elapsed times, getAnimations() lists CSSTransition and
+/// CSSAnimation objects, and an animation goes on through a hibernation (its time keeps running,
+/// no tick while hidden), as Gecko's document timeline does.
+fn css_animation_checks() -> usize {
+    let html = r#"<!doctype html><style>
+    div { height: 10px; }
+    #t { width: 10px; transition: width 1s linear; }
+    @keyframes grow { from { width: 10px } to { width: 50px } }
+    #a { width: 30px; animation: grow 200ms linear forwards; }
+    #h { width: 10px; transition: width 2s linear; }
+    </style><div id=t></div><div id=a></div><div id=h></div>
+    <script>
+    var log = [];
+    const el = id => document.getElementById(id), w = id => Math.round(el(id).getBoundingClientRect().width);
+    for (const type of ['transitionrun', 'transitionstart', 'transitionend', 'animationstart', 'animationend'])
+      document.addEventListener(type, e => log.push(`${type} ${e.target.id} ${Math.round(e.elapsedTime * 1000)}`));
+    w('t');
+    el('t').style.width = '110px';
+    el('h').style.width = '210px';
+    setTimeout(() => log.push(`anims ${document.getAnimations().map(x => x.constructor.name + ':' + (x.animationName || x.transitionProperty)).join(',')}`), 100);
+    setTimeout(() => log.push(`mid ${w('t')} ${w('a')}`), 500);
+    setTimeout(() => log.push(`after ${w('t')} ${w('a')} ${document.getAnimations().length}`), 1500);
+    </script>"#;
+    let mut page = Page::new(Dom::parse(html));
+    page.run_scripts("css animations");
+    page.run_timers_stepwise(1_000, 50_000);
+    page.hibernate();
+    page.run_timers_stepwise(1_400, 50_000);
+    page.wake();
+    page.run_timers_stepwise(3_000, 50_000);
+    page.eval("log.push(`woken ${w('h')}`); console.log(log.join(' ; '))", "check");
+    // (the transitions start at the first tick's flush, at 16 ms; the hibernated page's timeline
+    // stands at its last tick, 992 ms, until the wake's first tick)
+    let want = "animationstart a 0 ; transitionrun t 0 ; transitionrun h 0 ; transitionstart t 0 ; transitionstart h 0 ; \
+                anims CSSTransition:width,CSSTransition:width,CSSAnimation:grow ; animationend a 200 ; mid 58 50 ; \
+                after 108 50 3 ; transitionend t 1000 ; transitionend h 2000 ; woken 210";
+    let ok = page.errors() == 0 && page.console() == [want];
+    println!("{} CSS transitions and animations on the timeline", if ok { "ok  " } else { "FAIL" });
+    if !ok { println!("  want: {want:?}\n  got: {:?} errors {}", page.console(), page.errors()); }
+    usize::from(!ok)
+}
+
 fn main() {
     let failures = std::thread::Builder::new()
         .stack_size(2 << 30)
         .spawn(|| {
-            let mut failures = global_checks() + hibernation_checks() + wake_checks() + input_order_checks() + kept_boxes_checks() + transition_completion_checks();
+            let mut failures = global_checks() + hibernation_checks() + wake_checks() + input_order_checks() + kept_boxes_checks() + transition_completion_checks() + css_animation_checks();
             for (name, body, want) in CASES {
                 let (got, errors) = run_case(body);
                 let ok = errors == 0 && got.iter().map(String::as_str).eq(want.iter().copied());

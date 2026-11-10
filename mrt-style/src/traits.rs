@@ -525,23 +525,28 @@ impl<'a> TElement for H<'a> {
     fn skip_item_display_fixup(&self) -> bool {
         false
     }
+    // The runtime's CSS animations and transitions (B81, ca52c) are Stylo's Servo ones: the
+    // document's animation set is in the style context (StyleDom::animations), as Servo's layout
+    // element reads it.
     fn may_have_animations(&self) -> bool {
-        false
+        true
     }
-    fn has_animations(&self, _context: &SharedStyleContext) -> bool {
-        false
+    fn has_animations(&self, context: &SharedStyleContext) -> bool {
+        self.has_css_animations(context, None) || self.has_css_transitions(context, None)
     }
-    fn has_css_animations(&self, _context: &SharedStyleContext, _pe: Option<PseudoElement>) -> bool {
-        false
+    fn has_css_animations(&self, context: &SharedStyleContext, pe: Option<PseudoElement>) -> bool {
+        context.animations.has_active_animations(&style::animation::AnimationSetKey::new(style::dom::OpaqueNode(self.id as usize), pe))
     }
-    fn has_css_transitions(&self, _context: &SharedStyleContext, _pe: Option<PseudoElement>) -> bool {
-        false
+    fn has_css_transitions(&self, context: &SharedStyleContext, pe: Option<PseudoElement>) -> bool {
+        context.animations.has_active_transitions(&style::animation::AnimationSetKey::new(style::dom::OpaqueNode(self.id as usize), pe))
     }
-    fn animation_rule(&self, _context: &SharedStyleContext) -> Option<Arc<Locked<PropertyDeclarationBlock>>> {
-        None
+    fn animation_rule(&self, context: &SharedStyleContext) -> Option<Arc<Locked<PropertyDeclarationBlock>>> {
+        let key = style::animation::AnimationSetKey::new_for_non_pseudo(style::dom::OpaqueNode(self.id as usize));
+        context.animations.get_animation_declarations(&key, context.current_time_for_animations, &self.t().guard)
     }
-    fn transition_rule(&self, _context: &SharedStyleContext) -> Option<Arc<Locked<PropertyDeclarationBlock>>> {
-        None
+    fn transition_rule(&self, context: &SharedStyleContext) -> Option<Arc<Locked<PropertyDeclarationBlock>>> {
+        let key = style::animation::AnimationSetKey::new_for_non_pseudo(style::dom::OpaqueNode(self.id as usize));
+        context.animations.get_transition_declarations(&key, context.current_time_for_animations, &self.t().guard)
     }
     fn shadow_root(&self) -> Option<H<'a>> {
         self.with(self.t().dom.shadow_root(self.id))
