@@ -15146,6 +15146,8 @@
         // that walks the chain to Object.prototype (the worker-names case does), where the global's
         // stands in Object.prototype's place with its names.
         if (missingLog) logMissingAt(EventTarget.prototype, [["WorkerGlobalScope", global, [...(isShared ? SHARED_WORKER_GLOBAL_NAMES : WORKER_GLOBAL_NAMES), ...WORKER_GLOBAL_SCOPE_MEMBERS], r => r === global]]);
+        // then the global's chain immutable (after the log's proxy, as realsite does for a window)
+        lockPrototypes();
         config = jsonParse(json);
         portPrefix = config.portTag;
         blobURLOwner = config.portTag;
@@ -15244,8 +15246,15 @@
   const immutablePrototype = global.__mrtImmutablePrototype;
   delete global.__mrtImmutablePrototype;
   function lockPrototypes() {
-    if (isWorker) return;
-    for (const o of [global, objectGetPrototypeOf(global), EventTarget.prototype]) immutablePrototype(o);
+    if (!isWorker) {
+      for (const o of [global, objectGetPrototypeOf(global), EventTarget.prototype]) immutablePrototype(o);
+      return;
+    }
+    // a worker's: the global, its own scope's and WorkerGlobalScope's prototypes, EventTarget.prototype
+    for (let o = global; o !== null; o = objectGetPrototypeOf(o)) {
+      immutablePrototype(o);
+      if (o === EventTarget.prototype) break;
+    }
   }
   const ES_GLOBALS = new Set(["eval", "isNaN", "isFinite", "parseInt", "parseFloat", "escape", "unescape", "decodeURI", "encodeURI",
     "decodeURIComponent", "encodeURIComponent", "globalThis", "console", "postMessage"]);
@@ -15326,6 +15335,64 @@
       }
     }
   }
+  // A worker's global is a [Global] too (DedicatedWorkerGlobalScope or SharedWorkerGlobalScope): as
+  // guardGlobal for the window, each of its own members and WorkerGlobalScope.prototype's runs on the
+  // global with an undefined or null `this` and throws for anything else (Object.create(self).self,
+  // a Proxy of the global), and the attributes kept as data properties become enumerable accessors,
+  // the [Replaceable] ones (origin, performance, scheduler, name) with a setter that defines an own
+  // data property of the global in their place (GAPS B299). Left as they are: the interface objects,
+  // ECMAScript's globals, the event handlers (checked by defineEventHandlers), reportError (it checks
+  // itself, and reads its caller's stack) and the runtime's `_` names.
+  function guardWorkerGlobal() {
+    const ownInterface = typeof global.SharedWorkerGlobalScope === "function" ? "SharedWorkerGlobalScope" : "DedicatedWorkerGlobalScope";
+    const WORKER_REPLACEABLE = new Set(["origin", "performance", "scheduler", "name"]);
+    const values = objectCreate(null);
+    const scopeProto = objectGetPrototypeOf(objectGetPrototypeOf(global));
+    for (const [holder, iface] of [[global, ownInterface], [scopeProto, "WorkerGlobalScope"]]) {
+      const self = (v, label) => {
+        const t = v ?? global;
+        if (t !== global) throw new TypeError(`'${label}' called on an object that does not implement interface ${iface}.`);
+        return t;
+      };
+      const replace = name => ({ [`set ${name}`](v) {
+        self(this, `set ${name}`);
+        objectDefineProperty(global, name, { __proto__: null, value: v, writable: true, enumerable: true, configurable: true });
+      } })[`set ${name}`];
+      for (const key of objectGetOwnPropertyNames(holder)) {
+        if (key[0] === "_" || /^[A-Z]/.test(key) || (ES_GLOBALS.has(key) && key !== "postMessage") || key.startsWith("on") ||
+            key === "constructor" || key === "reportError") continue;
+        const d = objectGetOwnPropertyDescriptor(holder, key);
+        if (!d.configurable) continue;
+        const label = `get ${key}`, setLabel = `set ${key}`;
+        if (d.get !== undefined || d.set !== undefined) {
+          const get = d.get, set = d.set;
+          defineOwn(holder, key, {
+            __proto__: null,
+            get: get === undefined ? undefined : { [label]() { return reflectApply(get, self(this, label), []); } }[label],
+            set: set !== undefined ? { [setLabel](v) { return reflectApply(set, self(this, setLabel), [v]); } }[setLabel]
+              : WORKER_REPLACEABLE.has(key) ? replace(key) : undefined,
+            enumerable: true,
+            configurable: true,
+          });
+        } else if (typeof d.value === "function") {
+          const f = d.value;
+          if (typeof f.prototype === "object" && f.prototype !== null && f.prototype.constructor === f) continue;
+          const g = { [key](...args) { return reflectApply(f, self(this, key), args); } }[key];
+          defineOwn(g, "length", { __proto__: null, value: f.length, configurable: true });
+          defineOwn(holder, key, { __proto__: null, value: g, writable: true, enumerable: true, configurable: true });
+        } else {
+          values[key] = d.value;
+          defineOwn(holder, key, {
+            __proto__: null,
+            get: { [label]() { self(this, label); return values[key]; } }[label],
+            set: WORKER_REPLACEABLE.has(key) ? replace(key) : undefined,
+            enumerable: true,
+            configurable: true,
+          });
+        }
+      }
+    }
+  }
   // the runtime's own change to a converted attribute (an attribute the page replaced stays the page's)
   const setWindowValue = (key, v) => {
     const d = objectGetOwnPropertyDescriptor(global, key);
@@ -15369,7 +15436,8 @@
     for (const [name, C] of guarded) guardInterface(C.prototype, name);
     // the operations that make objects, in their receiver's window (prelude.js, "realms", GAPS B286)
     for (const [name, keys] of REALM_FACTORIES) { const C = made(name); if (C !== null) forwardToReceiverRealm(C.prototype, name, keys); }
-    if (!isWorker) guardGlobal();
+    if (isWorker) guardWorkerGlobal();
+    else guardGlobal();
     if (isFrameWindow) lockPrototypes();
     // then every member not named so (GAPS B148)
     nameGlobal();
