@@ -5703,8 +5703,10 @@
   defineOwn(MessageChannel.prototype, Symbol.toStringTag, { value: "MessageChannel", configurable: true });
   define(global, "MessagePort", MessagePort);
   define(global, "MessageChannel", MessageChannel);
-  class BroadcastChannel { constructor(name) { brand(this, BroadcastChannel); this.name = name; } postMessage() {} close() {} }
-  for (const m of ["addEventListener", "removeEventListener", "dispatchEvent"]) define(BroadcastChannel.prototype, m, EventTarget.prototype[m]);
+  // BroadcastChannel: no messages cross windows yet, but it is an EventTarget, as Gecko's
+  // BroadcastChannel.webidl has it, so EventTarget's receiver checks accept its listeners (B336:
+  // Facebook's QPL logger listens on one and its page stopped building when that threw)
+  class BroadcastChannel extends EventTarget { constructor(name) { super(); brand(this, BroadcastChannel); this.name = name; } postMessage() {} close() {} }
   define(global, "BroadcastChannel", BroadcastChannel);
 
   // media queries against the layout viewport (layoutSize), a light theme, a mouse

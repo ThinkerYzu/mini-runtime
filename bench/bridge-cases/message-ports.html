@@ -7,7 +7,8 @@
      (message-ports-worker.js): a port sent to a worker, a channel a worker makes and sends to the page
      (Facebook's channelImport), a port handed back, two workers talking over a port the page gave
      them, a port forwarded from one worker to the other, messages posted before the worker had the
-     port, and a shared worker answering on a port sent over its own (message-ports-shared.js). -->
+     port, and a shared worker answering on a port sent over its own (message-ports-shared.js). Last, a
+     BroadcastChannel's EventTarget members (GAPS B336). -->
 <html><head><meta charset="utf-8"><title>message-ports</title></head><body><p>message ports test</p>
 <script>
 (async function () {
@@ -234,6 +235,16 @@
     L("shared got", J((await next(s.port, d => d && "gotPort" in d)).data));
     ch.port1.postMessage("over shared");
     L("shared answer", J(await collect(ch.port1, 100)));
+  }
+  // BroadcastChannel is an EventTarget (GAPS B336, task 5ab08: Facebook's QPL logger adds a message
+  // listener to one, and the page stopped building when EventTarget's receiver check refused it)
+  {
+    const bc = new BroadcastChannel("b336");
+    L("broadcast", bc instanceof EventTarget, Object.getPrototypeOf(BroadcastChannel.prototype) === EventTarget.prototype);
+    T("broadcast addEventListener", () => bc.addEventListener("message", () => {}));
+    T("broadcast dispatchEvent", () => bc.dispatchEvent(new Event("x")));
+    T("EventTarget.addEventListener on it", () => EventTarget.prototype.addEventListener.call(bc, "message", null));
+    bc.close();
   }
   L("done");
 })().catch(e => window.__log.push("case threw " + e));
