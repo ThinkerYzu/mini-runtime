@@ -1,0 +1,169 @@
+<!doctype html>
+<!-- Web IDL conversions and members from B289 (task c957d), against release Firefox:
+     bench/compare_bridge.py webidl-conversions. Interface objects' own keys (length, name,
+     prototype first) for interfaces the runtime writes in JS and in C++, their [[Prototype]] chain,
+     prototype.constructor, native source text, subclassing them and calling them without new;
+     Animation's members on its prototype, its id setter, effect and playbackRate checks; Location's
+     own unforgeable members and its interface object; Navigator's members on its prototype; DOMPoint,
+     DOMPointReadOnly and DOMQuad (constructors, fromPoint, fromRect, fromQuad, getBounds, toJSON,
+     [SameObject] points); adoptedStyleSheets as an ObservableArray (prototype, errors, a handler that
+     leaks nothing); buffer sources without [AllowResizable] refusing resizable ArrayBuffers.
+     (Not here: a growable SharedArrayBuffer given to encodeInto, which Web IDL refuses and Firefox
+     160 accepts; the runtime follows Web IDL.) -->
+<html><head><meta charset="utf-8"><title>webidl-conversions</title></head><body><p>webidl-conversions</p>
+<script>
+window.__log = [];
+const L = (...a) => window.__log.push(a.join(" "));
+const attempt = f => { try { return String(f()); } catch (e) { return "throws " + e.name; } };
+const keys = o => Reflect.ownKeys(o).map(String).join(",");
+const first3 = C => Reflect.ownKeys(C).slice(0, 3).join(",");
+
+// interface objects
+for (const n of ["EventTarget", "Event", "CustomEvent", "AbortController", "AbortSignal", "NodeList", "HTMLCollection",
+                 "Node", "Element", "Document", "Text", "Range", "StaticRange", "TreeWalker", "DOMTokenList", "MutationObserver",
+                 "TextEncoder", "TextDecoder", "Response", "Request", "Headers", "URL", "URLSearchParams", "FormData", "Blob", "File",
+                 "DOMException", "DOMRect", "DOMRectReadOnly", "DOMPoint", "DOMPointReadOnly", "DOMQuad", "Location", "Navigator",
+                 "Animation", "CSSStyleSheet", "XMLHttpRequest", "IntersectionObserver", "ResizeObserver",
+                 "Storage", "History", "Crypto", "Selection", "ReadableStream", "WebSocket", "MessageChannel", "Worker"]) {
+  const C = window[n];
+  if (typeof C !== "function") { L(n, typeof C); continue; }
+  const pd = Object.getOwnPropertyDescriptor(C, "prototype");
+  L(n, first3(C), C.name, C.length, pd.writable, pd.enumerable, pd.configurable, C.prototype.constructor === C,
+    Function.prototype.toString.call(C).replace(/\s+/g, " "), String(Object.getPrototypeOf(C).name));
+}
+L("chain", Object.getPrototypeOf(CustomEvent) === Event, Object.getPrototypeOf(Event) === Function.prototype,
+  Object.getPrototypeOf(AbortSignal) === EventTarget, Object.getPrototypeOf(Node) === EventTarget,
+  Object.getPrototypeOf(StaticRange) === AbstractRange, Object.getPrototypeOf(DOMPoint) === DOMPointReadOnly,
+  Object.getPrototypeOf(Animation) === EventTarget, Object.getPrototypeOf(File) === Blob);
+L("statics", keys(AbortSignal), keys(Event).split(",").length, keys(DOMException).split(",").length);
+L("webkitURL", window.webkitURL === URL);
+L("call", attempt(() => Event("x")), attempt(() => EventTarget()), attempt(() => Headers()), attempt(() => Location()), attempt(() => Navigator()));
+L("illegal", attempt(() => new Location()), attempt(() => new Navigator()), attempt(() => new AbstractRange()));
+{
+  class MyTarget extends EventTarget { constructor() { super(); this.mine = 1; } }
+  const t = new MyTarget();
+  let hit = 0;
+  t.addEventListener("x", () => hit++);
+  t.dispatchEvent(new Event("x"));
+  L("subclass", t instanceof MyTarget, t instanceof EventTarget, Object.getPrototypeOf(t) === MyTarget.prototype, t.mine, hit);
+  class MyEvent extends CustomEvent {}
+  const e = new MyEvent("y", { detail: 5 });
+  L("subclass event", e instanceof MyEvent, e.detail, e.type, Object.prototype.toString.call(e));
+  L("newtarget", attempt(() => Object.getPrototypeOf(Reflect.construct(Headers, [], MyTarget)) === MyTarget.prototype),
+    attempt(() => Object.getPrototypeOf(Reflect.construct(DOMPoint, [1], Object)) === Object.prototype));
+  L("new", new Event("z").type, new Headers({ q: "1" }).get("q"), new URL("https://example.com/a?b").search, new TextEncoder().encode("é").length,
+    new AbortController().signal instanceof AbortSignal, new Response("r").status, new Blob(["ab"]).size);
+}
+
+// Animation
+{
+  const a = new Animation();
+  L("animation own", keys(a), a.id, a.effect, a.playbackRate, a.playState, a.pending, a.currentTime, a.startTime);
+  const desc = Object.getOwnPropertyDescriptor(Animation.prototype, "id");
+  desc.set.call(a);
+  L("animation id", a.id, (desc.set.call(a, 5), a.id), typeof desc.get, desc.enumerable, desc.configurable);
+  L("animation this", attempt(() => desc.set.call({}, "x")), attempt(() => desc.get.call(new Image())), attempt(() => desc.set.call(undefined, "x")));
+  L("animation members", ["id", "effect", "playbackRate", "playState", "pending", "ready", "finished", "startTime", "currentTime", "onfinish", "oncancel", "onremove",
+    "play", "pause", "finish", "cancel", "reverse", "updatePlaybackRate", "persist", "commitStyles"].map(k => Object.prototype.hasOwnProperty.call(Animation.prototype, k) ? 1 : 0).join(""));
+  L("animation effect", attempt(() => { a.effect = {}; }), attempt(() => new Animation({})), attempt(() => { a.playbackRate = NaN; }), a.playbackRate);
+  const div = document.createElement("div");
+  document.body.append(div);
+  const b = div.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 1000, id: "fade" });
+  L("animate", b.id, keys(b), b.effect instanceof KeyframeEffect, b.effect.target === div, keys(b.effect), b.playState, b.playbackRate);
+  let fired = 0;
+  b.onfinish = () => fired++;
+  L("animate handler", typeof b.onfinish, b.onfinish === Animation.prototype.__lookupGetter__("onfinish").call(b));
+  b.pause();
+  L("animate pause", b.playState, b.currentTime);
+  b.cancel();
+  L("animate cancel", b.playState, b.currentTime, document.getAnimations().length);
+}
+
+// Location
+{
+  L("location", location instanceof Location, Object.getPrototypeOf(location) === Location.prototype, Object.prototype.toString.call(location),
+    keys(Location.prototype));
+  const own = Reflect.ownKeys(location).filter(k => k !== "ancestorOrigins");
+  L("location own", own.map(String).join(","));
+  L("location descriptors", own.map(k => { const d = Object.getOwnPropertyDescriptor(location, k);
+    return ("value" in d ? "v" + (d.writable ? "w" : "") : "a" + (d.set ? "s" : "")) + (d.enumerable ? "e" : "") + (d.configurable ? "c" : ""); }).join(","));
+  L("location values", location.href === document.URL, String(location) === location.href, location.valueOf() === location, location[Symbol.toPrimitive]);
+  L("location redefine", attempt(() => Object.defineProperty(location, "href", { value: 1 })), attempt(() => { "use strict"; delete location.assign; }),
+    typeof location.assign);
+}
+
+// Navigator
+{
+  L("navigator", navigator instanceof Navigator, Object.getPrototypeOf(navigator) === Navigator.prototype, Reflect.ownKeys(navigator).length,
+    Object.prototype.toString.call(navigator));
+  const members = ["userAgent", "platform", "language", "languages", "cookieEnabled", "onLine", "hardwareConcurrency", "maxTouchPoints",
+    "webdriver", "javaEnabled", "sendBeacon", "plugins", "mimeTypes", "permissions", "pdfViewerEnabled"];
+  L("navigator members", members.map(k => { const d = Object.getOwnPropertyDescriptor(Navigator.prototype, k);
+    return k + ":" + (d === undefined ? "none" : ("value" in d ? "v" : "a") + (d.enumerable ? "e" : "") + (d.configurable ? "c" : "")); }).join(" "));
+  const ua = Object.getOwnPropertyDescriptor(Navigator.prototype, "userAgent").get;
+  L("navigator this", ua.call(navigator) === navigator.userAgent, attempt(() => ua.call({})), attempt(() => Navigator.prototype.javaEnabled.call({})),
+    navigator.javaEnabled(), typeof navigator.webdriver, typeof navigator.userAgent);
+  navigator.userAgent = "x";
+  navigator.expando = 1;
+  L("navigator set", navigator.userAgent !== "x", keys(navigator));
+}
+
+// DOMPoint, DOMPointReadOnly, DOMQuad
+{
+  const p = new DOMPoint(1, 2);
+  L("point", p.x, p.y, p.z, p.w, keys(p), JSON.stringify(p), keys(p.toJSON()), Object.prototype.toString.call(p));
+  p.x = "3"; p.w = 2;
+  L("point set", p.x, p.w, attempt(() => { "use strict"; const r = new DOMPointReadOnly(1); r.x = 5; return r.x; }));
+  const r = DOMPointReadOnly.fromPoint({ x: 4, z: 6 });
+  L("point from", r.x, r.y, r.z, r.w, r instanceof DOMPointReadOnly, r instanceof DOMPoint, DOMPoint.fromPoint(r) instanceof DOMPoint,
+    attempt(() => DOMPoint.fromPoint(5)), new DOMPoint(NaN, Infinity).toJSON().y);
+  L("point this", attempt(() => Object.getOwnPropertyDescriptor(DOMPoint.prototype, "x").set.call(new DOMPointReadOnly(), 1)),
+    attempt(() => DOMPointReadOnly.prototype.toJSON.call({})));
+  const q = new DOMQuad({ x: 1, y: 1 }, { x: 5, y: 2 }, { x: 4, y: 7 }, { x: 0, y: 3 });
+  L("quad", keys(q), q.p1 === q.p1, q.p1 instanceof DOMPoint, q.p3.x, q.p3.y, q.p4.w, JSON.stringify(q));
+  const b = q.getBounds();
+  L("quad bounds", b instanceof DOMRect, b.x, b.y, b.width, b.height, b.right, b.bottom);
+  q.p1.x = -2;
+  L("quad moved", q.getBounds().x, q.getBounds().width);
+  const j = q.toJSON();
+  L("quad json", keys(j), j.p1 === q.p1, Object.getPrototypeOf(j) === Object.prototype);
+  const fr = DOMQuad.fromRect({ x: 1, y: 2, width: 3, height: 4 });
+  L("quad fromRect", [fr.p1, fr.p2, fr.p3, fr.p4].map(pt => pt.x + "/" + pt.y).join(" "), JSON.stringify(fr.getBounds()));
+  const fq = DOMQuad.fromQuad({ p2: { x: 9 } });
+  L("quad fromQuad", [fq.p1, fq.p2, fq.p3, fq.p4].map(pt => pt.x + "/" + pt.y + "/" + pt.w).join(" "), attempt(() => DOMQuad.fromQuad(1)));
+  L("quad empty", JSON.stringify(new DOMQuad()), JSON.stringify(new DOMQuad().getBounds()));
+}
+
+// adoptedStyleSheets
+{
+  const list = document.adoptedStyleSheets;
+  L("adopted", Array.isArray(list), Object.getPrototypeOf(list) === Array.prototype, list.length, list === document.adoptedStyleSheets);
+  L("adopted errors", attempt(() => list.push(1)), attempt(() => list.push({})), attempt(() => list.push(document.styleSheets[0] || new CSSStyleSheet())));
+  const sheet = new CSSStyleSheet();
+  sheet.replaceSync("p { color: rgb(1, 2, 3) }");
+  list.push(sheet);
+  L("adopted push", list.length, getComputedStyle(document.querySelector("p")).color, list[0] === sheet);
+  list.pop();
+  L("adopted pop", list.length, getComputedStyle(document.querySelector("p")).color);
+  let leakedTarget = null, leakedHandler = null;
+  Object.defineProperty(Object.prototype, "getPrototypeOf", { configurable: true, get() { leakedHandler = this; return t => { leakedTarget = t; return null; }; } });
+  Object.getPrototypeOf(list);
+  delete Object.prototype.getPrototypeOf;
+  L("adopted leak", leakedTarget, leakedHandler);
+}
+
+// buffer sources without [AllowResizable]
+{
+  const rab = new ArrayBuffer(8, { maxByteLength: 16 });
+  const fixed = new ArrayBuffer(8);
+  L("resizable", attempt(() => new Response(new Uint8Array(rab)).status), attempt(() => new Response(rab).status),
+    attempt(() => new Blob([new Uint8Array(rab)]).size), attempt(() => new Blob([rab]).size),
+    attempt(() => new TextDecoder().decode(new Uint8Array(rab))), attempt(() => new TextDecoder().decode(rab)),
+    attempt(() => new TextEncoder().encodeInto("ab", new Uint8Array(rab)).written),
+    attempt(() => new Request("https://example.com/", { method: "POST", body: new DataView(rab) }).method));
+  L("fixed", attempt(() => new Response(new Uint8Array(fixed)).status), attempt(() => new Blob([fixed]).size),
+    attempt(() => new TextDecoder().decode(new Uint8Array(fixed)).length), attempt(() => new TextEncoder().encodeInto("ab", new Uint8Array(fixed)).written),
+    attempt(() => new TextEncoder().encodeInto("ab", new Uint16Array(4))), attempt(() => new TextEncoder().encodeInto("ab", [0, 0])));
+  L("fixed view of resizable", attempt(() => new Response(new Uint8Array(rab, 0, 4)).status));
+}
+</script></body></html>

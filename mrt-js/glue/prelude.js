@@ -572,12 +572,34 @@
       if (changed && d.configurable) defineOwn(owner, key, d);
     }
   }
-  // An interface object `C` and its prototype, named and shaped
+  // An interface object `C` and its prototype, named and shaped. Returns the interface object that
+  // stands for C from now on: C, or the native that replaced it (nativeInterfaceOf)
   function nameInterface(C) {
+    C = standIn(C);
     nameMembers(C);
     if (C.prototype !== null && typeof C.prototype === "object") {
       nameMembers(C.prototype);
-      shapeInterface(C);
+      return shapeInterface(C);
+    }
+    return C;
+  }
+  // the interface object that stands for C now: the native that replaced it, or the one the glue
+  // put in its place (supersedeInterface)
+  const standIn = C => { for (let N = nativeInterfaces.get(C); N !== undefined; N = nativeInterfaces.get(C)) C = N; return C; };
+  // C is no longer the global's interface object: N is (bridge.js's EventTarget over the C++ one,
+  // which prelude.js's classes extend)
+  const supersedeInterface = (C, N) => { nativeInterfaces.set(C, N); };
+  // Puts the interface object that stands for C (nameInterface's result) wherever `holder` has C as
+  // an own data property's value: the global's name and its aliases (webkitURL is URL). An interface
+  // object shaped before its parent was replaced gets the parent's native as its [[Prototype]] here.
+  function replaceInterfaceObjects(holder) {
+    for (const key of reflectOwnKeys(holder)) {
+      const d = objectGetOwnPropertyDescriptor(holder, key);
+      if (d === undefined || typeof d.value !== "function") continue;
+      const N = standIn(d.value);
+      if (N !== d.value && d.configurable) { d.value = N; defineOwn(holder, key, d); }
+      const above = objectGetPrototypeOf(d.value), aboveNative = standIn(above);
+      if (aboveNative !== above) objectSetPrototypeOf(d.value, aboveNative);
     }
   }
 
@@ -635,7 +657,7 @@
   function shapeInterface(C) {
     const proto = C.prototype;
     const own = objectGetOwnPropertyDescriptor(proto, "constructor");
-    if (own === undefined || own.value !== C) return;
+    if (own === undefined || own.value !== C) return C;
     const pd = objectGetOwnPropertyDescriptor(C, "prototype");
     if (pd !== undefined && (pd.writable || pd.configurable)) {
       defineOwn(C, "prototype", pd.configurable ? { writable: false, enumerable: false, configurable: false } : { writable: false });
@@ -644,6 +666,10 @@
       const parent = inheritedInterfaceObject(proto);
       if (parent !== null) objectSetPrototypeOf(C, parent);
     }
+    // (an inherited interface object replaced already is stood for by its native; one replaced later
+    // is put in by replaceInterfaceObjects)
+    const above = objectGetPrototypeOf(C), aboveNative = standIn(above);
+    if (aboveNative !== above) objectSetPrototypeOf(C, aboveNative);
     enumerateMembers(proto, true);
     enumerateMembers(C, false);
     // the lengths of the DOM's operations and constructors (DOM_ARITY), whoever wrote them
@@ -658,7 +684,73 @@
         if (typeof f === "function" && f.length !== n) defineOwn(f, "length", { value: n, configurable: true });
       }
     }
+    return nativeInterfaceOf(C);
   }
+  // The native interface object that replaces interface object `C` (a function the glue wrote, whose
+  // own keys do not start length, name, prototype as Gecko's do; mrt_js.cpp's
+  // __mrtInterfaceObject), or C itself when its keys are in that order already (the C++ layer's,
+  // Blob's). The native gets C's length, name, prototype, then its other own properties in their
+  // order, and its [[Prototype]]; C's prototype's constructor becomes the native. The glue keeps C:
+  // `new C()` and `instanceof C` see the same prototype, and a construction of the native passes C as
+  // NewTarget (GAPS B289).
+  const interfaceObject = global.__mrtInterfaceObject;
+  delete global.__mrtInterfaceObject;
+  const nativeInterfaces = share("nativeInterfaces", () => new WeakMap());
+  function nativeInterfaceOf(C) {
+    const keys = reflectOwnKeys(C);
+    if (keys[0] === "length" && keys[1] === "name" && keys[2] === "prototype") return C;
+    const named = objectGetOwnPropertyDescriptor(C, "name");
+    const N = interfaceObject(C, named !== undefined && typeof named.value === "string" ? named.value : functionName(C) ?? "", C.length);
+    // (the engine makes a function's length and name when first asked for: now, before prototype)
+    objectGetOwnPropertyDescriptor(N, "length");
+    objectGetOwnPropertyDescriptor(N, "name");
+    for (const key of ["prototype", ...keys]) {
+      if (key === "length" || key === "name" || (key === "prototype" && N.prototype !== undefined)) continue;
+      defineOwn(N, key, objectGetOwnPropertyDescriptor(C, key));
+    }
+    objectSetPrototypeOf(N, objectGetPrototypeOf(C));
+    const own = objectGetOwnPropertyDescriptor(C.prototype, "constructor");
+    own.value = N;
+    defineOwn(C.prototype, "constructor", own);
+    nativeInterfaces.set(C, N);
+    return N;
+  }
+  // Web IDL's conversion of an ArrayBuffer, a SharedArrayBuffer or a view of one, for a type without
+  // [AllowResizable] (and without [AllowShared], unless `allowShared`): throws a TypeError for a
+  // resizable ArrayBuffer, a growable SharedArrayBuffer, or a shared one where not allowed, and for a
+  // view of one; other values pass (GAPS B289). From the engine's own getters, which a page cannot
+  // replace. A SharedArrayBuffer is told apart by ArrayBuffer's byteLength getter refusing it.
+  const bufferChecks = (() => {
+    const getterOf = (o, k) => objectGetOwnPropertyDescriptor(o, k).get;
+    const typedArrayProto = objectGetPrototypeOf(Uint8Array.prototype);
+    const abByteLength = getterOf(ArrayBuffer.prototype, "byteLength"), abResizable = getterOf(ArrayBuffer.prototype, "resizable");
+    const typedArrayBuffer = getterOf(typedArrayProto, "buffer"), dataViewBuffer = getterOf(DataView.prototype, "buffer");
+    let sabGrowable = null;
+    try {
+      const sab = new WebAssembly.Memory({ initial: 0, maximum: 0, shared: true }).buffer;
+      sabGrowable = getterOf(objectGetPrototypeOf(sab), "growable");
+    } catch (e) {}
+    const isShared = b => { try { reflectApply(abByteLength, b, []); return false; } catch (e) { return true; } };
+    return (v, label, allowShared = false) => {
+      if (v === null || typeof v !== "object") return v;
+      let buffer;
+      if (ArrayBuffer.isView(v)) {
+        try { buffer = reflectApply(typedArrayBuffer, v, []); } catch (e) { buffer = reflectApply(dataViewBuffer, v, []); }
+      } else {
+        buffer = v;
+        try { reflectApply(abByteLength, v, []); } catch (e) {
+          if (sabGrowable === null) return v;
+          try { reflectApply(sabGrowable, v, []); } catch (e2) { return v; }
+        }
+      }
+      const shared = isShared(buffer);
+      if (shared && !allowShared) throw new TypeError(`${label} can't be a SharedArrayBuffer or an ArrayBufferView backed by a SharedArrayBuffer`);
+      if (shared ? sabGrowable !== null && reflectApply(sabGrowable, buffer, []) : reflectApply(abResizable, buffer, [])) {
+        throw new TypeError(`${label} can't be a resizable ArrayBuffer or ArrayBufferView`);
+      }
+      return v;
+    };
+  })();
   // ECMAScript's own constructors, whose names and aliases are the language's (String.prototype's
   // trimLeft is its trimStart)
   const ES_CONSTRUCTORS = /^(Aggregate|Eval|Range|Reference|Syntax|Type|URI|Suppressed|Internal)?Error$|^(Big)?(Int|Uint|Float)(8|16|32|64)(Clamped)?Array$|^Big(Int|Uint)64Array$|^(Array|ArrayBuffer|SharedArrayBuffer|AsyncDisposableStack|DisposableStack|BigInt|Boolean|DataView|Date|FinalizationRegistry|Function|Iterator|Map|Number|Object|Promise|Proxy|RegExp|Set|String|Symbol|WeakMap|WeakRef|WeakSet)$/;
@@ -670,6 +762,7 @@
       const d = objectGetOwnPropertyDescriptor(global, name);
       if (d !== undefined && typeof d.value === "function") nameInterface(d.value);
     }
+    replaceInterfaceObjects(global);
     nameMembers(global, true);
   }
 
@@ -2317,7 +2410,7 @@
         const C = GUARDED_LAZY_INTERFACES[name] === true ? global[name] : undefined;
         if (typeof C === "function" && C.prototype) guardInterface(C.prototype, name);
         const d = objectGetOwnPropertyDescriptor(global, name);
-        if (d !== undefined && typeof d.value === "function") nameInterface(d.value);
+        if (d !== undefined && typeof d.value === "function" && nameInterface(d.value) !== d.value) replaceInterfaceObjects(global);
       }
     };
     for (const name of names) {
@@ -2859,7 +2952,10 @@
       get encoding() { return "utf-8"; }
       encode(s = "") { return utf8Encode(String(s)); }
       encodeInto(s, dest) {
-        const bytes = utf8Encode(String(s));
+        s = String(s);
+        if (!ArrayBuffer.isView(dest) || dest[Symbol.toStringTag] !== "Uint8Array") throw new TypeError("TextEncoder.encodeInto: Argument 2 does not implement interface Uint8Array.");
+        bufferChecks(dest, "TextEncoder.encodeInto: Argument 2", true);
+        const bytes = utf8Encode(s);
         const n = mathMin(bytes.length, dest.length);
         dest.set(bytes.subarray(0, n));
         return { read: String(s).length, written: n };
@@ -2867,8 +2963,11 @@
     }
     const toBytes = input => {
       if (input === undefined) return new Uint8Array(0);
-      if (input instanceof ArrayBuffer) return new Uint8Array(input);
-      if (ArrayBuffer.isView(input)) return new Uint8Array(input.buffer, input.byteOffset, input.byteLength);
+      if (input instanceof ArrayBuffer) return new Uint8Array(bufferChecks(input, "TextDecoder.decode: Argument 1", true));
+      if (ArrayBuffer.isView(input)) {
+        bufferChecks(input, "TextDecoder.decode: Argument 1", true);
+        return new Uint8Array(input.buffer, input.byteOffset, input.byteLength);
+      }
       throw new TypeError("TextDecoder.decode: Argument 1 could not be converted to any of: ArrayBufferView, ArrayBuffer.");
     };
     class TextDecoder {
@@ -3026,122 +3125,155 @@
       return { delay: n(o.delay, 0), endDelay: n(o.endDelay, 0), duration: o.duration === undefined || o.duration === "auto" ? 0 : Number(o.duration),
         iterations: n(o.iterations, 1), fill: o.fill || "auto", easing: o.easing || "linear", direction: o.direction || "normal", iterationStart: n(o.iterationStart, 0) };
     };
+    // An effect's and an animation's state, in records of their own: Web Animations' members are
+    // accessors and operations on the prototypes, and the objects have no own properties, as in
+    // Gecko (B289, task c957d)
+    const effectOf = e => effectStates.get(e);
+    const animationOf = a => animationStates.get(a);
     class KeyframeEffect {
       constructor(target, keyframes, options) {
         brand(this, KeyframeEffect);
-        this.target = target;
-        this._keyframes = keyframes;
-        this._timing = timingOf(options);
-        this.composite = (options && options.composite) || "replace";
-        this.pseudoElement = (options && options.pseudoElement) || null;
+        effectStates.set(this, { target, keyframes, timing: timingOf(options),
+          composite: (options && options.composite) || "replace", pseudoElement: (options && options.pseudoElement) || null });
       }
-      getTiming() { return objectAssign({}, this._timing); }
+      get target() { return effectOf(this).target; }
+      set target(t) { effectOf(this).target = t; }
+      get pseudoElement() { return effectOf(this).pseudoElement; }
+      set pseudoElement(p) { effectOf(this).pseudoElement = p === null ? null : String(p); }
+      get composite() { return effectOf(this).composite; }
+      set composite(c) { effectOf(this).composite = String(c); }
+      getTiming() { return objectAssign({}, effectOf(this).timing); }
       getComputedTiming() {
-        const t = this._timing;
+        const t = effectOf(this).timing;
         const activeDuration = t.duration * t.iterations;
         return objectAssign({}, t, { activeDuration, endTime: mathMax(0, t.delay + activeDuration + t.endDelay) });
       }
-      updateTiming(timing) { objectAssign(this._timing, timingOf(objectAssign({}, this._timing, timing))); }
-      getKeyframes() { return arrayIsArray(this._keyframes) ? this._keyframes.map(k => objectAssign({}, k)) : []; }
-      setKeyframes(k) { this._keyframes = k; }
+      updateTiming(timing) { const s = effectOf(this); objectAssign(s.timing, timingOf(objectAssign({}, s.timing, timing))); }
+      getKeyframes() { const k = effectOf(this).keyframes; return arrayIsArray(k) ? k.map(f => objectAssign({}, f)) : []; }
+      setKeyframes(k) { effectOf(this).keyframes = k; }
     }
+    // the end time of animation state `s`'s effect
+    const endOf = s => (s.effect ? s.effect.getComputedTiming().endTime : 0);
+    const currentTimeOf = s => {
+      if (s.state === "idle") return null;
+      if (s.held !== null) return s.held;
+      return (clock.now - s.start) * s.playbackRate;
+    };
+    const newFinished = s => {
+      s.finished = new Promise((resolve, reject) => { s.resolve = resolve; s.reject = reject; });
+      s.finished.catch(() => {});
+    };
+    const schedule = (a, s) => {
+      if (s.timer !== null) timers.delete(s.timer);
+      s.timer = null;
+      const end = endOf(s);
+      if (!isFinite(end) || s.playbackRate <= 0) return;
+      const left = mathMax(0, (end - currentTimeOf(s)) / s.playbackRate);
+      s.timer = addTimer(() => { s.timer = null; a.finish(); }, left, [], false);
+    };
+    // an AnimationEffect? argument (only the runtime's KeyframeEffect is one)
+    const effectArgument = (e, label) => {
+      if (e === undefined || e === null) return null;
+      if (!effectStates.has(e)) throw new TypeError(`${label} does not implement interface AnimationEffect.`);
+      return e;
+    };
+    const finiteDouble = (v, label) => {
+      const n = Number(v);
+      if (!isFinite(n)) throw new TypeError(`Animation.${label}: Value being assigned is not a finite floating-point value.`);
+      return n;
+    };
     class Animation extends EventTarget {
       constructor(effect = null) {
         super();
         brand(this, Animation);
-        this.effect = effect;
-        this.id = "";
-        this.onfinish = null;
-        this.oncancel = null;
-        this.onremove = null;
-        this.playbackRate = 1;
-        this._replaceState = "active";
-        this._state = "idle";
-        this._start = null;
-        this._held = null;
-        this._timer = null;
-        this._newFinished();
-        this.ready = promiseResolve(this);
+        const s = { effect: effectArgument(effect, "Animation constructor: Argument 1"), id: "", playbackRate: 1, replaceState: "active", state: "idle", start: null, held: null, timer: null,
+          finished: null, resolve: null, reject: null, ready: null };
+        animationStates.set(this, s);
+        newFinished(s);
+        s.ready = promiseResolve(this);
       }
-      _newFinished() {
-        this.finished = new Promise((resolve, reject) => { this._resolve = resolve; this._reject = reject; });
-        this.finished.catch(() => {});
-      }
-      get playState() { return this._state; }
-      get replaceState() { return this._replaceState; }
-      get pending() { return false; }
-      get startTime() { return this._state === "running" ? this._start : null; }
-      get currentTime() {
-        if (this._state === "idle") return null;
-        if (this._held !== null) return this._held;
-        return (clock.now - this._start) * this.playbackRate;
-      }
-      set currentTime(t) { this._held = Number(t); if (this._state === "running") { this._start = clock.now - this._held; this._held = null; this._schedule(); } }
-      _end() { return this.effect ? this.effect.getComputedTiming().endTime : 0; }
-      _schedule() {
-        if (this._timer !== null) timers.delete(this._timer);
-        this._timer = null;
-        const end = this._end();
-        if (!isFinite(end) || this.playbackRate <= 0) return;
-        const left = mathMax(0, (end - this.currentTime) / this.playbackRate);
-        this._timer = addTimer(() => { this._timer = null; this.finish(); }, left, [], false);
+      get id() { return animationOf(this).id; }
+      set id(v) { animationOf(this).id = String(v); }
+      get effect() { return animationOf(this).effect; }
+      set effect(e) { animationOf(this).effect = effectArgument(e, "Animation.effect setter: Value being assigned"); }
+      get playbackRate() { return animationOf(this).playbackRate; }
+      set playbackRate(r) { const s = animationOf(this); s.playbackRate = finiteDouble(r, "playbackRate"); if (s.state === "running") schedule(this, s); }
+      get playState() { return animationOf(this).state; }
+      get replaceState() { return animationOf(this).replaceState; }
+      get pending() { animationOf(this); return false; }
+      get ready() { return animationOf(this).ready; }
+      get finished() { return animationOf(this).finished; }
+      get startTime() { const s = animationOf(this); return s.state === "running" ? s.start : null; }
+      get currentTime() { return currentTimeOf(animationOf(this)); }
+      set currentTime(t) {
+        const s = animationOf(this);
+        s.held = Number(t);
+        if (s.state === "running") { s.start = clock.now - s.held; s.held = null; schedule(this, s); }
       }
       play() {
-        if (this._state === "finished") { this._held = 0; this._newFinished(); }
-        const from = this._held !== null ? this._held : 0;
-        this._state = "running";
-        this._held = null;
-        this._start = clock.now - from;
+        const s = animationOf(this);
+        if (s.state === "finished") { s.held = 0; newFinished(s); }
+        const from = s.held !== null ? s.held : 0;
+        s.state = "running";
+        s.held = null;
+        s.start = clock.now - from;
         animations.add(this);
-        this._schedule();
+        schedule(this, s);
       }
       pause() {
-        if (this._state === "idle" || this._state === "running") {
-          this._held = this._state === "idle" ? 0 : this.currentTime;
-          this._state = "paused";
-          if (this._timer !== null) { timers.delete(this._timer); this._timer = null; }
+        const s = animationOf(this);
+        if (s.state === "idle" || s.state === "running") {
+          s.held = s.state === "idle" ? 0 : currentTimeOf(s);
+          s.state = "paused";
+          if (s.timer !== null) { timers.delete(s.timer); s.timer = null; }
         }
       }
       finish() {
-        if (this._timer !== null) { timers.delete(this._timer); this._timer = null; }
-        this._held = this._end();
-        this._state = "finished";
+        const s = animationOf(this);
+        if (s.timer !== null) { timers.delete(s.timer); s.timer = null; }
+        s.held = endOf(s);
+        s.state = "finished";
         // a finished animation is no longer in effect unless it fills forwards, so getAnimations()
         // leaves it out
-        const fill = this.effect ? this.effect._timing.fill : "auto";
+        const effect = s.effect !== null ? effectOf(s.effect) : undefined;
+        const fill = effect !== undefined ? effect.timing.fill : "auto";
         if (fill !== "forwards" && fill !== "both") animations.delete(this);
-        this._resolve(this);
+        s.resolve(this);
         // the finish event is a task of its own (Animation::QueuePlaybackEvent), after the promise's
         // reactions
-        const init = { currentTime: this._held, timelineTime: clock.now };
+        const init = { currentTime: s.held, timelineTime: clock.now };
         const event = global.AnimationPlaybackEvent ? new global.AnimationPlaybackEvent("finish", init) : setEventFields(new Event("finish"), init);
         addTimer(() => this.dispatchEvent(trustEvent(event)), 0, [], false);
       }
       cancel() {
-        if (this._state === "idle") return;
-        if (this._timer !== null) { timers.delete(this._timer); this._timer = null; }
-        if (this._state !== "finished") {
+        const s = animationOf(this);
+        if (s.state === "idle") return;
+        if (s.timer !== null) { timers.delete(s.timer); s.timer = null; }
+        if (s.state !== "finished") {
           const message = "The operation was aborted. ";
-          this._reject(new DOMException(message, "AbortError"));
+          s.reject(new DOMException(message, "AbortError"));
         }
-        this._state = "idle";
-        this._held = null;
-        this._start = null;
+        s.state = "idle";
+        s.held = null;
+        s.start = null;
         animations.delete(this);
-        this._newFinished();
+        newFinished(s);
         addTimer(() => this.dispatchEvent(trustEvent(new Event("cancel"))), 0, [], false);
       }
-      reverse() { this.playbackRate = -this.playbackRate; }
-      updatePlaybackRate(r) { this.playbackRate = Number(r); }
-      persist() { this._replaceState = "persisted"; }
-      commitStyles() {}
+      reverse() { const s = animationOf(this); s.playbackRate = -s.playbackRate; }
+      updatePlaybackRate(r) { animationOf(this).playbackRate = Number(r); }
+      persist() { animationOf(this).replaceState = "persisted"; }
+      commitStyles() { animationOf(this); }
     }
+    defineEventHandlers(Animation.prototype, ["onfinish", "oncancel", "onremove"]);
     NativeKeyframeEffect = KeyframeEffect;
     NativeAnimation = Animation;
     define(global, "KeyframeEffect", KeyframeEffect);
     define(global, "Animation", Animation);
   });
   const animations = share("animations", () => new Set());
+  const effectStates = share("effectStates", () => new WeakMap());
+  const animationStates = share("animationStates", () => new WeakMap());
 
   // An animation's value of a property at its current time, as Gecko's KeyframeEffect composes it
   // (dom/animation: the active phase and the fill, iterations, direction, the effect's easing, then
@@ -3237,7 +3369,7 @@
   // the iteration progress after the effect's easing (Gecko's GetComputedTimingAt), or null outside
   // the effect's active interval without a fill
   const progressOf = (effect, localTime) => {
-    const t = effect._timing;
+    const t = effectStates.get(effect).timing;
     const duration = mathMax(0, t.duration), iterations = mathMax(0, t.iterations);
     const active = duration * iterations;
     const end = mathMax(0, t.delay + active + t.endDelay);
@@ -3357,13 +3489,13 @@
     let value = null;
     // the last animation of the element that changes it wins (composite: replace)
     for (const animation of animations) {
-      const effect = animation.effect;
+      const effect = animationStates.get(animation).effect;
       if (!effect || effect.target !== elt || (effect.pseudoElement || "") !== pseudo || animation.playState === "idle") continue;
       const time = animation.currentTime;
       if (time === null) continue;
       const progress = progressOf(effect, time);
       if (progress === null) continue;
-      const frames = keyframeList(effect._keyframes).filter(k => k.values[name] !== undefined || k.values[camelOf(name)] !== undefined);
+      const frames = keyframeList(effectStates.get(effect).keyframes).filter(k => k.values[name] !== undefined || k.values[camelOf(name)] !== undefined);
       if (frames.length < 2) continue;
       const valueOf = k => String(k.values[name] !== undefined ? k.values[name] : k.values[camelOf(name)]);
       // the segment the progress falls in (before the first or after the last: the end one)
@@ -4280,8 +4412,10 @@
   define(global, "__mrt", {
     elementsByTagName: (root, name, html) => elementsByTagName(root, name, html),
     // the receiver checks (bridge.js registers its objects and guards its interfaces)
-    brands: { brand, implementsInterface, guardInterface, nameMembers, nameGlobal, forwardToReceiverRealm, realmMember },
+    brands: { brand, implementsInterface, guardInterface, nameMembers, nameGlobal, forwardToReceiverRealm, realmMember, supersedeInterface },
     makeDeclaration,
+    // Web IDL's buffer source conversion checks ([AllowResizable], [AllowShared])
+    bufferChecks,
     setTransitionPrototype(proto) { transitionPrototypes.set(global, proto); },
     // an event's record and the helpers over it (bridge.js's event interfaces)
     events: { state: eventState, recordOf: e => eventStates.get(e), initDict: eventInitDict, notEnoughArguments, defineAttributes: defineEventAttributes, setFields: setEventFields,

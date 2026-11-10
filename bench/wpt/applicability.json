@@ -404,6 +404,12 @@
    "subtest": "FontFace's load()",
    "scope": "other-standard",
    "reason": "FontFace and its load() are the CSS Font Loading Module (https://drafts.csswg.org/css-font-loading/); the runtime has no FontFace interface (gap B318). Web IDL's part, the realm of the objects an operation returns, is covered by the file's other subtests."
+  },
+  {
+   "test": "/webidl/ecmascript-binding/allow-shared.https.html",
+   "subtest": "APIs without [AllowShared] do not accept SharedArrayBuffer-backed views with pre-existing wrapper",
+   "scope": "other-standard",
+   "reason": "The subtest exercises Web IDL's [AllowShared] only through ImageDecoder (WebCodecs, https://w3c.github.io/webcodecs/#imagedecoder-interface) and MIDIMessageEvent (Web MIDI, https://webaudio.github.io/web-midi-api/#MIDIMessageEvent), interfaces the runtime does not implement; Firefox 160 fails it too. The [AllowShared]/[AllowResizable] conversion itself is covered by allow-resizable.html (gap B289, task c957d)."
   }
  ],
  "needs_by_include": {

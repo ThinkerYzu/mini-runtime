@@ -7524,6 +7524,51 @@ static bool Global_mrtFunctionName(JSContext* cx, unsigned argc, JS::Value* vp) 
   return true;
 }
 
+// ---- interface objects of the interfaces the glue writes in JS (GAPS B289) ----
+//
+// SpiderMonkey gives a class its "prototype" when it makes it and its "length" and "name" when they
+// are first asked for, so a JS class's own keys start prototype, length, name; Gecko's interface
+// objects are natives with length, name, prototype. prelude.js's shapeInterface replaces such an
+// interface object with a native made here, which forwards each call and construction to the JS one.
+// A construction of the native itself passes the JS function as NewTarget, so the glue's
+// `new.target === C` checks keep seeing their own C; a subclass's NewTarget is passed on as it is.
+static bool InterfaceForwarder(JSContext* cx, unsigned argc, JS::Value* vp) {
+  JS::CallArgs args = JS::CallArgsFromVp(argc, vp);
+  JS::RootedObject callee(cx, &args.callee());
+  JS::RootedValue target(cx, js::GetFunctionNativeReserved(callee, 0));
+  JS::RootedValueVector argv(cx);
+  if (!argv.append(args.array(), args.length())) return false;
+  if (!args.isConstructing()) {
+    return JS::Call(cx, JS::UndefinedHandleValue, target, argv, args.rval());
+  }
+  JS::RootedObject newTarget(cx, &args.newTarget().toObject());
+  if (newTarget == callee) newTarget = &target.toObject();
+  JS::RootedObject result(cx);
+  if (!JS::Construct(cx, target, newTarget, argv, &result)) return false;
+  args.rval().setObject(*result);
+  return true;
+}
+
+// __mrtInterfaceObject(f, name, length): a native constructor named `name` with `length`, that
+// forwards to function `f` (InterfaceForwarder); its other properties are the caller's to define
+static bool Global_mrtInterfaceObject(JSContext* cx, unsigned argc, JS::Value* vp) {
+  JS::CallArgs args = JS::CallArgsFromVp(argc, vp);
+  if (!args.get(0).isObject() || !JS::IsConstructor(&args[0].toObject()) || !args.get(1).isString()) {
+    JS_ReportErrorASCII(cx, "__mrtInterfaceObject: a constructor and a name are required");
+    return false;
+  }
+  JS::RootedString nameString(cx, args[1].toString());
+  JS::UniqueChars name = JS_EncodeStringToUTF8(cx, nameString);
+  if (!name) return false;
+  uint32_t length = args.get(2).isInt32() && args[2].toInt32() >= 0 ? uint32_t(args[2].toInt32()) : 0;
+  JSFunction* fun = js::NewFunctionWithReserved(cx, InterfaceForwarder, length, JSFUN_CONSTRUCTOR, name.get());
+  if (!fun) return false;
+  JS::RootedObject funObj(cx, JS_GetFunctionObject(fun));
+  js::SetFunctionNativeReserved(funObj, 0, args[0]);
+  args.rval().setObject(*funObj);
+  return true;
+}
+
 // __mrtImmutablePrototype(o): gives object `o` an immutable [[Prototype]] (ECMAScript's immutable
 // prototype exotic objects: setting the one it has succeeds, any other fails). Web IDL makes the
 // global's prototype chain so (#interface-prototype-object, #named-properties-object): the window,
@@ -7711,7 +7756,8 @@ static bool InitGlobal(JSContext* cx, JS::HandleObject global, uint32_t doc = 1)
       !JS_DefineFunction(cx, global, "__mrtImplements", Global_mrtImplements, 2, 0) ||
       !JS_DefineFunction(cx, global, "__mrtRealmOf", Global_mrtRealmOf, 1, 0) ||
       !JS_DefineFunction(cx, global, "__mrtFunctionName", Global_mrtFunctionName, 1, 0) ||
-      !JS_DefineFunction(cx, global, "__mrtImmutablePrototype", Global_mrtImmutablePrototype, 1, 0)) {
+      !JS_DefineFunction(cx, global, "__mrtImmutablePrototype", Global_mrtImmutablePrototype, 1, 0) ||
+      !JS_DefineFunction(cx, global, "__mrtInterfaceObject", Global_mrtInterfaceObject, 3, 0)) {
     return false;
   }
   // window.postMessage, which bridge.js puts in place: named "postMessage", the name its native form
@@ -8841,7 +8887,8 @@ static bool InitWorkerGlobal(JSContext* cx, JS::HandleObject global, const char*
       !JS_DefineFunction(cx, global, "__mrtImplements", Global_mrtImplements, 2, 0) ||
       !JS_DefineFunction(cx, global, "__mrtRealmOf", Global_mrtRealmOf, 1, 0) ||
       !JS_DefineFunction(cx, global, "__mrtFunctionName", Global_mrtFunctionName, 1, 0) ||
-      !JS_DefineFunction(cx, global, "__mrtImmutablePrototype", Global_mrtImmutablePrototype, 1, 0)) {
+      !JS_DefineFunction(cx, global, "__mrtImmutablePrototype", Global_mrtImmutablePrototype, 1, 0) ||
+      !JS_DefineFunction(cx, global, "__mrtInterfaceObject", Global_mrtInterfaceObject, 3, 0)) {
     return false;
   }
   JS::RootedObject scope(cx, JS_NewPlainObject(cx));
