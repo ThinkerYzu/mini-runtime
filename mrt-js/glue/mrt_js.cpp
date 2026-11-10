@@ -453,8 +453,14 @@ struct MrtJs {
     uint32_t frame;
     std::unique_ptr<JS::PersistentRootedObject> global;
     bool closed;
+    // When its frame got a window (Gecko: when the child BrowsingContext was made and appended to
+    // its parent WindowContext's children): window.frames lists a document's frames by it. A
+    // navigation to another origin's window keeps the old window's number, as it keeps the
+    // BrowsingContext; a frame removed and inserted again gets a new one.
+    uint64_t creation;
   };
   std::vector<FrameWindow> windows;
+  uint64_t windowsCreated = 0;
   // The JS half of the bindings, evaluated in every window (Page::with_global, Page::load_bridge).
   std::string preludeSource, bridgeSource;
   // Each compiled once for the frame windows (task dcb24: compiling both for every new <iframe> took
@@ -9058,7 +9064,7 @@ static JSObject* CreateWindowGlobal(JSContext* cx, uint32_t aFrame, uint32_t aDo
   MrtGlobalOptions options = {aOrigin.data(), aOrigin.size(), aSecure ? 1 : 0, aIsolated ? 1 : 0};
   JS::RootedObject global(cx, CreateNativeGlobal(cx, &options, *js->global));
   if (!global) return nullptr;
-  js->windows.push_back({aDoc, aFrame, std::make_unique<JS::PersistentRootedObject>(cx, global), false});
+  js->windows.push_back({aDoc, aFrame, std::make_unique<JS::PersistentRootedObject>(cx, global), false, ++js->windowsCreated});
   // its document's layout, before bridge.js reads its viewport
   mrt_dom_window_opened(js->host, aDoc, aFrame, aWidth, aHeight);
   // the page's shared state, for prelude.js and bridge.js
@@ -9208,8 +9214,9 @@ static std::vector<size_t> FramesIn(uint32_t aChild) {
   return out;
 }
 
-// The frames of the window whose document is `aDoc`, in tree order (window.frames; frames in shadow
-// trees are not in it).
+// The frames of the window whose document is `aDoc` (window.frames), in the order their windows were
+// made, as Gecko's WindowContext lists its child BrowsingContexts (NonSyntheticLightDOMChildAt): not
+// tree order, so a frame moved with moveBefore keeps its index. Frames in shadow trees are not in it.
 static std::vector<MrtJs::FrameWindow*> ChildWindows(uint32_t aDoc) {
   std::vector<MrtJs::FrameWindow*> out;
   if (tJs->windows.empty()) return out;
@@ -9222,6 +9229,7 @@ static std::vector<MrtJs::FrameWindow*> ChildWindows(uint32_t aDoc) {
     if (!n || n == aDoc) break;
     n = NextSibling(n);
   }
+  std::stable_sort(out.begin(), out.end(), [](auto* a, auto* b) { return a->creation < b->creation; });
   return out;
 }
 
@@ -9397,8 +9405,11 @@ static bool Global_mrtWindows(JSContext* cx, unsigned argc, JS::Value* vp) {
       size_t index = size_t(w - js->windows.data());
       uint32_t doc = fromBytes ? mrt_dom_load_document(js->host, bytes.data(), bytes.size(), type.data(), type.size(), url.data(), url.size(), 0)
                                : mrt_dom_parse_frame_document(js->host, html.data(), html.size());
+      uint64_t creation = w->creation;
       JS::RootedObject global(cx, CreateWindowGlobal(cx, el, doc, origin, JS::ToBoolean(args.get(4)), JS::ToBoolean(args.get(5))));
       if (!global) return false;
+      // (the frame keeps its place in its parent's frames: the same browsing context)
+      if (MrtJs::FrameWindow* now = FrameWindowOf(global)) now->creation = creation;
       // the old window, the frame's initial about:blank, is gone
       CloseWindow(index);
       return SetGlobal(cx, global, args.rval());
@@ -9466,7 +9477,7 @@ static bool Global_mrtWindows(JSContext* cx, unsigned argc, JS::Value* vp) {
       // while the runtime still runs root windows of its site (GAPS B257): it gets an entry as a root
       // window has (doc 1, no frame), so that op 5 and the closed checks see it closed
       if (!w && g && g == *js->global) {
-        js->windows.push_back({1, 0, std::make_unique<JS::PersistentRootedObject>(cx, g), false});
+        js->windows.push_back({1, 0, std::make_unique<JS::PersistentRootedObject>(cx, g), false, ++js->windowsCreated});
         w = &js->windows.back();
       }
       if (w) CloseWindow(size_t(w - js->windows.data()));

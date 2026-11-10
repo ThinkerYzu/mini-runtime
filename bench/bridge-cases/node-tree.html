@@ -93,6 +93,23 @@ const kept = [iframe.contentWindow === win, iframe.contentDocument === idoc, ifr
 box1.append(iframe); box1.append(s);
 log(`move keeps: ${kept.join()} | after insert: ${[iframe.contentWindow === win, iframe.contentDocument.body.textContent, window.scriptRuns].join()}`);
 
+// window.frames is in the order the frames' windows were made, not tree order (B301): moveBefore
+// keeps a frame's index, a removal and insertion puts it last, a frame inserted before others
+// comes after them
+const box3 = document.createElement("div"); document.body.append(box3);
+const fa = document.createElement("iframe"), fb = document.createElement("iframe"), fc = document.createElement("iframe");
+box3.append(fa, fb, fc);
+const frameIndexes = () => [fa, fb, fc].map(f => Array.from({ length: frames.length }, (_, i) => frames[i]).indexOf(f.contentWindow) - frames.length).join();
+const frameOrder = [frameIndexes()];
+box3.moveBefore(fc, fa); box3.moveBefore(fb, fc);
+frameOrder.push(frameIndexes());
+box3.append(fa);
+frameOrder.push(frameIndexes());
+const fd = document.createElement("iframe"); box3.prepend(fd);
+frameOrder.push(`${Array.from({ length: frames.length }, (_, i) => frames[i]).indexOf(fd.contentWindow) - frames.length},${frames[frames.length - 1] === fd.contentWindow}`);
+fd.remove();
+log(`frames order: ${frameOrder.join(" | ")}`);
+
 // custom elements: connectedMoveCallback, or disconnected then connected without one
 const calls = [];
 customElements.define("move-cb", class extends HTMLElement {
