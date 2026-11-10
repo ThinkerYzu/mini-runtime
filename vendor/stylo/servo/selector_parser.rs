@@ -864,10 +864,13 @@ impl ServoElementSnapshot {
         self.other_attributes_changed
     }
 
+    // A snapshot of only the element's state has no attributes (`attrs` is None): its old attributes
+    // are its current ones, so reads find nothing, as in Gecko's snapshot without
+    // `Flags::Attributes`. Stylesheet invalidation reads the old class and id without checking
+    // `has_attrs()` (mini runtime, tab-hibernation task dee0e).
     fn get_attr(&self, namespace: &Namespace, name: &LocalName) -> Option<&AttrValue> {
         self.attrs
-            .as_ref()
-            .unwrap()
+            .as_ref()?
             .iter()
             .find(|&&(ref ident, _)| ident.local_name == *name && ident.namespace == *namespace)
             .map(|&(_, ref v)| v)
@@ -888,11 +891,11 @@ impl ServoElementSnapshot {
     where
         F: FnMut(&AttrValue) -> bool,
     {
-        self.attrs
-            .as_ref()
-            .unwrap()
-            .iter()
-            .any(|&(ref ident, ref v)| ident.local_name == *name && f(v))
+        self.attrs.as_ref().is_some_and(|attrs| {
+            attrs
+                .iter()
+                .any(|&(ref ident, ref v)| ident.local_name == *name && f(v))
+        })
     }
 }
 

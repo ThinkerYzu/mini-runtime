@@ -137,3 +137,19 @@ fn a_new_sheet_restyles_everything() {
     let p = elements(&sd.tree.dom, "p")[0];
     assert_eq!(color(&sd, p), "rgb(255, 255, 0)");
 }
+
+// An element whose only snapshot is of its state (no attribute changed) when a page sheet with class
+// and id rules arrives: the sheet's invalidation reads the snapshot's old class and id, which it has
+// not stored (they are the element's own). Wikipedia's portal crashed the runtime here (task dee0e).
+#[test]
+fn a_new_sheet_after_a_state_change_reads_no_attributes_from_the_snapshot() {
+    check("<p class=a>a</p><p id=t>b</p>", |dom, r| {
+        let p = elements(dom, "p")[0];
+        r.state_will_change(p, mrt_style::element_state_bits(dom, p));
+        let head = elements(dom, "head")[0];
+        let style = dom.create_element("style");
+        let text = dom.create_text(".a { color: lime } #t { color: navy }");
+        dom.insert_child(style, text, NONE);
+        dom.insert_child(head, style, NONE);
+    });
+}
