@@ -7795,6 +7795,9 @@ static bool InitGlobal(JSContext* cx, JS::HandleObject global, uint32_t doc = 1)
 
 struct MrtPrincipals final : JSPrincipals {
   std::string origin;
+  // HTML's origin domain: the host document.domain set, empty while it is null (Gecko's
+  // ContentPrincipal::mDomain). Only the access checks look at it (SameOriginDomain).
+  std::string domain;
   explicit MrtPrincipals(std::string aOrigin) : origin(std::move(aOrigin)) {}
   // Principals are written only by structured clone of a SavedFrame, which the bridge never does.
   bool write(JSContext*, JSStructuredCloneWriter*) override { return false; }
@@ -7804,14 +7807,29 @@ struct MrtPrincipals final : JSPrincipals {
   bool Equals(const MrtPrincipals* aOther) const {
     return this == aOther || (origin != "null" && origin == aOther->origin);
   }
+  // HTML's "same origin-domain" (Gecko's SubsumesConsideringDomain for content principals): when
+  // both set document.domain, the same scheme and domain; when one did, never; else the same origin.
+  bool EqualsConsideringDomain(const MrtPrincipals* aOther) const {
+    if (this == aOther) return true;
+    if (origin == "null" || aOther->origin == "null") return false;
+    if (domain.empty() != aOther->domain.empty()) return false;
+    if (domain.empty()) return origin == aOther->origin;
+    return domain == aOther->domain && origin.substr(0, origin.find(':')) == aOther->origin.substr(0, aOther->origin.find(':'));
+  }
 };
 
-// Whether two windows' globals are of the same origin (their realms' principals).
+// A window's principal (its realm's)
+static MrtPrincipals* PrincipalOf(JSObject* aGlobal) {
+  return static_cast<MrtPrincipals*>(JS::GetRealmPrincipals(JS::GetObjectRealmOrNull(aGlobal)));
+}
+
+// Whether one window may reach into another's: their origins are the same origin-domain (HTML's
+// check for a WindowProxy, a Location, contentDocument and frameElement), so document.domain counts.
 static bool SameOriginGlobals(JSObject* aFirst, JSObject* aSecond) {
   if (aFirst == aSecond) return true;
-  auto* a = static_cast<MrtPrincipals*>(JS::GetRealmPrincipals(JS::GetObjectRealmOrNull(aFirst)));
-  auto* b = static_cast<MrtPrincipals*>(JS::GetRealmPrincipals(JS::GetObjectRealmOrNull(aSecond)));
-  return a && b && a->Equals(b);
+  MrtPrincipals* a = PrincipalOf(aFirst);
+  MrtPrincipals* b = PrincipalOf(aSecond);
+  return a && b && a->EqualsConsideringDomain(b);
 }
 
 // Window `aTarget` as the current window sees it: itself when they are of the same origin, else the
@@ -7838,7 +7856,7 @@ static bool ViewOfWindow(JSContext* cx, JSObject* aTarget, JS::MutableHandleValu
 static void DestroyPrincipals(JSPrincipals* aPrincipals) { delete static_cast<MrtPrincipals*>(aPrincipals); }
 
 // The JS engine's same-origin check (Gecko's nsJSPrincipals::Subsumes for content principals:
-// equal origins; document.domain is not supported).
+// equal origins; document.domain does not count here, only in SameOriginGlobals).
 static bool Subsumes(JSPrincipals* aFirst, JSPrincipals* aSecond) {
   if (!aFirst || !aSecond) return aFirst == aSecond;
   return static_cast<MrtPrincipals*>(aFirst)->Equals(static_cast<MrtPrincipals*>(aSecond));
@@ -9237,7 +9255,9 @@ static bool SetGlobal(JSContext* cx, JSObject* aGlobal, JS::MutableHandleValue r
 // (window): that window is closed, with its frames' windows (a root window whose frame took another
 // document, GAPS B254); 16 (element, target): the frame's document runs in another runtime, whose window
 // is `target` (bridge.js's cross-origin proxy), or no longer (null): the other windows' accesses
-// through the frame's WindowProxy go to `target`; returns whether the frame has a WindowProxy.
+// through the frame's WindowProxy go to `target`; returns whether the frame has a WindowProxy; 17
+// (domain): the current window's origin domain becomes `domain` (document.domain's setter); 18: that
+// origin domain, or null.
 // Ops 0, 2, 4, 7, 11 and 12 and window[i] give a window of another origin as the current window's
 // cross-origin view of it (ViewOfWindow); op 1 gives null for its document.
 static bool Global_mrtWindows(JSContext* cx, unsigned argc, JS::Value* vp) {
@@ -9454,6 +9474,25 @@ static bool Global_mrtWindows(JSContext* cx, unsigned argc, JS::Value* vp) {
       return true;
     }
   }
+  if (op == 17 || op == 18) {
+    // 17 (domain): document.domain's setter, checked by bridge.js, sets the current window's origin
+    // domain; 18: the origin domain, or null while it is null
+    MrtPrincipals* principal = current ? PrincipalOf(current) : nullptr;
+    if (op == 17) {
+      JS::RootedString str(cx, JS::ToString(cx, args.get(1)));
+      if (!str) return false;
+      JS::UniqueChars utf8 = JS_EncodeStringToUTF8(cx, str);
+      if (!utf8) return false;
+      if (principal) principal->domain = utf8.get();
+      args.rval().setUndefined();
+      return true;
+    }
+    if (!principal || principal->domain.empty()) {
+      args.rval().setNull();
+      return true;
+    }
+    return NewString(cx, principal->domain.data(), principal->domain.size(), args.rval());
+  }
   if (op == 16) {
     uint32_t el = NodeOf(args.get(1));
     MrtJs::FrameWindow* w = el ? OpenWindowOfFrame(el) : nullptr;
@@ -9478,21 +9517,27 @@ static bool Global_mrtWindows(JSContext* cx, unsigned argc, JS::Value* vp) {
 // window.postMessage(message, options), as Gecko's Window::PostMessageMoz, a native: the message's
 // source and origin are those of the window whose script called it (the incumbent global,
 // JS::GetScriptedCallerGlobal), which a JS function cannot know. The window it was called on (this
-// native's realm) gets the caller in its __mrt.postMessageFrom (bridge.js).
+// native's realm) gets the caller in its __mrt.postMessageFrom (bridge.js), and whether that caller
+// is the runtime's own code (prelude.js, bridge.js): a listener the JS layer's dispatch calls, which
+// Gecko calls from C++, so its incumbent is the one the listener keeps (bridge.js takes it then).
 static bool Global_mrtPostMessage(JSContext* cx, unsigned argc, JS::Value* vp) {
   JS::CallArgs args = JS::CallArgsFromVp(argc, vp);
   JS::RootedObject target(cx, JS::CurrentGlobalOrNull(cx));
   JSObject* callerGlobal = JS::GetScriptedCallerGlobal(cx);
+  JS::AutoFilename file;
+  bool runtimeCaller = JS::DescribeScriptedCaller(&file, cx) && file.get() &&
+                       (strcmp(file.get(), "prelude.js") == 0 || strcmp(file.get(), "bridge.js") == 0);
   JS::RootedValue caller(cx, JS::ObjectValue(*js::ToWindowProxyIfWindow(callerGlobal ? callerGlobal : target.get())));
   JS::RootedValue mrt(cx), fn(cx);
   if (!JS_WrapValue(cx, &caller) || !JS_GetProperty(cx, target, "__mrt", &mrt) || !mrt.isObject()) return false;
   JS::RootedObject mrtObj(cx, &mrt.toObject());
   if (!JS_GetProperty(cx, mrtObj, "postMessageFrom", &fn)) return false;
-  JS::RootedValueArray<4> callArgs(cx);
+  JS::RootedValueArray<5> callArgs(cx);
   callArgs[0].set(caller);
   callArgs[1].set(args.get(0));
   callArgs[2].set(args.get(1));
   callArgs[3].set(args.get(2));
+  callArgs[4].setBoolean(runtimeCaller);
   return JS_CallFunctionValue(cx, mrtObj, fn, callArgs, args.rval());
 }
 

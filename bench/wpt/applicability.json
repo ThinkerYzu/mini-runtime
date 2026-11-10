@@ -43,14 +43,6 @@
    "reason": "They observe a move through state of other standards that the runtime's WebDriver input does not keep (gap B302 b78c4, deferred): the hovered element for :hover (Selectors 4, HTML's being-hovered state), pointer capture (Pointer Events), the selection a press and drag makes (Selection API; Gecko fails five of selection-preserve's six). DOM's part, a move without the removing steps and live ranges across it, is covered by Node-moveBefore.html and stage 7's (d0272) tests."
   },
   {
-   "match": "^/dom/events/(EventListener-incumbent-global-[12]\\.sub\\.html)$",
-   "scope": "dom",
-   "needs": [
-    "document-domain"
-   ],
-   "reason": "The subframe sets document.domain (HTML #relaxing-the-same-origin-restriction) to reach a same-site frame's document; the runtime has no setter (gap B300 ef984, a prerequisite of 3ac91). The DOM part, the incumbent global of an EventListener callback, is reached after that."
-  },
-  {
    "match": "^/dom/events/EventListener-addEventListener\\.sub\\.window\\.html$",
    "scope": "equivalent",
    "needs": [
@@ -424,7 +416,6 @@
   "html-activation": "Needs HTML element activation behaviors.",
   "selectors": "Selector-engine coverage (Stylo).",
   "real-clock": "Needs time to pass while script runs: the runtime's virtual clock (gap B56 a0351).",
-  "document-domain": "Needs the document.domain setter (gap B300 ef984).",
   "cross-site-https-frame": "Needs an https frame of another site; https works since task df66f (wptserve's own CA, API_CA), another site's frame needs the HTTP viewer in a standalone run.",
   "frame-navigation": "Needs a frame window to navigate (gap B52 856ad)."
  },

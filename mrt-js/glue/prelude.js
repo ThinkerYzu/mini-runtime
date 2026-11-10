@@ -939,6 +939,12 @@
   // A Map of lists with a record per listener cost about 400 bytes a listener (1,600 listeners:
   // 0.6 MB); Gecko keeps its listeners in C++ (EventListenerManager).
   const LISTENERS = share("LISTENERS", () => Symbol("listeners"));
+  // The incumbent globals of the listeners being called, innermost last, for all the runtime's
+  // windows (Gecko's ScriptSettingsStack entries a CallbackObject's CallSetup pushes): the incumbent
+  // of a call the listener makes with no page script in between (a bound postMessage), which
+  // JS::GetScriptedCallerGlobal would answer with this dispatch code's window (bridge.js
+  // postMessageFrom)
+  const INCUMBENTS = share("incumbents", () => []);
   const CAPTURE = 1, ONCE = 2, HANDLER = 4, PASSIVE = 8, STRIDE = 4;
   // (only in a dispatch's copy of the list: the entry was removed after the copy was made)
   const REMOVED = 16;
@@ -1236,7 +1242,10 @@
         // (HandleEventSingleListener sets mInPassiveListener around the call)
         s._inPassiveListener = !!(flags & PASSIVE);
         // WidgetEvent::mFlags.mExceptionWasRaised: IndexedDB aborts a transaction on it
-        if (callListener(callback, target, event, "uncaught exception in a listener:", REPORTED) === REPORTED) s._exceptionWasRaised = true;
+        INCUMBENTS.push(now[i + 2]);
+        try {
+          if (callListener(callback, target, event, "uncaught exception in a listener:", REPORTED) === REPORTED) s._exceptionWasRaised = true;
+        } finally { INCUMBENTS.pop(); }
         s._inPassiveListener = false;
         // the checkpoint with window.event still this event (nsAutoMicroTask's scope ends before
         // HandleEventSingleListener puts the old one back)

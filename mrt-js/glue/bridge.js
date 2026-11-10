@@ -470,7 +470,40 @@
   if (!isWorker) getter(Document.prototype, "documentURI", function () { return documentURL(this); });
   // Node.baseURI (WebIDL: on Node, not Document): the document's URL, as URL and documentURI here
   if (!isWorker) getter(Node.prototype, "baseURI", () => pageURL.href);
-  if (!isWorker) getter(Document.prototype, "domain", () => pageURL.hostname);
+  // document.domain (HTML #relaxing-the-same-origin-restriction, Gecko's Document::GetDomain and
+  // SetDomain): the origin's effective domain, the domain a setter left on the window's principal
+  // (__mrtWindows 18) or else the host. Setting it to the host or a dot-suffix of it no shorter
+  // than its registrable domain makes that the origin domain, so two windows of one site that both
+  // set it are same origin-domain and reach each other's documents (SameOriginGlobals in the C++
+  // layer). Thrown at as Gecko does: a document without a browsing context (not its window's), an
+  // empty value, an opaque origin, any other value; ignored in an origin-keyed agent cluster (a
+  // cross-origin isolated one; Firefox's Origin-Agent-Cluster default is off). The runtime has no
+  // sandboxing flags (the sandboxed document.domain browsing context flag) nor Permissions-Policy.
+  const effectiveDomain = () => __mrtWindows(18) ?? pageURL.hostname;
+  if (!isWorker) getter(Document.prototype, "domain", () => effectiveDomain(), function (v) {
+    const value = String(v);
+    const deny = () => new DOMException("The operation is insecure.", "SecurityError");
+    if (this !== global.document || __mrtWindows(5, global) || value === "" || global.origin === "null") throw deny();
+    // the value as a host (Gecko's CreateInheritingURIForHost: the port and credentials dropped)
+    let host;
+    try {
+      const u = new URL(`${pageURL.protocol}//${value}/`);
+      if (u.pathname !== "/" || u.search || u.hash) throw 0;
+      host = u.hostname;
+    } catch (e) { throw deny(); }
+    const current = effectiveDomain();
+    let ok = current === host;
+    if (!ok && current.length > host.length && current.endsWith("." + host)) {
+      // no shorter than the host's registrable domain (the eTLD service's base domain; an IP
+      // address has none)
+      const site = siteOf(`${pageURL.protocol}//${current}/`);
+      const base = site === null ? null : site.slice(site.indexOf("://") + 3);
+      ok = base !== null && current.endsWith(base) && host.length >= base.length;
+    }
+    if (!ok) throw deny();
+    if (global.crossOriginIsolated) return;
+    __mrtWindows(17, host);
+  });
   // (a navigated document's: the referrer its request sent, mini_realsites.py's env `navigation`)
   if (!isWorker) getter(Document.prototype, "referrer", () => (!isFrameWindow && env.navigation && env.navigation.referrer) || "");
   let readyState = "loading";
@@ -5369,7 +5402,11 @@
   // is dispatched, the message cloned, a task of this window dispatching it with the caller's origin
   // and this window's view of the caller as its source
   if (!isWorker) define(global, "postMessage", global.__mrtPostMessage);
-  global.__mrt.postMessageFrom = (caller, message, options = "/", transfer = []) => {
+  // (`fromRuntime`: the caller is the runtime's own code, as when a listener is a bound postMessage:
+  // the incumbent is then the listener's, the innermost of prelude.js's INCUMBENTS)
+  const incumbents = share("incumbents", () => []);
+  global.__mrt.postMessageFrom = (caller, message, options = "/", transfer = [], fromRuntime = false) => {
+    if (fromRuntime && incumbents.length && incumbents[incumbents.length - 1]) caller = incumbents[incumbents.length - 1];
     let targetOrigin = typeof options === "string" ? options : (options && options.targetOrigin) || "/";
     const list = windowTransferList(options, transfer);
     const callerOrigin = caller.origin;
@@ -14250,8 +14287,12 @@
       close() {}, focus() {}, blur() {},
     };
     const location = crossOriginLocation(() => {});
+    // the window itself, once both set document.domain to one domain (Gecko recomputes its wrappers
+    // then): a view taken before forwards to it
+    const reachable = () => __mrtWindows(12, target) !== view;
     view = new Proxy(objectCreate(null), {
       get(_, name) {
+        if (reachable()) return Reflect.get(target, name);
         if (name in methods) return methods[name];
         if (name === "closed") return __mrtWindows(5, target);
         if (name === "length") return target.length;
@@ -14272,10 +14313,14 @@
         throw new DOMException(`Permission denied to access property "${String(name)}" on cross-origin object`, "SecurityError");
       },
       set(_, name, value) {
+        if (reachable()) return Reflect.set(target, name, value);
         if (name === "location") return true;
         throw new DOMException(`Permission denied to access property "${String(name)}" on cross-origin object`, "SecurityError");
       },
-      has(_, name) { return CROSS_ORIGIN_ALLOWED.has(name) || (typeof name === "string" && target.__mrt.namedFrame(name) !== undefined); },
+      has(_, name) {
+        if (reachable()) return name in target;
+        return CROSS_ORIGIN_ALLOWED.has(name) || (typeof name === "string" && target.__mrt.namedFrame(name) !== undefined);
+      },
     });
     inProcessViews.set(target, view);
     viewTargets.set(view, target);

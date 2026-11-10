@@ -1,0 +1,58 @@
+<!doctype html>
+<meta charset=utf-8>
+<title>document.domain relaxes the same-origin check between frames of one site</title>
+<!-- The runner's check of B300 (task ef984): document.domain's getter and setter (HTML
+     #relaxing-the-same-origin-restriction, Gecko's Document::SetDomain) and the access a frame of
+     another origin of the same site (www1) gets once both documents set it. -->
+<script src="/resources/testharness.js"></script>
+<script src="/resources/testharnessreport.js"></script>
+<body>
+<script>
+const host = "{{host}}";
+function frame(src) {
+  return new Promise(resolve => {
+    const f = document.createElement("iframe");
+    f.onload = () => resolve(f);
+    f.src = src;
+    document.body.appendChild(f);
+  });
+}
+function ask(win, what) {
+  return new Promise(resolve => {
+    addEventListener("message", function on(e) {
+      if (e.source !== win) return;
+      removeEventListener("message", on);
+      resolve(e.data);
+    });
+    win.postMessage(what, "*");
+  });
+}
+
+test(() => {
+  assert_equals(document.domain, location.hostname);
+  for (const bad of ["", "localdomain", "example.com", "ost." + host, "www1." + host, host + "/x"]) {
+    assert_throws_dom("SecurityError", () => { document.domain = bad; }, JSON.stringify(bad));
+  }
+  const other = document.implementation.createHTMLDocument("");
+  assert_throws_dom("SecurityError", () => { other.domain = host; }, "a document without a browsing context");
+  assert_equals(document.domain, location.hostname, "unchanged by the refused values");
+}, "document.domain's setter refuses what Gecko refuses");
+
+promise_test(async () => {
+  const cross = await frame(`http://{{domains[www1]}}:{{ports[http][0]}}/mrt-tests/document-domain-frame.sub.html`);
+  const same = await frame(`/mrt-tests/document-domain-frame.sub.html`);
+  const held = cross.contentWindow;
+  assert_equals(cross.contentDocument, null, "another origin, before");
+  assert_throws_dom("SecurityError", () => held.document, "another origin, before");
+  assert_equals(await ask(held, "relax"), host, "the frame's document.domain after it set it");
+  assert_throws_dom("SecurityError", () => held.document, "only the frame set it");
+  assert_not_equals(same.contentDocument, null, "same origin, neither set it");
+
+  document.domain = host;
+  assert_equals(document.domain, host);
+  assert_equals(cross.contentDocument.body.id, "frame", "both set it: contentDocument");
+  assert_equals(held.document.body.id, "frame", "a WindowProxy taken before");
+  assert_equals(held.frameElement, cross, "frameElement");
+  assert_equals(same.contentDocument, null, "same origin, only this document set it");
+}, "frames of one site reach each other once both set document.domain");
+</script>

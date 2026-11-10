@@ -107,6 +107,12 @@ class WptRunner(unittest.TestCase):
         r = self.run_test("/mrt-tests/EventListener-addEventListener-cross-origin-window.sub.html")
         self.assertEqual((r["status"], len(passed(r))), ("OK", 1), r)
 
+    def test_document_domain(self):
+        """bench/wpt/tests' check of document.domain (B300, task ef984): the setter's refusals, and a
+        www1 frame reachable, also through a WindowProxy taken before, once both documents set it."""
+        r = self.run_test("/mrt-tests/document-domain.sub.html")
+        self.assertEqual((r["status"], len(passed(r))), ("OK", 2), r)
+
     def test_driver_send_keys(self):
         """test_driver.send_keys types into a number input (an HTML file, used here for the executor)."""
         r = self.run_test("/html/semantics/forms/the-input-element/maxlength-number.html")

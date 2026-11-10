@@ -1,0 +1,8 @@
+<!doctype html>
+<body id=frame>
+<script>
+onmessage = e => {
+  if (e.data === "relax") document.domain = "{{host}}";
+  e.source.postMessage(document.domain, "*");
+};
+</script>
