@@ -924,7 +924,9 @@ impl Dom {
     /// once it is parsed): no stops at scripts. Not connected. Also returns whether it was
     /// well-formed (else it is the error document).
     pub fn parse_xml_document(&mut self, src: &str, flags: u8, url: &str) -> (NodeId, bool) {
+        // (the parser gives the document its flags; the XML parser makes no declarative shadow roots)
         let doc = self.create_document(0);
+        self.nodes[doc as usize].flags = 0;
         let mut parser = XmlParser::new(src, doc, flags, false, url);
         while parser.resume(self, None).is_some() {}
         (doc, !parser.failed())

@@ -70,6 +70,13 @@ pub trait ParserObserver {
     fn text_changed(&mut self, node: NodeId);
     /// The parser gave element `node` attributes it did not have (a second `<html>` or `<body>` tag).
     fn attributes_added(&mut self, node: NodeId, names: &[String]);
+    /// Whether the custom element definition of element `host`'s name has `disabledFeatures:
+    /// ["shadow"]`, so the parser's declarative shadow root is refused (DOM #concept-attach-a-shadow-root
+    /// step 3, which Gecko's `nsContentUtils::AttachDeclarativeShadowRoot` reaches through
+    /// `Element::AttachShadow`). The definitions are the JS layer's.
+    fn shadow_disabled(&mut self, _host: NodeId) -> bool {
+        false
+    }
 }
 
 /// The sink's context: the DOM the parser fills, and who is told of each change.
@@ -433,6 +440,11 @@ extern "C" fn template_contents(ctx: *mut c_void, template: u32) -> u32 {
 /// The tree builder's `getShadowRootFromHost` and `setDocumentFragmentForTemplate` in one: the
 /// template's children go into the shadow root, and the template itself is never inserted.
 extern "C" fn attach_shadow_root(ctx: *mut c_void, host: u32, template: u32, flags: u32) -> u32 {
+    let mut disabled = false;
+    notify(ctx, |o| disabled = o.shadow_disabled(host));
+    if disabled {
+        return NONE;
+    }
     let d = unsafe { dom(ctx) };
     let root = d.attach_declarative_shadow(host, flags as u8);
     if root != NONE {

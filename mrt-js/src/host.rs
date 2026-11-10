@@ -90,6 +90,7 @@ pub struct Host {
 unsafe extern "C" {
     fn mrt_js_parser_inserted(parent: u32, child: u32);
     fn mrt_js_parser_will_remove(parent: u32, child: u32);
+    fn mrt_js_shadow_disabled(name: *const u8, len: usize) -> i32;
 }
 
 /// The document parser's changes to the page's tree (mrt-dom's ParserObserver), told to the page as
@@ -102,6 +103,15 @@ pub(crate) struct ParserNotifier {
 }
 
 impl mrt_style::mrt_dom::ParserObserver for ParserNotifier {
+    fn shadow_disabled(&mut self, host_el: NodeId) -> bool {
+        let h = unsafe { &mut *self.host };
+        if h.dom.node(host_el).ns != mrt_style::mrt_dom::NS_HTML {
+            return false;
+        }
+        let name = h.dom.tag(host_el);
+        unsafe { mrt_js_shadow_disabled(name.as_ptr(), name.len()) != 0 }
+    }
+
     fn inserted(&mut self, node: NodeId) {
         let h = unsafe { &mut *self.host };
         let parent = h.dom.node(node).parent;
@@ -3437,6 +3447,16 @@ extern "C" fn mrt_dom_parse_frame_document(h: *mut c_void, html: *const c_char, 
     let h = unsafe { host(h) };
     let html = unsafe { text(html, len) };
     h.dom.parse_frame_document(html)
+}
+
+/// What `document.write` wrote to document `doc`, parsed with scripting on into a new document,
+/// with declarative shadow roots when `doc` allows them (mrt_dom::Dom::parse_scripted_document).
+#[unsafe(no_mangle)]
+extern "C" fn mrt_dom_parse_written_document(h: *mut c_void, doc: u32, html: *const c_char, len: usize) -> u32 {
+    let h = unsafe { host(h) };
+    let html = unsafe { text(html, len) };
+    let allow = !valid(h, doc) || h.dom.node(doc).kind != Kind::Document || h.dom.allows_declarative_shadow_roots(doc);
+    h.dom.parse_scripted_document(html, allow)
 }
 
 /// Set a document's compatibility mode (document.write's doctype).

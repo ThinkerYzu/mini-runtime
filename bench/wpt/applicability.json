@@ -12,6 +12,14 @@
    "reason": "The service worker variant runs the file in a ServiceWorkerGlobalScope registered through navigator.serviceWorker, both defined by Service Workers (https://w3c.github.io/ServiceWorker/), not by DOM or Web IDL. The runtime implements no service workers (DESIGN: off on both sides in every replay, dom.serviceWorkers.enabled false), so its exposure set has no such global; the same subtests run in the window, dedicated worker and shared worker variants, which count."
   },
   {
+   "match": "^/dom/nodes/Node-cloneNode-document-allow-declarative-shadow-roots\\.window\\.html$",
+   "scope": "dom",
+   "needs": [
+    "document-write"
+   ],
+   "reason": "Clones the page's document and reads the result of document.write on the clone before any document.close. DOM's part (cloning copies the document's 'allow declarative shadow roots', DOM #concept-node-clone; stage 8 32e85) is built and checked by the binding case 'shadow roots: cloning, composedPath, declarative opt-in' (Firefox 160's lines, with write then close). What fails is HTML's document.write, which the runtime parses at close (gap B54 1a22b, deferred), so the body does not exist yet."
+  },
+  {
    "match": "^/dom/events/Event-timestamp-safe-resolution\\.html$",
    "scope": "dom",
    "needs": [
@@ -417,7 +425,8 @@
   "selectors": "Selector-engine coverage (Stylo).",
   "real-clock": "Needs time to pass while script runs: the runtime's virtual clock (gap B56 a0351).",
   "cross-site-https-frame": "Needs an https frame of another site; https works since task df66f (wptserve's own CA, API_CA), another site's frame needs the HTTP viewer in a standalone run.",
-  "frame-navigation": "Needs a frame window to navigate (gap B52 856ad)."
+  "frame-navigation": "Needs a frame window to navigate (gap B52 856ad).",
+  "document-write": "Needs HTML's document.write parsed as it is written, not at document.close (gap B54 1a22b, deferred)."
  },
  "sections": [
   {

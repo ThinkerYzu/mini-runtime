@@ -54,6 +54,13 @@ pub const DOC_XML_INTERFACE: u8 = 16;
 /// `new Document()` make (DOM #concept-document-url's default); other documents have their
 /// window's URL.
 pub const DOC_ABOUT_BLANK: u8 = 32;
+/// A document whose "allow declarative shadow roots" is false (DOM
+/// #concept-document-allow-declarative-shadow-roots, Gecko's `Document::mAllowDeclarativeShadowRoots`):
+/// every document a script makes (`new Document()`, `createDocument`, `createHTMLDocument`,
+/// `DOMParser`) and a response's document. A loaded document, a frame's (its initial `about:blank`
+/// too) has it true and this bit clear, as Gecko's nsContentDLF sets it; a clone keeps it (Gecko's
+/// `Document::CloneDocHelper`). `document.write` parses with it.
+pub const DOC_NO_DECLARATIVE_SHADOW_ROOTS: u8 = 64;
 pub const CT_HTML: u8 = 0;
 pub const CT_XML: u8 = 2;
 pub const CT_XHTML: u8 = 4;
@@ -515,8 +522,20 @@ impl Dom {
     /// scripts run (scripting on, declarative shadow roots attached) into a new document of this
     /// arena, with its compatibility mode.
     pub fn parse_frame_document(&mut self, html: &str) -> NodeId {
-        let tmp = sink::parse(html, true, true);
-        self.adopt_parsed_document(tmp)
+        self.parse_scripted_document(html, true)
+    }
+
+    /// `html` parsed as a document whose scripts run (scripting on) into a new document of this
+    /// arena, attaching declarative shadow roots only when `declarative_shadow_roots` (what
+    /// `document.write` wrote, parsed with its document's "allow declarative shadow roots"). The new
+    /// document has the same bit.
+    pub fn parse_scripted_document(&mut self, html: &str, declarative_shadow_roots: bool) -> NodeId {
+        let tmp = sink::parse(html, declarative_shadow_roots, true);
+        let doc = self.adopt_parsed_document(tmp);
+        if !declarative_shadow_roots {
+            self.nodes[doc as usize].flags |= DOC_NO_DECLARATIVE_SHADOW_ROOTS;
+        }
+        doc
     }
 
     /// The node document of `id` (Gecko's `OwnerDoc`): itself for a document, else the document that
@@ -1123,8 +1142,14 @@ impl Dom {
     /// `createDocument`): no children, not connected, in no-quirks mode.
     pub fn create_document(&mut self, flags: u8) -> NodeId {
         let mut doc = empty_node(Kind::Document);
-        doc.flags = flags;
+        doc.flags = flags | DOC_NO_DECLARATIVE_SHADOW_ROOTS;
         self.add_node(doc)
+    }
+
+    /// Whether the parser attaches declarative shadow roots in document `doc` (its "allow
+    /// declarative shadow roots"; `DOC_NO_DECLARATIVE_SHADOW_ROOTS`).
+    pub fn allows_declarative_shadow_roots(&self, doc: NodeId) -> bool {
+        self.node(doc).flags & DOC_NO_DECLARATIVE_SHADOW_ROOTS == 0
     }
 
     /// Whether `doc` is an HTML document (DOM #html-document), not an XML one.
@@ -1169,7 +1194,9 @@ impl Dom {
     /// `<noscript>` is parsed as elements) and no declarative shadow roots. Not connected.
     pub fn parse_document(&mut self, html: &str) -> NodeId {
         let tmp = Dom::parse_without_shadow_roots(html);
-        self.adopt_parsed_document(tmp)
+        let doc = self.adopt_parsed_document(tmp);
+        self.nodes[doc as usize].flags |= DOC_NO_DECLARATIVE_SHADOW_ROOTS;
+        doc
     }
 
     /// The document `tmp` parsed, copied into a new document node of this arena.
@@ -1181,7 +1208,7 @@ impl Dom {
                 let (public_id, system_id) = tmp.doctype_ids(c);
                 self.create_doctype(tmp.names.get(tmp.node(c).name), public_id, system_id)
             } else {
-                let owned = tmp.snapshot(c, true);
+                let owned = tmp.snapshot_with(c, true, true);
                 let id = self.build(&owned);
                 self.copy_script_positions(&tmp, c, id);
                 id
@@ -1715,10 +1742,17 @@ impl Dom {
     }
 
     /// A node and (with `deep`) its subtree, out of the arenas, so it can be built again here or in
-    /// another `Dom`.
+    /// another `Dom`: a clone's copy (DOM #concept-node-clone), with the shadow roots that are
+    /// clonable.
     fn snapshot(&self, id: NodeId, deep: bool) -> Owned {
+        self.snapshot_with(id, deep, false)
+    }
+
+    /// `snapshot`, with every shadow root when `all_shadow_roots`: a parsed document moved into this
+    /// arena keeps its declarative shadow roots, clonable or not (`adopt_parsed_document`).
+    fn snapshot_with(&self, id: NodeId, deep: bool, all_shadow_roots: bool) -> Owned {
         let n = self.node(id);
-        let children = if deep { self.children(id).map(|c| self.snapshot(c, true)).collect() } else { Vec::new() };
+        let children = if deep { self.children(id).map(|c| self.snapshot_with(c, true, all_shadow_roots)).collect() } else { Vec::new() };
         match n.kind {
             Kind::Element => Owned::Element {
                 namespace: self.namespace_uri(n.ns).to_string(),
@@ -1736,12 +1770,12 @@ impl Dom {
                     .collect(),
                 children,
                 contents: match self.template_contents.get(&id) {
-                    Some(&frag) if deep => self.children(frag).map(|c| self.snapshot(c, true)).collect(),
+                    Some(&frag) if deep => self.children(frag).map(|c| self.snapshot_with(c, true, all_shadow_roots)).collect(),
                     _ => Vec::new(),
                 },
                 shadow: match self.shadow_roots.get(&id) {
-                    Some(&root) if self.node(root).flags & SR_CLONABLE != 0 => {
-                        Some((self.node(root).flags, self.children(root).map(|c| self.snapshot(c, true)).collect()))
+                    Some(&root) if all_shadow_roots || self.node(root).flags & SR_CLONABLE != 0 => {
+                        Some((self.node(root).flags, self.children(root).map(|c| self.snapshot_with(c, true, all_shadow_roots)).collect()))
                     }
                     _ => None,
                 },
@@ -1812,7 +1846,9 @@ impl Dom {
             Owned::ProcessingInstruction { target, data } => self.create_processing_instruction(target, data),
             Owned::Doctype { name, public_id, system_id } => self.create_doctype(name, public_id, system_id),
             Owned::Document { flags, mode, children } => {
+                // (the flags as they are: a clone keeps "allow declarative shadow roots")
                 let doc = self.create_document(*flags);
+                self.nodes[doc as usize].flags = *flags;
                 if *mode != 0 {
                     self.document_modes.insert(doc, *mode);
                 }
@@ -3099,6 +3135,64 @@ mod tests {
         let div = d.node(f).first_child;
         assert_eq!(d.shadow_root(div), NONE);
         assert_eq!(d.tag(d.node(div).first_child), "template");
+    }
+
+    #[test]
+    fn declarative_shadow_roots_allowed_and_kept() {
+        // task 32e85: each document's "allow declarative shadow roots"; a parsed document moved into
+        // the arena keeps its declarative roots, clonable or not
+        let mut d = Dom::parse("<!doctype html><body></body>");
+        assert!(d.allows_declarative_shadow_roots(DOCUMENT));
+        let src = "<div><template shadowrootmode=closed><b></b></template></div>";
+        let first_in_body = |d: &Dom, doc: NodeId| {
+            let html = d.children(doc).find(|&c| d.node(c).kind == Kind::Element).unwrap();
+            let body = d.children(html).find(|&c| d.tag(c) == "body").unwrap();
+            d.node(body).first_child
+        };
+        let frame = d.parse_frame_document(src);
+        let div = first_in_body(&d, frame);
+        assert_eq!(d.node(d.shadow_root(div)).flags, SR_CLOSED | SR_DECLARATIVE);
+        assert_eq!(d.tag(d.node(d.shadow_root(div)).first_child), "b");
+        assert!(d.allows_declarative_shadow_roots(frame));
+        let written = d.parse_scripted_document(src, false);
+        let div = first_in_body(&d, written);
+        assert_eq!((d.shadow_root(div), d.tag(d.node(div).first_child)), (NONE, "template"));
+        assert!(!d.allows_declarative_shadow_roots(written));
+        let created = d.create_html_document(None);
+        let parsed = d.parse_document("<p>");
+        assert!(!d.allows_declarative_shadow_roots(created) && !d.allows_declarative_shadow_roots(parsed));
+        let page_clone = d.clone_node(DOCUMENT, false);
+        let created_clone = d.clone_node(created, true);
+        assert!(d.allows_declarative_shadow_roots(page_clone));
+        assert!(!d.allows_declarative_shadow_roots(created_clone));
+        // a clone still leaves out a root that is not clonable
+        let frame_clone = d.clone_node(frame, true);
+        assert_eq!(d.shadow_root(first_in_body(&d, frame_clone)), NONE);
+    }
+
+    #[test]
+    fn declarative_shadow_root_refused_by_observer() {
+        // the parser asks its observer (the JS layer: a custom element definition's
+        // disabledFeatures: ["shadow"]) before attaching; a refused root leaves the template
+        struct NoShadow(Vec<NodeId>);
+        impl ParserObserver for NoShadow {
+            fn inserted(&mut self, _: NodeId) {}
+            fn will_remove(&mut self, _: NodeId) {}
+            fn text_changed(&mut self, _: NodeId) {}
+            fn attributes_added(&mut self, _: NodeId, _: &[String]) {}
+            fn shadow_disabled(&mut self, host: NodeId) -> bool {
+                self.0.push(host);
+                true
+            }
+        }
+        let mut d = Dom::new();
+        let mut p = DocumentParser::new("<!doctype html><body><x-off id=x><template shadowrootmode=open><b></b></template></x-off></body>");
+        let mut o = NoShadow(Vec::new());
+        while p.resume(&mut d, Some(&mut o)).is_some() {}
+        let x = by_id(&d, "x");
+        assert_eq!(o.0, vec![x]);
+        assert_eq!(d.shadow_root(x), NONE);
+        assert_eq!(d.tag(d.node(x).first_child), "template");
     }
 
     #[test]

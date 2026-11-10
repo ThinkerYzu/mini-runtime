@@ -1126,6 +1126,58 @@ Promise.resolve().then(() => {
         ],
     ),
     (
+        "shadow roots: cloning, composedPath, declarative opt-in",
+        // task 32e85 (DOM/Web IDL stage 8): a shadow root cannot be cloned or imported; composedPath()
+        // and the retargeted target keep the path as it was built when a listener moves the target out
+        // of its closed tree; document.write keeps its document's "allow declarative shadow roots"
+        // (false for createHTMLDocument and DOMParser documents, copied by cloneNode). The lines
+        // are Firefox 160's for the same page (bench/firefox_case.py). (The parser's check of a custom
+        // element's disabledFeatures needs the page parsed at its scripts' pace, which this harness
+        // does not do: WPT shadow-dom/declarative/declarative-with-disabled-shadow.html covers it.)
+        r#"<div id=pe><template shadowrootmode=closed><i></i></template></div>
+<div id=t1><div id=host></div></div>
+<script>
+console.log(document.getElementById("pe").firstElementChild);
+const host = document.getElementById("host");
+const r = host.attachShadow({mode: "closed"});
+const errs = [];
+for (const f of [() => r.cloneNode(), () => r.cloneNode(true), () => document.importNode(r), () => document.implementation.createHTMLDocument("").importNode(r, true)]) {
+  try { f(); errs.push("none"); } catch (e) { errs.push(e.name); }
+}
+console.log(errs.join(" "));
+const name = n => n.id || n.nodeName || (n === window ? "window" : "?");
+const inner = r.appendChild(document.createElement("div")); inner.id = "inner";
+const target = inner.appendChild(document.createElement("p")); target.id = "tg";
+const seen = [];
+inner.addEventListener("x", e => seen.push("inner:" + e.composedPath().map(name).join(",")));
+host.addEventListener("x", e => {
+  const before = e.composedPath().map(name).join(",");
+  host.parentNode.appendChild(target);
+  const after = e.composedPath().map(name).join(",");
+  seen.push("host:" + before, before === after, name(e.target));
+});
+document.getElementById("t1").addEventListener("x", e => seen.push("t1:" + name(e.target) + ":" + e.composedPath().length));
+target.dispatchEvent(new Event("x", {bubbles: true, composed: true}));
+console.log(seen.join(" "));
+const fresh = document.implementation.createHTMLDocument("");
+fresh.write("<div id=w><template shadowrootmode=open>x</template></div>");
+fresh.close();
+const clone = document.cloneNode(false);
+clone.write("<div id=w><template shadowrootmode=open>x</template></div>");
+clone.close();
+const parsed = new DOMParser().parseFromString("<p>", "text/html").cloneNode(true);
+parsed.write("<div id=w><template shadowrootmode=open>x</template></div>");
+parsed.close();
+console.log(!!fresh.getElementById("w").shadowRoot, !!clone.getElementById("w").shadowRoot, !!parsed.getElementById("w").shadowRoot);
+</script>"#,
+        &[
+            "null",
+            "NotSupportedError NotSupportedError NotSupportedError NotSupportedError",
+            "inner:tg,inner,#document-fragment,host,t1,BODY,HTML,#document,window host:host,t1,BODY,HTML,#document,window true host t1:host:6",
+            "false true false",
+        ],
+    ),
+    (
         "module scripts",
         // static imports (one module evaluated once per URL), a JSON module, a namespace, module
         // scope and strictness, import.meta, top-level await, deferred order after the classic

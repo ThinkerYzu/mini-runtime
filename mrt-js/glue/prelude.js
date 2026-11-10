@@ -855,6 +855,10 @@
         _dispatching: false,
         _initialized: true,
         _path: [],
+        // which path entries are closed shadow roots, and slots of closed trees reached from their
+        // assigned nodes (DOM's root-of-closed-tree and slot-in-closed-tree)
+        _closedRoot: [],
+        _closedSlot: [],
         _legacyTarget: undefined,
         _exceptionWasRaised: false,
         _onErrorArgs: undefined,
@@ -862,12 +866,37 @@
       defineOwn(this, "isTrusted", { get: isTrustedGetterOf(this), enumerable: true, configurable: false });
     }
     // The path as the current target may see it: without the nodes of closed shadow trees it is not
-    // in (Event::ComposedPath).
+    // in, from the closed roots and closed trees' slots marked when the path was built, so a tree
+    // changed by a listener does not change it (DOM #dom-event-composedpath; Gecko's
+    // EventDispatcher::GetComposedPathFor and TargetPathInfo).
     composedPath() {
       const s = eventState(this, "Event", "composedPath");
-      const current = s.currentTarget;
-      if (!current) return [];
-      return s._path.filter(n => !isClosedShadowHidden(n, current));
+      const current = s.currentTarget, path = s._path;
+      if (!current || !path.length) return [];
+      const closedRoot = i => s._closedRoot[i] === true, closedSlot = i => s._closedSlot[i] === true;
+      let at = 0, level = 0;
+      for (let i = path.length - 1; i >= 0; i--) {
+        if (closedRoot(i)) level++;
+        if (path[i] === current) { at = i; break; }
+        if (closedSlot(i)) level--;
+        if (i === 0) level = 0;
+      }
+      const out = [];
+      let max = level, cur = level;
+      for (let i = at - 1; i >= 0; i--) {
+        if (closedRoot(i)) cur++;
+        if (cur <= max) out.push(path[i]);
+        if (closedSlot(i)) { cur--; if (cur < max) max = cur; }
+      }
+      out.reverse();
+      out.push(current);
+      max = cur = level;
+      for (let i = at + 1; i < path.length; i++) {
+        if (closedSlot(i)) cur++;
+        if (cur <= max) out.push(path[i]);
+        if (closedRoot(i)) { cur--; if (cur < max) max = cur; }
+      }
+      return out;
     }
     stopPropagation() { eventState(this, "Event", "stopPropagation")._stop = true; }
     stopImmediatePropagation() { const s = eventState(this, "Event", "stopImmediatePropagation"); s._stop = s._stopNow = true; }
@@ -1320,14 +1349,6 @@
       a = host;
     }
   }
-  // A is closed-shadow-hidden from B
-  function isClosedShadowHidden(a, b) {
-    if (!isNode(a)) return false;
-    const root = rootOf(a);
-    const host = shadowHost(root);
-    if (!host || (isNode(b) && shadowIncludingContains(root, b))) return false;
-    return root.mode === "closed" || isClosedShadowHidden(host, b);
-  }
   // "get the parent": a slotted node's slot, a shadow root's host (not for an event that is not
   // composed and started in that tree), the window after the document, except for a load event
   // (Document::GetEventTargetParent: load events must not propagate to the window, bug 335251)
@@ -1366,6 +1387,8 @@
     else s.isTrusted = false;
     const target = this;
     const path = [target];
+    const isClosedRoot = n => isNode(n) && n.nodeType === 11 && !!shadowHost(n) && n.mode === "closed";
+    const closedRoot = [isClosedRoot(target)], closedSlot = [false];
     // the relatedTarget each entry set (undefined: none), when the event has one that is a node
     const hasRelated = "relatedTarget" in s, related = hasRelated ? s.relatedTarget : null;
     const relatedAt = isNode(related) ? [] : null;
@@ -1385,6 +1408,10 @@
           if (!(isNode(known) && shadowIncludingContains(rootOf(known), n)) && n === r) break;
           relatedAt[path.length] = r;
         }
+        const prev = path[path.length - 1];
+        const viaSlot = !shadowHost(prev) && __mrtLink(prev, LINK_ASSIGNED_SLOT) === n;
+        closedRoot.push(isClosedRoot(n));
+        closedSlot.push(viaSlot && rootOf(n).mode === "closed");
         path.push(n);
       }
     } else {
@@ -1402,16 +1429,21 @@
     const lastRelated = skip ? related : relatedOf(path.length - 1);
     const clearTargets = isInShadowTree(lastTarget) || isInShadowTree(lastRelated);
     const shadowAt = path.map(inShadowTree);
+    // each entry's retargeted target, as the path was built (DOM's shadow-adjusted target; Gecko's
+    // EventTargetChainItem keeps its new target), so a listener that moves nodes changes neither
+    const adjustedAt = path.map(n => retarget(target, n));
     s._dispatching = true;
     try {
       if (!skip) {
         s._path = path;
+        s._closedRoot = closedRoot;
+        s._closedSlot = closedSlot;
         // A host the target was retargeted to is at the target too: eventPhase 2 there in both
         // passes, and its non-capture listeners run even for a non-bubbling event (Gecko's
         // Event::EventPhase is AT_TARGET when currentTarget is target; HandleEventTargetChain runs
         // an item with a new target whether or not the event bubbles).
         for (let i = path.length - 1; i > 0 && !s._stop; i--) {
-          const adjusted = retarget(target, path[i]);
+          const adjusted = adjustedAt[i];
           s.eventPhase = adjusted === path[i] ? 2 : 1;
           s.target = adjusted;
           setRelated(i);
@@ -1428,7 +1460,7 @@
           if (!s._stop) invoke(target, event, s, false, shadowAt[0]);
         }
         for (let i = 1; i < path.length && !s._stop; i++) {
-          const adjusted = retarget(target, path[i]);
+          const adjusted = adjustedAt[i];
           const atTarget = adjusted === path[i];
           if (!atTarget && !s.bubbles) continue;
           s.eventPhase = atTarget ? 2 : 3;
@@ -1443,6 +1475,8 @@
       s.eventPhase = 0;
       s.currentTarget = null;
       s._path = [];
+      s._closedRoot = [];
+      s._closedSlot = [];
       s._dispatching = s._stop = s._stopNow = false;
     }
     return !s.defaultPrevented;
@@ -4125,7 +4159,7 @@
     const parts = writes.get(this);
     if (!parts) return;
     writes.delete(this);
-    const parsed = __mrtParseDocument(parts.join(""), true);
+    const parsed = __mrtParseDocument(parts.join(""), true, this);
     // the compatibility mode of what was written (its doctype or none)
     __mrtWindows(8, this, parsed);
     for (const c of arrayFrom(parsed.childNodes)) this.appendChild(c);

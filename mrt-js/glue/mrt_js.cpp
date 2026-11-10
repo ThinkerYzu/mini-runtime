@@ -4945,13 +4945,15 @@ NATIVE(Node_cloneNode) {
 }
 // document.importNode(node, deep): a copy for this document. All documents share one arena here,
 // so it is cloneNode's copy, with upgrade reactions for its defined custom elements (Gecko clones it
-// with synchronous custom elements off). A document cannot be imported.
+// with synchronous custom elements off). A document or a shadow root cannot be imported (DOM
+// #dom-document-importnode step 1; Gecko's ShadowRoot::Clone refuses).
 NATIVE(Document_importNode) {
   JS::CallArgs args = JS::CallArgsFromVp(argc, vp);
   AutoCEReaction ceReaction(cx);
   uint32_t node;
   if (!ArgNode(cx, args, 0, &node)) return false;
-  if (mrt_dom_kind(tJs->host, node) == KIND_DOCUMENT) {
+  int kind = mrt_dom_kind(tJs->host, node);
+  if (kind == KIND_DOCUMENT || kind == KIND_SHADOW_ROOT) {
     ThrowNamedDOMException(cx, "NotSupportedError", "Operation is not supported");
     return false;
   }
@@ -5711,8 +5713,12 @@ NATIVE(Global_mrtParseDocument) {
   JS::CallArgs args = JS::CallArgsFromVp(argc, vp);
   std::string html;
   if (!ArgDOMString(cx, args.get(0), html)) return false;
-  // with `true`, as a document whose scripts run (document.write's), else as DOMParser does
-  if (JS::ToBoolean(args.get(1))) return Wrap(cx, mrt_dom_parse_frame_document(tJs->host, html.data(), html.size()), args.rval());
+  // with `true`, as a document whose scripts run (document.write's to document `doc`, the third
+  // argument, whose "allow declarative shadow roots" it keeps), else as DOMParser does
+  if (JS::ToBoolean(args.get(1))) {
+    uint32_t doc = NodeOf(args.get(2));
+    return Wrap(cx, mrt_dom_parse_written_document(tJs->host, doc, html.data(), html.size()), args.rval());
+  }
   return Wrap(cx, mrt_dom_parse_document(tJs->host, html.data(), html.size()), args.rval());
 }
 
@@ -10048,6 +10054,16 @@ extern "C" void mrt_js_parser_inserted(uint32_t aParent, uint32_t aChild) {
   if (!tJs || !aParent) return;
   NotifyChildAdded(aParent, aChild, !NextSibling(aChild));
   tJs->parserInserted.push_back(aChild);
+}
+
+// The parser's declarative shadow root on an element named `aName` (HTML namespace): 1 when the
+// custom element definition of that name has disabledFeatures: ["shadow"], so the root is refused
+// as attachShadow would refuse it (Gecko's AttachDeclarativeShadowRoot calls Element::AttachShadow;
+// CanAttachShadowDOM step 3).
+extern "C" int32_t mrt_js_shadow_disabled(const char* aName, size_t aLen) {
+  if (!tJs) return 0;
+  CustomElementDefinition* definition = LookupCustomElementDefinition(std::string(aName, aLen));
+  return definition && definition->mDisableShadow ? 1 : 0;
 }
 
 extern "C" void mrt_js_parser_will_remove(uint32_t aParent, uint32_t aChild) {
