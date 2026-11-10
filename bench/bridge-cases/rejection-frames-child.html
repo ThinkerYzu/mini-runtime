@@ -1,0 +1,19 @@
+<!doctype html>
+<html><head><title>rejection-frames child</title><meta charset="utf-8"></head><body>
+<script>
+  // a rejection left unhandled for a task, then handled: this window's own unhandledrejection and
+  // rejectionhandled events, posted to the page once both came
+  const who = new URLSearchParams(location.search).get("who");
+  const events = [];
+  const p = Promise.reject(new TypeError(`from ${who}`));
+  const describe = e => `${e.type} ${e.constructor.name} trusted=${e.isTrusted} cancelable=${e.cancelable} ` +
+    `own=${e.promise === p} reason=${e.reason instanceof TypeError ? "TypeError:" + e.reason.message : String(e.reason)}`;
+  addEventListener("unhandledrejection", e => {
+    events.push(describe(e));
+    setTimeout(() => p.catch(() => {}), 0);
+  });
+  addEventListener("rejectionhandled", e => {
+    events.push(describe(e));
+    parent.postMessage({ who, events }, "*");
+  });
+</script></body></html>

@@ -1,0 +1,45 @@
+<!doctype html>
+<!-- A frame's unhandled promise rejection against release Firefox: bench/compare_bridge.py
+     rejection-frames (GAPS B335, task 2d51a). unhandledrejection and rejectionhandled go to the
+     promise's own window (Gecko's NotifyUnhandledRejections dispatches at the promise's global):
+     a same-origin frame (the page's compartment), another origin of the site (localhost at the
+     second port: another compartment in the page's runtime) and another site (127.0.0.1: its own
+     runtime, or the page's with FRAMES_IN_PAGE=1, where it aborted the runtime). Each frame logs
+     its own two events; the page gets only its own rejection's. -->
+<html><head><title>rejection-frames</title><meta charset="utf-8"></head>
+<body>
+<script>
+  window.__log = [];
+  const log = (...a) => window.__log.push(a.join(" "));
+  const port = location.port;
+  const other = new URLSearchParams(location.search).get("other");
+  const pageEvents = [];
+  const own = Promise.reject(new RangeError("from the page"));
+  addEventListener("unhandledrejection", e => {
+    pageEvents.push(`${e.type} own=${e.promise === own} reason=${e.reason && e.reason.message}`);
+    setTimeout(() => own.catch(() => {}), 0);
+  });
+  addEventListener("rejectionhandled", e => pageEvents.push(`${e.type} own=${e.promise === own} reason=${e.reason && e.reason.message}`));
+  const frames = {
+    "same-origin": `http://localhost:${port}`,
+    "same-site": `http://localhost:${other}`,
+    "cross-site": `http://127.0.0.1:${port}`,
+  };
+  const answers = [];
+  window.addEventListener("message", e => {
+    if (!e.data || !e.data.who) return;
+    answers.push(`${e.data.who}: ${e.data.events.join(" | ")}`);
+    if (answers.length < Object.keys(frames).length) return;
+    // the frames' order is not fixed; a later task, so the page's own events are in
+    setTimeout(() => {
+      for (const a of answers.sort()) log(a);
+      log("page:", pageEvents.join(" | "));
+      log("done");
+    }, 100);
+  });
+  for (const [who, origin] of Object.entries(frames)) {
+    const f = document.createElement("iframe");
+    f.src = `${origin}/rejection-frames-child.html?who=${who}`;
+    document.body.appendChild(f);
+  }
+</script></body></html>

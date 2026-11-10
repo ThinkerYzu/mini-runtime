@@ -6017,11 +6017,17 @@ static void RejectionTracker(JSContext* cx, bool mutedErrors, JS::HandleObject p
     }
 }
 
-// Calls __mrt.rejectionEvent(type, promise, reason) in the prelude, which dispatches a
-// PromiseRejectionEvent at the window.
+// Fires a PromiseRejectionEvent of `type` at the window the promise belongs to.
+//
+// Calls __mrt.rejectionEvent(type, promise, reason) in the prelude of the promise's own global,
+// inside its realm, as Gecko's NotifyUnhandledRejections dispatches at promise->GetParentObject():
+// a frame's promise at the frame's window, whose compartment may not be the page's (another origin,
+// or another site with FRAMES_IN_PAGE=1: calling the page's function with it aborted the runtime,
+// B335). A global without the prelude (the debugger's) gets no event.
 static void FireRejectionEvent(MrtJs* js, const char* type, JS::HandleObject promise) {
   JSContext* cx = js->cx;
-  JS::RootedObject global(cx, *js->global);
+  JSAutoRealm ar(cx, promise);
+  JS::RootedObject global(cx, JS::CurrentGlobalOrNull(cx));
   JS::RootedValue mrt(cx), fn(cx), rval(cx);
   if (!JS_GetProperty(cx, global, "__mrt", &mrt) || !mrt.isObject()) return;
   JS::RootedObject mrtObj(cx, &mrt.toObject());
@@ -6041,6 +6047,7 @@ static void FireRejectionEvent(MrtJs* js, const char* type, JS::HandleObject pro
 static void QueueRejectionTask(MrtJs* js, int kind) {
   JSContext* cx = js->cx;
   JS::RootedObject global(cx, *js->global);
+  JSAutoRealm ar(cx, global);
   JS::RootedValue mrt(cx), queue(cx), task(cx), rval(cx);
   if (!JS_GetProperty(cx, global, "__mrt", &mrt) || !mrt.isObject()) return;
   JS::RootedObject mrtObj(cx, &mrt.toObject());
@@ -6067,7 +6074,11 @@ static void FlushRejections(MrtJs* js) {
   for (auto& p : uncaught) {
     if (!p) continue;
     JS::AutoSaveExceptionState saved(cx);
-    JS::RootedValue reason(cx, JS::GetPromiseResult(*p));
+    // the reason is read in the promise's realm (Gecko's ReportRejectedPromise): a frame's may be
+    // in another compartment
+    JS::RootedObject promise(cx, *p);
+    JSAutoRealm ar(cx, promise);
+    JS::RootedValue reason(cx, JS::GetPromiseResult(promise));
     std::string line = "uncaught (in promise): ", part;
     if (ArgUTF8(cx, reason, part)) line += part;
     JS::RootedValue stack(cx);
