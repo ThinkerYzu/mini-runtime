@@ -1656,6 +1656,19 @@ class Runtime(unittest.TestCase):
                     specs[op[1]] = dict(specs[op[1]], c=[c if isinstance(c, dict) else specs.get(c, {"i": c}) for c in op[2]])
                 elif op[0] == "d" and op[1] in specs:
                     specs[op[1]] = dict(specs[op[1]], t=op[2])
+                # A frame element's document changed after its spec: ["f", id, doc or null] gives it
+                # another (or none); ["rfe", id, frame id or null] makes it a remote frame, as the
+                # viewer applies them. A viewer that attached before the page's refresh tick opened a
+                # cross-site frame has its initial about:blank in the snapshot, then these (B303).
+                elif op[0] in ("f", "rfe") and op[1] in specs:
+                    key = "f" if op[0] == "f" else "rf"
+                    # (an "f" naming a document id: the copy keeps the document it has)
+                    if key == "f" and isinstance(op[2], int):
+                        continue
+                    spec = {k: v for k, v in specs[op[1]].items() if k != key}
+                    if op[2] is not None:
+                        spec[key] = op[2]
+                    specs[op[1]] = spec
         def text(spec):
             return "".join(c.get("t", "") if "t" in c else text(specs.get(c["i"], c)) for c in spec.get("c", []) if isinstance(c, dict))
         out = {}
