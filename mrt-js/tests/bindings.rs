@@ -1692,11 +1692,48 @@ fn css_animation_checks() -> usize {
     usize::from(!ok)
 }
 
+/// Refresh ticks leave animations of compositor-animatable properties unstyled (task 10302,
+/// Gecko's throttled animations): over 800 ms of ticks such a page is flushed only at its events'
+/// ticks and its own reads, not at each of the ~50 ticks, while its reads and events still see the
+/// timeline's time; an animation of `width` is still restyled and laid out at every tick.
+fn throttled_animation_checks() -> usize {
+    let page_with = |css: &str, script: &str| {
+        let html = format!(r#"<!doctype html><style>div {{ width: 10px; height: 10px; }} {css}</style>
+        <div id=c></div><div id=p></div><script>var log = []; const el = id => document.getElementById(id);
+        el('c').getBoundingClientRect(); {script}</script>"#);
+        let mut page = Page::new(Dom::parse(&html));
+        page.run_scripts("throttled animations");
+        page.run_timers_stepwise(200, 50_000);
+        let before = page.flushes();
+        page.run_timers_stepwise(1_000, 50_000);
+        let flushes = page.flushes() - before;
+        page.eval("console.log(log.join(' ; '))", "check");
+        (page, flushes)
+    };
+    let (page, compositor) = page_with(
+        "@keyframes fade { from { opacity: 0 } to { opacity: 1 } } @keyframes pulse { from { transform: scale(0) } to { transform: scale(1) } }
+         #c { animation: fade 1000ms linear; } #p { animation: pulse 300ms linear infinite; }",
+        "el('p').addEventListener('animationiteration', e => log.push(`iteration ${Math.round(e.elapsedTime * 1000)}`));
+         setTimeout(() => log.push(`opacity ${Math.round(getComputedStyle(el('c')).opacity * 10)}`), 500);",
+    );
+    let want = "iteration 300 ; opacity 5 ; iteration 600 ; iteration 900";
+    let mut failures = 0;
+    let ok = page.errors() == 0 && page.console() == [want] && compositor <= 6;
+    println!("{} compositor-only animations are throttled at the refresh ticks", if ok { "ok  " } else { "FAIL" });
+    if !ok { println!("  want: {want:?} with at most 6 flushes\n  got: {:?} with {compositor} flushes, errors {}", page.console(), page.errors()); failures += 1; }
+    drop(page); // (one page at a time on this thread)
+    let (page, layout) = page_with("@keyframes grow { from { width: 10px } to { width: 50px } } #c { animation: grow 2000ms linear; }", "");
+    let ok = page.errors() == 0 && layout >= 40;
+    println!("{} a width animation is laid out at every refresh tick", if ok { "ok  " } else { "FAIL" });
+    if !ok { println!("  want: at least 40 flushes\n  got: {layout} flushes, errors {}", page.errors()); failures += 1; }
+    failures
+}
+
 fn main() {
     let failures = std::thread::Builder::new()
         .stack_size(2 << 30)
         .spawn(|| {
-            let mut failures = global_checks() + hibernation_checks() + wake_checks() + input_order_checks() + kept_boxes_checks() + transition_completion_checks() + css_animation_checks();
+            let mut failures = global_checks() + hibernation_checks() + wake_checks() + input_order_checks() + kept_boxes_checks() + transition_completion_checks() + css_animation_checks() + throttled_animation_checks();
             for (name, body, want) in CASES {
                 let (got, errors) = run_case(body);
                 let ok = errors == 0 && got.iter().map(String::as_str).eq(want.iter().copied());

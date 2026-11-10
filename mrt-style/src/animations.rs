@@ -239,6 +239,55 @@ impl StyleDom {
         self.sheet_cache.animations.sets.read().values().any(|s| s.needs_animation_ticks())
     }
 
+    /// Until when the refresh ticks may leave this document's animations unstyled: the timeline
+    /// time (seconds) of the next start, iteration or end of a pending or running animation or
+    /// transition; None when one of them animates a property that is not compositor-animatable,
+    /// or when the next tick has bookkeeping to do whatever its time: an animation's events not
+    /// looked at yet since a restyle started or sought it (a new negative delay changes its
+    /// iteration without the timeline crossing one), or one already over.
+    ///
+    /// Gecko runs an animation of compositor-animatable properties only on the compositor and
+    /// throttles its main-thread restyle at each tick (KeyframeEffect::CanThrottle), but still
+    /// queues its events at the tick that crosses them (CSSAnimation::QueueEvents). Here the
+    /// viewer's Firefox animates the copy itself, so a tick that crosses no event changes nothing a
+    /// page can see without reading style or layout, and such a read brings the timeline to the
+    /// tick's time first (mrt-js host.rs `flush_document`). The set is Gecko's
+    /// nsCSSPropertyIDSet::CompositorAnimatables without background-color, whose compositor
+    /// animation sits behind a pref.
+    pub fn throttled_animations_until(&self) -> Option<f64> {
+        const COMPOSITOR: [&str; 10] = [
+            "opacity", "transform", "translate", "rotate", "scale",
+            "offset-path", "offset-distance", "offset-rotate", "offset-anchor", "offset-position",
+        ];
+        let compositor = |name: &str| COMPOSITOR.contains(&name);
+        // (Servo's AnimationState::needs_to_be_ticked, private to it)
+        let ticking = |state: &AnimationState| matches!(state, AnimationState::Running | AnimationState::Pending);
+        let sets = self.sheet_cache.animations.sets.read();
+        let now = self.sheet_cache.animation_time;
+        let mut until = f64::INFINITY;
+        for (key, set) in sets.iter() {
+            for a in set.animations.iter().filter(|a| ticking(&a.state)) {
+                if !a.properties_changed.iter().all(|p| compositor(&p.name())) {
+                    return None;
+                }
+                let seen = self.animation_iterations.get(&(key.clone(), a.name.to_string()));
+                if seen != Some(&iteration_of(&a.iteration_state)) || a.has_ended(now) {
+                    return None;
+                }
+                // pending: it starts at started_at; running: it iterates or ends by the end of the
+                // current iteration (Animation::iterate_if_necessary, has_ended)
+                until = until.min(if a.state == AnimationState::Pending { a.started_at } else { a.started_at + a.duration });
+            }
+            for t in set.transitions.iter().filter(|t| ticking(&t.state)) {
+                if !compositor(&t.property_animation.property_id().name()) {
+                    return None;
+                }
+                until = until.min(if t.state == AnimationState::Pending { t.start_time } else { t.start_time + t.property_animation.duration });
+            }
+        }
+        Some(until)
+    }
+
     /// The document's animations and transitions, for `getAnimations()`: by element in node
     /// order, its transitions first, then its animations, the element's own before its
     /// pseudo-elements'.

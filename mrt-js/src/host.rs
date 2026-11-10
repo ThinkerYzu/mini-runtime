@@ -26,6 +26,14 @@ pub struct Host {
     /// The CSS animation and transition events the flushes reported and the page has not taken yet
     /// (op 3), each a JSON row `[node, pseudo, type, name, elapsedTime]`.
     animation_events: Vec<String>,
+    /// Whether the last refresh tick moved the timeline without restyling the animations (op 6,
+    /// Gecko's throttled animations).
+    throttled_tick: bool,
+    /// While set, flushes leave the throttled animations as the last restyle left them: during the
+    /// throttled tick's own flushes, and its observers' geometry (`intersections`,
+    /// `resize_observer_boxes`), as Gecko's refresh driver flushes layout without them
+    /// (ChangesToFlush(FlushType::Layout, false)). A read of the page's scripts restyles them.
+    throttled_flush: bool,
     /// See `mrt_dom_set_moving`.
     moving: bool,
     pub echo_console: bool,
@@ -209,6 +217,10 @@ struct PresShell {
     /// transition that is pending or running (the refresh driver must tick), from its last flush.
     animation_time: f64,
     animating: bool,
+    /// Until when (timeline seconds) a refresh tick may move the timeline without restyling the
+    /// document's animations, all of them compositor-animatable (`StyleDom::throttled_animations_until`),
+    /// from its last flush; None when every tick must restyle them.
+    throttled_until: Option<f64>,
     /// For one DOM generation and viewport, the elements whose boxes were read since its flush: the
     /// bounding client rect (x, y, width, height), then the client area and scroll size (clientWidth,
     /// clientHeight, scrollWidth, scrollHeight), in CSS px; None for an element without a frame. Filled
@@ -249,6 +261,7 @@ impl PresShell {
             kept_sheets: None,
             animation_time: 0.0,
             animating: false,
+            throttled_until: None,
             boxes: None,
             boxes_complete: false,
             boxes_scroll: (0, 0),
@@ -269,6 +282,8 @@ impl Host {
             results: Vec::new(),
             console: Vec::new(),
             animation_time: 0.0,
+            throttled_tick: false,
+            throttled_flush: false,
             animation_events: Vec::new(),
             moving: false,
             echo_console: false,
@@ -640,9 +655,13 @@ impl Host {
             return false;
         };
         let scroll = if doc == mrt_style::mrt_dom::DOCUMENT { self.root_scroll } else { (0, 0) };
+        // (a refresh tick that left the animations unstyled, `throttled_tick`, moved the timeline
+        // without a change of generation: the next read styles them at the tick's time, as Gecko's
+        // style flush does for throttled animations)
         let stale = shell.boxes.as_ref().is_none_or(|b| b.0 != self.generation || b.1 != Some(viewport))
             || shell.boxes_scroll != scroll
-            || shell.boxes_element_scroll != self.element_scroll_generation;
+            || shell.boxes_element_scroll != self.element_scroll_generation
+            || (shell.animating && shell.animation_time != self.animation_time && !self.throttled_flush);
         // Only attribute changes since the last flush that neither restyle, reframe nor touch a form
         // control (B222: Google sets one before each of its getComputedStyle reads): the flush would
         // leave style and frames as they are, as Gecko's does with nothing dirty, so the last flush's
@@ -693,6 +712,7 @@ impl Host {
             if !reply.computed.is_empty() { self.animation_events.push(reply.computed); }
             shell.animation_time = self.animation_time;
             shell.animating = reply.animating;
+            shell.throttled_until = reply.throttled_until;
             shell.boxes_complete = reply.boxes.is_none();
             let subdocuments = match reply.boxes {
                 Some(_) => {
@@ -871,6 +891,13 @@ impl Host {
     /// thread reads only the frames and their style, which a later flush has not touched yet). Zeros
     /// for a node without a frame or whose document has no layout.
     pub fn resize_observer_boxes(&mut self, nodes: &[NodeId], flush: bool) -> Vec<[f64; 11]> {
+        self.throttled_flush = self.throttled_tick;
+        let out = self.resize_observer_boxes_flushed(nodes, flush);
+        self.throttled_flush = false;
+        out
+    }
+
+    fn resize_observer_boxes_flushed(&mut self, nodes: &[NodeId], flush: bool) -> Vec<[f64; 11]> {
         let mut out = vec![[0.0; 11]; nodes.len()];
         // by document: each is flushed once, then asked for its nodes
         let mut by_doc: std::collections::BTreeMap<NodeId, Vec<usize>> = Default::default();
@@ -999,6 +1026,14 @@ impl Host {
     /// ADAPTER: a frame of another origin runs in a runtime of its own, whose top document is its
     /// own; Firefox would clip it by the visible rect its parent process gives it.
     pub fn intersections(&mut self, owner: NodeId, root: NodeId, root_margin: &IntersectionMargin, scroll_margin: &IntersectionMargin, targets: &[NodeId]) -> Vec<[f64; 14]> {
+        // (the refresh tick's observations: a throttled tick's animations stay as they were)
+        self.throttled_flush = self.throttled_tick;
+        let out = self.intersections_flushed(owner, root, root_margin, scroll_margin, targets);
+        self.throttled_flush = false;
+        out
+    }
+
+    fn intersections_flushed(&mut self, owner: NodeId, root: NodeId, root_margin: &IntersectionMargin, scroll_margin: &IntersectionMargin, targets: &[NodeId]) -> Vec<[f64; 14]> {
         let mut out = vec![[0.0; 14]; targets.len()];
         let au = |v: i32| v * 60;
         let edge_inclusive = |a: [i32; 4], b: [i32; 4]| -> Option<[i32; 4]> {
@@ -1170,6 +1205,9 @@ struct LayoutReply {
     computed: String,
     /// On a Flush: whether an animation or transition is pending or running.
     animating: bool,
+    /// On a Flush: until when its refresh ticks need not restyle it (see
+    /// `StyleDom::throttled_animations_until`), None when they must.
+    throttled_until: Option<f64>,
     /// The size each frame element gives its document (nsSubDocumentFrame::GetSubdocumentSize).
     subdocuments: HashMap<NodeId, (i32, i32)>,
     /// The answer to an OffsetRect query.
@@ -1253,39 +1291,39 @@ impl LayoutThread {
                     match message {
                         LayoutMessage::DropStyle(dom) => {
                             let dom = state.clear(dom);
-                            let _ = reply_tx.send(LayoutReply { dom, boxes: None, restyle_state: Default::default(), computed: String::new(), subdocuments: HashMap::new(), offsets: None, resize_boxes: Vec::new(), intersections: Vec::new(), hits: Vec::new(), inner_text: None, animating: false });
+                            let _ = reply_tx.send(LayoutReply { dom, boxes: None, restyle_state: Default::default(), computed: String::new(), subdocuments: HashMap::new(), offsets: None, resize_boxes: Vec::new(), intersections: Vec::new(), hits: Vec::new(), inner_text: None, animating: false, throttled_until: None });
                         }
                         LayoutMessage::ComputedValue { dom, node, pseudo, name } => {
                             let (dom, computed) = computed_value(&mut state, dom, node, pseudo, &name);
-                            let _ = reply_tx.send(LayoutReply { dom, boxes: None, restyle_state: Default::default(), computed, subdocuments: HashMap::new(), offsets: None, resize_boxes: Vec::new(), intersections: Vec::new(), hits: Vec::new(), inner_text: None, animating: false });
+                            let _ = reply_tx.send(LayoutReply { dom, boxes: None, restyle_state: Default::default(), computed, subdocuments: HashMap::new(), offsets: None, resize_boxes: Vec::new(), intersections: Vec::new(), hits: Vec::new(), inner_text: None, animating: false, throttled_until: None });
                         }
                         LayoutMessage::OffsetRect { dom, node } => {
                             let (dom, offsets) = offset_rect(&mut state, dom, node);
-                            let _ = reply_tx.send(LayoutReply { dom, boxes: None, restyle_state: Default::default(), computed: String::new(), subdocuments: HashMap::new(), offsets, resize_boxes: Vec::new(), intersections: Vec::new(), hits: Vec::new(), inner_text: None, animating: false });
+                            let _ = reply_tx.send(LayoutReply { dom, boxes: None, restyle_state: Default::default(), computed: String::new(), subdocuments: HashMap::new(), offsets, resize_boxes: Vec::new(), intersections: Vec::new(), hits: Vec::new(), inner_text: None, animating: false, throttled_until: None });
                         }
                         LayoutMessage::ResizeObserverBoxes { dom, nodes } => {
                             let (dom, resize_boxes) = resize_observer_boxes(&mut state, dom, &nodes);
-                            let _ = reply_tx.send(LayoutReply { dom, boxes: None, restyle_state: Default::default(), computed: String::new(), subdocuments: HashMap::new(), offsets: None, resize_boxes, intersections: Vec::new(), hits: Vec::new(), inner_text: None, animating: false });
+                            let _ = reply_tx.send(LayoutReply { dom, boxes: None, restyle_state: Default::default(), computed: String::new(), subdocuments: HashMap::new(), offsets: None, resize_boxes, intersections: Vec::new(), hits: Vec::new(), inner_text: None, animating: false, throttled_until: None });
                         }
                         LayoutMessage::Intersections { dom, asks, scroll_margin } => {
                             let (dom, intersections) = intersection_answers(&mut state, dom, &asks, &scroll_margin);
-                            let _ = reply_tx.send(LayoutReply { dom, boxes: None, restyle_state: Default::default(), computed: String::new(), subdocuments: HashMap::new(), offsets: None, resize_boxes: Vec::new(), intersections, hits: Vec::new(), inner_text: None, animating: false });
+                            let _ = reply_tx.send(LayoutReply { dom, boxes: None, restyle_state: Default::default(), computed: String::new(), subdocuments: HashMap::new(), offsets: None, resize_boxes: Vec::new(), intersections, hits: Vec::new(), inner_text: None, animating: false, throttled_until: None });
                         }
                         LayoutMessage::NodesFromPoint { dom, point, port } => {
                             let (dom, hits) = nodes_from_point(&mut state, dom, point, port);
-                            let _ = reply_tx.send(LayoutReply { dom, boxes: None, restyle_state: Default::default(), computed: String::new(), subdocuments: HashMap::new(), offsets: None, resize_boxes: Vec::new(), intersections: Vec::new(), hits, inner_text: None, animating: false });
+                            let _ = reply_tx.send(LayoutReply { dom, boxes: None, restyle_state: Default::default(), computed: String::new(), subdocuments: HashMap::new(), offsets: None, resize_boxes: Vec::new(), intersections: Vec::new(), hits, inner_text: None, animating: false, throttled_until: None });
                         }
                         LayoutMessage::InnerText { dom, node } => {
                             let (dom, inner_text) = inner_text(&mut state, dom, node);
-                            let _ = reply_tx.send(LayoutReply { dom, boxes: None, restyle_state: Default::default(), computed: String::new(), subdocuments: HashMap::new(), offsets: None, resize_boxes: Vec::new(), intersections: Vec::new(), hits: Vec::new(), inner_text, animating: false });
+                            let _ = reply_tx.send(LayoutReply { dom, boxes: None, restyle_state: Default::default(), computed: String::new(), subdocuments: HashMap::new(), offsets: None, resize_boxes: Vec::new(), intersections: Vec::new(), hits: Vec::new(), inner_text, animating: false, throttled_until: None });
                         }
                         LayoutMessage::Boxes { dom, node } => {
                             let (dom, boxes) = boxes_of(&mut state, dom, node);
-                            let _ = reply_tx.send(LayoutReply { dom, boxes: Some(boxes), restyle_state: Default::default(), computed: String::new(), subdocuments: HashMap::new(), offsets: None, resize_boxes: Vec::new(), intersections: Vec::new(), hits: Vec::new(), inner_text: None, animating: false });
+                            let _ = reply_tx.send(LayoutReply { dom, boxes: Some(boxes), restyle_state: Default::default(), computed: String::new(), subdocuments: HashMap::new(), offsets: None, resize_boxes: Vec::new(), intersections: Vec::new(), hits: Vec::new(), inner_text: None, animating: false, throttled_until: None });
                         }
                         LayoutMessage::Animations { dom, cancel } => {
                             let (dom, computed) = animation_list(&mut state, dom, cancel);
-                            let _ = reply_tx.send(LayoutReply { dom, boxes: None, restyle_state: Default::default(), computed, subdocuments: HashMap::new(), offsets: None, resize_boxes: Vec::new(), intersections: Vec::new(), hits: Vec::new(), inner_text: None, animating: false });
+                            let _ = reply_tx.send(LayoutReply { dom, boxes: None, restyle_state: Default::default(), computed, subdocuments: HashMap::new(), offsets: None, resize_boxes: Vec::new(), intersections: Vec::new(), hits: Vec::new(), inner_text: None, animating: false, throttled_until: None });
                         }
                         LayoutMessage::Flush(request) => {
                             if let Some(recorder) = recorder.as_mut().filter(|_| request.doc == mrt_style::mrt_dom::DOCUMENT) {
@@ -1768,16 +1806,17 @@ fn layout_flush(state: &mut LayoutState, request: LayoutRequest) -> (LayoutReply
             let t8 = std::time::Instant::now();
             let sd = state.style.as_mut().unwrap();
             let animating = sd.needs_animation_ticks();
+            let throttled_until = if animating { sd.throttled_animations_until() } else { None };
             let restyle_state = sd.restyle_state();
             let dom = sd.detach_dom();
             add_task_times(|tt| tt.state_ms += t8.elapsed().as_secs_f64() * 1000.0);
-            (LayoutReply { dom, boxes: Some(boxes), restyle_state, computed: transition_data, subdocuments, offsets: None, resize_boxes: Vec::new(), intersections: Vec::new(), hits: Vec::new(), inner_text: None, animating }, false)
+            (LayoutReply { dom, boxes: Some(boxes), restyle_state, computed: transition_data, subdocuments, offsets: None, resize_boxes: Vec::new(), intersections: Vec::new(), hits: Vec::new(), inner_text: None, animating, throttled_until }, false)
         }
         Err(_) => {
             // (the frames are left to the thread's end: their stores may be half built)
             std::mem::forget(state.frames.take());
             let dom = state.style.take().unwrap().detach_dom();
-            (LayoutReply { dom, boxes: None, restyle_state: Default::default(), computed: String::new(), subdocuments: HashMap::new(), offsets: None, resize_boxes: Vec::new(), intersections: Vec::new(), hits: Vec::new(), inner_text: None, animating: false }, true)
+            (LayoutReply { dom, boxes: None, restyle_state: Default::default(), computed: String::new(), subdocuments: HashMap::new(), offsets: None, resize_boxes: Vec::new(), intersections: Vec::new(), hits: Vec::new(), inner_text: None, animating: false, throttled_until: None }, true)
         }
     }
 }
@@ -3269,12 +3308,25 @@ extern "C" fn mrt_dom_computed_style(
         // restyled and laid out at it (and report their events)
         6 => {
             let time = name.parse::<f64>().unwrap_or(0.0) / 1000.0;
+            let mut throttled = false;
             if time != h.animation_time {
                 h.animation_time = time;
-                if h.shells.values().any(|s| s.animating) { h.changed(); }
+                // A tick that crosses no event of animations that are all compositor-animatable
+                // moves the timeline only (Gecko's throttled animations, task 10302): restyling
+                // and laying out the whole page 60 times a second for an animation the viewer
+                // draws itself kept a core busy on an idle page (en.wikipedia.org's pulsating
+                // dot: 13-15% of a core).
+                let animating = || h.shells.values().filter(|s| s.animating);
+                throttled = animating().all(|s| s.throttled_until.is_some_and(|until| time < until));
+                if animating().next().is_some() && !throttled { h.changed(); }
             }
+            // (the documents the DOM changed since are still flushed, at the tick's time; the
+            // tick's observers then read them, `throttled_flush`)
+            h.throttled_tick = throttled;
+            h.throttled_flush = throttled;
             let docs: Vec<NodeId> = h.shells.keys().copied().collect();
             for doc in docs { h.flush_document(doc); }
+            h.throttled_flush = false;
             String::new()
         }
         // whether a document has an animation or transition pending or running
