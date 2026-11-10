@@ -65,6 +65,7 @@
 #include "mrt_js.h"
 #include "html_interfaces.h"
 #include "xpath/mrt_xpath.h"
+#include "xpath/mrt_xslt.h"
 
 // Prototype slots of the global, after the ones SpiderMonkey reserves (JSCLASS_GLOBAL_SLOT_COUNT),
 // one per kind of reflector (Firefox has one prototype per WebIDL
@@ -7456,6 +7457,230 @@ static bool Global_mrtXPathInvalid(JSContext* cx, unsigned argc, JS::Value* vp) 
   return true;
 }
 
+// ---- XSLTProcessor's engine (glue/xpath, mrt_xslt.h; bindings in bridge.js) ----
+
+// A compiled stylesheet is owned by its holder object (kXSLTStylesheetClass), which bridge.js keeps
+// as the processor's mStylesheet.
+static void XSLTStylesheet_finalize(JS::GCContext* gcx, JSObject* obj) {
+  mrt_xslt::Free(JS::GetMaybePtrFromReservedSlot<mrt_xslt::Stylesheet>(obj, 0));
+}
+static const JSClassOps kXSLTStylesheetOps = {nullptr, nullptr, nullptr, nullptr, nullptr,
+                                              nullptr, XSLTStylesheet_finalize, nullptr, nullptr, nullptr};
+static const JSClass kXSLTStylesheetClass = {"XSLTStylesheetHolder", JSCLASS_HAS_RESERVED_SLOTS(1) | JSCLASS_FOREGROUND_FINALIZE,
+                                             &kXSLTStylesheetOps};
+
+// The engine's calls back into bridge.js during one compile or transform: `host` is bridge.js's
+// object with load(uri) (a Document, or null; throws for a failed load), regexp(op, string, regex,
+// flags, replace), resolve(href, base) (a URL, or null) and collate(op, locale, a, b). An exception they throw is reported nowhere and
+// fails the engine's call as Gecko's XPConnect does; `failed` remembers an exception still pending.
+struct XSLTHostCall {
+  JSContext* cx;
+  JS::HandleObject host;
+};
+static bool XSLTHostInvoke(XSLTHostCall* call, const char* name, JS::HandleValueArray args, JS::MutableHandleValue rval) {
+  JSContext* cx = call->cx;
+  JS::RootedValue f(cx);
+  if (!JS_GetProperty(cx, call->host, name, &f) || !JS::Call(cx, call->host, f, args, rval)) {
+    JS_ClearPendingException(cx);
+    return false;
+  }
+  return true;
+}
+static uint32_t XSLTLoadDocument(void* aClosure, const std::u16string& aURI, uint32_t* aResult) {
+  auto* call = static_cast<XSLTHostCall*>(aClosure);
+  JSContext* cx = call->cx;
+  JS::RootedValue uri(cx), rval(cx);
+  *aResult = 0x80004005;  // NS_ERROR_FAILURE, nsSyncLoadService's for a failed load
+  if (!NewUTF16(cx, aURI, &uri) || !XSLTHostInvoke(call, "load", JS::HandleValueArray(uri), &rval)) return 0;
+  uint32_t doc = NodeOf(rval);
+  return doc && mrt_dom_kind(tJs->host, doc) == KIND_DOCUMENT ? doc : 0;
+}
+static bool XSLTRegExp(void* aClosure, int aOp, const std::u16string& aString, const std::u16string& aRegex,
+                       const std::u16string& aFlags, const std::u16string& aReplace, std::vector<std::u16string>& aOut) {
+  auto* call = static_cast<XSLTHostCall*>(aClosure);
+  JSContext* cx = call->cx;
+  JS::RootedValueArray<5> argv(cx);
+  argv[0].setInt32(aOp);
+  if (!NewUTF16(cx, aString, argv[1]) || !NewUTF16(cx, aRegex, argv[2]) || !NewUTF16(cx, aFlags, argv[3]) ||
+      !NewUTF16(cx, aReplace, argv[4])) {
+    JS_ClearPendingException(cx);
+    return false;
+  }
+  JS::RootedValue rval(cx);
+  if (!XSLTHostInvoke(call, "regexp", argv, &rval)) return false;
+  // match: an array of strings; replace: a string; test: a boolean
+  if (rval.isBoolean()) {
+    if (rval.toBoolean()) aOut.emplace_back();
+    return true;
+  }
+  if (rval.isString()) {
+    aOut.emplace_back();
+    return ArgUTF16(cx, rval, aOut.back()) || (JS_ClearPendingException(cx), false);
+  }
+  if (!rval.isObject()) return true;
+  JS::RootedObject array(cx, &rval.toObject());
+  uint32_t length = 0;
+  if (!JS::GetArrayLength(cx, array, &length)) {
+    JS_ClearPendingException(cx);
+    return false;
+  }
+  JS::RootedValue v(cx);
+  for (uint32_t i = 0; i < length; i++) {
+    aOut.emplace_back();
+    if (!JS_GetElement(cx, array, i, &v) || !ArgUTF16(cx, v, aOut.back())) {
+      JS_ClearPendingException(cx);
+      return false;
+    }
+  }
+  return true;
+}
+static int32_t XSLTCollate(void* aClosure, int aOp, const std::string& aLocale, const std::u16string& a,
+                           const std::u16string& b) {
+  auto* call = static_cast<XSLTHostCall*>(aClosure);
+  JSContext* cx = call->cx;
+  JS::RootedValueArray<4> argv(cx);
+  argv[0].setInt32(aOp);
+  JSString* locale = JS_NewStringCopyN(cx, aLocale.data(), aLocale.size());
+  if (!locale || !NewUTF16(cx, a, argv[2]) || !NewUTF16(cx, b, argv[3])) {
+    JS_ClearPendingException(cx);
+    return 0;
+  }
+  argv[1].setString(locale);
+  JS::RootedValue rval(cx);
+  if (!XSLTHostInvoke(call, "collate", argv, &rval)) return 0;
+  return rval.isNumber() ? int32_t(rval.toNumber()) : 0;
+}
+static bool XSLTResolve(void* aClosure, const std::u16string& aHref, const std::u16string& aBase, std::u16string& aOut) {
+  auto* call = static_cast<XSLTHostCall*>(aClosure);
+  JSContext* cx = call->cx;
+  JS::RootedValueArray<2> argv(cx);
+  if (!NewUTF16(cx, aHref, argv[0]) || !NewUTF16(cx, aBase, argv[1])) {
+    JS_ClearPendingException(cx);
+    return false;
+  }
+  JS::RootedValue rval(cx);
+  if (!XSLTHostInvoke(call, "resolve", argv, &rval) || !rval.isString()) return false;
+  return ArgUTF16(cx, rval, aOut) || (JS_ClearPendingException(cx), false);
+}
+static mrt_xslt::Hooks XSLTHooks(XSLTHostCall* call) {
+  mrt_xslt::Hooks hooks;
+  hooks.mClosure = call;
+  hooks.mLoadDocument = XSLTLoadDocument;
+  hooks.mRegExp = XSLTRegExp;
+  hooks.mResolve = XSLTResolve;
+  hooks.mCollate = XSLTCollate;
+  return hooks;
+}
+
+// __mrtXSLTCompile(node, baseURI, stylesheetURI, host): TX_CompileStylesheet of an element or a
+// document bridge.js checked. Returns the stylesheet's holder, or the nsresult of the failure.
+static bool Global_mrtXSLTCompile(JSContext* cx, unsigned argc, JS::Value* vp) {
+  JS::CallArgs args = JS::CallArgsFromVp(argc, vp);
+  uint32_t node;
+  std::u16string baseURI, stylesheetURI;
+  if (!ArgNode(cx, args, 0, &node) || !ArgUTF16(cx, args.get(1), baseURI) || !ArgUTF16(cx, args.get(2), stylesheetURI)) return false;
+  if (!args.get(3).isObject()) return ThrowTypeError(cx, "not an XSLT host");
+  JS::RootedObject host(cx, &args.get(3).toObject());
+  XSLTHostCall call{cx, host};
+  mrt_xpath::SetHost(tJs->host);
+  mrt_xslt::Stylesheet* stylesheet = nullptr;
+  uint32_t rv = mrt_xslt::Compile(node, baseURI, stylesheetURI, XSLTHooks(&call), &stylesheet);
+  if (rv & 0x80000000) {
+    args.rval().setNumber(rv);
+    return true;
+  }
+  JS::RootedObject holder(cx, JS_NewObject(cx, &kXSLTStylesheetClass));
+  if (!holder) {
+    mrt_xslt::Free(stylesheet);
+    return false;
+  }
+  JS::SetReservedSlot(holder, 0, JS::PrivateValue(stylesheet));
+  args.rval().setObject(*holder);
+  return true;
+}
+
+// __mrtXSLTTransform(holder, node, attrIndex, fragment, params, host): the transform of a source
+// node bridge.js checked (an Attr as its element and index, else attrIndex -1) into `fragment` (a
+// new DocumentFragment of the output document), or into a new document when `fragment` is null.
+// `params`: [namespaceURI, localName, type, value, attrIndexes] for each (mrt_xslt::Param; a
+// node-set's value is its nodes, an Attr as its element with its index at the same place of
+// attrIndexes). Returns the result document (or true for a fragment), or the nsresult of the
+// failure.
+static bool Global_mrtXSLTTransform(JSContext* cx, unsigned argc, JS::Value* vp) {
+  JS::CallArgs args = JS::CallArgsFromVp(argc, vp);
+  JSObject* holderObj = args.get(0).isObject() ? &args.get(0).toObject() : nullptr;
+  if (!holderObj || JS::GetClass(holderObj) != &kXSLTStylesheetClass) return ThrowTypeError(cx, "not an XSLT stylesheet");
+  auto* stylesheet = JS::GetMaybePtrFromReservedSlot<mrt_xslt::Stylesheet>(holderObj, 0);
+  uint32_t node, fragment = 0;
+  if (!ArgNode(cx, args, 1, &node) || !ArgNode(cx, args, 3, &fragment, true)) return false;
+  double attrIndex = args.get(2).isNumber() ? args.get(2).toNumber() : -1;
+  mrt_xpath::Node source{node, attrIndex >= 0 ? uint32_t(attrIndex)
+                               : mrt_dom_kind(tJs->host, node) == KIND_DOCUMENT ? mrt_xpath::kDocument
+                                                                               : mrt_xpath::kContent};
+  std::vector<mrt_xslt::Param> params;
+  if (args.get(4).isObject()) {
+    JS::RootedObject list(cx, &args.get(4).toObject());
+    uint32_t n = 0;
+    if (!JS::GetArrayLength(cx, list, &n)) return false;
+    JS::RootedValue v(cx), f(cx), item(cx);
+    JS::RootedObject entry(cx), nodes(cx), indexes(cx);
+    for (uint32_t i = 0; i < n; i++) {
+      if (!JS_GetElement(cx, list, i, &v) || !v.isObject()) return ThrowTypeError(cx, "not an XSLT parameter");
+      entry = &v.toObject();
+      mrt_xslt::Param& p = params.emplace_back();
+      if (!JS_GetElement(cx, entry, 0, &f) || !ArgUTF16(cx, f, p.mNamespaceURI)) return false;
+      if (!JS_GetElement(cx, entry, 1, &f) || !ArgUTF16(cx, f, p.mLocalName)) return false;
+      if (!JS_GetElement(cx, entry, 2, &f)) return false;
+      p.mType = mrt_xslt::ParamType(f.isInt32() ? f.toInt32() : 0);
+      if (!JS_GetElement(cx, entry, 3, &f)) return false;
+      switch (p.mType) {
+        case mrt_xslt::PARAM_NUMBER: p.mNumber = f.isNumber() ? f.toNumber() : 0; break;
+        case mrt_xslt::PARAM_BOOLEAN: p.mBoolean = JS::ToBoolean(f); break;
+        case mrt_xslt::PARAM_STRING: if (!ArgUTF16(cx, f, p.mString)) return false; break;
+        case mrt_xslt::PARAM_ERROR: p.mError = f.isNumber() ? uint32_t(f.toNumber()) : 0x80004005; break;
+        case mrt_xslt::PARAM_NODES: {
+          if (!f.isObject()) return ThrowTypeError(cx, "not an XSLT parameter");
+          nodes = &f.toObject();
+          if (!JS_GetElement(cx, entry, 4, &f)) return false;
+          indexes = f.isObject() ? &f.toObject() : nullptr;
+          uint32_t count = 0;
+          if (!JS::GetArrayLength(cx, nodes, &count)) return false;
+          for (uint32_t k = 0; k < count; k++) {
+            if (!JS_GetElement(cx, nodes, k, &item)) return false;
+            uint32_t id = NodeOf(item);
+            if (!id) return ThrowTypeError(cx, "not a node");
+            uint32_t index = mrt_dom_kind(tJs->host, id) == KIND_DOCUMENT ? mrt_xpath::kDocument : mrt_xpath::kContent;
+            if (indexes) {
+              if (!JS_GetElement(cx, indexes, k, &item)) return false;
+              if (item.isNumber()) index = uint32_t(item.toNumber());
+            }
+            p.mNodes.push_back({id, index});
+          }
+          break;
+        }
+      }
+    }
+  }
+  if (!args.get(5).isObject()) return ThrowTypeError(cx, "not an XSLT host");
+  JS::RootedObject host(cx, &args.get(5).toObject());
+  XSLTHostCall call{cx, host};
+  mrt_xpath::SetHost(tJs->host);
+  uint32_t rv;
+  if (fragment) {
+    rv = mrt_xslt::TransformToFragment(stylesheet, source, fragment, params, XSLTHooks(&call));
+    if (!(rv & 0x80000000)) {
+      args.rval().setBoolean(true);
+      return true;
+    }
+  } else {
+    uint32_t document = 0;
+    rv = mrt_xslt::TransformToDocument(stylesheet, source, params, XSLTHooks(&call), &document);
+    if (!(rv & 0x80000000)) return Wrap(cx, document, args.rval());
+  }
+  args.rval().setNumber(rv);
+  return true;
+}
+
 // __mrtSessionStorage(origin, op, key, value): SessionStorage's methods over the origin's cache.
 // op: "length", "key" (key is the index), "getItem", "setItem" (false if the quota is exceeded:
 // the caller throws QuotaExceededError), "removeItem", "clear", "names" (GetSupportedNames).
@@ -7760,6 +7985,8 @@ static bool InitGlobal(JSContext* cx, JS::HandleObject global, uint32_t doc = 1)
       !JS_DefineFunction(cx, global, "__mrtXPathEvaluate", Global_mrtXPathEvaluate, 4, 0) ||
       !JS_DefineFunction(cx, global, "__mrtXPathWatch", Global_mrtXPathWatch, 2, 0) ||
       !JS_DefineFunction(cx, global, "__mrtXPathInvalid", Global_mrtXPathInvalid, 1, 0) ||
+      !JS_DefineFunction(cx, global, "__mrtXSLTCompile", Global_mrtXSLTCompile, 4, 0) ||
+      !JS_DefineFunction(cx, global, "__mrtXSLTTransform", Global_mrtXSLTTransform, 6, 0) ||
       !JS_DefineFunction(cx, global, "__mrtBoundarySet", Global_mrtBoundarySet, 5, 0) ||
       !JS_DefineFunction(cx, global, "__mrtBoundaryGet", Global_mrtBoundaryGet, 2, 0) ||
       !JS_DefineFunction(cx, global, "__mrtSetDataRanged", Global_mrtSetDataRanged, 5, 0) ||

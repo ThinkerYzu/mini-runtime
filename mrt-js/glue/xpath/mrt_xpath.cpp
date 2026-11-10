@@ -47,17 +47,28 @@ nsAtom* txAtomize(const std::u16string& s) {
   return atom;
 }
 
+// One for the process, as Gecko's: the XSLT engine's static tables (EXSLT's functions) hold ids
+// that every thread's windows look up.
+static std::mutex sNameSpaceLock;
 nsNameSpaceManager* nsNameSpaceManager::GetInstance() {
-  static thread_local nsNameSpaceManager* manager;
+  static nsNameSpaceManager* manager;
+  std::lock_guard<std::mutex> guard(sNameSpaceLock);
   if (!manager) {
     manager = new nsNameSpaceManager();
-    // nsNameSpaceManager::Init's first ids: none, XMLNS, XML, XHTML
+    // nsNameSpaceManager::Init's ids: none, XMLNS, XML, XHTML, XLink, XSLT, MathML, RDF, XUL, SVG;
+    // then the disabled MathML and SVG ids, which no URI looks up
     manager->mURIs = {u"", u"http://www.w3.org/2000/xmlns/", u"http://www.w3.org/XML/1998/namespace",
-                      u"http://www.w3.org/1999/xhtml"};
+                      u"http://www.w3.org/1999/xhtml", u"http://www.w3.org/1999/xlink",
+                      u"http://www.w3.org/1999/XSL/Transform", u"http://www.w3.org/1998/Math/MathML",
+                      u"http://www.w3.org/1999/02/22-rdf-syntax-ns#",
+                      u"http://www.mozilla.org/keymaster/gatekeeper/there.is.only.xul", u"http://www.w3.org/2000/svg",
+                      std::u16string(1, char16_t(0xFFFF)) + u"disabled-mathml",
+                      std::u16string(1, char16_t(0xFFFF)) + u"disabled-svg"};
   }
   return manager;
 }
 int32_t nsNameSpaceManager::IdOf(const std::u16string& aURI) {
+  std::lock_guard<std::mutex> guard(sNameSpaceLock);
   for (size_t i = 0; i < mURIs.size(); ++i) {
     if (mURIs[i] == aURI) return int32_t(i);
   }
@@ -69,6 +80,7 @@ nsresult nsNameSpaceManager::RegisterNameSpace(const nsAString& aURI, int32_t& a
   return NS_OK;
 }
 nsresult nsNameSpaceManager::GetNameSpaceURI(int32_t aNameSpaceID, nsAString& aURI) {
+  std::lock_guard<std::mutex> guard(sNameSpaceLock);
   if (aNameSpaceID < 0 || size_t(aNameSpaceID) >= mURIs.size()) {
     aURI.Truncate();
     return NS_ERROR_FAILURE;
@@ -139,6 +151,110 @@ extern "C" int MOZ_XMLIsNCNameChar(const char* ptr) {
     default:
       return 0;
   }
+}
+
+// MOZ_XMLCheckQName over UTF-16 (the two-byte encoding moz_xmltok.c checks): 0 for a valid
+// name, else MOZ_EXPAT_EMPTY_QNAME, MOZ_EXPAT_INVALID_CHARACTER or MOZ_EXPAT_MALFORMED
+extern "C" int MOZ_XMLCheckQName(const char* ptr, const char* end, int ns_aware, const char** colon) {
+  enum { MOZ_EXPAT_VALID_QNAME, MOZ_EXPAT_EMPTY_QNAME, MOZ_EXPAT_INVALID_CHARACTER, MOZ_EXPAT_MALFORMED };
+  int result = MOZ_EXPAT_VALID_QNAME;
+  int nmstrt = 1;
+  *colon = 0;
+  if (ptr == end) {
+    return MOZ_EXPAT_EMPTY_QNAME;
+  }
+  do {
+    char16_t c;
+    memcpy(&c, ptr, 2);
+    switch (ByteType(c)) {
+      case BT_COLON:
+        /* We're namespace-aware and either first or last character is a colon
+           or we've already seen a colon. */
+        if (ns_aware && (nmstrt || *colon || ptr + 2 == end)) {
+          return MOZ_EXPAT_MALFORMED;
+        }
+        *colon = ptr;
+        nmstrt = ns_aware; /* e.g. "a:0" should be valid if !ns_aware */
+        break;
+      case BT_NONASCII:
+        if (!GetNaming(namePages, c) || (nmstrt && !*colon && !GetNaming(nmstrtPages, c))) {
+          return MOZ_EXPAT_INVALID_CHARACTER;
+        }
+        if (nmstrt && *colon && !GetNaming(nmstrtPages, c)) {
+          /* If a non-starting character like a number is right after the colon,
+             this is a namespace error, not invalid character */
+          return MOZ_EXPAT_MALFORMED;
+        }
+        nmstrt = 0;
+        break;
+      case BT_NMSTRT:
+      case BT_HEX:
+        nmstrt = 0;
+        break;
+      case BT_DIGIT:
+      case BT_NAME:
+      case BT_MINUS:
+        if (nmstrt) {
+          return MOZ_EXPAT_INVALID_CHARACTER;
+        }
+        break;
+      default:
+        return MOZ_EXPAT_INVALID_CHARACTER;
+    }
+    ptr += 2;
+  } while (ptr != end);
+  return result;
+}
+
+// ---- nsContentUtils' CheckQName and IsValidNodeName (dom/base/nsContentUtils.cpp) ----
+
+nsresult nsContentUtils::CheckQName(const nsAString& aQualifiedName, bool aNamespaceAware,
+                                    const char16_t** aColon) {
+  const char* colon = nullptr;
+  const char16_t* begin = aQualifiedName.BeginReading();
+  const char16_t* end = aQualifiedName.EndReading();
+
+  int result = MOZ_XMLCheckQName(reinterpret_cast<const char*>(begin), reinterpret_cast<const char*>(end),
+                                 aNamespaceAware, &colon);
+
+  if (!result) {
+    if (aColon) {
+      *aColon = reinterpret_cast<const char16_t*>(colon);
+    }
+
+    return NS_OK;
+  }
+
+  return NS_ERROR_DOM_INVALID_CHARACTER_ERR;
+}
+
+bool nsContentUtils::IsValidNodeName(nsAtom* aLocalName, nsAtom* aPrefix, int32_t aNamespaceID) {
+  if (aNamespaceID == kNameSpaceID_Unknown) {
+    return false;
+  }
+
+  if (!aPrefix) {
+    // If the prefix is null, then either the QName must be xmlns or the
+    // namespace must not be XMLNS.
+    return (aLocalName == nsGkAtoms::xmlns) == (aNamespaceID == kNameSpaceID_XMLNS);
+  }
+
+  // If the prefix is non-null then the namespace must not be null.
+  if (aNamespaceID == kNameSpaceID_None) {
+    return false;
+  }
+
+  // If the namespace is the XMLNS namespace then the prefix must be xmlns,
+  // but the localname must not be xmlns.
+  if (aNamespaceID == kNameSpaceID_XMLNS) {
+    return aPrefix == nsGkAtoms::xmlns && aLocalName != nsGkAtoms::xmlns;
+  }
+
+  // If the namespace is not the XMLNS namespace then the prefix must not be
+  // xmlns.
+  // If the namespace is the XML namespace then the prefix can be anything.
+  // If the namespace is not the XML namespace then the prefix must not be xml.
+  return aPrefix != nsGkAtoms::xmlns && (aNamespaceID == kNameSpaceID_XML || aPrefix != nsGkAtoms::xml);
 }
 
 // ---- XPathEvaluator.cpp ----

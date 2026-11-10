@@ -1,0 +1,220 @@
+<!doctype html>
+<!-- XSLTProcessor (DOM #xslt; task ab4dc: Gecko's dom/xslt/xslt in glue/xpath) against release
+     Firefox: bench/compare_bridge.py xslt. Fragments and documents of each output method (XML,
+     HTML with its tbody and meta fixups, text), the wrapper of a second root, parameters of every
+     type (Gecko's test_parameter and test_parameter_conversion), sorting, numbering, keys, the
+     XSLT and EXSLT functions (test_exslt), xsl:import, document() disabled, a recompile after the
+     stylesheet changes, a script of the fragment run when inserted, the errors and the
+     interface's shape. -->
+<html><head><meta charset="utf-8"><title>xslt</title></head><body>
+<div id=out></div>
+<script>
+window.ranScript = 0;
+(function () {
+  const log = window.__log = [];
+  const L = (...a) => log.push(a.join(" "));
+  const J = v => JSON.stringify(v);
+  const E = e => e ? (e.constructor ? e.constructor.name : "?") + " " + e.name + (!(e instanceof DOMException) && e.result !== undefined ? " " + e.result : "") + " " + J(e.message) : "null";
+  const T = (what, f) => { try { L(what, "ok", J(f())); } catch (e) { L(what, "throws", E(e)); } };
+  const P = s => new DOMParser().parseFromString(s, "application/xml");
+  const ser = n => new XMLSerializer().serializeToString(n);
+  const XSL = (body, out = "") => P(`<xsl:stylesheet version="1.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform"
+    xmlns:exsl="http://exslt.org/common" xmlns:math="http://exslt.org/math" xmlns:regexp="http://exslt.org/regular-expressions"
+    xmlns:set="http://exslt.org/sets" xmlns:str="http://exslt.org/strings" xmlns:date="http://exslt.org/dates-and-times"
+    xmlns:p="urn:p" exclude-result-prefixes="exsl math regexp set str date p">${out}${body}</xsl:stylesheet>`);
+  const proc = (body, out) => { const p = new XSLTProcessor(); p.importStylesheet(XSL(body, out)); return p; };
+  const src = P(`<root a="1"><item n="3" name="c">Cherry</item><item n="1" name="a">apple</item><item n="2" name="b">Banana</item>
+    <group><x>10</x><x>2</x><x>7</x></group><words>a b  c</words></root>`);
+  const frag = (p, s = src, doc = document) => { const f = p.transformToFragment(s, doc); return [f.nodeName, f.ownerDocument === doc, f.childNodes.length, ser(f)]; };
+  const docInfo = d => [d.constructor.name, d.contentType, d.characterSet, d.compatMode, d.URL === document.URL, d.documentElement && d.documentElement.namespaceURI,
+    d.doctype ? [d.doctype.name, d.doctype.publicId, d.doctype.systemId] : null, [...d.childNodes].map(ser)];
+
+  T("wpt document-element", () => frag(proc(`<xsl:template match="*"><xsl:value-of select="name(.)"/></xsl:template>`), src.documentElement));
+  T("fragment html doc", () => frag(proc(`<xsl:template match="/"><P Class="k">x<B>y</B></P><svg xmlns="http://www.w3.org/2000/svg"><g/></svg></xsl:template>`)));
+  T("fragment xml doc", () => frag(proc(`<xsl:template match="/"><P Class="k">x</P></xsl:template>`), src, P("<d/>")));
+  T("fragment xml method", () => frag(proc(`<xsl:template match="/"><P>x</P><xsl:comment>c</xsl:comment><xsl:processing-instruction name="pi">d</xsl:processing-instruction></xsl:template>`,
+    `<xsl:output method="xml"/>`)));
+  T("fragment html method", () => frag(proc(`<xsl:template match="/"><TABLE><TR><TD>1</TD></TR></TABLE><xsl:processing-instruction name="pi">d</xsl:processing-instruction></xsl:template>`,
+    `<xsl:output method="html"/>`), src, P("<d/>")));
+  T("fragment text", () => frag(proc(`<xsl:template match="/">a<b>b</b><xsl:value-of select="count(//item)"/></xsl:template>`, `<xsl:output method="text"/>`)));
+  T("doc xml", () => docInfo(proc(`<xsl:template match="/"><out xmlns="urn:o" a="{/root/@a}"><xsl:copy-of select="//item[1]"/></out></xsl:template>`).transformToDocument(src)));
+  T("doc xml encoding doctype", () => docInfo(proc(`<xsl:template match="/"><out/></xsl:template>`,
+    `<xsl:output method="xml" encoding="ISO-8859-1" doctype-public="-//P" doctype-system="s.dtd" media-type="application/xhtml+xml"/>`).transformToDocument(src)));
+  T("doc html", () => docInfo(proc(`<xsl:template match="/"><HTML><HEAD><TITLE>t</TITLE></HEAD><BODY><table><tr><td ID="c">1</td></tr></table></BODY></HTML></xsl:template>`,
+    `<xsl:output method="html" doctype-system="about:legacy-compat"/>`).transformToDocument(src)));
+  T("doc html by root", () => { const d = proc(`<xsl:template match="/"><html><body>b</body></html></xsl:template>`).transformToDocument(src);
+    return [docInfo(d), d.body && d.body.textContent, d.querySelector("body") !== null]; });
+  T("doc text", () => docInfo(proc(`<xsl:template match="/">text <xsl:value-of select="//item"/></xsl:template>`, `<xsl:output method="text" encoding="UTF-16"/>`).transformToDocument(src)));
+  T("doc two roots", () => docInfo(proc(`<xsl:template match="/"><a/>t<b/></xsl:template>`).transformToDocument(src)));
+  T("doc text first", () => docInfo(proc(`<xsl:template match="/">  <xsl:text>lead</xsl:text><a/></xsl:template>`).transformToDocument(src)));
+  // a document's own serialization (its XML declaration, a line after each top-level node) and
+  // readyState
+  T("doc serialization", () => { const d = proc(`<xsl:template match="/"><out/></xsl:template>`, `<xsl:output doctype-system="s.dtd"/>`).transformToDocument(src);
+    return [ser(d), d.readyState]; });
+  T("source element and attr", () => { const p = proc(`<xsl:template match="/">root</xsl:template><xsl:template match="item">item <xsl:value-of select="."/></xsl:template><xsl:template match="@*">attr <xsl:value-of select="name()"/></xsl:template>`);
+    return [ser(p.transformToFragment(src.querySelector("item"), document)), ser(p.transformToFragment(src.documentElement.getAttributeNode("a"), document)),
+      ser(p.transformToFragment(src.createTextNode("t"), document))]; });
+  T("html source", () => { const d = document.implementation.createHTMLDocument(""); d.body.innerHTML = "<p class=x>P1</p><P>P2</P><svg><circle/></svg>";
+    return ser(proc(`<xsl:template match="/"><r><xsl:for-each select="//p|//P|//svg:circle" xmlns:svg="http://www.w3.org/2000/svg"><i><xsl:value-of select="name()"/></i></xsl:for-each></r></xsl:template>`).transformToFragment(d, document)); });
+
+  T("sort", () => ser(proc(`<xsl:template match="/"><r><xsl:for-each select="//item"><xsl:sort select="."/><i><xsl:value-of select="."/></i></xsl:for-each>
+    <xsl:for-each select="//x"><xsl:sort select="." data-type="number" order="descending"/><i><xsl:value-of select="."/></i></xsl:for-each>
+    <xsl:for-each select="//item"><xsl:sort select="@n" data-type="number"/><xsl:sort select="."/><i><xsl:value-of select="@name"/></i></xsl:for-each>
+    <xsl:for-each select="//item"><xsl:sort select="." lang="de" case-order="upper-first"/><i><xsl:value-of select="."/></i></xsl:for-each></r></xsl:template>`).transformToFragment(src, document)));
+  T("sort errors", () => { try { proc(`<xsl:template match="/"><xsl:for-each select="//x"><xsl:sort data-type="bogus"/></xsl:for-each></xsl:template>`).transformToFragment(src, document); return "no"; } catch (e) { return E(e); } });
+  T("number and format", () => ser(proc(`<xsl:decimal-format name="eu" decimal-separator="," grouping-separator="."/><xsl:template match="/"><r>
+    <xsl:for-each select="//item"><xsl:number format="I. "/><xsl:number format="a"/><xsl:number value="position() * 1000" grouping-separator="," grouping-size="3"/>;</xsl:for-each>
+    <xsl:value-of select="format-number(1234567.891, '#,##0.00')"/>|<xsl:value-of select="format-number(0.5, '0%')"/>|<xsl:value-of select="format-number(-3, '0;(0)')"/>|<xsl:value-of select="format-number(1234.5, '#.##0,0', 'eu')"/>|<xsl:value-of select="format-number(1 div 0, '0')"/>
+    </r></xsl:template>`).transformToFragment(src, document)));
+  T("keys current system", () => ser(proc(`<xsl:key name="k" match="item" use="@name"/><xsl:template match="/"><r>
+    <xsl:value-of select="key('k', 'b')"/>|<xsl:for-each select="//item"><xsl:value-of select="current()/@n"/></xsl:for-each>|<xsl:value-of select="system-property('xsl:version')"/>|<xsl:value-of select="system-property('xsl:vendor')"/>|<xsl:value-of select="system-property('xsl:vendor-url')"/>|<xsl:value-of select="function-available('exsl:node-set')"/><xsl:value-of select="element-available('xsl:value-of')"/>|<xsl:value-of select="generate-id(//item[1]) = generate-id(//item[1])"/><xsl:value-of select="generate-id(//item[1]) = generate-id(//item[2])"/><xsl:value-of select="starts-with(generate-id(), 'id')"/>|<xsl:value-of select="unparsed-entity-uri('x')"/>
+    </r></xsl:template>`).transformToFragment(src, document)));
+  T("templates modes vars", () => ser(proc(`<xsl:variable name="g" select="'G'"/><xsl:template match="/"><r><xsl:apply-templates select="//item" mode="m"><xsl:with-param name="pp" select="'P'"/></xsl:apply-templates>
+    <xsl:call-template name="named"><xsl:with-param name="v" select="3"/></xsl:call-template><xsl:if test="//item[@n=2]">if</xsl:if><xsl:choose><xsl:when test="false()">w</xsl:when><xsl:otherwise>o</xsl:otherwise></xsl:choose>
+    <xsl:element name="{concat('e', 1)}" namespace="urn:e"><xsl:attribute name="at">v</xsl:attribute></xsl:element><xsl:copy-of select="$g"/><xsl:text disable-output-escaping="yes">&amp;lt;</xsl:text></r></xsl:template>
+    <xsl:template match="item" mode="m"><xsl:param name="pp"/><xsl:value-of select="concat($pp, @n, $g)"/></xsl:template><xsl:template name="named"><xsl:param name="v" select="1"/>n<xsl:value-of select="$v"/></xsl:template>`).transformToFragment(src, document)));
+  T("strip preserve space", () => ser(proc(`<xsl:strip-space elements="*"/><xsl:preserve-space elements="words"/><xsl:template match="/"><r><xsl:value-of select="count(/root/node())"/>|<xsl:value-of select="//words"/></r></xsl:template>`).transformToFragment(src, document)));
+  T("rtf", () => ser(proc(`<xsl:template match="/"><xsl:variable name="t"><a>1</a><a>2</a></xsl:variable><r><xsl:value-of select="$t"/>|<xsl:copy-of select="$t"/></r></xsl:template>`).transformToFragment(src, document)));
+
+  T("exslt", () => ser(proc(`<xsl:template match="/"><xsl:variable name="t"><a>1</a><a>2</a></xsl:variable><r>
+    <xsl:value-of select="count(exsl:node-set($t)/a)"/>|<xsl:value-of select="exsl:object-type($t)"/>,<xsl:value-of select="exsl:object-type(1)"/>,<xsl:value-of select="exsl:object-type('s')"/>,<xsl:value-of select="exsl:object-type(true())"/>,<xsl:value-of select="exsl:object-type(//x)"/>|<xsl:value-of select="exsl:node-set('str')"/>
+    |<xsl:value-of select="math:max(//x)"/>,<xsl:value-of select="math:min(//x)"/>,<xsl:value-of select="math:max(//item)"/>,<xsl:value-of select="count(math:highest(//x))"/>,<xsl:value-of select="math:lowest(//x)"/>
+    |<xsl:for-each select="regexp:match('2024-11-09', '(\\d+)-(\\d+)-(\\d+)')"><xsl:value-of select="."/>;</xsl:for-each><xsl:for-each select="regexp:match('a1b22c333', '\\d+', 'g')"><xsl:value-of select="."/>;</xsl:for-each>
+    |<xsl:value-of select="regexp:replace('aXbXc', 'x', 'gi', '-')"/>,<xsl:value-of select="regexp:test('abc', '^A', 'i')"/>,<xsl:value-of select="regexp:test('abc', '^B')"/>
+    |<xsl:value-of select="count(set:distinct(//item | //x | //item))"/>,<xsl:value-of select="count(set:difference(//item, //item[1]))"/>,<xsl:value-of select="count(set:intersection(//item, //item[@n &gt; 1]))"/>,<xsl:value-of select="set:has-same-node(//item, //item[2])"/>,<xsl:value-of select="count(set:leading(//item, //item[3]))"/>,<xsl:value-of select="count(set:trailing(//item, //item[1]))"/>
+    |<xsl:value-of select="str:concat(//item/@name)"/>,<xsl:for-each select="str:split('a, b, c', ', ')"><xsl:value-of select="."/>.</xsl:for-each>,<xsl:for-each select="str:tokenize('a b,c', ' ,')"><xsl:value-of select="name()"/>=<xsl:value-of select="."/>.</xsl:for-each>,<xsl:value-of select="count(str:split('abc', ''))"/>
+    |<xsl:value-of select="string-length(date:date-time()) = 29 and substring(date:date-time(), 11, 1) = 'T'"/>
+    </r></xsl:template>`).transformToFragment(src, document)));
+  T("exslt bad regexp", () => { try { return ser(proc(`<xsl:template match="/"><xsl:value-of select="regexp:test('a', '(')"/></xsl:template>`).transformToFragment(src, document)); } catch (e) { return E(e); } });
+
+  // Gecko's test_parameter and test_parameter_conversion
+  T("parameters", () => {
+    const p = proc(`<xsl:param name="n" select="'default'"/><xsl:param name="q:n" xmlns:q="urn:q"/><xsl:template match="/"><r xmlns:q="urn:q">
+      <xsl:value-of select="$n"/>|<xsl:value-of select="$q:n"/>|<xsl:value-of select="count($n)"/></r></xsl:template>`);
+    const out = [];
+    const run = () => { try { out.push(p.transformToFragment(src, document).textContent.replace(/\s+/g, " ")); } catch (e) { out.push(E(e)); } };
+    run();
+    p.setParameter(null, "n", "str"); run();
+    p.setParameter("urn:q", "n", 4.5); run();
+    out.push(J([p.getParameter("", "n"), p.getParameter("urn:q", "n"), p.getParameter(null, "nope"), p.getParameter("urn:x", "n")]));
+    p.setParameter("", "n", src.querySelectorAll("item")[1]); run();
+    p.setParameter("", "n", [...src.querySelectorAll("x")]); run();
+    const seq = p.getParameter("", "n"); out.push(Array.isArray(seq) + " " + seq.length + " " + (seq === p.getParameter("", "n")));
+    p.setParameter("", "n", true); run();
+    p.setParameter("", "n", {}); run();
+    p.setParameter("", "n", { toString() { return "obj"; } }); run();
+    p.setParameter("", "n", 10n); run();
+    p.setParameter("", "n", src.documentElement.getAttributeNode("a")); run();
+    p.removeParameter("", "n"); run();
+    p.setParameter("", "n", 1); p.clearParameters(); run();
+    try { p.setParameter("", "n", [1]); } catch (e) { out.push(E(e)); }
+    try { p.setParameter("", "n", Symbol()); } catch (e) { out.push(E(e)); }
+    return out;
+  });
+  T("parameter xpathresult", () => {
+    const p = proc(`<xsl:param name="n"/><xsl:template match="/"><r><xsl:value-of select="count($n)"/>:<xsl:value-of select="$n"/></r></xsl:template>`);
+    const out = [];
+    const run = () => { try { out.push(p.transformToFragment(src, document).textContent); } catch (e) { out.push(E(e)); } };
+    const r1 = src.evaluate("//item", src, null, XPathResult.ORDERED_NODE_SNAPSHOT_TYPE, null);
+    p.setParameter("", "n", r1); run();
+    const kept = p.getParameter("", "n");
+    out.push((kept === r1) + " " + (kept === p.getParameter("", "n")) + " " + (kept instanceof XPathResult) + " " + kept.resultType + " " + kept.snapshotLength);
+    p.setParameter("", "n", src.evaluate("count(//x)", src, null, 0, null)); run();
+    p.setParameter("", "n", src.evaluate("string(//x)", src, null, 2, null)); run();
+    p.setParameter("", "n", src.evaluate("//nope", src, null, 0, null)); run();
+    const d = P("<a><b>1</b><b>2</b></a>");
+    const it = d.evaluate("//b", d, null, XPathResult.ORDERED_NODE_ITERATOR_TYPE, null);
+    p.setParameter("", "n", it); run();
+    d.documentElement.appendChild(d.createElement("b")); run();
+    try { p.setParameter("", "n", it); } catch (e) { out.push(E(e)); }
+    return out;
+  });
+
+  T("import", () => ser(proc(`<xsl:import href="xslt-import-child.xml"/><xsl:template match="/"><r><xsl:apply-templates select="//b|//c"/></r></xsl:template><xsl:template match="c">own-c</xsl:template>`)
+    .transformToFragment(P("<a><b/><c/></a>"), document)));
+  T("include missing", () => { try { proc(`<xsl:include href="xslt-no-such-file.xml"/><xsl:template match="/">x</xsl:template>`); return "no"; } catch (e) { return E(e); } });
+  T("document() disabled", () => {
+    const p = proc(`<xsl:template match="/"><r><xsl:value-of select="count(document('xslt-import-child.xml'))"/>|<xsl:value-of select="count(document(''))"/></r></xsl:template>`);
+    return [p.transformToFragment(src, document).textContent, p.transformToDocument(src).documentElement.textContent];
+  });
+  T("recompile after change", () => {
+    const sheet = XSL(`<xsl:template match="/"><r>one</r></xsl:template>`);
+    const p = new XSLTProcessor(); p.importStylesheet(sheet);
+    const a = p.transformToFragment(src, document).textContent;
+    sheet.querySelector("r").textContent = "two";
+    const b = p.transformToFragment(src, document).textContent;
+    sheet.querySelector("r").setAttribute("x", "1");
+    sheet.documentElement.appendChild(sheet.createElementNS("http://www.w3.org/1999/XSL/Transform", "xsl:template")).setAttribute("match", "item");
+    const c = p.transformToFragment(src, document).textContent;
+    return [a, b, c];
+  });
+  T("embedded stylesheet element", () => {
+    const d = P(`<doc><xsl:stylesheet version="1.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform" id="s"><xsl:template match="/">embedded</xsl:template></xsl:stylesheet></doc>`);
+    const p = new XSLTProcessor(); p.importStylesheet(d.documentElement.firstChild);
+    return p.transformToFragment(src, document).textContent;
+  });
+  T("literal result stylesheet", () => { const p = new XSLTProcessor();
+    p.importStylesheet(P(`<html xsl:version="1.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform"><body><xsl:value-of select="count(//item)"/></body></html>`));
+    const d = p.transformToDocument(src); return [d.contentType, ser(d)]; });
+  T("script in fragment", () => {
+    const f = proc(`<xsl:template match="/"><script>window.ranScript++<\/script><p>s</p></xsl:template>`, `<xsl:output method="html"/>`).transformToFragment(src, document);
+    const before = window.ranScript;
+    document.getElementById("out").appendChild(f);
+    return [before, window.ranScript];
+  });
+
+  // xml/xslt's crash tests that use the API, and the output's depth limit (MAX_REFLOW_DEPTH)
+  T("crash tests", () => {
+    const a = proc(`<xsl:template match="/"><r><xsl:for-each select="//*"><e><xsl:attribute name="a" xml:space="preserve">${" ".repeat(64)}</xsl:attribute></e></xsl:for-each></r></xsl:template>`)
+      .transformToDocument(P("<r><a></a><b></b></r>")).documentElement.firstChild.getAttribute("a").length;
+    const b = proc("", `<xsl:output indent="no" omit-xml-declaration="no" encoding="bad-encoding" standalone="yes"/>`).transformToDocument(P(`<?xml version="1.0" encoding="UTF-8"?><a/>`));
+    let s = "<a>"; for (let k = 0; k < 1100; k++) s += "<b>"; for (let k = 0; k < 1100; k++) s += "</b>"; s += "</a>";
+    const d = proc(`<xsl:template match="/"><xsl:copy-of select="."/></xsl:template>`).transformToDocument(P(s));
+    let n = 0; for (let e = d.documentElement; e; e = e.firstElementChild) n++;
+    return [a, b.characterSet, b.childNodes.length, n];
+  });
+  T("errors", () => {
+    const out = [];
+    const t = f => { try { out.push("ok " + J(f())); } catch (e) { out.push(E(e)); } };
+    t(() => new XSLTProcessor().transformToFragment(src, document));
+    t(() => new XSLTProcessor().transformToDocument(src));
+    t(() => { const p = new XSLTProcessor(); p.importStylesheet(src.createTextNode("x")); });
+    t(() => { const p = new XSLTProcessor(); p.importStylesheet(src.createDocumentFragment()); });
+    t(() => { const p = proc(`<xsl:template match="/">x</xsl:template>`); p.importStylesheet(XSL("")); });
+    t(() => { const p = new XSLTProcessor(); p.importStylesheet(P("<notxsl/>")); return p.transformToFragment(src, document).childNodes.length; });
+    t(() => proc(`<xsl:template match="/"><xsl:value-of select="1 +"/></xsl:template>`));
+    t(() => proc(`<xsl:template match="/"><xsl:bogus/></xsl:template>`).transformToFragment(src, document).childNodes.length);
+    t(() => proc(`<xsl:template match="/"><xsl:message terminate="yes">stop</xsl:message></xsl:template>`).transformToFragment(src, document));
+    t(() => proc(`<xsl:template match="/"><xsl:message>note</xsl:message>after</xsl:template>`).transformToFragment(src, document).textContent);
+    t(() => proc(`<xsl:template match="/"><xsl:processing-instruction name="bad name">d</xsl:processing-instruction></xsl:template>`, `<xsl:output method="xml"/>`).transformToFragment(src, document));
+    t(() => proc(`<xsl:template match="/"><xsl:element name="1bad"/></xsl:template>`).transformToFragment(src, document));
+    t(() => proc(`<xsl:template match="/"><xsl:call-template name="nope"/></xsl:template>`).transformToFragment(src, document));
+    t(() => proc(`<xsl:template match="/"><xsl:value-of select="$undefined"/></xsl:template>`).transformToFragment(src, document));
+    t(() => proc(`<xsl:template match="/"><xsl:value-of select="nofunc()"/></xsl:template>`).transformToFragment(src, document));
+    t(() => proc(`<xsl:template name="r"><xsl:call-template name="r"/></xsl:template><xsl:template match="/"><xsl:call-template name="r"/></xsl:template>`).transformToFragment(src, document));
+    t(() => { const p = new XSLTProcessor(); p.importStylesheet(XSL(`<xsl:template match="/">a</xsl:template>`)); p.reset(); return p.transformToFragment(src, document); });
+    t(() => { const p = new XSLTProcessor(); p.importStylesheet(XSL(`<xsl:template match="/">a</xsl:template>`)); p.reset(); p.importStylesheet(XSL(`<xsl:template match="/">b</xsl:template>`)); return p.transformToFragment(src, document).textContent; });
+    t(() => new XSLTProcessor().transformToFragment(src, src.documentElement));
+    t(() => new XSLTProcessor().transformToFragment(src));
+    t(() => new XSLTProcessor().transformToFragment({}, document));
+    t(() => new XSLTProcessor().importStylesheet());
+    t(() => new XSLTProcessor().setParameter("", "n"));
+    t(() => proc(`<xsl:template match="/">x</xsl:template>`).transformToFragment(src.createAttribute("a"), document));
+    t(() => XSLTProcessor());
+    t(() => XSLTProcessor.prototype.reset.call({}));
+    t(() => XSLTProcessor.prototype.getParameter.call(document, "", ""));
+    return out;
+  });
+  T("shape", () => {
+    const P2 = XSLTProcessor.prototype;
+    return [typeof XSLTProcessor, XSLTProcessor.length, XSLTProcessor.name, Object.getOwnPropertyNames(P2).join(","),
+      Object.getOwnPropertyNames(XSLTProcessor).join(","), String(P2[Symbol.toStringTag]), Object.prototype.toString.call(new XSLTProcessor()),
+      ["importStylesheet", "transformToFragment", "transformToDocument", "setParameter", "getParameter", "removeParameter", "clearParameters", "reset"].map(k => k + P2[k].length).join(","),
+      "flags" in P2, "DISABLE_ALL_LOADS" in XSLTProcessor, Object.getPrototypeOf(P2) === Object.prototype, String(Object.getOwnPropertyDescriptor(window, "XSLTProcessor").enumerable),
+      Object.getOwnPropertyDescriptor(P2, "reset").enumerable];
+  });
+  T("subclass", () => { class S extends XSLTProcessor {} const s = new S(); s.importStylesheet(XSL(`<xsl:template match="/">sub</xsl:template>`));
+    return [s instanceof S, s.transformToFragment(src, document).textContent]; });
+})();
+</script>
+</body></html>

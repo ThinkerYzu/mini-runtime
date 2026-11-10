@@ -5,7 +5,11 @@
 // mini-runtime: Gecko's dom/xslt/xpath/txMozillaXPathTreeWalker.cpp (2839629039f3) over the arena
 // DOM: an nsINode is a node id, its members are the mrt_dom_* accessors (src/host.rs). Function by
 // function in Gecko's order; what Gecko asks of nsINode, Element and nsAttrName is in the "nsINode"
-// section first. Not here: getXSLTId and getBaseURI (XSLT only).
+// section first. getBaseURI reads the base URI the glue set for the call (mrt_xpath::SetBaseURI):
+// a node's base URI is its document's URL, which bridge.js holds.
+
+#include <inttypes.h>
+#include <stdio.h>
 
 #include <string>
 
@@ -48,6 +52,10 @@ static std::u16string FromUTF8(const char* s, size_t len) {
   }
   return out;
 }
+std::u16string txUTF8toUTF16(const std::string& s) { return FromUTF8(s.data(), s.size()); }
+std::string txUTF16toUTF8(const std::u16string& s) { return mrt_xpath::ToUTF8(s); }
+static thread_local std::u16string sBaseURI;
+void mrt_xpath::SetBaseURI(const std::u16string& aURI) { sBaseURI = aURI; }
 std::string mrt_xpath::ToUTF8(const std::u16string& s) {
   std::string out;
   out.reserve(s.size());
@@ -103,7 +111,7 @@ static uint32_t GetUncomposedDoc(uint32_t aNode) {
   uint32_t root = txXPathNode::RootOf(aNode);
   return IsDocument(root) ? root : 0;
 }
-uint32_t txXPathNode::OwnerDoc() const { return mrt_dom_node_document(sHost, mNode); }
+txXPathNode::OwnerDocument txXPathNode::OwnerDoc() const { return {mrt_dom_node_document(sHost, mNode)}; }
 // Element::GetNameSpaceID, through the URI (the arena numbers namespaces its own way)
 static int32_t ElementNameSpaceID(uint32_t aElement) {
   const char* s;
@@ -588,6 +596,33 @@ txXPathNode txXPathNodeUtils::getOwnerDocument(const txXPathNode& aNode) {
   return txXPathNode(aNode.OwnerDoc(), txXPathNode::eDocument);
 }
 
+const char gPrintfFmt[] = "id0x%" PRIxPTR;
+const char gPrintfFmtAttr[] = "id0x%" PRIxPTR "-%010i";
+
+/* static */
+nsresult txXPathNodeUtils::getXSLTId(const txXPathNode& aNode,
+                                     const txXPathNode& aBase,
+                                     nsAString& aResult) {
+  // mini-runtime: the difference of node ids, where Gecko has that of nsINode pointers
+  uintptr_t nodeid = ((uintptr_t)aNode.mNode) - ((uintptr_t)aBase.mNode);
+  char buf[64];
+  if (!aNode.isAttribute()) {
+    snprintf(buf, sizeof(buf), gPrintfFmt, nodeid);
+  } else {
+    snprintf(buf, sizeof(buf), gPrintfFmtAttr, nodeid, int(aNode.mIndex));
+  }
+  CopyASCIItoUTF16(buf, aResult);
+
+  return NS_OK;
+}
+
+/* static */
+nsresult txXPathNodeUtils::getBaseURI(const txXPathNode& aNode,
+                                      nsAString& aURI) {
+  aURI.mData = sBaseURI;
+  return NS_OK;
+}
+
 /* static */
 int txXPathNodeUtils::comparePosition(const txXPathNode& aNode,
                                       const txXPathNode& aOtherNode) {
@@ -694,6 +729,21 @@ int txXPathNodeUtils::comparePosition(const txXPathNode& aNode,
 }
 
 /* static */
+// mini-runtime: Element::GetID, the element's id attribute as an atom (null when it is absent
+// or empty)
+nsAtom* nsIContent::GetID() const {
+  nsAutoString id;
+  if (!GetAttr(mNode, kNameSpaceID_None, txAtomize(u"id"), id) || id.IsEmpty()) return nullptr;
+  return txAtomize(id.mData);
+}
+
+/* static */
+nsIContent* txXPathNativeNode::getContent(const txXPathNode& aNode) {
+  static thread_local nsIContent sContent;
+  sContent.mNode = aNode.mNode;
+  return &sContent;
+}
+
 mozilla::Maybe<txXPathNode> txXPathNativeNode::createXPathNode(uint32_t aNode) {
   // (an Attr is made by the glue: txXPathNode(element, index), mrt_xpath::Evaluate)
   uint32_t index;

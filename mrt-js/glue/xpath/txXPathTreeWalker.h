@@ -81,6 +81,8 @@ class txXPathNodeUtils {
 class txXPathNativeNode {
  public:
   static mozilla::Maybe<txXPathNode> createXPathNode(uint32_t aNode);
+  // mini-runtime: an element as the nsIContent txIdPattern reads its id from
+  static nsIContent* getContent(const txXPathNode& aNode);
 };
 
 inline const txXPathNode& txXPathTreeWalker::getCurrentPosition() const {

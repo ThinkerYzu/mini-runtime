@@ -141,6 +141,10 @@ from a local server, and the two logs it writes to `window.__log` are diffed. Th
   xpath         XPath (GAPS B129, task 59913): Google Maps' preload lookup, every result type, attributes
                 and an Attr context, iterator invalidation, a reused result, the core functions and
                 number formatting, an XML document with a resolver, the errors, the interfaces' shape
+  xslt          XSLTProcessor (task ab4dc): each output method into a fragment and a document, the
+                tbody, meta and wrapper fixups, parameters of every type, sorting, numbering, keys,
+                EXSLT, xsl:import, document() disabled, a recompile after the stylesheet changes, a
+                fragment's script, the errors, the interface's shape
   create-event  document.createEvent over Gecko's table, initEvent, initCustomEvent, initUIEvent,
                 initMouseEvent, the events' hierarchy, a UIEvent's view, defaultView, and the image's
                 reflected attributes (longDesc and the others; GAPS B38, task 135a)

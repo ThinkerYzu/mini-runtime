@@ -3408,6 +3408,21 @@ extern "C" fn mrt_dom_document_charset(h: *mut c_void, doc: u32, out: *mut *cons
     h.give(s.to_string(), out, len);
 }
 
+/// A document's content type and character encoding as XSLT's result document gets them
+/// (txMozillaXMLOutput::createResultDocument): the type unless `ct` is null (an empty one is
+/// kept: the text output's document has none), the encoding of label `charset` when it names one.
+#[unsafe(no_mangle)]
+extern "C" fn mrt_dom_set_document_info(h: *mut c_void, doc: u32, ct: *const c_char, ct_len: usize, charset: *const c_char, charset_len: usize) {
+    let h = unsafe { host(h) };
+    if !valid(h, doc) {
+        return;
+    }
+    if !ct.is_null() {
+        h.dom.set_content_type(doc, unsafe { text(ct, ct_len) });
+    }
+    h.dom.set_encoding_label(doc, unsafe { text(charset, charset_len) });
+}
+
 /// A document's content type (`Document.contentType`).
 #[unsafe(no_mangle)]
 extern "C" fn mrt_dom_document_content_type(h: *mut c_void, doc: u32, out: *mut *const c_char, len: *mut usize) {

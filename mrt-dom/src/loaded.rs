@@ -122,6 +122,17 @@ impl Dom {
         }
     }
 
+    /// Record `doc`'s encoding by its label; false (nothing recorded) for a label no encoding has.
+    pub fn set_encoding_label(&mut self, doc: NodeId, label: &str) -> bool {
+        match Encoding::for_label(label.as_bytes()) {
+            Some(encoding) => {
+                self.set_encoding(doc, encoding);
+                true
+            }
+            None => false,
+        }
+    }
+
     /// Record `doc`'s content type when it is not one the `CT_*` bits name (an image, text or media
     /// document's).
     pub fn set_content_type(&mut self, doc: NodeId, content_type: &str) {

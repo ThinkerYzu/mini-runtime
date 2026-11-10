@@ -14,6 +14,8 @@ namespace mrt_xpath {
 void* Host();
 void SetHost(void* aHost);
 std::string ToUTF8(const std::u16string& s);
+// The base URI of the nodes of the current call (txXPathNodeUtils::getBaseURI): the document's URL
+void SetBaseURI(const std::u16string& aURI);
 
 struct Expression;  // a parsed expression (Gecko's XPathExpression's Expr), owned by the caller
 

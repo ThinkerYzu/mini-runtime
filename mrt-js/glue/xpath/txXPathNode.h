@@ -44,8 +44,17 @@ class txXPathNode {
   bool operator!=(const txXPathNode& aNode) const { return !(*this == aNode); }
   ~txXPathNode() = default;
 
-  // the node's document (nsINode::OwnerDoc)
-  uint32_t OwnerDoc() const;
+  // the node's document (nsINode::OwnerDoc): its id, and through -> what XSLT asks of the
+  // Document (mrt_gecko_shim.h)
+  struct OwnerDocument {
+    uint32_t mId;
+    operator uint32_t() const { return mId; }
+    const mozilla::dom::Document* operator->() const {
+      static const mozilla::dom::Document sDocument;
+      return &sDocument;
+    }
+  };
+  OwnerDocument OwnerDoc() const;
 
   enum PositionType : uint32_t {
     eDocument = UINT32_MAX,
