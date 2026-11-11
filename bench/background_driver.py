@@ -227,6 +227,19 @@ class Driver:
         # every frame's opening and closing, in seconds from the driver's start (b720e)
         with self.f.serving:
             self.out["frame_log"] = [{**e, "t": round(e["t"] - self.t0, 1)} for e in self.f.frame_log]
+        if os.environ.get("LOCK_TRACE") == "1":
+            # the hide-to-wake timing diagnostics (task 40579), in seconds from the driver's start: the
+            # tab's visibilitychange (at) and when the page's wait took it, the long Marionette lock
+            # holds and waits, the page's waits, and the tab reads that failed
+            inp, t0 = self.f.input, self.t0
+            self.out["lock_trace"] = {
+                "visibility": [{"hidden": v["hidden"], "at": v["at"] and round(v["at"] / 1000 - t0, 2),
+                                "taken": v.get("taken") and round(v["taken"] / 1000 - t0, 2)}
+                               for v in inp.get("visibility", [])],
+                "locks": [{**e, "ask": round(e["ask"] - t0, 2)} for e in getattr(self.f.mlock, "trace", [])],
+                "waits": [round(w - t0, 2) for w in inp.get("waits_watched", [])],
+                "errors": [{**e, "t": round(e["t"] - t0, 2)} for e in inp.get("errors_watched", [])],
+                "takes": [(round(a - t0, 2), ms, n, c) for a, ms, n, c in inp.get("takes_watched", [])]}
         return self.out
 
     def frames(self):
@@ -397,6 +410,23 @@ class Driver:
             finally:
                 self.f.context = None
 
+    def probe_tab(self):
+        """LOCK_PROBE=1 (task 40579): the tab's own view now, read directly: its visibility, its clock
+        and how many events wait in its input queue."""
+        m = self.f.m
+        t = time.time()
+        with self.f.mlock:
+            try:
+                m.switch_to_window(self.f.bridge_handle, focus=False)
+                v = m.execute_script("return [document.visibilityState, Date.now(), (globalThis.inputQueue || []).length,"
+                                     " (globalThis.inputQueue || []).map(e => e.type).join()]",
+                                     sandbox="mirror", new_sandbox=False)
+            except Exception as e:
+                v = repr(e)[:120]
+            finally:
+                self.f.context = None
+        self.out.setdefault("tab_probe", []).append({"t": round(t - self.t0, 2), "ms": round((time.time() - t) * 1000), "v": v})
+
     def tab_title(self):
         """The bridge tab's title as the tab tray shows it: its copy of the runtime's document's
         (BG_MIRROR=1), or, for a lean tab with no copy, one given it here so that its tab can be told
@@ -448,6 +478,8 @@ class Driver:
             if self.f.hidden == hidden:
                 self.f.hidden_override = None
                 return "tab"
+            if os.environ.get("LOCK_PROBE") == "1":
+                self.probe_tab()
             time.sleep(0.1)
         self.f.hidden_override = hidden
         return "driver"

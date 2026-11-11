@@ -274,6 +274,41 @@ SCRIPT_TIMEOUT_S = 90
 OP_HIDDEN_TIMEOUT_S = float(os.environ.get("OP_HIDDEN_TIMEOUT_S", str(PENDING_MS / 1000 + 2)))
 
 
+class TracedLock:
+    """Frames.mlock with LOCK_TRACE=1 (task 40579): an RLock that records, while the background
+    driver hides or shows the tab (`leaving`, `hidden`), each outermost hold or wait longer than
+    0.2 s with its caller, in `trace` (seconds of the real clock)."""
+
+    def __init__(self, frames):
+        self.lock = threading.RLock()
+        self.frames = frames
+        self.local = threading.local()
+        self.trace = []
+
+    def __enter__(self):
+        depth = getattr(self.local, "depth", 0)
+        t_ask = time.time()
+        self.lock.acquire()
+        if depth == 0:
+            f = sys._getframe(1)
+            self.local.held = (t_ask, time.time(), f"{f.f_code.co_name}:{f.f_lineno}")
+        self.local.depth = depth + 1
+        return self
+
+    def __exit__(self, *exc):
+        self.local.depth -= 1
+        if self.local.depth == 0:
+            t_ask, t_got, who = self.local.held
+            t_end = time.time()
+            fr = self.frames
+            watching = fr.leaving or fr.hidden or fr.hidden_override is not None
+            if watching and (t_end - t_got > 0.2 or t_got - t_ask > 0.2) and len(self.trace) < 2000:
+                self.trace.append({"who": who, "thread": threading.current_thread().name, "ask": round(t_ask, 3),
+                                   "wait_ms": round((t_got - t_ask) * 1000), "hold_ms": round((t_end - t_got) * 1000)})
+        self.lock.release()
+        return False
+
+
 def set_script_timeout(m, seconds):
     """Marionette's script timeout set to `seconds`, unless it is already (the value is kept on `m`:
     each change is a round trip). Callers that change it otherwise (mrt_phone, chrome_async) put
@@ -1805,7 +1840,7 @@ class Frames:
         self.cookies_changed = True
         # REAL_FRAMES: the page's thread and the frame runtimes' threads share one Marionette session,
         # used by one at a time (its frame context is the session's)
-        self.mlock = threading.RLock()
+        self.mlock = TracedLock(self) if os.environ.get("LOCK_TRACE") == "1" else threading.RLock()
         self.stopping = False       # REAL_FRAMES: the page is to stop; the frame runtimes stop first
         # BACKGROUND (bench/background_driver.py): its control records for the page (bridge.js
         # runControl), their results by id, the cleanup and pageout asked of each runtime at its next
@@ -2556,16 +2591,29 @@ class Frames:
     def take_input(self):
         """The owner's input caught in the bridge tab since the last call (INPUT_CAPTURE)."""
         try:
+            # the queue is the top window's: a frame's bridge op leaves Marionette in its <iframe>
+            # (use()), where a read finds no queue; on Gmail and Docs the in-page frames' ops kept the
+            # reads there for seconds after the tab's reselect (task 40579)
+            self.use(self.page)
+            t_take = time.time()
             events = self.m.execute_script(INPUT_TAKE, sandbox="mirror", new_sandbox=False)
+            if os.environ.get("LOCK_TRACE") == "1" and (self.leaving or self.hidden or self.hidden_override is not None):
+                takes = self.input.setdefault("takes_watched", [])
+                if len(takes) < 20000:
+                    takes.append((round(t_take, 3), round((time.time() - t_take) * 1000), len(events), self.context))
         except Exception as e:
             self.input["errors"] += 1
             self.input["last_error"] = repr(e)[:300]
+            if self.leaving or self.hidden or self.hidden_override is not None:
+                errs = self.input.setdefault("errors_watched", [])
+                if len(errs) < 200:
+                    errs.append({"t": round(time.time(), 3), "error": repr(e)[:160]})
             return []
         # the tab hidden or shown (INPUT_CAPTURE's visibilitychange): the wait's `hidden`, not an event
         for ev in events:
             if ev["type"] == "visibilitychange":
                 self.hidden = ev["hidden"]
-                self.input.setdefault("visibility", []).append({"hidden": ev["hidden"], "at": ev.get("at")})
+                self.input.setdefault("visibility", []).append({"hidden": ev["hidden"], "at": ev.get("at"), "taken": round(time.time() * 1000)})
         events = [ev for ev in events if ev["type"] != "visibilitychange"]
         # the media elements' events and answers: the wait's `media`, not input
         media = [ev for ev in events if ev["type"] == "media"]
@@ -2603,6 +2651,11 @@ class Frames:
         never while the wait sleeps."""
         if self.viewer:
             return self.wait_of(self.page, req)
+        if self.leaving or self.hidden or self.hidden_override is not None:
+            # the page's waits while the tab is hidden or being shown (LOCK_TRACE, task 40579)
+            waits = self.input.setdefault("waits_watched", [])
+            if os.environ.get("LOCK_TRACE") == "1" and len(waits) < 20000:
+                waits.append(round(time.time(), 3))
         if self.idle_since is None:
             self.idle_since = time.time()
             with self.mlock:
