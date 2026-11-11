@@ -21,6 +21,10 @@ reads memory; it reaches the page through the Frames object of mini_realsites.py
      use before and after
   6. the tab selected again: when the runtime woke, a first layout read after it (`resume`; not a
      first paint, which the runtime has none of), 30 s, a cleanup, "reselected", the final state
+  7. with BG_PAGEOUT=1 (task bfe0e): zram and the kernel's swap counters over 15 s before the pageout
+     as well as after it (the drift window), points "resume_5s" and "resume_15s" between the layout
+     read and "reselected", every point with its page faults, and after the final state the site's
+     action once more (`reuse`, judged as the first) and "after_reuse"
 
 A cleanup is the runtime's idle upkeep now (a shrinking GC and malloc_trim), in every runtime, as the
 Firefox side's GC and CC everywhere; a pageout is MADV_PAGEOUT of each runtime's private anonymous
@@ -161,8 +165,21 @@ def read_process(pid):
     stat = parts[3].rsplit(")", 1)[-1].split()
     cpu = (int(stat[11]) + int(stat[12])) / 100 if len(stat) > 12 else None
     adj = parts[1].strip()
+    # page faults so far (task bfe0e): a major fault after a pageout is a page read back from zram
+    faults = {"minflt": int(stat[7]), "majflt": int(stat[9])} if len(stat) > 9 else {}
     return {"pid": pid, **smaps_sum(parts[0]), "adj": int(adj) if adj.lstrip("-").isdigit() else None,
-            "cgroup": [l for l in parts[2].splitlines() if l], "cpu_s": cpu}
+            "cgroup": [l for l in parts[2].splitlines() if l], "cpu_s": cpu, **faults}
+
+
+def swap_sample():
+    """zram's use on the whole phone (dumpsys meminfo's ZRAM line) and the kernel's swap counters
+    (/proc/vmstat pswpin, pswpout: pages); task bfe0e's drift window and post-pageout samples."""
+    out = dict((mrt_phone.zram() or {}) if PHONE else {})
+    for line in sh("grep -E '^(pswpin|pswpout) ' /proc/vmstat").splitlines():
+        k, _, v = line.partition(" ")
+        if v.strip().isdigit():
+            out[k] = int(v)
+    return out
 
 
 class LockedChrome:
@@ -309,7 +326,7 @@ class Driver:
             pid = self.pid_of(rt)
             if pid:
                 runtimes.append({"id": rt.id, "url": rt.url, "site": rt.site, "frames": len(rt.frames), **read_process(pid)})
-        keys = ("uss", "private_anon", "private_anon_less_lazyfree", "lazyfree", "swap", "rss", "pss")
+        keys = ("uss", "private_anon", "private_anon_less_lazyfree", "lazyfree", "swap", "rss", "pss", "minflt", "majflt")
         total = {k: round(sum(r.get(k, 0) for r in runtimes), 2) for k in keys}
         p = {"t": t, "runtimes": runtimes, "count": len(runtimes), "total": total, "tab_hidden": self.f.tab_hidden(),
              "frames": self.frames()}
@@ -490,6 +507,7 @@ class Driver:
         f = self.f
         page = f.page
         use = action_for(self.name)
+        self.reuse_action = use
         self.out["viewport"] = page.viewport
         # 1. load, as Firefox's load()
         started = getattr(page, "started_at", self.t0)
@@ -547,13 +565,21 @@ class Driver:
         self.ask_all("cleanup", "MRT_CLEANUP ", "bg")
         self.point("bg")
         if BG_PAGEOUT:
+            # the drift window (task bfe0e): the same samples as after the pageout, with no pageout, so
+            # zram's growth from the rest of the phone over 15 s is measured in the same run
+            drift = []
+            for wait in (0, 5, 10):
+                time.sleep(wait)
+                drift.append({"s": wait, "t": round(time.time() - self.t0, 1), **swap_sample()})
             zram_before = mrt_phone.zram() if PHONE else None
+            before_full = {"t": round(time.time() - self.t0, 1), **swap_sample()}
+            t_po = time.time()
             self.ask_all("pageout", "MRT_PAGEOUT ", "bg", timeout=60)
             samples = []
             for wait in (0, 5, 10):
                 time.sleep(wait)
-                samples.append({"s": wait, **((mrt_phone.zram() or {}) if PHONE else {})})
-            self.out["zram"] = {"before": zram_before, "after": samples}
+                samples.append({"s": wait, "t": round(time.time() - self.t0, 1), "since_pageout_s": round(time.time() - t_po, 1), **swap_sample()})
+            self.out["zram"] = {"before": zram_before, "before_full": before_full, "after": samples, "drift": drift}
             self.point("paged")
         # 6. back
         woke = self.count_log(page, "interactive: woken at")
@@ -573,7 +599,16 @@ class Driver:
                               "endpoint": "first driver layout read after the runtime woke; not a first paint"}
         if PHONE and bpid:
             self.out["resume"]["bridge_adj"] = D.read_adj(bpid)
-        time.sleep(RESELECT_S)
+        t_layout = time.time()
+        if BG_PAGEOUT:
+            # memory coming back from zram after the reselect (task bfe0e): read from outside the
+            # processes, which faults nothing in; the reselected point stays RESELECT_S after the layout
+            for s in (5, 15):
+                time.sleep(max(0.0, t_layout + s - time.time()))
+                self.point(f"resume_{s}s")
+            time.sleep(max(0.0, t_layout + RESELECT_S - time.time()))
+        else:
+            time.sleep(RESELECT_S)
         if PHONE and bpid:
             self.match_adj(bpid, "reselected")
         self.ask_all("cleanup", "MRT_CLEANUP ", "reselected")
@@ -581,5 +616,17 @@ class Driver:
         final = self.state("final")
         after = self.out["states"]["after_use"]
         self.out["state_kept"] = {k: [after.get(k), final.get(k)] for k in ("url", "y", "height", "elements", "video", "fixture")}
+        if BG_PAGEOUT:
+            # the page used again after the pageout and wake (task bfe0e): its configured action once
+            # more, judged as the first; the memory and faults after it
+            first = self.out["action"]
+            self.out["action"] = None
+            use = self.reuse_action
+            try:
+                self.use(use)
+            except Exception as e:
+                self.out["action"] = {"requested": use, "status": "error", "why": repr(e)[:300]}
+            self.out["reuse"], self.out["action"] = self.out["action"], first
+            self.point("after_reuse")
         self.out["priority"] = ("the runtime processes are adb shell's children: Android keeps them in the shell's cgroup "
                                 "and never moves them between its foreground and background app groups as it does the bridge's")
