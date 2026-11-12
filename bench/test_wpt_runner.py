@@ -127,6 +127,14 @@ class WptRunner(unittest.TestCase):
         r = self.run_test("/mrt-tests/activation-behavior.html")
         self.assertEqual((r["status"], len(passed(r))), ("OK", 4), r)
 
+    def test_event_listener_realm(self):
+        """bench/wpt/tests' regression of 284bb: window.event is set on the window of the listener's
+        or handler's function realm (not the adding script's window, nor the target's), and a
+        listener's throw is reported in its realm with each window's event restored (0/3 on runtime
+        563fb28)."""
+        r = self.run_test("/mrt-tests/event-listener-realm.html")
+        self.assertEqual((r["status"], len(passed(r))), ("OK", 3), r)
+
     def test_driver_send_keys(self):
         """test_driver.send_keys types into a number input (an HTML file, used here for the executor)."""
         r = self.run_test("/html/semantics/forms/the-input-element/maxlength-number.html")

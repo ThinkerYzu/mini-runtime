@@ -1,0 +1,63 @@
+<!doctype html>
+<meta charset=utf-8>
+<title>284bb: window.event is set on the window of the listener callback's realm</title>
+<script src="/resources/testharness.js"></script>
+<script src="/resources/testharnessreport.js"></script>
+<body>
+<iframe id=f srcdoc="<body>"></iframe>
+<script>
+setup({ allow_uncaught_exception: true });
+// DOM #concept-event-listener-inner-invoke: "global" is the listener callback's associated realm's
+// global, not the window whose script added the listener, nor the target's.
+// (a task after load: in the load listener's microtasks, window.event is still the load event)
+const loaded = new Promise(r => window.addEventListener("load", r));
+const frameReady = () => loaded.then(() => new Promise(r => step_timeout(r, 0)));
+var seen = [];
+// Records [window.event, frame's event] where a callback of `win`'s realm runs
+const recorder = (win, body = "") => new win.Function("e", `top.seen.push([top.event, top.frames[0].event, e]); ${body}`);
+
+promise_test(async () => {
+  await frameReady();
+  const fw = frames[0], el = document.body.appendChild(document.createElement("p"));
+  seen.length = 0;
+  el.addEventListener("one", recorder(fw));
+  el.addEventListener("one", { handleEvent: recorder(window) });
+  const ev = new Event("one");
+  el.dispatchEvent(ev);
+  assert_array_equals(seen[0], [undefined, ev, ev], "frame function, parent's target");
+  assert_array_equals(seen[1], [ev, undefined, ev], "parent callback object");
+  assert_equals(fw.event, undefined, "frame's event restored");
+  el.remove();
+}, "a listener function of another window sets that window's event");
+
+promise_test(async () => {
+  await frameReady();
+  const fw = frames[0], el = fw.document.body.appendChild(fw.document.createElement("p"));
+  seen.length = 0;
+  el.onclick = recorder(window);
+  const ev = new fw.MouseEvent("click");
+  el.dispatchEvent(ev);
+  assert_array_equals(seen[0], [ev, undefined, ev], "a parent function as a frame element's handler");
+  assert_equals(window.event, undefined);
+}, "an event handler runs with its function's window's event");
+
+promise_test(async () => {
+  await frameReady();
+  const fw = frames[0], el = document.body.appendChild(document.createElement("p"));
+  seen.length = 0;
+  // the frame's report of the throw calls the frame's onerror, a parent function: the parent's
+  // event is the ErrorEvent there, the frame's still the outer event
+  fw.onerror = new Function("m", "top.seen.push(['onerror', window.event, frames[0].event]);");
+  el.addEventListener("boom", recorder(fw, "throw new Error('x');"));
+  const ev = new Event("boom");
+  el.dispatchEvent(ev);
+  fw.onerror = null;
+  assert_array_equals(seen[0], [undefined, ev, ev]);
+  assert_equals(seen[1][0], "onerror");
+  assert_true(seen[1][1] instanceof fw.ErrorEvent, "parent's event during the frame's onerror: " + seen[1][1]);
+  assert_equals(seen[1][2], ev, "frame's event during its onerror");
+  assert_equals(fw.event, undefined);
+  assert_equals(window.event, undefined);
+  el.remove();
+}, "a thrown listener of another window is reported there, each window's event restored");
+</script>

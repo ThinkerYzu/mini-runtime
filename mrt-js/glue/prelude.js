@@ -969,7 +969,7 @@
   // The listeners of a target, in a property keyed by a symbol: adding it to a node's reflector
   // preserves the reflector (its addProperty hook), as a listener keeps a Gecko wrapper alive.
   // One flat array per target, four entries per listener: type, callback, flags (CAPTURE, ONCE) and
-  // the window whose script added it (its incumbent global, for window.event; undefined in a worker).
+  // the window whose script added it (its incumbent global, for INCUMBENTS; undefined in a worker).
   // A Map of lists with a record per listener cost about 400 bytes a listener (1,600 listeners:
   // 0.6 MB); Gecko keeps its listeners in C++ (EventListenerManager).
   const LISTENERS = share("LISTENERS", () => Symbol("listeners"));
@@ -1010,13 +1010,13 @@
     const raw = unseenAttributeHandler(target, name);
     if (raw !== undefined) setEventHandlerOf(target, name, raw);
   }
-  // window.event (nsGlobalWindowInner::GetEvent): the event a listener of this window is handling,
-  // set around each call (nsPIDOMWindowInner::SetEvent). Another window of the runtime sets it
-  // through the shared symbol, as a listener's window need not be the target's.
-  const SWAP_EVENT = share("SWAP_EVENT", () => Symbol("swapEvent"));
+  // window.event (nsGlobalWindowInner::GetEvent): the event a listener of this window's realm is
+  // handling, set around each call (DOM #concept-event-listener-inner-invoke). Another window of the
+  // runtime sets it through this realm's record (eventSwapOf), as the listener's realm need not be
+  // the target's.
   let currentEvent;
   if (!isWorker) {
-    define(global, SWAP_EVENT, event => { const old = currentEvent; currentEvent = event; return old; });
+    ownRealm.swapEvent = event => { const old = currentEvent; currentEvent = event; return old; };
     // [Replaceable]: an assignment makes an own data property
     defineOwn(global, "event", {
       get() { return currentEvent; },
@@ -1235,6 +1235,16 @@
   // mItemInShadowTree, taken as the path is built: a node moved during dispatch keeps it): its
   // listeners set no window.event (WindowFromListener).
   const inShadowTree = target => isNode(target) && target.nodeType !== 11 && !!shadowHost(rootOf(target));
+  // The window.event setter of a listener's window: the window of `callback`'s realm (DOM inner
+  // invoke's "listener's callback's associated realm's global"; a function's own realm, seen through
+  // wrappers: a bound function is the realm that called bind, not its target's), or none for a
+  // listener in a shadow tree (`shadow`), in a worker, or of a realm with no window. Gecko takes the
+  // listener's incumbent global instead (WindowFromListener), the window whose script added it.
+  function eventSwapOf(callback, shadow) {
+    if (isWorker || shadow) return undefined;
+    const r = realmOf(callback);
+    return (r !== null ? r : ownRealm).swapEvent;
+  }
   // (`s` is the event's record, eventStates; `shadow`: the target's inShadowTree in the path)
   function invoke(target, event, s, capturePhase, shadow) {
     // (a content attribute's handler no read or listener found yet goes last)
@@ -1269,9 +1279,8 @@
         }
         if (!!(flags & CAPTURE) !== capturePhase) continue;
         if (flags & ONCE) removeEventListener.call(target, s.type, callback, !!(flags & CAPTURE));
-        // EventListenerManager::HandleEventSingleListener: the listener's window's event while it runs
-        const win = now[i + 2] && !shadow ? now[i + 2] : undefined;
-        const swap = win && win[SWAP_EVENT];
+        // the listener's realm's window's event while it runs
+        const swap = eventSwapOf(callback, shadow);
         const old = swap && swap(event);
         enterCallback();
         // (HandleEventSingleListener sets mInPassiveListener around the call)
@@ -1303,8 +1312,9 @@
   function runHandler(target, event, s, handler, passive, shadow) {
     if (typeof handler !== "function") return;
     s.currentTarget = target;
-    // a handler's window is the target's (WindowFromListener without a WebIDL callback)
-    const swap = !isWorker && !shadow && global[SWAP_EVENT];
+    // the window of the handler function's realm (a content attribute's handler: the target's;
+    // a function of another window assigned to it: that window's)
+    const swap = eventSwapOf(handler, shadow);
     const old = swap && swap(event);
     enterCallback();
     // an ErrorEvent at a global calls its onerror with the error's parts, and true cancels it
