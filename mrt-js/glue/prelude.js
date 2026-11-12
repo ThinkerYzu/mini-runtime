@@ -844,7 +844,7 @@
         cancelable: !!init.cancelable,
         defaultPrevented: false,
         composed: !!init.composed,
-        timeStamp: clock.now,
+        timeStamp: clockNow(),
         isTrusted: false,
         fixed: null,
         _trustedDispatch: false,
@@ -1500,20 +1500,24 @@
   nativeMembers.add(removeEventListener);
   define(EventTarget.prototype, "dispatchEvent", dispatchEvent);
 
-  // ---- timers, on a virtual clock (the driver runs them after the page's scripts) ----
+  // ---- timers, on the real clock (the driver runs them as they come due) ----
 
   // One clock and one queue of timers for all the runtime's windows (one event loop); each timer
   // knows its window, and a closed window's are dropped (TimeoutManager is per window in Gecko). The
-  // clock: the virtual time, the next timer id, the nesting level, whether the last timer run was
-  // an animation frame callback, and, on the real clock, the wall-clock time it counts from.
-  const clock = share("clock", () => ({ now: 0, next: 1, nesting: 0, ranFrame: false, realFrom: null }));
-  // The time now. On the virtual clock it moves only when a task starts; on the real clock
-  // (realsite --interactive, SPEC decision 25) it follows the wall clock and never goes back.
+  // clock: the time last read, the next timer id, the nesting level, whether the last timer run was
+  // an animation frame callback, the wall-clock time it counts from, and the time spent blocked in
+  // bridge requests; and the time the running task started (`taskAt`), which Element.animate's
+  // timeline reads, as Gecko's document timeline reads the refresh tick's and stands still in a task.
   // (the wall clock as the runtime found it: a page may replace Date, as the replay's deterministic
   // script does)
   const wallNow = share("wallNow", () => Date.now);
+  const clock = share("clock", () => ({ now: 0, next: 1, nesting: 0, ranFrame: false, realFrom: wallNow(), blocked: 0, taskAt: 0 }));
+  // The time now (task 8586b, GAPS B56): the wall clock since the runtime started, less the time its
+  // global waited for the bridge's answers (__mrt.bridgeTime). Firefox answers those calls in
+  // process, so the bridge's slowness stays out of the page's timing; the wait is reported apart
+  // (realsite's bridge_wait_ms). Never goes back.
   const clockNow = () => {
-    if (clock.realFrom !== null) clock.now = mathMax(clock.now, wallNow() - clock.realFrom);
+    clock.now = mathMax(clock.now, wallNow() - clock.realFrom - clock.blocked);
     return clock.now;
   };
   const timers = share("timers", () => new Map());
@@ -1797,11 +1801,11 @@
     t.at = clock.now + (t.timeout ? clampedDelay(t.every, t.nesting) : t.every);
   }
 
-  // Timer `id` is about to run at `at` (nextDueTimer's): the clock moves there, and a background
+  // Timer `id`, due at `at` (nextDueTimer's), is about to run: the clock is read, and a background
   // timeout outside its window's last batch starts a new one, which schedules the window's
   // executor again 1 s on (RunTimeout's MaybeSchedule at its start).
   function startTimer(id, t, at) {
-    clock.now = clock.realFrom === null ? at : mathMax(at, clockNow());
+    clock.taskAt = clockNow();
     if (!backgroundTimeout(t)) return;
     const batch = visibility.batches.get(t.win);
     if (batch && t.at <= batch.at && id < batch.next) return;
@@ -1809,13 +1813,13 @@
     visibility.gates.set(t.win, at + BACKGROUND_TIMEOUT_MS);
   }
 
-  // Runs due timers in time order, then priority and queue order, until none is left before `limit` ms on the
-  // virtual clock. Returns how many callbacks ran.
+  // Runs due timers in time order, then priority and queue order, until none is left due by now
+  // and before `limit` ms. Returns how many callbacks ran.
   function runTimers(limit) {
     let ran = 0;
     for (;;) {
       const next = nextDueTimer();
-      if (!next || next[2] > limit) return ran;
+      if (!next || next[2] > limit || next[2] > clockNow()) return ran;
       const [id, t, at] = next;
       startTimer(id, t, at);
       const nesting = t.nesting;
@@ -1833,7 +1837,8 @@
   }
 
   // One due timer (the earliest), for the driver's stepwise loop (Page::run_timers_stepwise): 1 if
-  // one ran, 0 if none is left before `limit`.
+  // one ran, 0 if none is left before `limit`. The driver waits until it is due on the clock; one run
+  // sooner (a worker's, whose clock lags its page's a little) starts late on neither.
   function runNextTimer(limit) {
     const next = nextDueTimer();
     if (!next || next[2] > limit) return 0;
@@ -3185,7 +3190,7 @@
     const currentTimeOf = s => {
       if (s.state === "idle") return null;
       if (s.held !== null) return s.held;
-      return (clock.now - s.start) * s.playbackRate;
+      return (clock.taskAt - s.start) * s.playbackRate;
     };
     const newFinished = s => {
       s.finished = new Promise((resolve, reject) => { s.resolve = resolve; s.reject = reject; });
@@ -3236,7 +3241,7 @@
       set currentTime(t) {
         const s = animationOf(this);
         s.held = Number(t);
-        if (s.state === "running") { s.start = clock.now - s.held; s.held = null; schedule(this, s); }
+        if (s.state === "running") { s.start = clock.taskAt - s.held; s.held = null; schedule(this, s); }
       }
       play() {
         const s = animationOf(this);
@@ -3244,7 +3249,7 @@
         const from = s.held !== null ? s.held : 0;
         s.state = "running";
         s.held = null;
-        s.start = clock.now - from;
+        s.start = clock.taskAt - from;
         animations.add(this);
         schedule(this, s);
       }
@@ -3269,7 +3274,7 @@
         s.resolve(this);
         // the finish event is a task of its own (Animation::QueuePlaybackEvent), after the promise's
         // reactions
-        const init = { currentTime: s.held, timelineTime: clock.now };
+        const init = { currentTime: s.held, timelineTime: clock.taskAt };
         const event = global.AnimationPlaybackEvent ? new global.AnimationPlaybackEvent("finish", init) : setEventFields(new Event("finish"), init);
         addTimer(() => this.dispatchEvent(trustEvent(event)), 0, [], false);
       }
@@ -4639,11 +4644,18 @@
     insertionSteps,
     scriptChildrenChanged,
     runTimers,
-    // for a driver that merges runtimes' event loops (DESIGN, "Cross-origin frames in runtimes of
-    // their own"): the virtual time of the next task, -1 when none is left; the clock set (a frame
-    // runtime starts at its parent's time); a task queued at a virtual time
+    // for the driver's loops (and one that merges runtimes' event loops, DESIGN "Cross-origin frames
+    // in runtimes of their own"): the time of the next task, -1 when none is left; the clock set to
+    // `ms` from now on (a frame runtime starts at its parent's time, a worker at its parent's when it
+    // was made), never back; a task queued at a time on the clock
     nextTimerTime() { const next = nextDueTimer(); return next ? next[2] : -1; },
-    setClock(ms) { clock.now = mathMax(clock.now, Number(ms) || 0); },
+    setClock(ms) {
+      const to = Number(ms) || 0;
+      if (to > clockNow()) { clock.realFrom -= to - clock.now; clock.now = to; }
+    },
+    // the bridge request just answered kept the global waiting `ms` (bridge.js bridge): not the page's time
+    bridgeTime(ms) { clock.blocked += mathMax(0, ms); },
+    bridgeWaitMs() { return clock.blocked; },
     queueAt(fn, at) { addTimer(fn, mathMax(0, (Number(at) || 0) - clock.now), [], false); },
     // the same, a task of the runtime's own (runtimeTask)
     queueRuntimeAt(fn, at) { runtimeTask(addTimer(fn, mathMax(0, (Number(at) || 0) - clock.now), [], false)); },
@@ -4701,8 +4713,6 @@
       global.dispatchEvent(trustEvent(event));
     },
     shared,
-    // the real clock from now on, counting on from the virtual time reached (realsite --interactive)
-    useRealClock() { if (clock.realFrom === null) clock.realFrom = wallNow() - clock.now; },
     clockNow,
     fireWindowLoad,
     defineEventHandlers,

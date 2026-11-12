@@ -154,9 +154,10 @@ def test_list(paths):
     return json.loads(out)
 
 
-# The virtual time a test's runtime runs its timers for (realsite --timer-limit, 15 s by default):
-# past testharness.js's own timeout, 10 s, or 60 s for a test the manifest marks long, so a test
-# that waits for something that never comes ends as TIMEOUT with its results, not with none.
+# How long after its load a test's runtime runs its timers at most (realsite --timer-limit, 15 s by
+# default): past testharness.js's own timeout, 10 s, or 60 s for a test the manifest marks long, so a
+# test that waits for something that never comes ends as TIMEOUT with its results, not with none. The
+# clock is real (task 8586b): a test that reports ends there (MRT_END_ON_CONSOLE), as in wptrunner.
 TIMER_LIMIT_MS = {None: 15_000, "long": 65_000}
 
 
@@ -175,7 +176,8 @@ def run_one(test, ports, work, timeout=None):
                REALSITES_PROFILE=str(work / "empty-profile"), ONLY=case,
                EXTRA_SITES=json.dumps({case: url}), MINI_OUT=str(out), MINI_DIR=str(logs),
                REALSITE_ARGS=f"--console --timer-limit {TIMER_LIMIT_MS.get(timeout, 15_000)}", WALL_LIMIT=str(TIMEOUT), API_ENV=str(work / "wpt-env.json"), API_CA=str(work / "certs" / "cacert.pem"), TESTDRIVER="1",
-               MISSING_LOG="0")   # its proxies would sit in the prototype chains the tests walk
+               MISSING_LOG="0",   # its proxies would sit in the prototype chains the tests walk
+               MRT_END_ON_CONSOLE="WPTRESULT ")
     if HIBERNATE:
         env.update(MRT_HIBERNATE_AT="0", MRT_WAKE_AT="0")
     t0 = time.time()

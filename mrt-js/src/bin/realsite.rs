@@ -191,13 +191,22 @@ fn take_turn(page: &mut Page, next: f64, limit: u32) -> bool {
     page.eval_number(&format!("__mrt.takeStep({reply})"), "driver") == 1.0
 }
 
-/// The page's tasks (timers, and messages from frame runtimes) until `limit` ms on the virtual clock,
-/// one per evaluation so that the promise jobs each queues run before the next. While the page has a
-/// cross-origin frame runtime, or is one (`frame`), each task waits for its turn in the event loop
-/// the driver merges; otherwise the runtime runs alone, as before. Returns how many ran.
+/// The page's tasks (timers, and messages from frame runtimes) as they come due on the real clock,
+/// until `limit` ms after the load event (Firefox's harness, bench/firefox_realsites.py, waits 15 s
+/// once navigate returns at load), or 4 times `limit` from the start for a page that never loads;
+/// one per evaluation so that the promise jobs each queues run before the next. It ends sooner when
+/// no task is left. While the page has a cross-origin frame runtime, or is one (`frame`), each task
+/// waits for its turn in the event loop the driver merges (still one task at a time, now each when
+/// it is due); otherwise the runtime runs alone. Returns how many ran.
 fn run_tasks(page: &mut Page, limit: u32, frame: bool) -> usize {
+    let start = page.eval_number("__mrt.clockNow()", "driver");
+    let deadline = |page: &mut Page| -> u32 {
+        let loaded = page.eval_number("__mrt.shared.loadedAt ?? -1", "driver");
+        let at = if loaded >= 0.0 { loaded + limit as f64 } else { start + 4.0 * limit as f64 };
+        at.min(u32::MAX as f64) as u32
+    };
     // MRT_HIBERNATE_AT=MS: the runtime hibernates (Page::hibernate) once, before its first task due
-    // at MS or later on the virtual clock, and the page goes on; set against a run without it, the
+    // at MS or later on the clock, and the page goes on; set against a run without it, the
     // page's final state shows whether it works after waking
     let mut hibernate_at: Option<f64> = std::env::var("MRT_HIBERNATE_AT").ok().and_then(|v| v.parse().ok());
     // MRT_WAKE_AT=MS: the hibernated page is shown again (Page::wake) before its first task due at
@@ -211,8 +220,21 @@ fn run_tasks(page: &mut Page, limit: u32, frame: bool) -> usize {
     let drop: Option<f64> = if frame { None } else { std::env::var("MRT_BRIDGE_DROP").ok().and_then(|v| v.parse().ok()) };
     const BRIDGE_DROP_WAIT_MS: f64 = 5000.0;
     let mut drop_from: Option<f64> = None;
+    // MRT_END_ON_CONSOLE=PREFIX: the run ends after the task that logs a console line starting with
+    // PREFIX, as wptrunner ends a test once testharness.js reports (bench/wpt_run.py's `WPTRESULT `):
+    // on the real clock the rest of the limit would be waited out
+    let end_on: Option<String> = std::env::var("MRT_END_ON_CONSOLE").ok().filter(|p| !p.is_empty());
+    let mut seen = 0;
     let mut ran = 0;
     while ran < 50_000 {
+        if let Some(prefix) = &end_on {
+            let lines = page.console();
+            let done = lines[seen.min(lines.len())..].iter().any(|l| l.starts_with(prefix.as_str()));
+            seen = lines.len();
+            if done {
+                break;
+            }
+        }
         let next = page.eval_number("__mrt.nextTimerTime()", "driver");
         if let Some(at) = hibernate_at {
             if next >= at {
@@ -240,6 +262,7 @@ fn run_tasks(page: &mut Page, limit: u32, frame: bool) -> usize {
             }
         }
         let stepped = frame || page.eval_number("__mrt.shared.crossFrames ? 1 : 0", "driver") == 1.0;
+        let limit = deadline(page);
         if !stepped {
             if page.run_timers_stepwise(limit, 1) == 0 {
                 break;
@@ -265,8 +288,8 @@ fn run_tasks(page: &mut Page, limit: u32, frame: bool) -> usize {
 /// every 250 ms), with `stop` when the page is to be measured and the run ended. A page whose
 /// cross-origin frames run in runtimes of their own gets their messages with the answers when the
 /// driver runs those runtimes on the real clock too (an HTTP viewer's frames, or a bridge driver's
-/// with MRT_FRAME_REAL_CLOCK=1); otherwise their merged loop is on the virtual clock (run_tasks),
-/// and they get no turn. The bridge tab's copy of the document is brought
+/// with MRT_FRAME_REAL_CLOCK=1); otherwise they run in the driver's merged loop (run_tasks),
+/// and get no turn. The bridge tab's copy of the document is brought
 /// up to date after a task at most every 100 ms, and before every wait. After 5 s without the owner's input the page gets a
 /// shrinking GC and its free memory is given back (see `Upkeep`).
 ///
@@ -704,9 +727,8 @@ fn run(html: String, encoding: String, url: String, content_type: Option<String>
     }
     // then the window's prototype chain is immutable (Web IDL)
     page.eval("__mrt.lockPrototypes()", "driver");
-    // interactive: the page loads and runs on the real clock, the wall clock's time since now
+    // interactive: the page runs until the driver says stop
     if interactive {
-        page.eval("__mrt.useRealClock()", "driver");
         // the bridge tab shows the document as it is built and changed (bridge.js mirrorFlush); a
         // frame runtime's document is not copied there, nor any with MRT_NO_MIRROR=1 (a lean bridge
         // that renders nothing, SPEC decision 14: the background driver's default, task 9ccca)
@@ -749,7 +771,8 @@ fn run(html: String, encoding: String, url: String, content_type: Option<String>
     // readyState complete and load, now or once what the document started loading is done (bridge.js
     // documentLoaded: Gecko's onload blockers); a frame runtime's load then reaches its frame element
     // in the parent (bridge.js tells the driver, which passes it on)
-    page.eval("__mrt.documentLoaded()", "driver");
+    // (the load event's time on the clock: run_tasks counts its limit from it)
+    page.eval("__mrt.documentLoaded(() => { __mrt.shared.loadedAt = __mrt.clockNow(); })", "driver");
     let (timers, interactive_hibernations) = if interactive {
         let (ran, log, idle) = run_interactive(&mut page);
         (ran, format!(",\"interactive_hibernations\":[{}],\"interactive_idle\":{idle}", log.join(",")))
@@ -873,6 +896,8 @@ fn run(html: String, encoding: String, url: String, content_type: Option<String>
     let elements = page.eval_number("document.querySelectorAll('*').length", "driver");
     let text_length = page.eval_number("document.documentElement ? document.documentElement.textContent.length : 0", "driver");
     let (bridge_calls, stale_reads, layout_panics) = page.bridge_stats();
+    // the page's time spent waiting for the bridge's answers, kept off its clock (task 8586b)
+    let bridge_wait_ms = page.eval_number("__mrt.bridgeWaitMs()", "driver");
     let layout_threads = page.layout_threads();
     // the linked-sheet cache, outside the page's state (SPEC decision 13): its text, counted apart
     let (linked_bytes, linked_sheets) = mrt_js::linked_sheets_bytes();
@@ -939,7 +964,7 @@ fn run(html: String, encoding: String, url: String, content_type: Option<String>
         String::new()
     };
     let measured = format!(
-        "{{\"url\":{},\"origin\":{},\"secure_context\":{},\"cross_origin_isolated\":{},\"elements\":{elements},\"elements_all\":{elements_all},\"shadow_roots\":{shadow_roots},\"shadow_elements\":{shadow_elements},\"text_length\":{text_length},\"timers_run\":{timers},\"js_errors\":{},\"console_lines\":{},\"layout_flushes\":{},\"stale_layout_reads\":{stale_reads},\"layout_panics\":{layout_panics},\"layout_threads\":{layout_threads},\"bridge_requests\":{bridge_calls},\"load_ms\":{load_ms:.0},\"idle_gc_wait_ms\":{idle_ms},\"dom_mb\":{:.3},\"js_realm_mb\":{:.3},\"js_zone_mb\":{:.3},\"js_mb\":{:.3},\"wrapper_cache_mb\":{:.3},\"heap_mb\":{:.3},\"uss_mb\":{:.3},\"pss_mb\":{:.3},\"uss_trimmed_mb\":{:.3},\"pss_trimmed_mb\":{:.3},\"linked_sheets\":{linked_sheets},\"linked_sheets_mb\":{linked_sheets_mb:.3},\"kept_style_mb\":{:.3},\"layout_cache_mb\":{:.3},\"uss_pressure_mb\":{:.3},\"memory\":{memory},\"memory_pressure\":{{\"unique\":{{{pressure_unique}}}}}{hibernate_check}{interactive_hibernations}}}",
+        "{{\"url\":{},\"origin\":{},\"secure_context\":{},\"cross_origin_isolated\":{},\"elements\":{elements},\"elements_all\":{elements_all},\"shadow_roots\":{shadow_roots},\"shadow_elements\":{shadow_elements},\"text_length\":{text_length},\"timers_run\":{timers},\"js_errors\":{},\"console_lines\":{},\"layout_flushes\":{},\"stale_layout_reads\":{stale_reads},\"layout_panics\":{layout_panics},\"layout_threads\":{layout_threads},\"bridge_requests\":{bridge_calls},\"bridge_wait_ms\":{bridge_wait_ms:.0},\"load_ms\":{load_ms:.0},\"idle_gc_wait_ms\":{idle_ms},\"dom_mb\":{:.3},\"js_realm_mb\":{:.3},\"js_zone_mb\":{:.3},\"js_mb\":{:.3},\"wrapper_cache_mb\":{:.3},\"heap_mb\":{:.3},\"uss_mb\":{:.3},\"pss_mb\":{:.3},\"uss_trimmed_mb\":{:.3},\"pss_trimmed_mb\":{:.3},\"linked_sheets\":{linked_sheets},\"linked_sheets_mb\":{linked_sheets_mb:.3},\"kept_style_mb\":{:.3},\"layout_cache_mb\":{:.3},\"uss_pressure_mb\":{:.3},\"memory\":{memory},\"memory_pressure\":{{\"unique\":{{{pressure_unique}}}}}{hibernate_check}{interactive_hibernations}}}",
         mrt_js::js_string(&url),
         mrt_js::js_string(&global.origin),
         global.secure_context,
@@ -1048,7 +1073,7 @@ fn main() {
     // send the final DOM to the driver to be rendered in a Firefox tab (after the measurements)
     let render = args.iter().any(|a| a == "--render");
     let opt = |name: &str, default: usize| args.iter().position(|a| a == name).and_then(|i| args.get(i + 1)?.parse().ok()).unwrap_or(default);
-    // 15 s on the virtual clock, as long as Firefox's settle before it is measured
+    // 15 s after the load event, as long as Firefox's settle before it is measured
     let timer_limit = opt("--timer-limit", 15_000) as u32;
     // no flush budget by default: every layout read gets fresh boxes, as in Firefox. The budget was
     // 50 while each flush laid out the whole page (GAPS B16); it stays for debugging a page that

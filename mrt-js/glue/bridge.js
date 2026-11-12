@@ -101,9 +101,11 @@
   // hibernated page's bridge is dropped, and a new one made when the page needs it). A request names
   // it; when the driver has made a new tab since, it runs nothing and answers `bridgeNew`, and this
   // global first gives up what lived in the old tab (bridgeLost), then sends the request again.
-  // Each request carries the virtual time it is made at (`t`), for the driver's record of when the
+  // Each request carries the time it is made at (`t`), for the driver's record of when the
   // page needed a bridge again.
   let bridgeGen = null;
+  // (the wall clock as prelude.js found it, before a page could replace Date)
+  const bridgeWallNow = shared.wallNow;
   // set once the page's address is known (below)
   let referrerURL = () => "";
   // the policy of the document's last <meta name=referrer> (set below)
@@ -198,7 +200,11 @@
     else if (op === "idb") req = { ...req, origin: global.origin, client: idbClient };
     else if (op === "permissions") req = { ...req, origin: global.origin, secure: global.isSecureContext, worker: isWorker };
     else if (op === "env") req = { ...req, secure: global.isSecureContext, isolated: global.crossOriginIsolated };
-    const reply = bridgeParse(__mrtBridge(bridgeEncode(req)));
+    // the wait for the answer is not the page's time (prelude.js clockNow): Firefox answers in process
+    const sent = bridgeWallNow();
+    const answer = __mrtBridge(bridgeEncode(req));
+    global.__mrt.bridgeTime(bridgeWallNow() - sent);
+    const reply = bridgeParse(answer);
     if (reply && bridgeOwn(reply, "bridgeNew") && reply.bridgeNew !== undefined) {
       bridgeGen = reply.bridgeNew;
       calls["bridge-new"] = (calls["bridge-new"] || 0) + 1;
@@ -1139,7 +1145,7 @@
   // withCredentials (a credentialed request fails CORS where the server answers "*")
   // the request's mode, cache, redirect, referrer policy and keepalive go with it: a no-cors request
   // (analytics pings) gets an opaque response in Firefox where a cors one would fail
-  // A network answer reaches the page `ms` after its request on the virtual clock (SPEC decision 20):
+  // A network answer reaches the page `ms` after its request on the clock (SPEC decision 20):
   // the recorded duration in a replay, else the time the bridge tab's fetch took (mini_realsites.py
   // op). As a task, as Gecko's network events are, not as a page timeout (no nesting clamp).
   const clockNow = global.performance.now;
@@ -1376,7 +1382,7 @@
   // made in this window's context, so Firefox checks the URL and protocols, connects, and fails as it
   // does for the page. Here, as Gecko's WebSocket: readyState, the events as tasks in Gecko's order,
   // Send's and Close's checks. Firefox's events come back with their time since the connection was
-  // made; each is delivered at that time on the virtual clock, never earlier than now. While a
+  // made; each is delivered at that time on the clock, never earlier than now. While a
   // connection is not closed this window asks Firefox for new events every WS_POLL_MS.
   // What Gecko throws for an nsresult that is not a DOM error (a WebSocket that CSP refuses:
   // NS_ERROR_CONTENT_BLOCKED): an Exception (dom/bindings/Exceptions.cpp, Exceptions.webidl), an
@@ -8840,7 +8846,7 @@
   // when the callback was called, counted down while the callback works. Pages loop on it to cut
   // their idle work into slices (Google Search's diagnostics walk every rule of every sheet while
   // timeRemaining() > 5); a deadline that stayed at 50 ran all of it in one task and held the page
-  // for minutes (B225). Counted on the wall clock, which moves during a task on the virtual clock too.
+  // for minutes (B225). Counted on the wall clock, bridge waits included.
   const idleWallNow = Date.now;
   define(global, "requestIdleCallback", cb => setTimeout(() => {
     const deadline = idleWallNow() + 50;
@@ -14377,7 +14383,7 @@
   // postMessage, closed, length, frames, top, parent, window, self, location (set only), close, focus
   // and blur; every other access throws SecurityError (Gecko's RemoteOuterWindowProxy and the
   // cross-origin properties of HTML's WindowProxy). Messages go through the driver, which hands them
-  // over at the sender's virtual time, as tasks of the merged event loop (realsite's run_tasks). A
+  // over at the sender's time, as tasks of the merged event loop (realsite's run_tasks). A
   // message is dispatched a task after it arrives, as Gecko's PostMessageEvent is dispatched as a task
   // of its own once the message reaches the target's process; a frame's load notification fires its
   // element's load event as it arrives (MaybeFireEmbedderLoadEvents), so it comes before a message the
@@ -15082,9 +15088,9 @@
   //
   // The page's side is the Worker interface (Worker.cpp); a worker's side, in its own global,
   // DedicatedWorkerGlobalScope and WorkerGlobalScope (WorkerScope.cpp). Between them, worker.rs: a
-  // message is a task at the sender's virtual time in the other side's queue (MessageEventRunnable).
+  // message is a task at the sender's time in the other side's queue (MessageEventRunnable).
   // What a worker hands its parent comes back when its task ends, as JSON texts, each with `at`, the
-  // worker's virtual time:
+  // worker's time:
   //   {m}       a message, an envelope of encodeMessage's (its encoding and the ports it carries)
   //   {port, m} a message for a port in another thread (routePort); `m` {c: 1} is that port closed
   //   {error}   an error its global did not cancel: message, filename, lineno, colno (WorkerErrorReport)
@@ -15608,6 +15614,8 @@
       // worker.rs, once the global is set up: the worker's config (the Worker constructor's JSON), its
       // script loaded in a task at `at` and run when its response comes (SPEC decision 20)
       workerStart(json, at, missingLog) {
+        // the worker's clock reads its parent's (the same real clock, from the parent's time now)
+        global.__mrt.setClock(at);
         // the missing-API log (as installMissingLog's for a window, and like it only on a measurement
         // run, MRT_MISSING_LOG) against Firefox's worker names.
         // Not on the navigator: a proxy after WorkerNavigator.prototype would be seen by a script

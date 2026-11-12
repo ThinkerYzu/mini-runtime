@@ -1495,6 +1495,17 @@ fn global_checks() -> usize {
     failures
 }
 
+/// Whether a log line matches the one wanted on the real clock (task 8586b): word by word, a number
+/// (with or without a leading `@`) within `tol` of the one wanted, any other word the same.
+fn close_line(got: &str, want: &str, tol: f64) -> bool {
+    let (g, w): (Vec<&str>, Vec<&str>) = (got.split_whitespace().collect(), want.split_whitespace().collect());
+    g.len() == w.len()
+        && g.iter().zip(&w).all(|(g, w)| match (g.trim_start_matches('@').parse::<f64>(), w.trim_start_matches('@').parse::<f64>()) {
+            (Ok(a), Ok(b)) => g.starts_with('@') == w.starts_with('@') && (a - b).abs() <= tol,
+            _ => g == w,
+        })
+}
+
 /// A page hibernated at 100 ms is a background tab (SPEC decision 22, GAPS B79): its document gets
 /// `visibilitychange` in a task and is hidden, its animation frames wait, and its timeouts run in
 /// batches 1 s apart, each batch running every timeout due by then (Gecko's TimeoutManager with
@@ -1517,13 +1528,16 @@ fn hibernation_checks() -> usize {
     </script></body></html>"#;
     let mut page = Page::new(Dom::parse(html));
     page.run_scripts("hibernation");
-    page.run_timers_stepwise(100, 50_000);
+    // (on the real clock the timers count from when the script ran, a few ms in: up to 102 ms after
+    // it the timeout at 100 ms runs, and the animation frame asked for at 90 ms, at 106, does not)
+    let ran_at = page.eval_number("__mrt.clockNow()", "check");
+    page.run_timers_stepwise((ran_at + 102.0) as u32, 50_000);
     page.hibernate();
     page.run_timers_stepwise(5_000, 50_000);
     page.eval("console.log(log.join(' ; '))", "check");
     let want = "A @50 ; visible false @100 ; vis hidden true true false @100 ; vis at window ; iv @1100 ; t0 @1100 ; \
                 iv @2100 ; B @2100 ; iv @3100 ; C @3100 ; iv @4100";
-    let ok = page.errors() == 0 && page.console() == [want];
+    let ok = page.errors() == 0 && page.console().len() == 1 && close_line(&page.console()[0], want, 40.0);
     println!("{} hibernation: a background tab", if ok { "ok  " } else { "FAIL" });
     if !ok {
         println!("  want: {want:?}\n  got:  {:?} (errors: {})", page.console(), page.errors());
@@ -1579,7 +1593,8 @@ fn wake_checks() -> usize {
     // (the page has no timer before 100 ms, so its clock is at 0 when it hibernates: batches at 1,000
     // and 2,000; the timeout due at 2,300 waits for the gate at 3,000 and runs at its own time once woken)
     let want = ["woken @2000".to_string(), "vis hidden true @0 ; iv @1000 ; iv @2000 ; vis visible false @2000 ; raf @2016 ; late @2300 ; iv @2700 ; iv @3400".to_string()];
-    let ok = page.errors() == 0 && page.console() == want;
+    let console = page.console();
+    let ok = page.errors() == 0 && console.len() == 2 && close_line(&console[0], &want[0], 40.0) && close_line(&console[1], &want[1], 40.0);
     println!("{} hibernation: woken", if ok { "ok  " } else { "FAIL" });
     if !ok {
         println!("  want: {want:?}\n  got:  {:?} (errors: {})", page.console(), page.errors());
@@ -1686,7 +1701,8 @@ fn css_animation_checks() -> usize {
     let want = "animationstart a 0 ; transitionrun t 0 ; transitionrun h 0 ; transitionstart t 0 ; transitionstart h 0 ; \
                 anims CSSTransition:width,CSSTransition:width,CSSAnimation:grow ; animationend a 200 ; mid 58 50 ; \
                 after 108 50 3 ; transitionend t 1000 ; transitionend h 2000 ; woken 210";
-    let ok = page.errors() == 0 && page.console() == [want];
+    // (the real clock moves the ticks by a few ms: widths within 3 px)
+    let ok = page.errors() == 0 && page.console().len() == 1 && close_line(&page.console()[0], want, 3.0);
     println!("{} CSS transitions and animations on the timeline", if ok { "ok  " } else { "FAIL" });
     if !ok { println!("  want: {want:?}\n  got: {:?} errors {}", page.console(), page.errors()); }
     usize::from(!ok)

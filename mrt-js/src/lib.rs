@@ -271,15 +271,36 @@ impl Page {
         String::from_utf8_lossy(unsafe { std::slice::from_raw_parts(p as *const u8, len) }).into_owned()
     }
 
-    /// Run the timers due before `limit_ms` on the virtual clock one per evaluation, so that the
-    /// promise jobs each one queues run before the next (a microtask checkpoint, as in Firefox).
-    /// Stops after `max` callbacks (a page polling with a short interval). Returns how many ran.
+    /// Run the timers due before `limit_ms` on the clock one per evaluation, so that the promise
+    /// jobs each one queues run before the next (a microtask checkpoint, as in Firefox). The clock is
+    /// real (task 8586b): before each timer the thread sleeps until it is due. Stops after `max`
+    /// callbacks (a page polling with a short interval), or when no timer is left before the limit.
+    /// Returns how many ran.
     pub fn run_timers_stepwise(&mut self, limit_ms: u32, max: usize) -> usize {
         let mut ran = 0;
-        while ran < max && self.eval_number(&format!("__mrt.runNextTimer({limit_ms})"), "driver") == 1.0 {
+        while ran < max {
+            let next = self.eval_number("__mrt.nextTimerTime()", "driver");
+            if next < 0.0 || next > limit_ms as f64 {
+                break;
+            }
+            self.sleep_until(next);
+            if self.eval_number(&format!("__mrt.runNextTimer({limit_ms})"), "driver") != 1.0 {
+                break;
+            }
             ran += 1;
         }
         ran
+    }
+
+    /// Sleep until `at` ms on the page's clock (no sooner than now: the clock may be past it).
+    pub fn sleep_until(&mut self, at: f64) {
+        loop {
+            let now = self.eval_number("__mrt.clockNow()", "driver");
+            if !(at > now) {
+                return;
+            }
+            std::thread::sleep(std::time::Duration::from_secs_f64(((at - now) / 1000.0).min(1.0)));
+        }
     }
 
     /// A request of the runtime's own to the driver (not bridge.js's), and the reply line.
@@ -399,7 +420,7 @@ impl Page {
         run
     }
 
-    /// DOMContentLoaded and load, then the timers until `limit_ms` on the virtual clock.
+    /// DOMContentLoaded and load, then the timers until `limit_ms` on the clock.
     /// Then the DOM's arrays are trimmed, as after parsing, and the boxes of the last layout flush are
     /// dropped (the page's own layout makes them again).
     pub fn finish_loading(&mut self, limit_ms: u32) {
