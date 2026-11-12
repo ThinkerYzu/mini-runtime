@@ -150,5 +150,24 @@ const dt = document.createElement("input"); dt.type = "date"; dt.value = "2026-1
 log(`valueAsNumber: ${num.valueAsNumber} ${rng.valueAsNumber} ${dt.valueAsNumber} ${tryIt(() => inp.valueAsNumber = 1)} ${(num.valueAsNumber = 7, num.value)} ${(dt.valueAsNumber = 0, dt.value)}`);
 const lab = document.createElement("label"); lab.htmlFor = "zz";
 log(`htmlFor: ${lab.getAttribute("for")} ${lab.htmlFor}`);
-log("done");
+// [SameObject] across GCs (GAPS A24, task 40361: the runtime holds such a list weakly until the
+// page puts state on it): a held list stays the one read again, and a list given a property keeps
+// it though nothing holds it. The allocations, in later tasks, make the GCs. (A list given another
+// prototype is kept too, but Firefox does not preserve its wrapper for that, so it is not compared.)
+{
+  const host = document.createElement("div"); host.innerHTML = "<b></b><i></i><u></u><s></s>";
+  const [hb, hi, hu] = host.children;
+  const held = hb.childNodes;
+  hi.childNodes.mark = 7;
+  Object.defineProperty(hu.childNodes, "flag", { value: "f", configurable: true });
+  const churn = () => { for (let round = 0; round < 6; round++) { let junk = []; for (let i = 0; i < 400000; i++) junk.push({ i, s: "x" + i }); junk = null; } };
+  setTimeout(() => {
+    churn();
+    setTimeout(() => {
+      churn();
+      log(`same object across GCs: ${held === hb.childNodes} ${hi.childNodes.mark} ${hu.childNodes.flag} ${host.children === host.children}`);
+      log("done");
+    }, 0);
+  }, 0);
+}
 </script>

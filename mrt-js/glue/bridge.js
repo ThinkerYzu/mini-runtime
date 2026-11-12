@@ -4293,6 +4293,65 @@
     if (read) return read();
     return listLengthHas(listLengths, a) ? listItems(a) : [];
   };
+  // One Proxy handler serves every live list; a list's own state is a record kept by its target.
+  //
+  // A [SameObject] list (childNodes, children) lives as long as its node, and pages read them on
+  // thousands of nodes: a handler and its closures per list cost Amazon about 6 MB of JS heap (GAPS
+  // A24, task 40361). Per list there are now the target, the proxy, this record and `read`.
+  const liveStates = new WeakMap(), reflectSetPrototypeOf = Reflect.setPrototypeOf;
+  const liveDescriptor = (value, enumerable) => objectAssign(objectCreate(null), { value, writable: false, enumerable, configurable: true });
+  const liveSupported = (s, t, k) => s.named !== null && !reflectHas(t, k) && s.named(s.read(), k) !== undefined;
+  const liveHandler = objectAssign(objectCreate(null), {
+    get(t, k, receiver) {
+      const s = listLengthOf(liveStates, t), i = listIndex(k);
+      if (i >= 0) return s.read()[i];
+      if (s.named === null || reflectHas(t, k)) return reflectGet(t, k, receiver);
+      return s.named(s.read(), k);
+    },
+    has(t, k) { const s = listLengthOf(liveStates, t), i = listIndex(k); return i >= 0 ? i < s.read().length : reflectHas(t, k) || liveSupported(s, t, k); },
+    // an indexed setter (HTMLOptionsCollection's) takes an index's assignment and a data
+    // descriptor's value; a list without one refuses them
+    set(t, k, v, receiver) {
+      const s = listLengthOf(liveStates, t), i = listIndex(k);
+      if (i >= 0 && s.indexedSetter !== null && receiver === s.proxy) { s.indexedSetter(i, v); return true; }
+      if (i >= 0 || liveSupported(s, t, k)) return false;
+      samePin(s.proxy);
+      return reflectSet(t, k, v, receiver);
+    },
+    defineProperty(t, k, d) {
+      const s = listLengthOf(liveStates, t), i = listIndex(k);
+      if (i >= 0 && s.indexedSetter !== null && !("get" in d) && !("set" in d)) { s.indexedSetter(i, d.value); return true; }
+      if (i >= 0 || liveSupported(s, t, k)) return false;
+      samePin(s.proxy);
+      return reflectDefineProperty(t, k, d);
+    },
+    setPrototypeOf(t, proto) { samePin(listLengthOf(liveStates, t).proxy); return reflectSetPrototypeOf(t, proto); },
+    deleteProperty(t, k) { const s = listLengthOf(liveStates, t), i = listIndex(k); return i >= 0 ? i >= s.read().length : liveSupported(s, t, k) ? false : reflectDeleteProperty(t, k); },
+    preventExtensions() { return false; },
+    getOwnPropertyDescriptor(t, k) {
+      const s = listLengthOf(liveStates, t), i = listIndex(k);
+      if (i >= 0) {
+        const a = s.read();
+        if (i >= a.length) return undefined;
+        const d = liveDescriptor(a[i], true);
+        if (s.indexedSetter !== null) d.writable = true;
+        return d;
+      }
+      if (s.named !== null && !reflectHas(t, k)) { const v = s.named(s.read(), k); if (v !== undefined) return liveDescriptor(v, false); }
+      return reflectGetOwnPropertyDescriptor(t, k);
+    },
+    ownKeys(t) {
+      const s = listLengthOf(liveStates, t), a = s.read(), keys = [];
+      for (let i = 0; i < a.length; i++) keys[keys.length] = String(i);
+      if (s.named !== null) {
+        const n = s.names(a);
+        for (let i = 0; i < n.length; i++) if (listIndex(n[i]) < 0 && !reflectHas(t, n[i])) keys[keys.length] = n[i];
+      }
+      const own = reflectOwnKeys(t);
+      for (let i = 0; i < own.length; i++) keys[keys.length] = own[i];
+      return keys;
+    },
+  });
   const liveList = (C, query, { named = C === HTMLCollection || objectGetPrototypeOf(C.prototype) === HTMLCollection.prototype ? collectionNamed : null,
                                 names = collectionNames, cached = true, indexedSetter = null } = {}) => {
     let generation = cached ? domGeneration(1) : NaN, items = itemsOf(query()); // (the query checks its receiver now)
@@ -4303,63 +4362,44 @@
       return items;
     };
     const target = objectCreate(C.prototype);
-    const supported = (t, k) => named !== null && !reflectHas(t, k) && named(read(), k) !== undefined;
-    const descriptor = (value, enumerable) => objectAssign(objectCreate(null), { value, writable: false, enumerable, configurable: true });
-    const proxy = new Proxy(target, {
-      get(t, k, receiver) {
-        const i = listIndex(k);
-        if (i >= 0) return read()[i];
-        if (named === null || reflectHas(t, k)) return reflectGet(t, k, receiver);
-        return named(read(), k);
-      },
-      has(t, k) { const i = listIndex(k); return i >= 0 ? i < read().length : reflectHas(t, k) || supported(t, k); },
-      // an indexed setter (HTMLOptionsCollection's) takes an index's assignment and a data
-      // descriptor's value; a list without one refuses them
-      set(t, k, v, receiver) {
-        const i = listIndex(k);
-        if (i >= 0 && indexedSetter !== null && receiver === proxy) { indexedSetter(i, v); return true; }
-        return i >= 0 || supported(t, k) ? false : reflectSet(t, k, v, receiver);
-      },
-      defineProperty(t, k, d) {
-        const i = listIndex(k);
-        if (i >= 0 && indexedSetter !== null && !("get" in d) && !("set" in d)) { indexedSetter(i, d.value); return true; }
-        return i >= 0 || supported(t, k) ? false : reflectDefineProperty(t, k, d);
-      },
-      deleteProperty(t, k) { const i = listIndex(k); return i >= 0 ? i >= read().length : supported(t, k) ? false : reflectDeleteProperty(t, k); },
-      preventExtensions() { return false; },
-      getOwnPropertyDescriptor(t, k) {
-        const i = listIndex(k);
-        if (i >= 0) {
-          const a = read();
-          if (i >= a.length) return undefined;
-          const d = descriptor(a[i], true);
-          if (indexedSetter !== null) d.writable = true;
-          return d;
-        }
-        if (named !== null && !reflectHas(t, k)) { const v = named(read(), k); if (v !== undefined) return descriptor(v, false); }
-        return reflectGetOwnPropertyDescriptor(t, k);
-      },
-      ownKeys(t) {
-        const a = read(), keys = [];
-        for (let i = 0; i < a.length; i++) keys[keys.length] = String(i);
-        if (named !== null) {
-          const n = names(a);
-          for (let i = 0; i < n.length; i++) if (listIndex(n[i]) < 0 && !reflectHas(t, n[i])) keys[keys.length] = n[i];
-        }
-        const own = reflectOwnKeys(t);
-        for (let i = 0; i < own.length; i++) keys[keys.length] = own[i];
-        return keys;
-      },
-    });
+    const proxy = new Proxy(target, liveHandler);
+    listLengthSet(liveStates, target, { read, named, names, indexedSetter, proxy });
     listLengthSet(liveLists, proxy, read);
     return proxy;
   };
-  // [SameObject]: the one list of `node` for `key`, made by `make` on the first read
-  const sameObjects = new WeakMap();
+  // [SameObject]: the one list of `node` for `key`, made by `make` on the first read, held weakly
+  // until the page puts state on it (GAPS A24, task 40361).
+  //
+  // Gecko keeps such a list's C++ object with its node but lets its JS wrapper go when nothing holds
+  // it, preserving the wrapper once the page adds an expando; a fresh wrapper is the same list to a
+  // page that kept no reference. Held strongly here, every node whose childNodes a page ever read
+  // kept a list (Amazon: 9,300 lists, 12 MB of JS heap). A list the page gave a property or a
+  // prototype is pinned (liveHandler's set, defineProperty and setPrototypeOf). Not covered: a list
+  // used only as a WeakMap key or WeakRef target and then dropped is made again, where Gecko's
+  // WeakMap preserves the wrapper.
+  const sameObjects = new WeakMap(), samePins = new WeakMap();
+  const SameWeakRef = WeakRef, sameDeref = Function.prototype.call.bind(WeakRef.prototype.deref);
   const sameObject = (node, key, make) => {
     let lists = listLengthOf(sameObjects, node);
     if (!lists) listLengthSet(sameObjects, node, lists = objectCreate(null));
-    return lists[key] || (lists[key] = make());
+    const held = lists[key];
+    let list = held && (held.pinned ? held.list : sameDeref(held.ref));
+    if (!list) {
+      list = make();
+      const entry = objectCreate(null);
+      entry.ref = new SameWeakRef(list);
+      // (a static list, such as an Attr's childNodes, has no handler to see an expando: kept)
+      entry.pinned = !listLengthHas(liveLists, list);
+      if (entry.pinned) entry.list = list;
+      lists[key] = entry;
+      listLengthSet(samePins, list, entry);
+    }
+    return list;
+  };
+  // the page put state on `list`: keep it as long as its node (a no-op for a list not [SameObject])
+  const samePin = list => {
+    const entry = listLengthOf(samePins, list);
+    if (entry && !entry.pinned) { entry.pinned = true; entry.list = list; }
   };
   const StyleSheetList = listClass("StyleSheetList");
   const ownerOf = (proto, name) => { for (let o = proto; o; o = objectGetPrototypeOf(o)) if (objectGetOwnPropertyDescriptor(o, name)) return o; return null; };

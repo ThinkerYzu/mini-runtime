@@ -4389,7 +4389,18 @@ impl nsCSSFrameConstructor {
             if content >= kGeneratedContentBase && content != NONE {
                 let g = &mut self.mGenerated[(content - kGeneratedContentBase) as usize];
                 if g.mPrimaryFrame == Some(f) {
+                    // The entry is dead, as Gecko's node is; it keeps its slot (ids are indices) but
+                    // gives up its style and text (GAPS A24, task 40361).
+                    //
+                    // A reframed pseudo-element gets a new entry (NewGeneratedContent), and nothing
+                    // reads the old one's style again. Kept, they pinned one ::before/::after style per
+                    // reframe: an animated pseudo-element is reframed at each refresh tick (B81), which
+                    // held 34,000 styles, 84 MB, on CNN. The text stays Some, so IsText still holds.
                     g.mPrimaryFrame = None;
+                    g.mStyle = None;
+                    if let Some(text) = g.mText.as_mut() {
+                        *text = String::new();
+                    }
                 }
             }
             if let Some(slot) = self.mFrameContent.get_mut(f.0 as usize) {
