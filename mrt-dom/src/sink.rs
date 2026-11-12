@@ -53,7 +53,12 @@ unsafe extern "C" {
         quirks: i32,
     ) -> *mut MrtParser;
     fn mrt_parser_begin_document(sink: *const MrtSink, text: *const u16, len: u32) -> *mut MrtParser;
-    fn mrt_parser_resume(p: *mut MrtParser, ctx: *mut c_void) -> u32;
+    fn mrt_parser_begin_script_created(sink: *const MrtSink, declarative_shadow_roots: i32) -> *mut MrtParser;
+    fn mrt_parser_insert(p: *mut MrtParser, text: *const u16, len: u32);
+    fn mrt_parser_end(p: *mut MrtParser);
+    fn mrt_parser_chunks(p: *mut MrtParser) -> u32;
+    fn mrt_parser_done(p: *mut MrtParser) -> i32;
+    fn mrt_parser_resume(p: *mut MrtParser, ctx: *mut c_void, limit: u32) -> u32;
     fn mrt_parser_free(p: *mut MrtParser);
 }
 
@@ -79,9 +84,11 @@ pub trait ParserObserver {
     }
 }
 
-/// The sink's context: the DOM the parser fills, and who is told of each change.
+/// The sink's context: the DOM the parser fills, the document in it the parser builds (`DOCUMENT`
+/// but for a script-created parser's), and who is told of each change.
 struct Ctx {
     dom: *mut Dom,
+    document: NodeId,
     observer: Option<*mut dyn ParserObserver>,
 }
 
@@ -101,7 +108,7 @@ pub struct DocumentParser {
 impl DocumentParser {
     pub fn new(html: &str) -> DocumentParser {
         let units: Vec<u16> = crate::private_form_to_utf16(html);
-        let mut ctx = Box::new(Ctx { dom: std::ptr::null_mut(), observer: None });
+        let mut ctx = Box::new(Ctx { dom: std::ptr::null_mut(), document: DOCUMENT, observer: None });
         let sink = Box::new(make_sink(&mut *ctx as *mut Ctx as *mut c_void));
         let parser = unsafe {
             mrt_parser_init();
@@ -110,10 +117,46 @@ impl DocumentParser {
         DocumentParser { parser, xml: None, _sink: sink, ctx, done: false }
     }
 
+    /// The script-created parser of document `doc` of an arena (document.open, HTML
+    /// #opening-the-input-stream): it starts with no input and parses what `insert` gives it into
+    /// `doc`, whose children the caller has removed; its input is complete after `end`. With
+    /// `declarative_shadow_roots` (the document's flag), `<template shadowrootmode>` attaches a root.
+    pub fn new_script_created(doc: NodeId, declarative_shadow_roots: bool) -> DocumentParser {
+        let mut ctx = Box::new(Ctx { dom: std::ptr::null_mut(), document: doc, observer: None });
+        let sink = Box::new(make_sink(&mut *ctx as *mut Ctx as *mut c_void));
+        let parser = unsafe {
+            mrt_parser_init();
+            mrt_parser_begin_script_created(&*sink, declarative_shadow_roots as i32)
+        };
+        DocumentParser { parser, xml: None, _sink: sink, ctx, done: false }
+    }
+
+    /// document.write's text, at the insertion point (before the input not parsed yet). Returns the
+    /// `limit` to resume with so that only this text is parsed (and what its scripts write); None for
+    /// an XML document's parser, which takes no writes.
+    pub fn insert(&mut self, html: &str) -> Option<u32> {
+        if self.parser.is_null() || self.done {
+            return None;
+        }
+        let units: Vec<u16> = crate::private_form_to_utf16(html);
+        unsafe {
+            let limit = mrt_parser_chunks(self.parser);
+            mrt_parser_insert(self.parser, units.as_ptr(), units.len() as u32);
+            Some(limit)
+        }
+    }
+
+    /// The input is complete (document.close's explicit EOF).
+    pub fn end(&mut self) {
+        if !self.parser.is_null() {
+            unsafe { mrt_parser_end(self.parser) };
+        }
+    }
+
     /// An XML document (XML, XHTML or SVG) parsed at its scripts' pace into the page's document,
     /// which gets these `DOC_*` flags (`DOC_XML` and its content type); `url` is the document's.
     pub fn new_xml(src: &str, doc_flags: u8, url: &str) -> DocumentParser {
-        let mut ctx = Box::new(Ctx { dom: std::ptr::null_mut(), observer: None });
+        let mut ctx = Box::new(Ctx { dom: std::ptr::null_mut(), document: DOCUMENT, observer: None });
         let sink = Box::new(make_sink(&mut *ctx as *mut Ctx as *mut c_void));
         let xml = Box::new(crate::XmlParser::new(src, DOCUMENT, doc_flags, true, url));
         DocumentParser { parser: std::ptr::null_mut(), xml: Some(xml), _sink: sink, ctx, done: false }
@@ -122,6 +165,12 @@ impl DocumentParser {
     /// Parse on into `dom` (the page's, which must stay where it is until this returns), telling
     /// `observer` of every change: the `<script>` element popped, or None once the document is parsed.
     pub fn resume(&mut self, dom: &mut Dom, observer: Option<&mut dyn ParserObserver>) -> Option<NodeId> {
+        self.resume_to(dom, observer, 0)
+    }
+
+    /// `resume`, stopping also when only `limit` pieces of input are left (what `insert` returned):
+    /// None then, or when the input runs out before the document is complete (`is_done` tells).
+    pub fn resume_to(&mut self, dom: &mut Dom, observer: Option<&mut dyn ParserObserver>, limit: u32) -> Option<NodeId> {
         if self.done {
             return None;
         }
@@ -135,11 +184,11 @@ impl DocumentParser {
         self.ctx.observer = observer.map(|o| unsafe {
             std::mem::transmute::<*mut (dyn ParserObserver + '_), *mut (dyn ParserObserver + 'static)>(o as *mut dyn ParserObserver)
         });
-        let script = unsafe { mrt_parser_resume(self.parser, &mut *self.ctx as *mut Ctx as *mut c_void) };
+        let script = unsafe { mrt_parser_resume(self.parser, &mut *self.ctx as *mut Ctx as *mut c_void, limit) };
         self.ctx.dom = std::ptr::null_mut();
         self.ctx.observer = None;
         if script == NONE {
-            self.done = true;
+            self.done = unsafe { mrt_parser_done(self.parser) } != 0;
             None
         } else {
             Some(script)
@@ -200,7 +249,7 @@ pub fn parse_fragment(html: &str, context: &str, context_ns: i32, quirks: bool) 
 fn parse_with(html: &str, declarative_shadow_roots: bool, scripting_enabled: bool, context: Option<(&str, i32, bool)>) -> Dom {
     let units: Vec<u16> = crate::private_form_to_utf16(html);
     let mut dom = Dom::new();
-    let mut ctx = Ctx { dom: &mut dom as *mut Dom, observer: None };
+    let mut ctx = Ctx { dom: &mut dom as *mut Dom, document: DOCUMENT, observer: None };
     let sink = make_sink(&mut ctx as *mut Ctx as *mut c_void);
     unsafe {
         mrt_parser_init();
@@ -220,6 +269,11 @@ unsafe fn dom<'a>(ctx: *mut c_void) -> &'a mut Dom {
     unsafe { &mut *(*(ctx as *mut Ctx)).dom }
 }
 
+/// The document the parser builds.
+fn document(ctx: *mut c_void) -> NodeId {
+    unsafe { (*(ctx as *mut Ctx)).document }
+}
+
 /// The observer of a resumed document parse, if any; called after the DOM borrow of the callback
 /// has ended.
 fn notify(ctx: *mut c_void, f: impl FnOnce(&mut dyn ParserObserver)) {
@@ -232,9 +286,9 @@ unsafe fn units<'a>(p: *const u16, len: u32) -> &'a [u16] {
     if len == 0 { &[] } else { unsafe { std::slice::from_raw_parts(p, len as usize) } }
 }
 
-/// The parser uses 0 for the document where the DOM uses 1.
-fn parent_or_document(id: u32) -> NodeId {
-    if id == NONE { DOCUMENT } else { id }
+/// The parser uses 0 for the document it builds.
+fn parent_or_document(ctx: *mut c_void, id: u32) -> NodeId {
+    if id == NONE { document(ctx) } else { id }
 }
 
 /// Converts the parser's attributes, storing values in the text arena.
@@ -290,32 +344,34 @@ extern "C" fn create_element(ctx: *mut c_void, ns: i32, name: *const u16, name_l
 /// A node the parser just put under a parent of another document takes the parent's: a node in a
 /// template's contents is in the inert template contents owner, as the tree builder makes it with
 /// its intended parent's owner document (nsHtml5TreeBuilder::createElement). Only template
-/// contents are in another document while the parser fills an arena, so an arena without node
-/// document entries has nothing to do.
-fn take_parent_document(d: &mut Dom, node: NodeId) {
-    if d.node_documents.is_empty() {
+/// contents are in another document while the parser fills its own arena, so an arena without node
+/// document entries has nothing to do; a script-created parser fills a document of the page's
+/// arena, whose new nodes start as `DOCUMENT`'s and are placed in it (a template's contents in its
+/// template contents owner).
+fn take_parent_document(ctx: *mut c_void, d: &mut Dom, node: NodeId) {
+    if d.node_documents.is_empty() && document(ctx) == DOCUMENT {
         return;
     }
     let parent = d.node(node).parent;
     let doc = d.node_document(parent);
     if d.node_document(node) != doc {
-        d.adopt(node, doc);
+        if d.node(doc).kind == Kind::Document { d.place_in(node, doc) } else { d.adopt(node, doc) }
     }
 }
 
 extern "C" fn create_root(ctx: *mut c_void, name: *const u16, name_len: u32, attrs: *const MrtAttr, n: u32) -> u32 {
     let d = unsafe { dom(ctx) };
     let id = unsafe { make_element(d, crate::NS_HTML as i32, name, name_len, attrs, n) };
-    d.append(id, DOCUMENT);
-    take_parent_document(d, id);
+    d.append(id, document(ctx));
+    take_parent_document(ctx, d, id);
     notify(ctx, |o| o.inserted(id));
     id
 }
 
 extern "C" fn append_child(ctx: *mut c_void, child: u32, parent: u32) {
     let d = unsafe { dom(ctx) };
-    d.append(child, parent_or_document(parent));
-    take_parent_document(d, child);
+    d.append(child, parent_or_document(ctx, parent));
+    take_parent_document(ctx, d, child);
     notify(ctx, |o| o.inserted(child));
 }
 
@@ -327,7 +383,7 @@ extern "C" fn append_children_to_new_parent(ctx: *mut c_void, old: u32, new: u32
         notify(ctx, |o| o.will_remove(k));
         let d = unsafe { dom(ctx) };
         d.append(k, new);
-        take_parent_document(d, k);
+        take_parent_document(ctx, d, k);
         notify(ctx, |o| o.inserted(k));
     }
 }
@@ -346,18 +402,18 @@ extern "C" fn insert_foster_parented(ctx: *mut c_void, child: u32, table: u32, s
     } else {
         d.append(child, stack_parent);
     }
-    take_parent_document(d, child);
+    take_parent_document(ctx, d, child);
     notify(ctx, |o| o.inserted(child));
 }
 
 extern "C" fn append_text(ctx: *mut c_void, parent: u32, text: *const u16, len: u32) {
     let d = unsafe { dom(ctx) };
-    let parent = parent_or_document(parent);
+    let parent = parent_or_document(ctx, parent);
     let last = d.node(parent).last_child;
     let merged = last != NONE && d.node(last).kind == Kind::Text;
     unsafe { d.append_text(parent, units(text, len)) };
     let node = d.node(parent).last_child;
-    take_parent_document(d, node);
+    take_parent_document(ctx, d, node);
     text_notify(ctx, node, merged);
 }
 
@@ -377,14 +433,14 @@ extern "C" fn insert_foster_text(ctx: *mut c_void, text: *const u16, len: u32, t
         let merged = prev != NONE && d.node(prev).kind == Kind::Text;
         unsafe { d.insert_text_before(table, units(text, len)) };
         let node = d.node(table).prev_sibling;
-        take_parent_document(d, node);
+        take_parent_document(ctx, d, node);
         text_notify(ctx, node, merged);
     } else {
         let last = d.node(stack_parent).last_child;
         let merged = last != NONE && d.node(last).kind == Kind::Text;
         unsafe { d.append_text(stack_parent, units(text, len)) };
         let node = d.node(stack_parent).last_child;
-        take_parent_document(d, node);
+        take_parent_document(ctx, d, node);
         text_notify(ctx, node, merged);
     }
 }
@@ -393,8 +449,8 @@ extern "C" fn append_comment(ctx: *mut c_void, parent: u32, text: *const u16, le
     let d = unsafe { dom(ctx) };
     let (off, n) = d.push_text(unsafe { units(text, len) });
     let id = d.add_node(Node { kind: Kind::Comment, data: off, len: n, ..d.nodes[0] });
-    d.append(id, parent_or_document(parent));
-    take_parent_document(d, id);
+    d.append(id, parent_or_document(ctx, parent));
+    take_parent_document(ctx, d, id);
     notify(ctx, |o| o.inserted(id));
 }
 
@@ -420,13 +476,15 @@ extern "C" fn append_doctype(ctx: *mut c_void, name: *const u16, name_len: u32, 
     let id_of = |ptr: *const u16, len: u32| if ptr.is_null() || len == 0 { String::new() } else { String::from_utf16_lossy(unsafe { units(ptr, len) }) };
     let (public_id, system_id) = (id_of(p, pl), id_of(s, sl));
     let id = d.create_doctype(&name, &public_id, &system_id);
-    d.append(id, DOCUMENT);
-    take_parent_document(d, id);
+    d.append(id, document(ctx));
+    take_parent_document(ctx, d, id);
     notify(ctx, |o| o.inserted(id));
 }
 
 extern "C" fn set_document_mode(ctx: *mut c_void, mode: i32) {
-    unsafe { dom(ctx) }.mode = mode;
+    let doc = document(ctx);
+    let d = unsafe { dom(ctx) };
+    if doc == DOCUMENT { d.mode = mode } else { d.document_modes.insert(doc, mode); }
 }
 
 extern "C" fn has_children(ctx: *mut c_void, node: u32) -> i32 {
@@ -448,6 +506,11 @@ extern "C" fn attach_shadow_root(ctx: *mut c_void, host: u32, template: u32, fla
     let d = unsafe { dom(ctx) };
     let root = d.attach_declarative_shadow(host, flags as u8);
     if root != NONE {
+        // (in a script-created parser's document: the host's)
+        let doc = d.node_document(host);
+        if d.node_document(root) != doc {
+            d.set_node_document(root, doc);
+        }
         d.template_contents.insert(template, root);
     }
     root

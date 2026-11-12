@@ -1,4 +1,5 @@
 // Drives Firefox's tokenizer and tree builder over a UTF-16 document and reports the tree to an MrtSink.
+#include <deque>
 #include <memory>
 #include <mutex>
 #include "mrt_parser.h"
@@ -22,13 +23,24 @@ class MrtBuffer : public nsHtml5UTF16Buffer {
 };
 }  // namespace
 
+// One piece of the parser's input: the document's text, or what one document.write wrote. The
+// tokenizer edits the text in place, so it is a copy.
+struct MrtChunk {
+  std::unique_ptr<char16_t[]> text;
+  std::unique_ptr<MrtBuffer> buffer;
+};
+
 struct MrtParser {
   nsHtml5AtomTable atoms;
   std::unique_ptr<nsHtml5TreeBuilder> builder;
   std::unique_ptr<nsHtml5Tokenizer> tokenizer;
-  // the document's text, which the tokenizer edits in place, and where it is in it
-  std::unique_ptr<char16_t[]> text;
-  std::unique_ptr<MrtBuffer> buffer;
+  // the input not yet parsed, in order: a write inserts its text at the front (the insertion point is
+  // just after the script that runs it, before the rest), as nsHtml5Parser::Parse puts the written
+  // buffer before the remaining ones
+  std::deque<MrtChunk> chunks;
+  // whether the input is complete: the load's document from the start, a script-created parser's
+  // once document.close() inserted the explicit EOF
+  bool ended = true;
   bool lastWasCR = false;
   // after the end of the text: eof() called (it may pop a last script), then end()
   bool atEof = false;
@@ -61,6 +73,17 @@ extern "C" void mrt_parser_init(void) {
 // for <style>, RCDATA for <textarea>, table modes for table elements, ...). The fragment's nodes
 // are the children of the root element the tree builder makes (Gecko gives it the DocumentFragment
 // as context node instead).
+// Put `len` units of text at the parser's insertion point, the front of what is left to parse.
+static void Insert(MrtParser* p, const char16_t* text, uint32_t len) {
+  if (!len) return;
+  MrtChunk chunk;
+  chunk.text.reset(new char16_t[len + 1]);
+  for (uint32_t i = 0; i < len; ++i) chunk.text[i] = text[i];
+  chunk.text[len] = 0;
+  chunk.buffer.reset(new MrtBuffer(chunk.text.get(), (int32_t)len));
+  p->chunks.push_front(std::move(chunk));
+}
+
 static MrtParser* Begin(const MrtSink* sink, const char16_t* text, uint32_t len, int declarative_shadow_roots,
                         int scripting_enabled, const char16_t* context_name, uint32_t context_len,
                         int32_t context_ns, int quirks) {
@@ -82,24 +105,25 @@ static MrtParser* Begin(const MrtSink* sink, const char16_t* text, uint32_t len,
   p->builder->SetWantsLineAndColumn(!context_name && scripting_enabled != 0);
   p->tokenizer->start();
 
-  // The tokenizer edits the buffer in place, so give it a copy.
-  p->text.reset(new char16_t[len + 1]);
-  for (uint32_t i = 0; i < len; ++i) p->text[i] = text[i];
-  p->text[len] = 0;
-  p->buffer.reset(new MrtBuffer(p->text.get(), (int32_t)len));
+  Insert(p, text, len);
   return p;
 }
 
-// Tokenize until a <script> is popped (only when the builder suspends at scripts) or the document
-// ends; returns the script, or 0 once the whole document is parsed.
-static uint32_t Resume(MrtParser* p) {
+// Tokenize until a <script> is popped (only when the builder suspends at scripts), until only the
+// last `limit` chunks are left (a write parses its own text and what scripts in it write, not the
+// rest: the insertion point's end), or until the document ends; returns the script, or 0.
+static uint32_t Resume(MrtParser* p, size_t limit) {
   if (p->done) return 0;
   // As nsHtml5StringParser::Tokenize: the tokenizer returns after every carriage return (it reports
   // it as a line feed), and the caller drops a line feed that follows it and calls again. Called
   // once, the parse stopped at the first CR (session 35: Amazon, served with CRLF). It also returns
   // after a popped script (a suspension), with the buffer at the next character.
-  MrtBuffer& buffer = *p->buffer;
-  while (!p->atEof && buffer.hasMore()) {
+  while (!p->atEof && p->chunks.size() > limit) {
+    MrtBuffer& buffer = *p->chunks.front().buffer;
+    if (!buffer.hasMore()) {
+      p->chunks.pop_front();
+      continue;
+    }
     buffer.adjust(p->lastWasCR);
     p->lastWasCR = false;
     if (buffer.hasMore()) {
@@ -107,6 +131,12 @@ static uint32_t Resume(MrtParser* p) {
       p->lastWasCR = p->tokenizer->tokenizeBuffer(&buffer);
       if (uint32_t script = p->builder->TakePoppedScript()) return script;
     }
+  }
+  if (!p->atEof && (!p->ended || limit || !p->chunks.empty())) {
+    // the end of what was written: its text goes into the tree now, as nsHtml5Parser::Parse's
+    // Flush() of the tree builder after a write
+    p->builder->flushCharacters();
+    return 0;
   }
   if (!p->atEof) {
     p->atEof = true;
@@ -116,7 +146,6 @@ static uint32_t Resume(MrtParser* p) {
   }
   p->tokenizer->end();
   p->done = true;
-  p->text.reset();
   return 0;
 }
 
@@ -126,7 +155,7 @@ static MrtParser* Parse(const MrtSink* sink, const char16_t* text, uint32_t len,
                         int32_t context_ns, int quirks) {
   MrtParser* p = Begin(sink, text, len, declarative_shadow_roots, scripting_enabled, context_name, context_len,
                        context_ns, quirks);
-  Resume(p);
+  Resume(p, 0);
   return p;
 }
 
@@ -147,9 +176,29 @@ extern "C" MrtParser* mrt_parser_begin_document(const MrtSink* sink, const char1
   return p;
 }
 
-extern "C" uint32_t mrt_parser_resume(MrtParser* p, void* ctx) {
+extern "C" MrtParser* mrt_parser_begin_script_created(const MrtSink* sink, int declarative_shadow_roots) {
+  MrtParser* p = Begin(sink, u"", 0, declarative_shadow_roots, 1, nullptr, 0, 0, 0);
+  p->builder->SetSuspendAtScripts(true);
+  // (document.open sets the parser's "cannot change the mode flag": the document stays no-quirks
+  // whatever doctype is written)
+  p->builder->setForceNoQuirks(true);
+  p->ended = false;
+  return p;
+}
+
+extern "C" void mrt_parser_insert(MrtParser* p, const char16_t* text, uint32_t len) {
+  if (!p->atEof) Insert(p, text, len);
+}
+
+extern "C" void mrt_parser_end(MrtParser* p) { p->ended = true; }
+
+extern "C" uint32_t mrt_parser_chunks(MrtParser* p) { return (uint32_t)p->chunks.size(); }
+
+extern "C" int mrt_parser_done(MrtParser* p) { return p->done; }
+
+extern "C" uint32_t mrt_parser_resume(MrtParser* p, void* ctx, uint32_t limit) {
   p->builder->SetSinkContext(ctx);
-  return Resume(p);
+  return Resume(p, limit);
 }
 
 extern "C" void mrt_parser_free(MrtParser* p) { delete p; }

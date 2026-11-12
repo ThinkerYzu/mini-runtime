@@ -699,7 +699,7 @@ fn run(html: String, encoding: String, url: String, content_type: Option<String>
     // the document starts empty: it is parsed at its scripts' pace below (Firefox's parser stops at
     // each script, which runs where the parser is); a response of an XML MIME type is an XML
     // document (HTML #read-xml), built by the XML parser
-    let mut parser = match content_type.as_deref().and_then(mrt_js::mrt_style::mrt_dom::xml_document_flags) {
+    let parser = match content_type.as_deref().and_then(mrt_js::mrt_style::mrt_dom::xml_document_flags) {
         // (an XMLDocument, as Gecko's nsContentDLF makes a loaded XML document with NS_NewXMLDocument)
         Some(flags) => DocumentParser::new_xml(&html, flags | mrt_js::mrt_style::mrt_dom::DOC_XML_INTERFACE, &url),
         None => DocumentParser::new(&html),
@@ -716,6 +716,7 @@ fn run(html: String, encoding: String, url: String, content_type: Option<String>
         dom.set_content_type(mrt_js::mrt_style::mrt_dom::DOCUMENT, &essence);
     }
     let mut page = Page::with_global(dom, &global);
+    page.begin_parse(parser);
     page.echo_console(echo);
     page.enable_bridge();
     page.set_max_flushes(max_flushes);
@@ -757,12 +758,11 @@ fn run(html: String, encoding: String, url: String, content_type: Option<String>
         let src = std::fs::read_to_string(&path).expect("MRT_EVAL_BEFORE: cannot read the file");
         page.eval(&src, "eval-before");
     }
-    while page.parse_step(&mut parser) {
+    while page.parse_step() {
         if interactive {
             page.eval("__mrt.mirrorFlush(false)", "driver");
         }
     }
-    drop(parser);
     page.eval("__mrt.parsingDone()", "driver");
     steps.push(step("scripts_run"));
     // (parsingDone set readyState "interactive" before the deferred scripts, as Firefox does)

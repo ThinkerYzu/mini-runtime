@@ -4167,31 +4167,90 @@
     defineOwn(frameProto, "contentDocument", { get() { return __mrtWindows(WINDOWS.contentDocument, this); }, configurable: true, enumerable: true });
   }
 
-  // document.open, write and close (Document::Open, Write, Close), reduced: what is written is
-  // parsed when the document is closed (Gecko parses each write as it comes: a script written in
-  // pieces sees the document as it was; GAPS B54), as a whole document with scripting on, and its
-  // nodes inserted into the document, so the frames in it load and its scripts run. Then the
-  // document's load events, in a task. A write with no open document opens it.
-  const writes = new WeakMap();
+  // document.open, write and close (HTML #dynamic-markup-insertion; Gecko's Document::Open,
+  // WriteCommon and Close). A document's active parser is the C++ layer's (__mrtWriteParser): the
+  // page's load parser until the page is parsed, or the script-created parser document.open made,
+  // until document.close's end of input is parsed. The insertion point is defined in a
+  // script-created parser, and in the load's parser while it runs a parser-blocking script (its
+  // script nesting level, which bridge.js's parserScript counts). There a write inserts its text and
+  // parses it at once, up to the end of that text, as nsHtml5Parser::Parse does: the nodes are in
+  // the document when write returns, and each script in it runs where it is, through the
+  // document's window's bridge.js (no script runs in a document without a window). Elsewhere a
+  // write is ignored while an external or module script runs (Gecko's ignore-destructive-writes
+  // counter, which bridge.js's runScriptElement counts), else it stops that parser and opens the
+  // document. An external script in the written text runs at once (the bridge fetches it at once),
+  // where Gecko waits for the script that wrote it to finish (GAPS B54).
+  const PARSER = { has: 0, begin: 1, insert: 2, resume: 3, end: 4, stop: 5 };
+  // (Gecko's NS_MAX_DOCUMENT_WRITE_DEPTH)
+  const MAX_WRITE_DEPTH = 20;
+  const writeStates = new WeakMap();
+  const writeState = doc => {
+    let st = writeStates.get(doc);
+    if (!st) writeStates.set(doc, (st = { nesting: 0, ignore: 0, level: 0 }));
+    return st;
+  };
+  // Parse document `doc`'s input down to `limit` pieces (what __mrtWriteParser's insert returned, or
+  // 0 for all of it), running each script the parser pops before going on.
+  function parseWritten(doc, limit) {
+    const st = writeState(doc);
+    if (st.level > MAX_WRITE_DEPTH) throw new Error("document.write: too much recursion");
+    st.level++;
+    try {
+      for (;;) {
+        const script = __mrtWriteParser(PARSER.resume, doc, limit);
+        if (!script) return;
+        const win = doc.defaultView;
+        const mrt = win && win.__mrt;
+        if (mrt && mrt.parserScript) mrt.parserScript(script);
+      }
+    } finally {
+      st.level--;
+    }
+  }
+  // open, write and close throw on an XML document (Document::Open, WriteCommon, Close)
+  const checkHTML = doc => {
+    if (!inHTMLDocument(doc)) throw new DOMException("The operation is not supported on an XML document", "InvalidStateError");
+  };
   if (!isWorker) define(Document.prototype, "open", function () {
-    if (writes.has(this)) return this;
+    checkHTML(this);
+    const kind = __mrtWriteParser(PARSER.has, this);
+    // an active parser running a script: no-op (Document::Open step 5)
+    if (kind && writeState(this).nesting > 0) return this;
+    if (kind) __mrtWriteParser(PARSER.stop, this);
     while (this.firstChild) this.removeChild(this.firstChild);
-    writes.set(this, []);
+    __mrtWriteParser(PARSER.begin, this);
     return this;
   });
-  if (!isWorker) define(Document.prototype, "write", function (...text) {
-    if (!writes.has(this)) this.open();
-    writes.get(this).push(text.join(""));
-  });
-  if (!isWorker) define(Document.prototype, "writeln", function (...text) { this.write(text.join("") + "\n"); });
+  function documentWrite(doc, text) {
+    checkHTML(doc);
+    const st = writeState(doc);
+    let kind = __mrtWriteParser(PARSER.has, doc);
+    if (kind === 1 && st.nesting === 0) {
+      // the insertion point is undefined
+      if (st.ignore) return;
+      __mrtWriteParser(PARSER.stop, doc);
+      kind = 0;
+    }
+    if (!kind) {
+      if (st.ignore) return;
+      doc.open();
+      if (__mrtWriteParser(PARSER.has, doc) !== 2) return;
+    }
+    const limit = __mrtWriteParser(PARSER.insert, doc, text);
+    if (limit >= 0) parseWritten(doc, limit);
+  }
+  if (!isWorker) define(Document.prototype, "write", function (...text) { documentWrite(this, text.map(String).join("")); });
+  if (!isWorker) define(Document.prototype, "writeln", function (...text) { documentWrite(this, text.map(String).join("") + "\n"); });
+  // Then, once the document is parsed, its deferred scripts and its load events, in a task.
   if (!isWorker) define(Document.prototype, "close", function () {
-    const parts = writes.get(this);
-    if (!parts) return;
-    writes.delete(this);
-    const parsed = __mrtParseDocument(parts.join(""), true, this);
-    // the compatibility mode of what was written (its doctype or none)
-    __mrtWindows(8, this, parsed);
-    for (const c of arrayFrom(parsed.childNodes)) this.appendChild(c);
+    checkHTML(this);
+    if (__mrtWriteParser(PARSER.has, this) !== 2) return;
+    __mrtWriteParser(PARSER.end, this);
+    parseWritten(this, 0);
+    if (__mrtWriteParser(PARSER.has, this)) return;
+    const win = this.defaultView;
+    const mrt = win && win.__mrt;
+    if (mrt && mrt.writtenParsingDone) mrt.writtenParsingDone(this);
     const doc = this;
     global.__mrt.queueTask(() => {
       if (doc !== global.document) return;
@@ -4588,6 +4647,10 @@
   // ---- what the driver calls ----
 
   define(global, "__mrt", {
+    // a document's parser's script nesting level, and its ignore-destructive-writes counter, as
+    // bridge.js runs scripts (document.write above)
+    scriptNesting(doc, delta) { writeState(doc).nesting += delta; },
+    ignoreWrites(doc, delta) { writeState(doc).ignore += delta; },
     elementsByTagName: (root, name, html) => elementsByTagName(root, name, html),
     // the receiver checks (bridge.js registers its objects and guards its interfaces)
     brands: { brand, implementsInterface, guardInterface, nameMembers, nameGlobal, forwardToReceiverRealm, realmMember, supersedeInterface },

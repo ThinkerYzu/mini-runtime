@@ -1874,6 +1874,15 @@
   global.__mrt.scriptText = childText;
   function runScriptElement(el, dynamic) {
     if (ran.has(el)) return;
+    // an external or module script raises its document's ignore-destructive-writes counter while it
+    // runs (ScriptLoader::EvaluateScriptElement step 5): a document.write it makes with no insertion
+    // point is ignored (prelude.js)
+    const doc = el.ownerDocument;
+    const ignore = el.hasAttribute("src") || isModule(el);
+    if (ignore) global.__mrt.ignoreWrites(doc, 1);
+    try { runScriptElementNow(el, dynamic); } finally { if (ignore) global.__mrt.ignoreWrites(doc, -1); }
+  }
+  function runScriptElementNow(el, dynamic) {
     // an inline script with no text is not started (HTML #prepare-the-script-element, step 5,
     // before "already started" is set): it runs once it gets children (its children changed
     // steps, prelude.js's scriptChildrenChanged)
@@ -14475,7 +14484,19 @@
       if (!el.isConnected || el.ownerDocument !== document) return;
       if (deferredScript(el)) { parserDeferred.push(el); return; }
       fireParsedLinkEvents();
-      runScriptElement(el, false);
+      // a parser-blocking script raises the parser's script nesting level, which defines the
+      // insertion point of its document.write (prelude.js); an async one does not
+      const blocking = !isModule(el) && !(el.hasAttribute("src") && el.hasAttribute("async"));
+      if (blocking) global.__mrt.scriptNesting(document, 1);
+      try { runScriptElement(el, false); } finally { if (blocking) global.__mrt.scriptNesting(document, -1); }
+    },
+    // A script-created parser finished document `doc` (document.close): the deferred scripts it met
+    // (HTML's "the end" step 3).
+    writtenParsingDone(doc) {
+      if (doc !== document) return;
+      const list = parserDeferred;
+      parserDeferred = [];
+      for (const el of list) runScriptElement(el, false);
     },
     parsingDone() {
       this.setReadyState("interactive");

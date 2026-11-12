@@ -15,6 +15,11 @@ use mrt_style::{element_state_bits, match_selector, query_selector, SheetCache, 
 /// The Rust half of a page: the DOM and what the callbacks need between calls.
 pub struct Host {
     pub dom: Dom,
+    /// Each document's active parser (HTML's "active parser"): the page's load parser, under
+    /// `DOCUMENT` until the document is parsed (`Page::parse_step`), and the script-created parser
+    /// of each document that document.open opened and document.close has not finished, with
+    /// whether it is script-created.
+    pub(crate) parsers: HashMap<NodeId, (mrt_style::mrt_dom::DocumentParser, bool)>,
     /// The string handed out last.
     scratch: String,
     /// The result of the last query.
@@ -278,6 +283,7 @@ impl Host {
         shells.insert(mrt_style::mrt_dom::DOCUMENT, PresShell::new(NONE, Some(crate::viewport())));
         Host {
             dom,
+            parsers: HashMap::new(),
             scratch: String::new(),
             results: Vec::new(),
             console: Vec::new(),
@@ -3518,6 +3524,60 @@ extern "C" fn mrt_dom_parse_written_document(h: *mut c_void, doc: u32, html: *co
     let html = unsafe { text(html, len) };
     let allow = !valid(h, doc) || h.dom.node(doc).kind != Kind::Document || h.dom.allows_declarative_shadow_roots(doc);
     h.dom.parse_scripted_document(html, allow)
+}
+
+/// Document `doc`'s active parser (document.open, write and close; HTML #dynamic-markup-insertion):
+/// `op` 0, what it has: 0 none, 1 the load's parser, 2 a script-created one; 1, a new script-created
+/// parser (the caller removed the children), replacing the one it has; 2, `html` inserted at the
+/// insertion point, returning the limit to resume with (-1 with no parser); 3, parse on to `limit`
+/// (`DocumentParser::resume_to`), returning the `<script>` it popped or 0, and dropping the parser
+/// once the document is parsed; 4, the input is complete (document.close); 5, the parser is dropped
+/// (stopped, Gecko's Terminate).
+#[unsafe(no_mangle)]
+extern "C" fn mrt_dom_write_parser(h: *mut c_void, op: i32, doc: u32, html: *const c_char, len: usize, limit: u32) -> i64 {
+    let h = unsafe { host(h) };
+    if !valid(h, doc) || h.dom.node(doc).kind != Kind::Document {
+        return -1;
+    }
+    match op {
+        0 => h.parsers.get(&doc).map_or(0, |(_, created)| if *created { 2 } else { 1 }),
+        1 => {
+            let allow = h.dom.allows_declarative_shadow_roots(doc);
+            // (document.open step 18: no-quirks mode, which the parser keeps)
+            if doc == mrt_style::mrt_dom::DOCUMENT { h.dom.mode = 0; } else { h.dom.document_modes.insert(doc, 0); }
+            h.parsers.insert(doc, (mrt_style::mrt_dom::DocumentParser::new_script_created(doc, allow), true));
+            0
+        }
+        2 => {
+            let html = unsafe { text(html, len) };
+            match h.parsers.get_mut(&doc).and_then(|(p, _)| p.insert(html)) {
+                Some(limit) => limit as i64,
+                None => -1,
+            }
+        }
+        3 => {
+            // (out of the map while it parses: the observer reaches the host, not the parser)
+            let Some((mut parser, created)) = h.parsers.remove(&doc) else { return 0 };
+            let mut notifier = ParserNotifier { host: h as *mut Host };
+            let dom: *mut Dom = &mut h.dom;
+            let script = parser.resume_to(unsafe { &mut *dom }, Some(&mut notifier), limit);
+            if !parser.is_done() {
+                h.parsers.insert(doc, (parser, created));
+            }
+            script.unwrap_or(0) as i64
+        }
+        4 => {
+            if let Some((p, _)) = h.parsers.get_mut(&doc) {
+                p.end();
+            }
+            0
+        }
+        5 => {
+            h.parsers.remove(&doc);
+            0
+        }
+        _ => -1,
+    }
 }
 
 /// Set a document's compatibility mode (document.write's doctype).

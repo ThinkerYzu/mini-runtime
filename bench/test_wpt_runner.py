@@ -129,6 +129,15 @@ class WptRunner(unittest.TestCase):
         r = self.run_test("/mrt-tests/activation-behavior.html")
         self.assertEqual((r["status"], len(passed(r))), ("OK", 4), r)
 
+    def test_document_write_parser(self):
+        """bench/wpt/tests' regression of B54 (1a22b): document.write parsed as it is written. During
+        the load a write goes at the parser's place and its scripts run before write returns;
+        open() inside a parser-run script is a no-op; a script-created parser's nodes are there
+        before close(); document.open keeps no-quirks mode; write(null) writes "null" (ERROR on
+        runtime b570334: the write during the load replaced the document)."""
+        r = self.run_test("/mrt-tests/document-write-parser.html")
+        self.assertEqual((r["status"], len(passed(r))), ("OK", 5), r)
+
     def test_event_listener_realm(self):
         """bench/wpt/tests' regression of 284bb: window.event is set on the window of the listener's
         or handler's function realm (not the adding script's window, nor the target's), and a

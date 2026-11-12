@@ -526,14 +526,27 @@ impl Page {
         }
     }
 
-    /// Parse the page's document on with `parser` until it pops a `<script>`, which bridge.js then runs
-    /// (or keeps, a deferred one): false once the document is parsed. The changes the parser makes
-    /// are notified as a script's are (host.rs's ParserNotifier); what they start (custom element
-    /// reactions, frames' windows, sheet loads) runs when the parser stops, before the script.
-    pub fn parse_step(&mut self, parser: &mut mrt_style::mrt_dom::DocumentParser) -> bool {
+    /// The page's document is parsed by `parser` (its load's parser, the document's active parser
+    /// until it is parsed), at its scripts' pace: `parse_step`.
+    pub fn begin_parse(&mut self, parser: mrt_style::mrt_dom::DocumentParser) {
+        self.host.parsers.insert(mrt_style::mrt_dom::DOCUMENT, (parser, false));
+    }
+
+    /// Parse the page's document on with its load's parser until it pops a `<script>`, which bridge.js
+    /// then runs (or keeps, a deferred one): false once the document is parsed, or its parser was
+    /// stopped (a document.open). The changes the parser makes are notified as a script's are
+    /// (host.rs's ParserNotifier); what they start (custom element reactions, frames' windows, sheet
+    /// loads) runs when the parser stops, before the script. A document.write of the script inserts
+    /// its text at the parser's place and parses it then (prelude.js).
+    pub fn parse_step(&mut self) -> bool {
+        let doc = mrt_style::mrt_dom::DOCUMENT;
+        let Some((mut parser, false)) = self.host.parsers.remove(&doc) else { return false };
         let mut notifier = host::ParserNotifier { host: &mut *self.host as *mut Host };
         let dom: *mut Dom = &mut self.host.dom;
         let script = parser.resume(unsafe { &mut *dom }, Some(&mut notifier));
+        if script.is_some() {
+            self.host.parsers.insert(doc, (parser, false));
+        }
         unsafe { mrt_js_parser_stopped() };
         match script {
             Some(script) => {

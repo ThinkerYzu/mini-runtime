@@ -5728,6 +5728,34 @@ NATIVE(Global_mrtParseDocument) {
   return Wrap(cx, mrt_dom_parse_document(tJs->host, html.data(), html.size()), args.rval());
 }
 
+static void ParserStopped(MrtJs* js, JS::HandleObject global, bool checkpoint);
+
+// __mrtWriteParser(op, doc, arg): document `doc`'s active parser, for prelude.js's document.open,
+// write and close (host.rs's mrt_dom_write_parser has the ops). Op 2 takes the written text as `arg`
+// and returns the limit to resume with; op 3 takes that limit, parses on, runs the stop's reactions
+// for the document's window and returns the <script> element popped, or null.
+NATIVE(Global_mrtWriteParser) {
+  JS::CallArgs args = JS::CallArgsFromVp(argc, vp);
+  int32_t op = args.get(0).isNumber() ? int32_t(args.get(0).toNumber()) : -1;
+  uint32_t doc = NodeOf(args.get(1));
+  std::string html;
+  uint32_t limit = 0;
+  if (op == 2 && !ArgDOMString(cx, args.get(2), html)) return false;
+  if (op == 3 && args.get(2).isNumber()) limit = uint32_t(args.get(2).toNumber());
+  int64_t r = mrt_dom_write_parser(tJs->host, op, doc, html.data(), html.size(), limit);
+  if (op != 3) {
+    args.rval().setNumber(double(r));
+    return true;
+  }
+  JS::RootedObject global(cx, WindowGlobalForDoc(doc));
+  ParserStopped(tJs, global, tJs->callbackDepth == 0);
+  if (r <= 0) {
+    args.rval().setNull();
+    return true;
+  }
+  return Wrap(cx, uint32_t(r), args.rval());
+}
+
 // __mrtParseXML(src, type, url, nullOnError): `src` as an XML document of MIME type `type` (DOMParser's
 // XML types, XMLHttpRequest's responseXML), scripts not run; with `nullOnError`, null when it is not
 // well-formed, else Gecko's error document.
@@ -7980,6 +8008,7 @@ static bool InitGlobal(JSContext* cx, JS::HandleObject global, uint32_t doc = 1)
       !JS_DefineFunction(cx, global, "__mrtNewDocument", Global_mrtNewDocument, 1, 0) ||
       !JS_DefineFunction(cx, global, "__mrtNodeFlags", Global_mrtNodeFlags, 1, 0) ||
       !JS_DefineFunction(cx, global, "__mrtParseDocument", Global_mrtParseDocument, 1, 0) ||
+      !JS_DefineFunction(cx, global, "__mrtWriteParser", Global_mrtWriteParser, 3, 0) ||
       !JS_DefineFunction(cx, global, "__mrtParseXML", Global_mrtParseXML, 4, 0) ||
       !JS_DefineFunction(cx, global, "__mrtResponseDocument", Global_mrtResponseDocument, 5, 0) ||
       !JS_DefineFunction(cx, global, "__mrtSheet", Global_mrtSheet, 3, 0) ||
@@ -10092,11 +10121,12 @@ extern "C" void mrt_js_parser_will_remove(uint32_t aParent, uint32_t aChild) {
   NotifyContentWillBeRemoved(aParent, aChild);
 }
 
-// The parser stopped (at a script or the end): the reactions to what it inserted since its last stop,
-// for each node not under another one inserted meanwhile, in the order they were inserted.
-extern "C" void mrt_js_parser_stopped() {
-  MrtJs* js = tJs;
-  if (!js) return;
+// A parser stopped (at a script, the end of what was written, or the end): the reactions to what it
+// inserted since its last stop, for each node not under another one inserted meanwhile, in the order
+// they were inserted; each <link>'s load goes to `global`'s bridge.js (the window of the parser's
+// document; none without one). With `checkpoint`, then a microtask checkpoint (the end tag's: only
+// when no script is running, HTML's "if the JavaScript execution context stack is empty").
+static void ParserStopped(MrtJs* js, JS::HandleObject global, bool checkpoint) {
   JSContext* cx = js->cx;
   std::vector<uint32_t> nodes = std::move(js->parserInserted);
   js->parserInserted.clear();
@@ -10112,9 +10142,9 @@ extern "C" void mrt_js_parser_stopped() {
     for (uint32_t r : roots) EnqueueConnectedReactions(r);
   }
   for (uint32_t r : roots) FramesInserted(cx, r);
-  JS::RootedObject global(cx, *js->global);
   JS::RootedValue el(cx);
   for (uint32_t r : roots) {
+    if (!global) break;
     for (uint32_t n = r; n; n = NextInSubtree(n, r)) {
       const char* name;
       size_t len;
@@ -10127,9 +10157,19 @@ extern "C" void mrt_js_parser_stopped() {
       if (Wrap(cx, n, &el)) CallWindowHook(cx, global, "parsedLink", JS::HandleValueArray(el));
     }
   }
+  if (!checkpoint) return;
   MicrotaskCheckpoint(js);
   FlushRejections(js);
 }
+
+// The page's load parser stopped (Page::parse_step).
+extern "C" void mrt_js_parser_stopped() {
+  MrtJs* js = tJs;
+  if (!js) return;
+  JS::RootedObject global(js->cx, *js->global);
+  ParserStopped(js, global, true);
+}
+
 
 // The parser popped `aScript`: bridge.js's parserScript runs it (or keeps it for later), then a
 // microtask checkpoint (the end tag's, and the script's own).

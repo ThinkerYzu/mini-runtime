@@ -1,0 +1,68 @@
+<!doctype html>
+<meta charset=utf-8>
+<title>B54: document.write parsed as it is written (the load's parser and a script-created parser)</title>
+<script src="/resources/testharness.js"></script>
+<script src="/resources/testharnessreport.js"></script>
+<body>
+<div id=before></div>
+<script id=writer>
+// HTML #dynamic-markup-insertion: during the load, a parser-blocking script's write goes at the
+// insertion point, just after this script, and is parsed before write returns
+var order = [];
+document.write("<p id=written>one<script>order.push(document.getElementById('written').firstChild.data);" +
+  "document.write('<i id=nested>n</i>');order.push(document.getElementById('nested') ? 'nested' : 'none')</scr" + "ipt>");
+order.push(document.getElementById("nested").previousSibling.localName);
+// document.open while the parser runs a script does nothing (Document::Open step 5)
+document.open();
+</script>
+<div id=after></div>
+<script>
+test(() => {
+  const w = document.getElementById("written");
+  assert_true(!!w, "written element");
+  assert_equals(document.getElementById("before").nextElementSibling, document.getElementById("writer"));
+  assert_equals(document.getElementById("writer").nextElementSibling, w);
+  assert_equals(document.getElementById("after").previousElementSibling, w);
+  assert_true(!!document.documentElement && !!document.getElementById("before"), "the document was kept");
+}, "a write during the load goes at the parser's place, and open() inside the script is a no-op");
+test(() => {
+  assert_array_equals(order, ["one", "nested", "script"]);
+}, "scripts in the written text run where they are, before write returns, and their writes nest");
+test(() => {
+  const f = document.body.appendChild(document.createElement("iframe"));
+  const doc = f.contentDocument;
+  doc.open();
+  doc.write("<!doctype html><body><div id=x>");
+  const x = doc.getElementById("x");
+  assert_true(!!x, "the div exists before close()");
+  doc.write("<b>bold");
+  assert_equals(x.firstChild.localName, "b");
+  assert_equals(x.textContent, "bold", "text at the end of a write is in the tree");
+  doc.write(" more</b>");
+  assert_equals(x.firstChild.textContent, "bold more");
+  doc.write("<script>parent.scriptCreatedRan = document.getElementById('x').firstChild.textContent</scr" + "ipt>");
+  assert_equals(window.scriptCreatedRan, "bold more", "a script in a script-created parser runs at once");
+  doc.close();
+  assert_equals(x.lastChild.localName, "script");
+  f.remove();
+}, "a script-created parser parses each write as it comes");
+test(() => {
+  const f = document.body.appendChild(document.createElement("iframe"));
+  const doc = f.contentDocument;
+  doc.open();
+  doc.write("<!doctype html PUBLIC '-//W3C//DTD HTML 3.2 Final//EN'><p>quirks?");
+  doc.close();
+  assert_equals(doc.compatMode, "CSS1Compat");
+  f.remove();
+}, "a document opened by document.open stays in no-quirks mode");
+test(() => {
+  const doc = document.implementation.createHTMLDocument("");
+  doc.write("<div><template shadowrootmode=open>sr</template></div>");
+  assert_equals(doc.body.firstChild.shadowRoot, null, "createHTMLDocument does not allow declarative shadow roots");
+  const clone = document.cloneNode();
+  clone.write("<div><template shadowrootmode=open>sr</template></div>");
+  assert_equals(clone.body.firstChild.shadowRoot.textContent, "sr");
+  clone.write(null);
+  assert_true(clone.body.textContent.endsWith("null"), "write(null) writes \"null\"");
+}, "a document without a window: written nodes are there before close()");
+</script>

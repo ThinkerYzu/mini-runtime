@@ -74,12 +74,25 @@ MrtParser* mrt_parse_document(const MrtSink* sink, const char16_t* text, uint32_
 MrtParser* mrt_parse_fragment(const MrtSink* sink, const char16_t* text, uint32_t len, int scripting_enabled,
                               const char16_t* context_name, uint32_t context_len, int32_t context_ns, int quirks);
 // A document whose scripts run at the parser's place (scripting on, declarative shadow roots attached):
-// nothing is parsed until mrt_parser_resume.
+// nothing is parsed until mrt_parser_resume. Its input is complete.
 MrtParser* mrt_parser_begin_document(const MrtSink* sink, const char16_t* text, uint32_t len);
+// A script-created parser (document.open): no input yet, scripting on, and its input is not complete
+// until mrt_parser_end (document.close's explicit EOF).
+MrtParser* mrt_parser_begin_script_created(const MrtSink* sink, int declarative_shadow_roots);
+// document.write's text, at the insertion point: before what is left of the input.
+void mrt_parser_insert(MrtParser* p, const char16_t* text, uint32_t len);
+// The input is complete.
+void mrt_parser_end(MrtParser* p);
+// How many pieces of input are left: a write passes the count before its insert as the `limit` of
+// mrt_parser_resume, so that it parses its own text only.
+uint32_t mrt_parser_chunks(MrtParser* p);
+// Whether the whole document is parsed.
+int mrt_parser_done(MrtParser* p);
 // Parse on, reporting to the sink with context `ctx`, until a <script> (HTML or SVG) is popped, whose
 // handle is returned (its script runs before the next call, Gecko's opRunScriptThatMayDocumentWriteOrBlock),
-// or the document is parsed, when it returns 0.
-uint32_t mrt_parser_resume(MrtParser* p, void* ctx);
+// or until only `limit` pieces of input are left, or the input runs out, or the document is parsed;
+// then it returns 0.
+uint32_t mrt_parser_resume(MrtParser* p, void* ctx, uint32_t limit);
 void mrt_parser_free(MrtParser* p);
 
 #ifdef __cplusplus
