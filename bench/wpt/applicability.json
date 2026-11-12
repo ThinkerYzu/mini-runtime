@@ -20,14 +20,6 @@
    "reason": "Clones the page's document and reads the result of document.write on the clone before any document.close. DOM's part (cloning copies the document's 'allow declarative shadow roots', DOM #concept-node-clone; stage 8 32e85) is built and checked by the binding case 'shadow roots: cloning, composedPath, declarative opt-in' (Firefox 160's lines, with write then close). What fails is HTML's document.write, which the runtime parses at close (gap B54 1a22b, deferred), so the body does not exist yet."
   },
   {
-   "match": "^/dom/events/Event-timestamp-safe-resolution\\.html$",
-   "scope": "dom",
-   "needs": [
-    "real-clock"
-   ],
-   "reason": "Busy-waits for two events' timeStamp to differ; on the runtime's virtual clock (gap B56 a0351, a prerequisite of 3ac91) no time passes inside a task, so the loop never ends. DOM #dom-event-timestamp with HR Time's coarsened clock."
-  },
-  {
    "match": "^/dom/events/Event-dispatch-on-disabled-elements\\.html$",
    "scope": "dom",
    "needs": [
@@ -423,7 +415,6 @@
   "css-animations": "Needs CSS animations/transitions (gap B81 ca52c, built: Stylo's Servo animation engine on the refresh ticks' timeline).",
   "html-activation": "Needs HTML element activation behaviors.",
   "selectors": "Selector-engine coverage (Stylo).",
-  "real-clock": "Needs time to pass while script runs: the runtime's virtual clock (gap B56 a0351).",
   "cross-site-https-frame": "Needs an https frame of another site; https works since task df66f (wptserve's own CA, API_CA), another site's frame needs the HTTP viewer in a standalone run.",
   "frame-navigation": "Needs a frame window to navigate (gap B52 856ad).",
   "document-write": "Needs HTML's document.write parsed as it is written, not at document.close (gap B54 1a22b, deferred)."
