@@ -4967,7 +4967,8 @@ NATIVE(Document_importNode) {
 }
 
 // document.adoptNode(node): the node taken out of its parent (Gecko's AdoptNode; the owner document
-// does not change, one arena). A document cannot be adopted.
+// does not change, one arena). A document cannot be adopted, a shadow root throws, and a template's
+// contents (a fragment with a host) is returned as it is (DOM #dom-document-adoptnode step 3).
 NATIVE(Document_adoptNode) {
   JS::CallArgs args = JS::CallArgsFromVp(argc, vp);
   AutoCEReaction ceReaction(cx);
@@ -4979,6 +4980,10 @@ NATIVE(Document_adoptNode) {
   }
   if (mrt_dom_kind(tJs->host, node) == KIND_SHADOW_ROOT) {
     return ThrowNamedDOMException(cx, "HierarchyRequestError", "Node cannot be inserted at the specified point in the hierarchy");
+  }
+  if (mrt_dom_kind(tJs->host, node) == KIND_FRAGMENT && mrt_dom_fragment_host(tJs->host, node)) {
+    args.rval().set(args.get(0));
+    return true;
   }
   if (uint32_t parent = ParentNode(node)) RemoveChildInternal(cx, parent, node);
   if (uint32_t doc = NodeOf(args.thisv())) mrt_dom_adopt(tJs->host, node, doc);

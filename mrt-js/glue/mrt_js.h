@@ -229,6 +229,7 @@ void mrt_cssom_op(void* host, int32_t op, int32_t owner, uint32_t id, const char
                   const char** out, size_t* out_len);
 // A <template>'s contents fragment, 0 for any other node.
 uint32_t mrt_dom_template_contents(void* host, uint32_t id);
+uint32_t mrt_dom_fragment_host(void* host, uint32_t id);
 uint64_t mrt_dom_take_script_position(void* host, uint32_t id);
 // nsUnicharUtils ToLowerCase of one character (src/host.rs).
 uint32_t mrt_to_lower_case(uint32_t c);

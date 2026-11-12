@@ -113,6 +113,13 @@ class WptRunner(unittest.TestCase):
         r = self.run_test("/mrt-tests/document-domain.sub.html")
         self.assertEqual((r["status"], len(passed(r))), ("OK", 2), r)
 
+    def test_final_dom_fixes(self):
+        """bench/wpt/tests' regression of 3ac91's final fixes: adoptNode of a template's contents,
+        default-passive mousewheel, [[Set]] through a collection prototype, relatedTarget retargeted
+        against non-node targets (0/4 on runtime 6261f5c)."""
+        r = self.run_test("/mrt-tests/dom-final-fixes.html")
+        self.assertEqual((r["status"], len(passed(r))), ("OK", 4), r)
+
     def test_driver_send_keys(self):
         """test_driver.send_keys types into a number input (an HTML file, used here for the executor)."""
         r = self.run_test("/html/semantics/forms/the-input-element/maxlength-number.html")

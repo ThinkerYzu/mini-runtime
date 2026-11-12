@@ -1541,3 +1541,4 @@ mrt-js/glue/xpath/xmltok_bytetypes.h
 mrt-js/tools/gen_dom_arity.py
 bench/bridge-cases/form-states.html
 mrt-dom/src/forms.rs
+bench/wpt/tests/dom-final-fixes.html

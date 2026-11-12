@@ -1,0 +1,59 @@
+<!doctype html>
+<meta charset=utf-8>
+<title>3ac91's final fixes: adoptNode of template contents, mousewheel passive, [[Set]] through a collection, relatedTarget against non-nodes</title>
+<script src="/resources/testharness.js"></script>
+<script src="/resources/testharnessreport.js"></script>
+<body>
+<p id=named></p>
+<script>
+// DOM #dom-document-adoptnode step 3: a fragment with a host is returned unchanged
+test(() => {
+  const t = document.createElement("template"), df = t.content, child = df.appendChild(new Text("x"));
+  const doc = df.ownerDocument;
+  assert_equals(document.adoptNode(df), df);
+  assert_equals(df.ownerDocument, doc);
+  assert_equals(child.ownerDocument, doc);
+  assert_equals(t.content, df);
+  assert_equals(df.firstChild, child);
+}, "adoptNode returns a template's contents without adopting it");
+// DOM #default-passive-value lists mousewheel
+test(() => {
+  for (const target of [window, document, document.documentElement, document.body]) {
+    let prevented = null;
+    const h = e => { e.preventDefault(); prevented = e.defaultPrevented; };
+    target.addEventListener("mousewheel", h);
+    assert_true(target.dispatchEvent(new Event("mousewheel", { cancelable: true })));
+    assert_false(prevented);
+    target.removeEventListener("mousewheel", h);
+  }
+  const div = document.createElement("div");
+  div.addEventListener("mousewheel", e => e.preventDefault());
+  assert_false(div.dispatchEvent(new Event("mousewheel", { cancelable: true })));
+}, "mousewheel listeners on the window, document, root and body are passive by default");
+// Web IDL #legacy-platform-object-set: named properties ignored for another receiver
+test(() => {
+  const c = document.getElementsByTagName("p"), o = Object.create(c);
+  o.named = 1;
+  assert_equals(o.named, 1);
+  assert_true(Object.prototype.hasOwnProperty.call(o, "named"));
+  assert_equals(c.named, document.getElementById("named"));
+  c.named = 2;
+  assert_equals(c.named, document.getElementById("named"));
+  assert_throws_js(TypeError, () => { "use strict"; c.named = 3; });
+}, "assignment through a collection on the prototype chain makes an own property of the receiver");
+// DOM #concept-event-dispatch step 4: relatedTarget retargeted against any target
+test(() => {
+  const host = document.createElement("div"), shadow = host.attachShadow({ mode: "closed" });
+  for (const target of [new XMLHttpRequest(), window, document]) {
+    let during;
+    const h = e => { during = e.relatedTarget; };
+    target.addEventListener("demo", h);
+    const e = new FocusEvent("demo", { relatedTarget: shadow });
+    target.dispatchEvent(e);
+    target.removeEventListener("demo", h);
+    assert_equals(during, host);
+    assert_equals(e.target, target);
+    assert_equals(e.relatedTarget, host);
+  }
+}, "a shadow-tree relatedTarget is retargeted to its host for an XHR, the window and a document");
+</script>

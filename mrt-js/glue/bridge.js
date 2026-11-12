@@ -4316,11 +4316,13 @@
     },
     has(t, k) { const s = listLengthOf(liveStates, t), i = listIndex(k); return i >= 0 ? i < s.read().length : reflectHas(t, k) || liveSupported(s, t, k); },
     // an indexed setter (HTMLOptionsCollection's) takes an index's assignment and a data
-    // descriptor's value; a list without one refuses them
+    // descriptor's value; a list without one refuses them. Web IDL's legacy platform object [[Set]]
+    // reads the own property with named properties ignored, so an object whose prototype is the
+    // list gets an own property of a supported name (#legacy-platform-object-set)
     set(t, k, v, receiver) {
       const s = listLengthOf(liveStates, t), i = listIndex(k);
       if (i >= 0 && s.indexedSetter !== null && receiver === s.proxy) { s.indexedSetter(i, v); return true; }
-      if (i >= 0 || liveSupported(s, t, k)) return false;
+      if (i >= 0 || (receiver === s.proxy && liveSupported(s, t, k))) return false;
       samePin(s.proxy);
       return reflectSet(t, k, v, receiver);
     },

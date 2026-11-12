@@ -3017,6 +3017,15 @@ extern "C" fn mrt_dom_parse_document(h: *mut c_void, s: *const c_char, len: usiz
     h.dom.parse_document(unsafe { text(s, len) })
 }
 
+/// The `<template>` whose contents fragment `id` is (DOM's DocumentFragment host), 0 when it is
+/// none's. A linear search of the templates: only adoptNode asks.
+#[unsafe(no_mangle)]
+extern "C" fn mrt_dom_fragment_host(h: *mut c_void, id: u32) -> u32 {
+    let h = unsafe { host(h) };
+    if !valid(h, id) { return NONE; }
+    h.dom.template_contents.iter().find(|&(_, &c)| c == id).map(|(&t, _)| t).unwrap_or(NONE)
+}
+
 /// A `<template>`'s contents fragment, 0 for any other node.
 #[unsafe(no_mangle)]
 extern "C" fn mrt_dom_template_contents(h: *mut c_void, id: u32) -> u32 {

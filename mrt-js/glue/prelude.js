@@ -1057,7 +1057,8 @@
   // The touch types only with touch events (bridge.js's shared.touchEvents, as the bridge tab's
   // Firefox has them): without, Gecko's event table has no touchstart (InitializeTouchEventTable)
   // and its listeners are of an unknown type, as on desktop Firefox without a touchscreen.
-  const DEFAULT_PASSIVE_TYPES = new Set(["wheel", "DOMMouseScroll", "MozMousePixelScroll"]);
+  // mousewheel too: the pinned DOM Standard lists it (3ac91), though Gecko leaves it out.
+  const DEFAULT_PASSIVE_TYPES = new Set(["wheel", "mousewheel", "DOMMouseScroll", "MozMousePixelScroll"]);
   const TOUCH_PASSIVE_TYPES = new Set(["touchstart", "touchmove"]);
   function defaultPassive(target, type) {
     if (isWorker) return false;
@@ -1393,7 +1394,9 @@
     const hasRelated = "relatedTarget" in s, related = hasRelated ? s.relatedTarget : null;
     const relatedAt = isNode(related) ? [] : null;
     let skip = false;
-    if (relatedAt && isContent(target)) {
+    // DOM retargets the relatedTarget against any target (a window, a document, an XHR), where
+    // Gecko does it for content only
+    if (relatedAt) {
       const r = retarget(related, target);
       if (r === target && r !== related) skip = true;
       else relatedAt[0] = r;
