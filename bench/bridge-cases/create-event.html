@@ -16,7 +16,8 @@
 
   // the table: each name, in any case, gives its interface; others throw
   for (const name of ["Event", "Events", "HTMLEvents", "SVGEvents", "UIEvent", "UIEvents", "MouseEvent", "MouseEvents", "mouseevents",
-    "MOUSEEVENTS", "KeyboardEvent", "CustomEvent", "MessageEvent", "HashChangeEvent", "StorageEvent", "FocusEvent", "Nope", "", "MouseEvents "]) {
+    "MOUSEEVENTS", "KeyboardEvent", "CustomEvent", "MessageEvent", "HashChangeEvent", "StorageEvent", "FocusEvent", "Nope", "", "MouseEvents ",
+    "DragEvent", "CompositionEvent", "TEXTEVENT", "DeviceOrientationEvent", "devicemotionevent", "BeforeUnloadEvent", "DragEvents", "TextEvents"]) {
     T("createEvent " + J(name), () => { const e = document.createEvent(name); return [tag(e), e.type, e.bubbles, e.cancelable, e.defaultPrevented, e.eventPhase, e.target]; });
   }
   T("createEvent no argument", () => document.createEvent());
@@ -62,6 +63,55 @@
     const e = document.createEvent("MouseEvents"); e.initMouseEvent("mclick", true, true, window, 1, 0, 0, 5, 6, false, false, false, false, 0, null);
     const r = []; document.body.addEventListener("mclick", ev => r.push([ev.clientX, ev.clientY, ev.type])); document.body.dispatchEvent(e); return r;
   });
+
+  // the other interfaces of the table (GAPS B140): DragEvent, CompositionEvent, TextEvent,
+  // DeviceOrientationEvent, DeviceMotionEvent, BeforeUnloadEvent
+  const names = ["DragEvent", "CompositionEvent", "TextEvent", "DeviceOrientationEvent", "DeviceMotionEvent", "BeforeUnloadEvent"];
+  T("new interfaces' chains", () => names.map(n => [n, Object.getPrototypeOf(window[n].prototype).constructor.name, Object.getPrototypeOf(window[n]).name, window[n].length,
+    tag(window[n].prototype), Object.getPrototypeOf(document.createEvent(n)) === window[n].prototype]));
+  T("new interfaces' constructors", () => names.map(n => { try { const e = new window[n]("t"); return [n, tag(e), e.type]; } catch (e) { return [n, E(e)]; } }));
+  T("new interfaces' own members", () => names.map(n => [n, Object.getOwnPropertyNames(window[n].prototype).sort()]));
+  T("createEvent views", () => names.map(n => [n, "view" in document.createEvent(n) ? document.createEvent(n).view === window : "none"]));
+  T("drag defaults", () => { const e = new DragEvent("d"); const c = document.createEvent("DragEvent"); return [e.dataTransfer, c.dataTransfer, e.clientX, e.bubbles, e instanceof MouseEvent]; });
+  T("drag init dict", () => { const dt = {}; const e = new DragEvent("d", { bubbles: true, clientX: 5, dataTransfer: null, button: 2 }); return [e.bubbles, e.clientX, e.button, e.dataTransfer]; });
+  T("drag bad dataTransfer", () => new DragEvent("d", { dataTransfer: 5 }).dataTransfer);
+  T("initDragEvent", () => { const e = document.createEvent("DragEvent"); e.initDragEvent("dd", true, true, window, 1, 2, 3, 4, 5, true, false, false, true, 1, document.body, null);
+    return [e.type, e.bubbles, e.cancelable, e.view === window, e.detail, e.screenX, e.screenY, e.clientX, e.clientY, e.ctrlKey, e.metaKey, e.button, e.relatedTarget === document.body, e.dataTransfer, DragEvent.prototype.initDragEvent.length]; });
+  T("text event", () => { const e = document.createEvent("TextEvent"); const a = [e.data, e.detail, e instanceof UIEvent];
+    e.initTextEvent("textInput", true, false, window, "hi"); const b = [e.type, e.bubbles, e.cancelable, e.view === window, e.data];
+    e.initTextEvent("t2"); return [a, b, e.data, e.view, TextEvent.prototype.initTextEvent.length]; });
+  T("text event data null", () => { const e = document.createEvent("TextEvent"); e.initTextEvent("t", false, false, null, null); return e.data; });
+  T("text event dispatch", () => { const e = document.createEvent("TextEvent"); e.initTextEvent("txt", true, true, window, "x"); const r = [];
+    document.body.addEventListener("txt", ev => r.push([ev.data, ev.type, ev.isTrusted])); document.body.dispatchEvent(e); return r; });
+  T("orientation defaults", () => { const e = new DeviceOrientationEvent("o"); const c = document.createEvent("DeviceOrientationEvent"); return [e.alpha, e.beta, e.gamma, e.absolute, c.alpha, c.absolute, c.type]; });
+  T("orientation init dict", () => { const e = new DeviceOrientationEvent("o", { alpha: 1.5, beta: "2", gamma: null, absolute: 1, cancelable: true }); return [e.alpha, e.beta, e.gamma, e.absolute, e.cancelable]; });
+  T("orientation NaN", () => new DeviceOrientationEvent("o", { alpha: NaN }).alpha);
+  T("initDeviceOrientationEvent", () => { const e = document.createEvent("DeviceOrientationEvent"); e.initDeviceOrientationEvent("deviceorientation", true, false, 10, 20, 30, true);
+    return [e.type, e.bubbles, e.alpha, e.beta, e.gamma, e.absolute, DeviceOrientationEvent.prototype.initDeviceOrientationEvent.length]; });
+  T("motion defaults", () => { const e = new DeviceMotionEvent("m"); const c = document.createEvent("DeviceMotionEvent");
+    return [tag(e.acceleration), e.acceleration.x, e.accelerationIncludingGravity.z, tag(e.rotationRate), e.rotationRate.alpha, e.interval, e.acceleration === e.acceleration,
+      c.acceleration, c.accelerationIncludingGravity, c.rotationRate, c.interval, typeof window.DeviceAcceleration, typeof window.DeviceRotationRate]; });
+  T("motion init dict", () => { const e = new DeviceMotionEvent("m", { acceleration: { x: 1, y: null }, rotationRate: { gamma: 3 }, interval: 16 });
+    return [e.acceleration.x, e.acceleration.y, e.acceleration.z, e.rotationRate.gamma, e.accelerationIncludingGravity.x, e.interval,
+      Object.getOwnPropertyNames(Object.getPrototypeOf(e.acceleration)).sort(), Object.getOwnPropertyNames(Object.getPrototypeOf(e.rotationRate)).sort()]; });
+  T("motion bad dict", () => new DeviceMotionEvent("m", { acceleration: 5 }));
+  T("motion part receiver", () => Object.getOwnPropertyDescriptor(Object.getPrototypeOf(new DeviceMotionEvent("m").acceleration), "x").get.call({}));
+  T("initDeviceMotionEvent", () => { const e = document.createEvent("DeviceMotionEvent"); e.initDeviceMotionEvent("devicemotion", true, true, { x: 1 }, undefined, { beta: 2 }, 5);
+    return [e.type, e.bubbles, e.cancelable, e.acceleration.x, e.accelerationIncludingGravity.x, e.rotationRate.beta, e.interval, DeviceMotionEvent.prototype.initDeviceMotionEvent.length]; });
+  T("composition event", () => { const e = document.createEvent("CompositionEvent"); const a = [e.data, e.cancelable, "locale" in e];
+    e.initCompositionEvent("compositionupdate", true, true, window, "ka"); const b = [e.type, e.bubbles, e.cancelable, e.view === window, e.data];
+    e.initCompositionEvent("c2"); return [a, b, e.data, new CompositionEvent("c", { data: "x" }).data, new CompositionEvent("c").data, CompositionEvent.prototype.initCompositionEvent.length]; });
+  T("event constructor lengths", () => ["Event", "CustomEvent", "UIEvent", "MouseEvent", "KeyboardEvent", "FocusEvent", "WheelEvent", "PointerEvent", "MessageEvent", "ErrorEvent"].map(n => [n, window[n].length]));
+  T("before unload", () => { const e = document.createEvent("BeforeUnloadEvent"); const a = [e.returnValue, typeof e.returnValue];
+    e.returnValue = 5; const b = e.returnValue; e.returnValue = false; return [a, b, e.returnValue, e.defaultPrevented, Object.getOwnPropertyDescriptor(BeforeUnloadEvent.prototype, "returnValue").set.length]; });
+  T("before unload handler string", () => { const e = document.createEvent("BeforeUnloadEvent"); e.initEvent("beforeunload", false, true);
+    const old = window.onbeforeunload; window.onbeforeunload = () => "leave?"; window.dispatchEvent(e); window.onbeforeunload = old; return [e.returnValue, e.defaultPrevented]; });
+  T("plain event to onbeforeunload", () => { const e = new Event("beforeunload", { cancelable: true });
+    const old = window.onbeforeunload; window.onbeforeunload = () => "leave?"; window.dispatchEvent(e); window.onbeforeunload = old; return [e.returnValue, e.defaultPrevented]; });
+  T("receiver checks", () => [
+    (() => { try { return Object.getOwnPropertyDescriptor(TextEvent.prototype, "data").get.call(new UIEvent("u")); } catch (e) { return E(e); } })(),
+    (() => { try { return Object.getOwnPropertyDescriptor(BeforeUnloadEvent.prototype, "returnValue").get.call(new Event("u")); } catch (e) { return E(e); } })(),
+    (() => { try { return Object.getOwnPropertyDescriptor(DeviceOrientationEvent.prototype, "alpha").get.call(new Event("u")); } catch (e) { return E(e); } })()]);
 
   // the image's attributes
   const img = document.createElement("img");

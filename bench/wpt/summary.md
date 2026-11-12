@@ -5,7 +5,7 @@
 | dom | `/dom/collections` | 10 | 10 | 53/53 | 53 | 0 | 0 |
 | dom | `/dom/events` | 129 | 129 | 717/721 | 695 | 0 | 0 |
 | dom | `/dom/lists` | 5 | 5 | 188/188 | 187 | 0 | 0 |
-| dom | `/dom/nodes` | 302 | 302 | 14841/14860 | 14828 | 19 | 19 |
+| dom | `/dom/nodes` | 302 | 302 | 14859/14860 | 14828 | 1 | 1 |
 | dom | `/dom/ranges` | 38 | 38 | 44356/44356 | 44354 | 0 | 0 |
 | dom | `/dom/traversal` | 17 | 17 | 1602/1602 | 1597 | 0 | 0 |
 | equivalent | `/dom/events` | 2 | 0 | 0/2 | 2 | 2 | 2 |
@@ -27,7 +27,7 @@
 | Node tree: mutation algorithms, ParentNode/ChildNode/NonDocumentTypeChildNode/Slottable mixins, moveBefore, collections (`dom#node-trees`) | 105 | 105 | 4567/4567 | cross-origin, css-animations, selectors |
 | Mutation observers (`dom#mutation-observers`) | 11 | 11 | 137/137 |  |
 | Node: properties, normalize, cloneNode, isEqualNode, compareDocumentPosition, contains, namespace lookups (`dom#interface-node`) | 36 | 36 | 4468/4469 | document-write, xml-documents |
-| Document, XMLDocument, DOMImplementation, createX factories, adopt/import (`dom#interface-document`) | 82 | 82 | 2632/2650 | xml-documents |
+| Document, XMLDocument, DOMImplementation, createX factories, adopt/import (`dom#interface-document`) | 82 | 82 | 2650/2650 | xml-documents |
 | DocumentType, DocumentFragment (`dom#interface-documenttype, #interface-documentfragment`) | 6 | 6 | 14/14 | xml-documents |
 | ShadowRoot, slots, assignment, slotchange (`dom#interface-shadowroot, #shadow-tree-slots`) | 10 | 10 | 13/14 | css-animations, document-write |
 | Element, NamedNodeMap, Attr, attributes, classList, closest/matches, insertAdjacent* (`dom#interface-element, #interface-namednodemap, #interface-attr`) | 60 | 60 | 2996/2996 | selectors, xml-documents |
@@ -42,4 +42,4 @@
 
 unmapped acceptance files: 0 []
 
-acceptance set (dom+webidl): files 582, harness OK 581, subtests 65141/65164 (Firefox 160 passes 65092; 19 fail here and pass there); outside: 161 files
+acceptance set (dom+webidl): files 582, harness OK 581, subtests 65159/65164 (Firefox 160 passes 65092; 1 fail here and pass there); outside: 161 files
