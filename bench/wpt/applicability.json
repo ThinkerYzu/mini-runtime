@@ -185,7 +185,7 @@
    "reason": "DOM Standard XML documents, namespaces and their nodes; loading XML/XHTML/SVG resources needs an XML parser (HTML Standard 'Parsing XHTML documents', XML 1.0): mrt-dom's xml.rs since stage 4 (9f506)."
   }
  ],
- "subtest_rules_doc": "Single subtests another standard owns inside a file that is otherwise in scope. Each names the test URL path and the subtest exactly; wpt_classify.py lists a matching subtest under the file's 'excluded' with the rule's scope and reason and leaves it out of the pass/total counts.",
+ "subtest_rules_doc": "Single subtests inside a file that is otherwise in scope that are not counted. Each names the test URL path and the subtest exactly; wpt_classify.py lists a matching subtest under the file's 'excluded' with the rule's scope and reason and leaves it out of the pass/total counts. Scopes: 'other-standard' (another specification owns the behavior) and 'contradicts-text' (the subtest's expectation contradicts the pinned DOM/Web IDL text; the reason cites the steps and the upstream record, and the runtime follows the text, checked by its own regression).",
  "subtest_rules": [
   {
    "test": "/webidl/ecmascript-binding/es-exceptions/DOMException-stack-accessor.any.html",
@@ -402,6 +402,18 @@
    "subtest": "APIs without [AllowShared] do not accept SharedArrayBuffer-backed views with pre-existing wrapper",
    "scope": "other-standard",
    "reason": "The subtest exercises Web IDL's [AllowShared] only through ImageDecoder (WebCodecs, https://w3c.github.io/webcodecs/#imagedecoder-interface) and MIDIMessageEvent (Web MIDI, https://webaudio.github.io/web-midi-api/#MIDIMessageEvent), interfaces the runtime does not implement; Firefox 160 fails it too. The [AllowShared]/[AllowResizable] conversion itself is covered by allow-resizable.html (gap B289, task c957d)."
+  },
+  {
+   "test": "/dom/events/relatedTarget.window.html",
+   "subtest": "Retarget a shadow-tree relatedTarget",
+   "scope": "contradicts-text",
+   "reason": "Its host iteration (target host, relatedTarget the host's own shadow root or slot) expects event.target === host after dispatch. DOM #concept-event-dispatch at the pin (whatwg/dom 0300825b): step 4 retargets the shadow root against the host to the host itself, so step 6's condition (target is not relatedTarget, or target is event's relatedTarget) is false; no path is built, no invoke sets event's target (still null), and clearTargets stays false (step 5; whatwg/dom#1344, 2025, confirmed it is false on that branch). The same file's 'Reset targets on early return' dispatches the same pair and expects target null, so no reading passes both. The expectation came with wpt#10863 (2018, fixing wpt#10854) without a matching spec change; Firefox's bug 1459584 (NEW) tracks the XHR/window iterations only. Chrome 157, Firefox 160 and Safari 27.2 all fail it (wpt.fyi, WPT 24ddf405a0). The XHR and window iterations are covered by the runtime's dom-final-fixes.html; the host case's text behavior by its 'builds no path' subtest."
+  },
+  {
+   "test": "/dom/events/relatedTarget.window.html",
+   "subtest": "Reset targets before activation behavior",
+   "scope": "contradicts-text",
+   "reason": "A click on a connected checkbox with relatedTarget a detached host's shadow root expects event.target and relatedTarget null in the activation behavior (the input event). DOM #concept-event-dispatch at the pin (whatwg/dom 0300825b): the relatedTarget retargets to the detached host; step 6.14's clearTargetsStruct is the input's struct, whose shadow-adjusted target (the input) and relatedTarget (the host, whose root is itself) are not in a shadow root, so step 6.15 leaves clearTargets false and step 11 does not reset them before step 12 runs the activation behavior. Gecko's metadata expects FAIL (annevk noted Firefox failing it in wpt#10854, 2018); Chrome 157, Firefox 160 and Safari 27.2 all fail it (wpt.fyi, WPT 24ddf405a0). The text behavior is checked by the runtime's dom-final-fixes.html 'activation behavior sees the target' subtest."
   }
  ],
  "needs_by_include": {

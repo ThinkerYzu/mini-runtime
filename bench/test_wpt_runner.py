@@ -116,9 +116,11 @@ class WptRunner(unittest.TestCase):
     def test_final_dom_fixes(self):
         """bench/wpt/tests' regression of 3ac91's final fixes: adoptNode of a template's contents,
         default-passive mousewheel, [[Set]] through a collection prototype, relatedTarget retargeted
-        against non-node targets (0/4 on runtime 6261f5c)."""
+        against non-node targets (0/4 on runtime 6261f5c); and 3bf98's two dispatch cases where the
+        runtime follows the DOM text and relatedTarget.window.html does not (no path when the
+        retargeted relatedTarget is the target; targets kept for the activation behavior)."""
         r = self.run_test("/mrt-tests/dom-final-fixes.html")
-        self.assertEqual((r["status"], len(passed(r))), ("OK", 4), r)
+        self.assertEqual((r["status"], len(passed(r))), ("OK", 6), r)
 
     def test_activation_behavior(self):
         """bench/wpt/tests' regression of e57f4: one activation target per click (a label or a button

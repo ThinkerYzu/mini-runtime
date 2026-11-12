@@ -56,4 +56,31 @@ test(() => {
     assert_equals(e.relatedTarget, host);
   }
 }, "a shadow-tree relatedTarget is retargeted to its host for an XHR, the window and a document");
+// DOM #concept-event-dispatch step 6 (3bf98): the relatedTarget retargeted against the target is the
+// target itself, so no path is built, no listener runs and the event's target is never set; the
+// subtest "Retarget a shadow-tree relatedTarget" of relatedTarget.window.html expects the host
+test(t => {
+  const host = document.createElement("div"), shadow = host.attachShadow({ mode: "closed" });
+  host.addEventListener("demo", t.unreached_func("a listener on the host ran"));
+  const e = new FocusEvent("demo", { relatedTarget: shadow });
+  assert_true(host.dispatchEvent(e));
+  assert_equals(e.target, null);
+  assert_equals(e.eventPhase, 0);
+}, "dispatch to a host whose own shadow root is the relatedTarget builds no path");
+// DOM #concept-event-dispatch steps 6.14-6.15 and 11 (3bf98): the last struct with a target holds
+// the input and the retargeted relatedTarget, a detached host; neither is in a shadow tree, so
+// clearTargets is false and the activation behavior sees both ("Reset targets before activation
+// behavior" of relatedTarget.window.html expects them reset)
+test(t => {
+  const host = document.createElement("div"), shadow = host.attachShadow({ mode: "closed" });
+  const input = document.body.appendChild(document.createElement("input"));
+  t.add_cleanup(() => input.remove());
+  input.type = "checkbox";
+  const e = new MouseEvent("click", { relatedTarget: shadow });
+  let seen = null;
+  input.oninput = () => { seen = [e.target, e.relatedTarget]; };
+  assert_true(input.dispatchEvent(e));
+  assert_array_equals(seen, [input, host]);
+  assert_true(input.checked);
+}, "a click's activation behavior sees the target and the relatedTarget retargeted to a detached host");
 </script>

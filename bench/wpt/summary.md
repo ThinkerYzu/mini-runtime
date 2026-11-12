@@ -3,7 +3,7 @@
 | dom | `/dom/*` | 11 | 11 | 2501/2501 | 2501 | 0 | 0 |
 | dom | `/dom/abort` | 10 | 10 | 72/72 | 72 | 0 | 0 |
 | dom | `/dom/collections` | 10 | 10 | 53/53 | 53 | 0 | 0 |
-| dom | `/dom/events` | 129 | 129 | 719/721 | 695 | 0 | 0 |
+| dom | `/dom/events` | 129 | 129 | 719/719 | 695 | 0 | 0 |
 | dom | `/dom/lists` | 5 | 5 | 188/188 | 187 | 0 | 0 |
 | dom | `/dom/nodes` | 302 | 302 | 14859/14860 | 14828 | 1 | 1 |
 | dom | `/dom/ranges` | 38 | 38 | 44356/44356 | 44354 | 0 | 0 |
@@ -22,7 +22,7 @@
 | Standard section | Files | Harness OK | Subtests passed | Prerequisites |
 |---|---:|---:|---:|---|
 | Infrastructure: trees, ordered sets, name validation (`dom#trees, #ordered-sets, #namespaces`) | 14 | 14 | 1445/1445 |  |
-| Events: Event, CustomEvent, EventTarget, dispatch, legacy window.event (`dom#events`) | 131 | 131 | 723/725 | cross-origin, css-animations, html-activation, testdriver |
+| Events: Event, CustomEvent, EventTarget, dispatch, legacy window.event (`dom#events`) | 131 | 131 | 723/723 | cross-origin, css-animations, html-activation, testdriver |
 | AbortController, AbortSignal (`dom#aborting-ongoing-activities`) | 10 | 10 | 72/72 |  |
 | Node tree: mutation algorithms, ParentNode/ChildNode/NonDocumentTypeChildNode/Slottable mixins, moveBefore, collections (`dom#node-trees`) | 105 | 105 | 4567/4567 | cross-origin, css-animations, selectors |
 | Mutation observers (`dom#mutation-observers`) | 11 | 11 | 137/137 |  |
@@ -42,4 +42,4 @@
 
 unmapped acceptance files: 0 []
 
-acceptance set (dom+webidl): files 582, harness OK 581, subtests 65161/65164 (Firefox 160 passes 65092; 1 fail here and pass there); outside: 161 files
+acceptance set (dom+webidl): files 582, harness OK 581, subtests 65161/65162 (Firefox 160 passes 65092; 1 fail here and pass there); outside: 161 files
