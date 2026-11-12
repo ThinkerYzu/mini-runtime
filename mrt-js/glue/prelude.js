@@ -1462,10 +1462,19 @@
           invoke(target, event, s, true, shadowAt[0]);
           if (!s._stop) invoke(target, event, s, false, shadowAt[0]);
         }
+        // A submit or reset event stops at an HTML form that is not its target, before that form's
+        // listeners: a nested form's submission is not the outer form's (Gecko's
+        // HTMLFormElement::WillHandleEvent; Blink does the same, the HTML text lets it bubble)
+        const formEvent = s.type === "submit" || s.type === "reset";
         for (let i = 1; i < path.length && !s._stop; i++) {
           const adjusted = adjustedAt[i];
           const atTarget = adjusted === path[i];
           if (!atTarget && !s.bubbles) continue;
+          if (formEvent && path[i] !== target && isNode(path[i]) && path[i] instanceof Element &&
+              reflectApply(localNameOf, path[i], []) === "form" && reflectApply(namespaceOf, path[i], []) === HTML_NS) {
+            s._stop = true;
+            break;
+          }
           s.eventPhase = atTarget ? 2 : 3;
           s.target = adjusted;
           setRelated(i);

@@ -1,0 +1,108 @@
+<!doctype html>
+<meta charset=utf-8>
+<title>e57f4: one activation target per click, form reset, details toggle, nested form events</title>
+<script src="/resources/testharness.js"></script>
+<script src="/resources/testharnessreport.js"></script>
+<body>
+<div id=box></div>
+<script>
+const box = document.getElementById("box");
+const make = html => { box.innerHTML = html; return box; };
+const nextTask = () => new Promise(r => step_timeout(r, 0));
+
+// HTML #concept-form-reset: a reset button's click fires a trusted reset event, then resets each control
+test(t => {
+  t.add_cleanup(() => { box.textContent = ""; });
+  make(`<form><input name=a value=one><input type=checkbox checked><textarea>text</textarea>
+    <select><option>x<option selected>y</select><button type=reset>r</button></form>`);
+  const [form, input, check, area, select, button] = ["form", "input[name]", "[type=checkbox]", "textarea", "select", "button"].map(s => box.querySelector(s));
+  input.value = "two"; check.checked = false; area.value = "changed"; select.selectedIndex = 0;
+  const seen = [];
+  form.addEventListener("reset", e => seen.push([e.isTrusted, e.bubbles, e.cancelable, input.value]));
+  button.click();
+  assert_array_equals(seen.flat(), [true, true, true, "two"]);
+  assert_equals(input.value, "one");
+  assert_true(check.checked);
+  assert_equals(area.value, "text");
+  assert_equals(select.selectedIndex, 1);
+  input.value = "three";
+  form.addEventListener("reset", e => e.preventDefault(), { once: true });
+  form.reset();
+  assert_equals(input.value, "three", "a canceled reset changes nothing");
+  form.reset();
+  assert_equals(input.value, "one");
+}, "reset button and form.reset()");
+
+// a nested form's submit and reset events do not reach an ancestor form's or the document's bubbling listeners
+test(t => {
+  const outer = document.createElement("form"), inner = document.createElement("form");
+  outer.appendChild(inner);
+  box.appendChild(outer);
+  t.add_cleanup(() => { box.textContent = ""; });
+  const seen = [];
+  const log = name => e => seen.push(name + ":" + e.type);
+  outer.addEventListener("submit", log("outer"));
+  outer.addEventListener("reset", log("outer"));
+  outer.addEventListener("submit", log("outer-capture"), true);
+  const docListener = log("doc");
+  document.addEventListener("submit", docListener);
+  t.add_cleanup(() => document.removeEventListener("submit", docListener));
+  inner.addEventListener("submit", e => { seen.push("inner:submit"); e.preventDefault(); });
+  inner.requestSubmit();
+  inner.reset();
+  inner.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+  assert_array_equals(seen, ["outer-capture:submit", "inner:submit", "outer-capture:submit", "inner:submit"]);
+}, "submit and reset stop at an ancestor form");
+
+// HTML's summary activation behavior and the details toggle event task
+promise_test(async t => {
+  t.add_cleanup(() => { box.textContent = ""; });
+  make(`<details><summary><span>s</span><input></summary><summary>second</summary>body</details>`);
+  const details = box.querySelector("details"), [first, second] = box.querySelectorAll("summary");
+  const toggles = [];
+  details.addEventListener("toggle", e => toggles.push([e.constructor.name, e.oldState, e.newState, e.isTrusted]));
+  first.firstChild.click();
+  assert_true(details.open);
+  assert_equals(toggles.length, 0, "the toggle event is queued");
+  await nextTask();
+  assert_array_equals(toggles.flat(), ["ToggleEvent", "closed", "open", true]);
+  toggles.length = 0;
+  first.click(); first.click();
+  assert_true(details.open);
+  await nextTask();
+  assert_array_equals(toggles.flat(), ["ToggleEvent", "open", "open", true], "two toggles in one task are one event");
+  toggles.length = 0;
+  second.click();
+  first.querySelector("input").click();
+  await nextTask();
+  assert_true(details.open);
+  assert_equals(toggles.length, 0, "neither another summary nor an input inside the summary toggles it");
+}, "a details' summary toggles it");
+
+// DOM #concept-event-dispatch: a label is the activation target, so nothing around it is activated
+promise_test(async t => {
+  t.add_cleanup(() => { box.textContent = ""; history.replaceState(null, "", location.pathname); });
+  make(`<form><button type=submit></button></form><a href="#followed"></a>`);
+  const form = box.querySelector("form"), submit = box.querySelector("button"), link = box.querySelector("a");
+  let submitted = 0;
+  form.addEventListener("submit", e => { submitted++; e.preventDefault(); });
+  const label = document.createElement("label");
+  label.innerHTML = `<input type=checkbox><b>text</b>`;
+  submit.appendChild(label);
+  label.querySelector("b").click();
+  assert_true(label.querySelector("input").checked, "the label clicked its checkbox");
+  const inner = document.createElement("label");
+  inner.innerHTML = `<button type=button>b</button>`;
+  link.appendChild(inner);
+  inner.firstChild.click();
+  const canceled = document.createElement("label");
+  canceled.innerHTML = `<input type=checkbox><i>c</i>`;
+  link.appendChild(canceled);
+  canceled.addEventListener("click", e => e.preventDefault(), { once: true });
+  canceled.querySelector("i").click();
+  await nextTask();
+  assert_equals(submitted, 0, "the submit button around the label was not activated");
+  assert_equals(location.hash, "", "no link around a button or a label was followed");
+  assert_false(canceled.querySelector("input").checked, "a canceled click is not forwarded");
+}, "one activation target per click");
+</script>

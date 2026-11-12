@@ -120,6 +120,13 @@ class WptRunner(unittest.TestCase):
         r = self.run_test("/mrt-tests/dom-final-fixes.html")
         self.assertEqual((r["status"], len(passed(r))), ("OK", 4), r)
 
+    def test_activation_behavior(self):
+        """bench/wpt/tests' regression of e57f4: one activation target per click (a label or a button
+        inside a submit button or a link activates nothing around it), form reset, a summary's toggle
+        and its ToggleEvent, submit and reset stopping at an ancestor form (0/4 on runtime 91bc694)."""
+        r = self.run_test("/mrt-tests/activation-behavior.html")
+        self.assertEqual((r["status"], len(passed(r))), ("OK", 4), r)
+
     def test_driver_send_keys(self):
         """test_driver.send_keys types into a number input (an HTML file, used here for the executor)."""
         r = self.run_test("/html/semantics/forms/the-input-element/maxlength-number.html")
