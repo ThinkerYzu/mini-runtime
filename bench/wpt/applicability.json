@@ -56,7 +56,7 @@
    "needs": [
     "frame-navigation"
    ],
-   "reason": "Navigates its frame (contentWindow.location.href = 'about:blank'); a frame window does not navigate in the runtime (gap B52 856ad, deferred: 'navigation is not supported'). Its requirement, window.event set while the onbeforeunload handler's result is converted to a string (DOM #ref-for-window-current-event, Web IDL #call-a-user-objects-operation), is checked against Firefox by the bridge case event-dispatch (its 'beforeunload handler' lines) and by test_runtime_control.py's refused navigation (task 8e05e)."
+   "reason": "Navigates its frame (contentWindow.location.href = 'about:blank'); a frame window does not navigate in the runtime (gap B52 856ad, deferred: 'navigation is not supported'). Its requirement, window.event set while the onbeforeunload handler's result is converted to a string (DOM #ref-for-window-current-event, Web IDL #call-a-user-objects-operation), is tested by bench/wpt/tests/beforeunload-coercion-event.html, which loads the same frame document and fires its beforeunload by dispatching a BeforeUnloadEvent at the frame's window, and passes (bench/test_wpt_runner.py test_beforeunload_coercion_event, task 3ac91); also checked against Firefox by the bridge case event-dispatch (its 'beforeunload handler' lines)."
   },
   {
    "match": "^/dom/nodes/moveBefore/(continue-css-|css-animation-|css-transition-)",

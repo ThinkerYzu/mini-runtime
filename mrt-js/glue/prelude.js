@@ -4035,7 +4035,14 @@
   // The scripts the fragment parser (innerHTML, outerHTML, insertAdjacentHTML) or DOMParser made
   // never run, wherever they are inserted later: they are marked already started
   // (nsHtml5TreeOperation's PreventExecution). bridge.js's classic scripts keep their own mark ("ran").
-  const ranScripts = share("ran", () => new WeakSet());
+  // A classic or module script's "already started" (`ran`, bridge.js) is the element's flag in the
+  // arena (EL_SCRIPT_STARTED, __mrtScriptStarted), not a set of reflectors: the arena's clones copy
+  // it whatever clones them (cloneNode, importNode, a range's contents, a document's copy), as HTML's
+  // script cloning steps say, and it is saved with the node (task 3ac91). A worker has no nodes.
+  const ranScripts = share("ran", () => isWorker ? new WeakSet() : objectAssign(objectCreate(null), {
+    has: el => __mrtScriptStarted(el, false),
+    add(el) { __mrtScriptStarted(el, true); return this; },
+  }));
   function preventExecution(root) {
     for (const el of root.querySelectorAll("script")) {
       alreadyStarted.add(el);

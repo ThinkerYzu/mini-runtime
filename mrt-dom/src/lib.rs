@@ -117,6 +117,11 @@ pub const CE_FAILED: u8 = 2;
 pub const CE_PRECUSTOMIZED: u8 = 3;
 pub const CE_CUSTOM: u8 = 4;
 const CE_STATE_MASK: u8 = 0b111;
+/// A `<script>` (HTML or SVG) whose "already started" flag is set (HTML #already-started, Gecko's
+/// ScriptElement::mAlreadyStarted), in `Node::flags` above the custom element state. A clone keeps
+/// it (HTML's script cloning steps), so a copy of a script that ran never runs; it is saved with
+/// the node.
+pub const EL_SCRIPT_STARTED: u8 = 8;
 
 /// A shadow root's options, in `Node::flags` (`ShadowRootInit` and the root's declarative bit).
 pub const SR_CLOSED: u8 = 1;
@@ -431,7 +436,7 @@ enum Owned {
     /// HTMLTemplateElement clones them).
     /// `shadow`: a clonable shadow root's options and children, copied with its host whether the
     /// copy is deep or not (the DOM's "clone a node", step 7).
-    Element { namespace: String, prefix: Option<String>, tag: String, attrs: Vec<OwnedAttr>, children: Vec<Owned>, contents: Vec<Owned>, shadow: Option<(u8, Vec<Owned>)> },
+    Element { namespace: String, prefix: Option<String>, tag: String, attrs: Vec<OwnedAttr>, children: Vec<Owned>, contents: Vec<Owned>, shadow: Option<(u8, Vec<Owned>)>, started: bool },
     Text(String),
     Comment(String),
     CData(String),
@@ -1073,6 +1078,12 @@ impl Dom {
     /// The custom element state of an element (`CE_*`).
     pub fn ce_state(&self, id: NodeId) -> u8 {
         self.nodes[id as usize].flags & CE_STATE_MASK
+    }
+
+    /// Sets an element's `EL_SCRIPT_STARTED` (a script that started: it never runs again, nor
+    /// does a clone of it).
+    pub fn set_script_started(&mut self, id: NodeId) {
+        self.nodes[id as usize].flags |= EL_SCRIPT_STARTED;
     }
 
     pub fn set_ce_state(&mut self, id: NodeId, state: u8) {
@@ -1779,6 +1790,7 @@ impl Dom {
                     }
                     _ => None,
                 },
+                started: n.flags & EL_SCRIPT_STARTED != 0,
             },
             Kind::Text if n.flags & TEXT_CDATA != 0 => Owned::CData(self.text_of(id).to_string()),
             Kind::Text => Owned::Text(self.text_of(id).to_string()),
@@ -1797,12 +1809,15 @@ impl Dom {
 
     fn build(&mut self, o: &Owned) -> NodeId {
         match o {
-            Owned::Element { namespace, prefix, tag, attrs, children, contents, shadow } => {
+            Owned::Element { namespace, prefix, tag, attrs, children, contents, shadow, started } => {
                 let id = self.create_element(tag);
                 let ns = self.namespace_number(namespace).unwrap_or(0);
                 self.nodes[id as usize].ns = ns;
                 self.set_element_prefix(id, prefix.as_deref());
                 self.init_ce_state(id);
+                if *started {
+                    self.set_script_started(id);
+                }
                 if ns != NS_HTML {
                     // only an HTML <template> has contents (create_element assumed HTML)
                     self.template_contents.remove(&id);
@@ -3446,6 +3461,28 @@ mod tests {
         let at = bytes.windows(4).rposition(|w| w == doctype.to_le_bytes()).unwrap();
         bytes[at..at + 4].copy_from_slice(&root.to_le_bytes());
         assert!(Dom::from_bytes(&bytes).is_none());
+    }
+
+    #[test]
+    fn script_started_flag_is_cloned_and_saved() {
+        let mut d = Dom::parse("<div><script>1</script><script>2</script></div>");
+        let body = d.children(DOCUMENT).find(|&c| d.node(c).kind == Kind::Element).unwrap();
+        let body = d.children(body).last().unwrap();
+        let div = d.children(body).next().unwrap();
+        let scripts: Vec<_> = d.children(div).collect();
+        d.set_script_started(scripts[0]);
+        d.set_ce_state(scripts[0], CE_UNCUSTOMIZED);
+        assert_ne!(d.node(scripts[0]).flags & EL_SCRIPT_STARTED, 0, "the custom element state keeps it");
+        // a deep copy keeps each script's flag, a shallow copy of a script keeps its own
+        let copy = d.clone_node(div, true);
+        let copied: Vec<_> = d.children(copy).collect();
+        assert_eq!((d.node(copied[0]).flags & EL_SCRIPT_STARTED, d.node(copied[1]).flags & EL_SCRIPT_STARTED), (EL_SCRIPT_STARTED, 0));
+        let alone = d.clone_node(scripts[0], false);
+        assert_ne!(d.node(alone).flags & EL_SCRIPT_STARTED, 0);
+        // saved with the node
+        let back = Dom::from_bytes(&d.to_bytes()).expect("restores");
+        assert_ne!(back.node(copied[0]).flags & EL_SCRIPT_STARTED, 0);
+        assert_eq!(back.node(copied[1]).flags & EL_SCRIPT_STARTED, 0);
     }
 
     #[test]

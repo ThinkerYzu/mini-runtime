@@ -5603,6 +5603,15 @@ NATIVE(Global_mrtNodeFlags) {
   args.rval().setInt32(node ? mrt_dom_node_flags(tJs->host, node) : -1);
   return true;
 }
+// __mrtScriptStarted(element, set): whether the element's "already started" flag is set in the
+// arena (EL_SCRIPT_STARTED), setting it first when `set` is true; false for anything but an
+// element. The arena's clones copy it (HTML's script cloning steps), whichever path clones.
+NATIVE(Global_mrtScriptStarted) {
+  JS::CallArgs args = JS::CallArgsFromVp(argc, vp);
+  uint32_t node = NodeOf(args.get(0));
+  args.rval().setBoolean(node && mrt_dom_script_started(tJs->host, node, args.get(1).isTrue()));
+  return true;
+}
 // The reflector of a new windowless document made for DOMImplementation `doc` (its associated
 // document): in the global of `doc`'s window, the realm of the DOMImplementation, whichever
 // window's method made it (Web IDL's current-realm outcome, webidl/current-realm.html).
@@ -8007,6 +8016,7 @@ static bool InitGlobal(JSContext* cx, JS::HandleObject global, uint32_t doc = 1)
       !JS_DefineFunction(cx, global, "__mrtCreateDocumentType", Global_mrtCreateDocumentType, 4, 0) ||
       !JS_DefineFunction(cx, global, "__mrtNewDocument", Global_mrtNewDocument, 1, 0) ||
       !JS_DefineFunction(cx, global, "__mrtNodeFlags", Global_mrtNodeFlags, 1, 0) ||
+      !JS_DefineFunction(cx, global, "__mrtScriptStarted", Global_mrtScriptStarted, 2, 0) ||
       !JS_DefineFunction(cx, global, "__mrtParseDocument", Global_mrtParseDocument, 1, 0) ||
       !JS_DefineFunction(cx, global, "__mrtWriteParser", Global_mrtWriteParser, 3, 0) ||
       !JS_DefineFunction(cx, global, "__mrtParseXML", Global_mrtParseXML, 4, 0) ||

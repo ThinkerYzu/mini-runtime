@@ -1,0 +1,58 @@
+<!doctype html>
+<meta charset=utf-8>
+<title>A clone of a script that already started does not run (task 3ac91)</title>
+<link rel=help href="https://html.spec.whatwg.org/#script-processing-model">
+<link rel=help href="https://dom.spec.whatwg.org/#concept-node-clone">
+<script src="/resources/testharness.js"></script>
+<script src="/resources/testharnessreport.js"></script>
+<script>window.runs = { inline: 0, external: 0, fresh: 0, frame: 0 };</script>
+<div id=box><script id=s1>runs.inline++;</script></div>
+<script id=s2 src="data:text/javascript,runs.external++"></script>
+<body>
+<script>
+// HTML: "The cloning steps for script elements given node, copy and subtree must set copy's
+// already started to node's already started." A started script's copy is never prepared again.
+async_test(t => {
+  window.addEventListener("load", t.step_func(() => {
+    assert_equals(runs.inline, 1);
+    assert_equals(runs.external, 1);
+    document.body.appendChild(document.getElementById("box").cloneNode(true));
+    document.body.appendChild(document.getElementById("s1").cloneNode(false));
+    document.body.appendChild(document.getElementById("s2").cloneNode(true));
+    document.body.appendChild(document.importNode(document.getElementById("box"), true));
+    const r = document.createRange();
+    r.selectNodeContents(document.getElementById("box"));
+    document.body.appendChild(r.cloneContents());
+    const fresh = document.createElement("script");
+    fresh.textContent = "runs.fresh++";
+    document.body.appendChild(fresh.cloneNode(true));
+    t.step_timeout(() => {
+      assert_equals(runs.inline, 1, "inline copies did not run");
+      assert_equals(runs.external, 1, "external copy did not run");
+      assert_equals(runs.fresh, 1, "a copy of a script that never started runs");
+      t.done();
+    }, 200);
+  }));
+}, "copies of started scripts made by cloneNode, importNode and Range.cloneContents do not run; a copy of an unstarted one does");
+
+// The Range tests' pattern: a frame's document rebuilt from a clone of its own tree.
+async_test(t => {
+  const f = document.createElement("iframe");
+  f.srcdoc = "<!doctype html><body><script>parent.runs.frame++<\/script><p>x</p>";
+  f.onload = t.step_func(() => {
+    assert_equals(runs.frame, 1);
+    const doc = f.contentDocument;
+    const copy = doc.documentElement.cloneNode(true);
+    const ref = document.implementation.createHTMLDocument("");
+    ref.removeChild(ref.documentElement);
+    ref.appendChild(copy);
+    doc.removeChild(doc.documentElement);
+    doc.appendChild(ref.documentElement.cloneNode(true));
+    t.step_timeout(() => {
+      assert_equals(runs.frame, 1, "the rebuilt frame's script did not run again");
+      t.done();
+    }, 200);
+  });
+  document.body.appendChild(f);
+}, "a frame's document rebuilt from a clone of its own tree does not run its scripts again");
+</script>

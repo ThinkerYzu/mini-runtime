@@ -5,7 +5,7 @@
 | dom | `/dom/collections` | 10 | 10 | 53/53 | 53 | 0 | 0 |
 | dom | `/dom/events` | 129 | 129 | 719/719 | 695 | 0 | 0 |
 | dom | `/dom/lists` | 5 | 5 | 188/188 | 187 | 0 | 0 |
-| dom | `/dom/nodes` | 302 | 302 | 14859/14860 | 14828 | 1 | 1 |
+| dom | `/dom/nodes` | 302 | 302 | 14860/14860 | 14828 | 0 | 0 |
 | dom | `/dom/ranges` | 38 | 38 | 44356/44356 | 44354 | 0 | 0 |
 | dom | `/dom/traversal` | 17 | 17 | 1602/1602 | 1597 | 0 | 0 |
 | equivalent | `/dom/events` | 2 | 0 | 0/2 | 2 | 2 | 2 |
@@ -26,10 +26,10 @@
 | AbortController, AbortSignal (`dom#aborting-ongoing-activities`) | 10 | 10 | 72/72 |  |
 | Node tree: mutation algorithms, ParentNode/ChildNode/NonDocumentTypeChildNode/Slottable mixins, moveBefore, collections (`dom#node-trees`) | 105 | 105 | 4567/4567 | cross-origin, css-animations, selectors |
 | Mutation observers (`dom#mutation-observers`) | 11 | 11 | 137/137 |  |
-| Node: properties, normalize, cloneNode, isEqualNode, compareDocumentPosition, contains, namespace lookups (`dom#interface-node`) | 36 | 36 | 4468/4469 | document-write, xml-documents |
+| Node: properties, normalize, cloneNode, isEqualNode, compareDocumentPosition, contains, namespace lookups (`dom#interface-node`) | 36 | 36 | 4469/4469 | document-write, xml-documents |
 | Document, XMLDocument, DOMImplementation, createX factories, adopt/import (`dom#interface-document`) | 82 | 82 | 2650/2650 | xml-documents |
 | DocumentType, DocumentFragment (`dom#interface-documenttype, #interface-documentfragment`) | 6 | 6 | 14/14 | xml-documents |
-| ShadowRoot, slots, assignment, slotchange (`dom#interface-shadowroot, #shadow-tree-slots`) | 10 | 10 | 13/14 | css-animations, document-write |
+| ShadowRoot, slots, assignment, slotchange (`dom#interface-shadowroot, #shadow-tree-slots`) | 10 | 10 | 14/14 | css-animations, document-write |
 | Element, NamedNodeMap, Attr, attributes, classList, closest/matches, insertAdjacent* (`dom#interface-element, #interface-namednodemap, #interface-attr`) | 60 | 60 | 2996/2996 | selectors, xml-documents |
 | CharacterData and its subclasses (`dom#interface-characterdata, #interface-text, #interface-cdatasection, #interface-processinginstruction, #interface-comment`) | 18 | 18 | 201/201 | xml-documents |
 | AbstractRange, StaticRange, Range and live range updates (`dom#ranges`) | 38 | 38 | 44356/44356 |  |
@@ -42,4 +42,4 @@
 
 unmapped acceptance files: 0 []
 
-acceptance set (dom+webidl): files 582, harness OK 582, subtests 65169/65170 (Firefox 160 passes 65100; 1 fail here and pass there); outside: 161 files
+acceptance set (dom+webidl): files 582, harness OK 582, subtests 65170/65170 (Firefox 160 passes 65100; 0 fail here and pass there); outside: 161 files

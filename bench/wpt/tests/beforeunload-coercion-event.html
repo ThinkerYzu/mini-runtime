@@ -1,0 +1,39 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>window.event is still set when a beforeunload handler's result is converted to a string (no navigation)</title>
+<link rel="help" href="https://dom.spec.whatwg.org/#ref-for-window-current-event%E2%91%A1">
+<link rel="help" href="https://webidl.spec.whatwg.org/#call-a-user-objects-operation">
+<!-- The runner's equivalent of /dom/events/event-global-is-still-set-when-coercing-beforeunload-result.html
+     (task 3ac91): the same frame document, its beforeunload fired by dispatching a BeforeUnloadEvent at
+     its window instead of navigating it (a frame does not navigate in the standalone runtime, gap B52).
+     The handler's object result is converted by OnBeforeUnloadEventHandler's DOMString? return
+     inside the listener call, while window.event is the event. -->
+<script src="/resources/testharness.js"></script>
+<script src="/resources/testharnessreport.js"></script>
+<iframe id="iframe" src="/dom/events/resources/event-global-is-still-set-when-coercing-beforeunload-result-frame.html"></iframe>
+<body>
+<script>
+async_test(t => {
+  window.onload = t.step_func_done(() => {
+    const w = iframe.contentWindow;
+    const e = w.document.createEvent("BeforeUnloadEvent");
+    e.initEvent("beforeunload", false, true);
+    w.dispatchEvent(e);
+    assert_equals(typeof window.currentEventInToString, "object");
+    assert_equals(window.currentEventInToString, e);
+    assert_equals(window.currentEventInToString.type, "beforeunload");
+    assert_equals(w.event, undefined, "restored after dispatch");
+  });
+}, "window.event is the beforeunload event while the handler's result is converted");
+test(() => {
+  let seen;
+  window.onbeforeunload = () => ({ toString: () => { seen = window.event; return "leave?"; } });
+  const e = document.createEvent("BeforeUnloadEvent");
+  e.initEvent("beforeunload", false, true);
+  window.dispatchEvent(e);
+  window.onbeforeunload = null;
+  assert_equals(seen, e);
+  assert_true(e.defaultPrevented, "a non-null return value cancels");
+  assert_equals(e.returnValue, "leave?");
+}, "the same in the top window, with the converted return value stored");
+</script>

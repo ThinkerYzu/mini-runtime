@@ -154,6 +154,20 @@ class WptRunner(unittest.TestCase):
         r = self.run_test("/mrt-tests/sequence-conversion-glue.html")
         self.assertEqual((r["status"], len(passed(r))), ("OK", 4), r)
 
+    def test_beforeunload_coercion_event(self):
+        """bench/wpt/tests' equivalent of event-global-is-still-set-when-coercing-beforeunload-result.html
+        (task 3ac91): window.event while a beforeunload handler's result is converted, without navigation."""
+        r = self.run_test("/mrt-tests/beforeunload-coercion-event.html")
+        self.assertEqual((r["status"], len(passed(r))), ("OK", 2), r)
+
+    def test_cloned_script_already_started(self):
+        """bench/wpt/tests' check of HTML's script cloning steps (task 3ac91): copies of started scripts
+        made by cloneNode, importNode and Range.cloneContents, and a frame rebuilt from a copy of its
+        own tree, do not run (0/2 before the arena's EL_SCRIPT_STARTED; the cause of
+        Range-surroundContents.html's intermittent 14,0 failure)."""
+        r = self.run_test("/mrt-tests/cloned-script-already-started.html")
+        self.assertEqual((r["status"], len(passed(r))), ("OK", 2), r)
+
     def test_driver_send_keys(self):
         """test_driver.send_keys types into a number input (an HTML file, used here for the executor)."""
         r = self.run_test("/html/semantics/forms/the-input-element/maxlength-number.html")

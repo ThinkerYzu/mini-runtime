@@ -3242,6 +3242,20 @@ extern "C" fn mrt_dom_node_flags(h: *mut c_void, id: u32) -> i32 {
     if valid(h, id) { h.dom.node(id).flags as i32 } else { -1 }
 }
 
+/// Whether element `id` is a script that already started (`EL_SCRIPT_STARTED`), setting the flag
+/// first when `set`; 0 for any other node.
+#[unsafe(no_mangle)]
+extern "C" fn mrt_dom_script_started(h: *mut c_void, id: u32, set: bool) -> bool {
+    let h = unsafe { host(h) };
+    if !valid(h, id) || h.dom.node(id).kind != Kind::Element {
+        return false;
+    }
+    if set {
+        h.dom.set_script_started(id);
+    }
+    h.dom.node(id).flags & mrt_style::mrt_dom::EL_SCRIPT_STARTED != 0
+}
+
 /// A doctype's public (`which` 0) or system (1) id.
 #[unsafe(no_mangle)]
 extern "C" fn mrt_dom_doctype_id(h: *mut c_void, id: u32, which: i32, out: *mut *const c_char, len: *mut usize) {
