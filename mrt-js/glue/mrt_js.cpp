@@ -1285,6 +1285,8 @@ static bool ThrowDOMException(JSContext* cx, int32_t code) {
 }
 
 static bool ThrowNotImplementing(JSContext* cx, const JS::CallArgs& args);
+static bool Global_mrtGuard(JSContext* cx, unsigned argc, JS::Value* vp);
+static bool Global_mrtIsGuard(JSContext* cx, unsigned argc, JS::Value* vp);
 
 // The node `this` stands for; throws a TypeError when `this` is not a node (a brand check).
 static bool ThisNode(JSContext* cx, const JS::CallArgs& args, uint32_t* id) {
@@ -8076,6 +8078,8 @@ static bool InitGlobal(JSContext* cx, JS::HandleObject global, uint32_t doc = 1)
       !JS_DefineFunction(cx, global, "__mrtImplements", Global_mrtImplements, 2, 0) ||
       !JS_DefineFunction(cx, global, "__mrtRealmOf", Global_mrtRealmOf, 1, 0) ||
       !JS_DefineFunction(cx, global, "__mrtFunctionName", Global_mrtFunctionName, 1, 0) ||
+      !JS_DefineFunction(cx, global, "__mrtGuard", Global_mrtGuard, 4, 0) ||
+      !JS_DefineFunction(cx, global, "__mrtIsGuard", Global_mrtIsGuard, 1, 0) ||
       !JS_DefineFunction(cx, global, "__mrtImmutablePrototype", Global_mrtImmutablePrototype, 1, 0) ||
       !JS_DefineFunction(cx, global, "__mrtInterfaceObject", Global_mrtInterfaceObject, 3, 0)) {
     return false;
@@ -9225,6 +9229,8 @@ static bool InitWorkerGlobal(JSContext* cx, JS::HandleObject global, const char*
       !JS_DefineFunction(cx, global, "__mrtImplements", Global_mrtImplements, 2, 0) ||
       !JS_DefineFunction(cx, global, "__mrtRealmOf", Global_mrtRealmOf, 1, 0) ||
       !JS_DefineFunction(cx, global, "__mrtFunctionName", Global_mrtFunctionName, 1, 0) ||
+      !JS_DefineFunction(cx, global, "__mrtGuard", Global_mrtGuard, 4, 0) ||
+      !JS_DefineFunction(cx, global, "__mrtIsGuard", Global_mrtIsGuard, 1, 0) ||
       !JS_DefineFunction(cx, global, "__mrtImmutablePrototype", Global_mrtImmutablePrototype, 1, 0) ||
       !JS_DefineFunction(cx, global, "__mrtInterfaceObject", Global_mrtInterfaceObject, 3, 0)) {
     return false;
@@ -9912,6 +9918,100 @@ static bool Global_mrtWithIncumbent(JSContext* cx, unsigned argc, JS::Value* vp)
   if (!fn) return false;
   js::SetFunctionNativeReserved(JS_GetFunctionObject(fn), 0, args[0]);
   args.rval().setObject(*JS_GetFunctionObject(fn));
+  return true;
+}
+
+// ---- the receiver checks of the members written in JS (prelude.js's guardMember, GAPS B147) ----
+//
+// Each member bridge.js and prelude.js write gets a receiver check in front, one per member per
+// window. As a JS closure each check held its own environment, a function for its error and an entry
+// in a WeakSet; Google Docs runs 14 windows, and the closures came to about 10 MiB of its JS heap
+// (task 90b2e). This is the check as one native function, as the C++ layer's own members are
+// (MemberTrampoline). Its two reserved slots hold the member and a spec array that the members of
+// one interface with the same check share:
+//   [0] the interface's name, [1] has(o, iface), [2] flags: GUARD_PROMISE, GUARD_LENIENT, GUARD_ON_GLOBAL
+//   and the required argument count from bit 8, [3] the window's global, [4] fail(kind, label, iface,
+//   required, passed), which makes the error or the rejected promise in the window's realm.
+// The member's label in the messages ("canPlayType", "get paused") is the guard's own name.
+enum { GUARD_MEMBER, GUARD_SPEC };
+enum { GUARD_PROMISE = 1, GUARD_LENIENT = 2, GUARD_ON_GLOBAL = 4 };
+enum { GUARD_FAIL_RECEIVER, GUARD_FAIL_RECEIVER_PROMISE, GUARD_FAIL_ARGUMENTS };
+
+static bool GuardTrampoline(JSContext* cx, unsigned argc, JS::Value* vp) {
+  JS::CallArgs args = JS::CallArgsFromVp(argc, vp);
+  JSObject* callee = &args.callee();
+  JS::RootedValue member(cx, js::GetFunctionNativeReserved(callee, GUARD_MEMBER));
+  JS::RootedObject spec(cx, &js::GetFunctionNativeReserved(callee, GUARD_SPEC).toObject());
+  JS::RootedValue iface(cx), has(cx), flagsValue(cx), fail(cx);
+  if (!JS_GetElement(cx, spec, 0, &iface) || !JS_GetElement(cx, spec, 1, &has) || !JS_GetElement(cx, spec, 2, &flagsValue)) {
+    return false;
+  }
+  int32_t flags = flagsValue.toInt32();
+  int32_t required = flags >> 8;
+  JS::RootedValue self(cx, args.thisv());
+  if ((flags & GUARD_ON_GLOBAL) && self.isNullOrUndefined() && !JS_GetElement(cx, spec, 3, &self)) return false;
+  // a failed check: fail(kind, label, ...) gives the TypeError, or the rejected promise to return
+  auto failWith = [&](int kind, JS::MutableHandleValue out) {
+    if (!JS_GetElement(cx, spec, 4, &fail)) return false;
+    JS::RootedValueArray<5> failArgs(cx);
+    failArgs[0].setInt32(kind);
+    JSString* label = JS_GetMaybePartialFunctionId(JS_GetObjectFunction(callee));
+    if (label) failArgs[1].setString(label);
+    failArgs[2].set(iface);
+    failArgs[3].setInt32(required);
+    failArgs[4].setInt32(int32_t(args.length()));
+    return JS::Call(cx, JS::UndefinedHandleValue, fail, failArgs, out);
+  };
+  JS::RootedValueArray<2> hasArgs(cx);
+  hasArgs[0].set(self);
+  hasArgs[1].set(iface);
+  JS::RootedValue implemented(cx);
+  if (!JS::Call(cx, JS::UndefinedHandleValue, has, hasArgs, &implemented)) return false;
+  if (!JS::ToBoolean(implemented)) {
+    if (flags & GUARD_LENIENT) {
+      args.rval().setUndefined();
+      return true;
+    }
+    if (flags & GUARD_PROMISE) return failWith(GUARD_FAIL_RECEIVER_PROMISE, args.rval());
+    JS::RootedValue error(cx);
+    if (!failWith(GUARD_FAIL_RECEIVER, &error)) return false;
+    JS_SetPendingException(cx, error);
+    return false;
+  }
+  if (args.length() < unsigned(required)) {
+    JS::RootedValue error(cx);
+    if (!failWith(GUARD_FAIL_ARGUMENTS, &error)) return false;
+    JS_SetPendingException(cx, error);
+    return false;
+  }
+  return JS::Call(cx, self, member, JS::HandleValueArray::fromMarkedLocation(args.length(), args.array()), args.rval());
+}
+
+// __mrtGuard(member, spec, name, length): member `member` behind the receiver check above, a native
+// function named `name` of length `length`
+static bool Global_mrtGuard(JSContext* cx, unsigned argc, JS::Value* vp) {
+  JS::CallArgs args = JS::CallArgsFromVp(argc, vp);
+  if (!args.get(0).isObject() || !JS::IsCallable(&args[0].toObject()) || !args.get(1).isObject() || !args.get(2).isString()) {
+    JS_ReportErrorASCII(cx, "__mrtGuard: (member, spec, name, length)");
+    return false;
+  }
+  JS::RootedString nameString(cx, args[2].toString());
+  JS::UniqueChars name = JS_EncodeStringToUTF8(cx, nameString);
+  if (!name) return false;
+  unsigned length = args.get(3).isInt32() && args[3].toInt32() > 0 ? unsigned(args[3].toInt32()) : 0;
+  JSFunction* fn = js::NewFunctionWithReserved(cx, GuardTrampoline, length, 0, name.get());
+  if (!fn) return false;
+  JSObject* obj = JS_GetFunctionObject(fn);
+  js::SetFunctionNativeReserved(obj, GUARD_MEMBER, args[0]);
+  js::SetFunctionNativeReserved(obj, GUARD_SPEC, args[1]);
+  args.rval().setObject(*obj);
+  return true;
+}
+
+// __mrtIsGuard(f): whether `f` is a guard __mrtGuard made
+static bool Global_mrtIsGuard(JSContext* cx, unsigned argc, JS::Value* vp) {
+  JS::CallArgs args = JS::CallArgsFromVp(argc, vp);
+  args.rval().setBoolean(args.get(0).isObject() && JS_IsNativeFunction(&args[0].toObject(), GuardTrampoline));
   return true;
 }
 

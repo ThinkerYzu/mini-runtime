@@ -447,40 +447,41 @@
   // but only 0 passed". `what` is "Interface.operation".
   const notEnoughArguments = (what, required, passed) =>
     new TypeError(`${what}: At least ${required} argument${required === 1 ? "" : "s"} required, but only ${passed} passed`);
-  const isGuardable = (f, key) => typeof f === "function" && !nativeMembers.has(f) && !guards.has(f) &&
+  const isGuardable = (f, key) => typeof f === "function" && !nativeMembers.has(f) && !guards.has(f) && !isGuard(f) &&
     !(typeof key !== "symbol" && f === arrayMembers[key]) && !(key === Symbol.iterator && f === arrayMembers.values);
-  // f with the receiver check of interface `iface` in front: a function of f's length named `name`,
-  // the member's Web IDL name (GAPS B148), by default `label`, the member's name in the TypeError:
-  // "canPlayType", "get paused", "set src". The name is the method's computed key, so the engine's
-  // own name for it is right and no `name` property is added. A member of EventTarget, which the
-  // global implements, called with an undefined or null `this` runs on the global (Web IDL
-  // #dfn-create-operation-function step 2.1).
-  function guardMember(f, iface, label, mode, has, name = label, required = 0) {
-    const fail = () => new TypeError(`'${label}' called on an object that does not implement interface ${iface}.`);
-    // an operation of DOM_ARITY's checks its argument count after `this` (Web IDL #dfn-create-
-    // operation-function steps 2 and 5)
-    if (required > 0) {
-      const impl = f, what = `${iface}.${label}`;
-      f = function (...args) {
-        if (args.length < required) throw notEnoughArguments(what, required, args.length);
-        return reflectApply(impl, this, args);
-      };
-    }
-    const onGlobal = iface === "EventTarget";
-    const g = mode === "promise"
-      ? { [name](...args) { return has(this, iface) ? reflectApply(f, this, args) : promiseReject(fail()); } }[name]
-      : mode === "lenient"
-      ? { [name](...args) { return has(this, iface) ? reflectApply(f, this, args) : undefined; } }[name]
-      : onGlobal
-      ? { [name](...args) {
-        const self = this === undefined || this === null ? global : this;
-        if (!has(self, iface)) throw fail();
-        return reflectApply(f, self, args);
-      } }[name]
-      : { [name](...args) { if (!has(this, iface)) throw fail(); return reflectApply(f, this, args); } }[name];
-    defineOwn(g, "length", { value: f.length, configurable: true });
-    guards.add(g);
-    return g;
+  // The native receiver check (the C++ layer's __mrtGuard, GuardTrampoline): one function per member,
+  // holding the member and a spec array the members of one interface with the same check share, so a
+  // member costs one small function per window (task 90b2e). `guardFail` makes the errors in this
+  // window's realm.
+  const newGuard = global.__mrtGuard, isGuard = global.__mrtIsGuard;
+  delete global.__mrtGuard;
+  delete global.__mrtIsGuard;
+  const GUARD_PROMISE = 1, GUARD_LENIENT = 2, GUARD_ON_GLOBAL = 4;
+  const guardFail = (kind, label, iface, required, passed) =>
+    kind === 2 ? notEnoughArguments(`${iface}.${label}`, required, passed)
+      : kind === 1 ? promiseReject(new TypeError(`'${label}' called on an object that does not implement interface ${iface}.`))
+      : new TypeError(`'${label}' called on an object that does not implement interface ${iface}.`);
+  // the specs, by `has` and then by "iface flags"
+  const guardSpecs = new Map();
+  const guardSpec = (iface, flags, has) => {
+    let byKey = guardSpecs.get(has);
+    if (byKey === undefined) guardSpecs.set(has, byKey = new Map());
+    const key = iface + " " + flags;
+    let spec = byKey.get(key);
+    if (spec === undefined) byKey.set(key, spec = [iface, has, flags, global, guardFail]);
+    return spec;
+  };
+  // f with the receiver check of interface `iface` in front: a native function named `label`, the
+  // member's Web IDL name (GAPS B148) and its name in the TypeError: "canPlayType", "get paused",
+  // "set src". Its length is f's, or `required` for an operation of DOM_ARITY's, which checks its
+  // argument count after `this` (Web IDL #dfn-create-operation-function steps 2 and 5). `mode`:
+  // "promise" rejects instead of throwing, "lenient" ([LegacyLenientThis]) returns undefined. A member
+  // of EventTarget, which the global implements, called with an undefined or null `this` runs on the
+  // global (step 2.1).
+  function guardMember(f, iface, label, mode, has, required = 0) {
+    const flags = (mode === "promise" ? GUARD_PROMISE : mode === "lenient" ? GUARD_LENIENT : 0) |
+      (iface === "EventTarget" ? GUARD_ON_GLOBAL : 0) | (required << 8);
+    return newGuard(f, guardSpec(iface, flags, has), label, required > 0 ? required : f.length);
   }
   // Puts the receiver check in front of each member written in JS on `proto`, the prototype of
   // interface `iface`, and records the prototype's interface for the brand registry. The runtime's own
@@ -507,7 +508,7 @@
         const alias = (typeof key === "symbol" || key === "keys") ? wrapped.get(d.value) : undefined;
         const f = d.value;
         d.value = alias !== undefined ? alias
-          : guardMember(f, iface, name, promise || objectGetPrototypeOf(f) === asyncFunctionProto ? "promise" : "", has, name,
+          : guardMember(f, iface, name, promise || objectGetPrototypeOf(f) === asyncFunctionProto ? "promise" : "", has,
             typeof key === "string" ? arityOf(iface, key) ?? 0 : 0);
         if (typeof key === "string") wrapped.set(f, d.value);
         changed = true;
