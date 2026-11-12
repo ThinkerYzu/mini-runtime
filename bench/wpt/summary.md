@@ -17,7 +17,7 @@
 | tentative | `/dom/observable` | 52 | 52 | 2/525 | 2 | 0 | 0 |
 | tentative | `/dom/ranges` | 18 | 18 | 0/179 | 0 | 0 | 0 |
 | webidl | `/webidl/*` | 3 | 3 | 350/350 | 349 | 0 | 0 |
-| webidl | `/webidl/ecmascript-binding` | 57 | 56 | 461/461 | 456 | 0 | 0 |
+| webidl | `/webidl/ecmascript-binding` | 57 | 57 | 469/469 | 464 | 0 | 0 |
 
 | Standard section | Files | Harness OK | Subtests passed | Prerequisites |
 |---|---:|---:|---:|---|
@@ -38,8 +38,8 @@
 | XPathResult, XPathExpression, XPathEvaluator (B129) (`dom#xpath`) | 3 | 3 | 91/91 |  |
 | XSLTProcessor (`dom#xslt`) | 0 | 0 | 0/0 |  |
 | Historical removals, exposed interface objects, IDL (idlharness) (`dom#historical, #interface-objects`) | 7 | 7 | 2492/2492 |  |
-| Web IDL JavaScript binding (`webidl#js-interfaces, #js-platform-objects, #js-legacy-platform-objects, #js-exceptions, #js-type-mapping, #js-extended-attributes, #js-overloads`) | 60 | 59 | 811/811 |  |
+| Web IDL JavaScript binding (`webidl#js-interfaces, #js-platform-objects, #js-legacy-platform-objects, #js-exceptions, #js-type-mapping, #js-extended-attributes, #js-overloads`) | 60 | 60 | 819/819 |  |
 
 unmapped acceptance files: 0 []
 
-acceptance set (dom+webidl): files 582, harness OK 581, subtests 65161/65162 (Firefox 160 passes 65092; 1 fail here and pass there); outside: 161 files
+acceptance set (dom+webidl): files 582, harness OK 582, subtests 65169/65170 (Firefox 160 passes 65100; 1 fail here and pass there); outside: 161 files

@@ -137,6 +137,14 @@ class WptRunner(unittest.TestCase):
         r = self.run_test("/mrt-tests/event-listener-realm.html")
         self.assertEqual((r["status"], len(passed(r))), ("OK", 3), r)
 
+    def test_sequence_conversion_glue(self):
+        """bench/wpt/tests' regression of bbf02: abort steps run with the page's array iterator and
+        next replaced; setLineDash and URLSearchParams convert sequences as Web IDL does (@@iterator
+        and next read once, CreateDataProperty past a getter-only Array.prototype index, pairs of
+        exactly two, records and primitives) (1/4 on runtime 69fff6c)."""
+        r = self.run_test("/mrt-tests/sequence-conversion-glue.html")
+        self.assertEqual((r["status"], len(passed(r))), ("OK", 4), r)
+
     def test_driver_send_keys(self):
         """test_driver.send_keys types into a number input (an HTML file, used here for the executor)."""
         r = self.run_test("/html/semantics/forms/the-input-element/maxlength-number.html")

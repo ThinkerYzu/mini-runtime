@@ -403,7 +403,8 @@
     if (!c2dOn()) return;
     if (!st.checked) { st.checked = true; checkSize(st); }
     // a gradient's stops added after it was set: set again, as it is now
-    for (const k of ["fillStyle", "strokeStyle"]) {
+    for (let i = 0; i < 2; i++) {
+      const k = i === 0 ? "fillStyle" : "strokeStyle";
       const g = gradients.get(st.s[k]);
       if (g && st.s[k + "V"] !== g.v) { st.s[k + "V"] = g.v; record(st, ["=", k, styleArg(st.s[k])]); }
     }
@@ -537,9 +538,11 @@
   define(P, "setLineDash", function (segments) {
     const st = st2d(this, "setLineDash");
     need(arguments, 1, "setLineDash");
-    const list = arrayFrom(segments, Number);
-    if (list.some(v => !numberIsFinite(v) || v < 0)) return;
-    st.s.dash = list.length % 2 ? list.concat(list) : list;
+    // sequence<unrestricted double> (Web IDL's conversion, which runs the page's iterator)
+    const list = webidlSequence(segments, Number, () => new TypeError("CanvasRenderingContext2D.setLineDash: Argument 1 can't be converted to a sequence."));
+    for (let i = 0; i < list.length; i++) if (!numberIsFinite(list[i]) || list[i] < 0) return;
+    if (list.length % 2) { const n = list.length; for (let i = 0; i < n; i++) appendOwn(list, list[i]); }
+    st.s.dash = list;
     draw(st, ["setLineDash", st.s.dash.map(num2d)]);
   });
   define(P, "getLineDash", function () { return st2d(this, "getLineDash").s.dash.slice(); });

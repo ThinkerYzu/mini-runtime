@@ -1,0 +1,67 @@
+<!DOCTYPE html>
+<meta charset="utf-8">
+<title>The glue under a page-replaced array iterator (bbf02)</title>
+<script src="/resources/testharness.js"></script>
+<script src="/resources/testharnessreport.js"></script>
+<canvas></canvas>
+<script>
+"use strict";
+// Regression of bbf02 (webidl/ecmascript-binding/sequence-conversion.html crashed the runtime):
+// Web IDL's sequence conversion runs the page's iterator exactly as #create-sequence-from-iterable
+// says, and the abort steps run while the page's array iterator is replaced (testharness aborts a
+// test's signal before its cleanups). Each case restores what it replaces before it asserts.
+const ctx = document.querySelector("canvas").getContext("2d");
+const iteratorDesc = Object.getOwnPropertyDescriptor(Array.prototype, Symbol.iterator);
+const arrayIteratorProto = Object.getPrototypeOf([][Symbol.iterator]());
+const nextBefore = arrayIteratorProto.next;
+const withBrokenArrays = f => {
+  Object.defineProperty(Array.prototype, Symbol.iterator, { configurable: true, get() { throw new Error("array iterator read"); } });
+  arrayIteratorProto.next = () => { throw new Error("array next called"); };
+  try { return f(); } finally {
+    Object.defineProperty(Array.prototype, Symbol.iterator, iteratorDesc);
+    arrayIteratorProto.next = nextBefore;
+  }
+};
+
+test(() => {
+  const c = new AbortController(), any = AbortSignal.any([c.signal]);
+  const seen = [];
+  document.addEventListener("x", () => {}, { signal: c.signal });
+  c.signal.addEventListener("abort", () => seen.push("signal"));
+  any.addEventListener("abort", () => seen.push("any"));
+  withBrokenArrays(() => c.abort("why"));
+  assert_array_equals(seen, ["signal", "any"]);
+  assert_true(any.aborted);
+  assert_equals(any.reason, "why");
+}, "abort() runs its algorithms and dependents with Array iteration replaced");
+
+test(() => {
+  let reads = 0, nexts = 0;
+  const values = [3, 4, 5];
+  const iterable = { get [Symbol.iterator]() { reads++; return function () { let i = 0; return { get next() { nexts++; return () => (i < values.length ? { done: false, value: values[i++] } : { done: true, value: 99 }); } }; }; } };
+  withBrokenArrays(() => ctx.setLineDash(iterable));
+  assert_equals(reads, 1, "@@iterator read once");
+  assert_equals(nexts, 1, "next read once");
+  assert_array_equals(ctx.getLineDash(), [3, 4, 5, 3, 4, 5]);
+}, "setLineDash: @@iterator and next are read once; an odd list is repeated");
+
+test(t => {
+  t.add_cleanup(() => { delete Array.prototype[1]; });
+  Object.defineProperty(Array.prototype, "1", { configurable: true, get() { return 7; } });
+  ctx.setLineDash(new Set([2]));
+  delete Array.prototype[1];
+  assert_array_equals(ctx.getLineDash(), [2, 2]);
+  assert_throws_js(TypeError, () => ctx.setLineDash(5));
+  assert_throws_js(TypeError, () => ctx.setLineDash({ length: 2, 0: 1, 1: 2 }));
+}, "setLineDash: the list is built past a getter-only index on Array.prototype; non-iterables throw");
+
+test(() => {
+  assert_throws_js(TypeError, () => new URLSearchParams([["a", "b", "c"]]));
+  assert_throws_js(TypeError, () => new URLSearchParams([["a"]]));
+  assert_throws_js(TypeError, () => new URLSearchParams(["ab"]));
+  const p = new URLSearchParams(new Map([["k", "v"]]));
+  assert_equals(p.get("k"), "v");
+  assert_equals(new URLSearchParams({ a: 1, b: "2" }).toString(), "a=1&b=2");
+  assert_equals(new URLSearchParams(12).toString(), "12=");
+}, "URLSearchParams: pairs of exactly two, a record for a non-iterable, a primitive as its string");
+</script>

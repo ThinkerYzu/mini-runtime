@@ -1100,7 +1100,9 @@
         if (followers.length === 0) signalFollowers.delete(list);
       }
     }
-    for (const d of dispatching) {
+    // (an index loop: an abort removes listeners while the page's array iterator may be replaced)
+    for (let n = 0; n < dispatching.length; n++) {
+      const d = dispatching[n];
       if (d.target !== target || d.type !== type) continue;
       const now = d.now;
       for (let j = 0; j < now.length; j += 3) {

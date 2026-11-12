@@ -57,6 +57,37 @@
     }
     return objectDefineProperty(obj, key, desc !== null && typeof desc === "object" ? copy : desc);
   }
+  // Web IDL's conversion of `v` to a sequence<T> (#js-sequence, #create-sequence-from-iterable),
+  // `each` converting one element to T: @@iterator is read once, the iterator's next once, and
+  // only the page's iterator runs, so a replaced Array.prototype[Symbol.iterator] or
+  // %ArrayIteratorPrototype%.next is called exactly as the text says and the glue's own iteration
+  // (for-of, spread) is not involved. `method`, when given, is the @@iterator already read by a
+  // union's conversion (#es-union, step 11). Throws `fail()` (a TypeError with Gecko's message)
+  // when `v` is not an object or not iterable.
+  const iteratorSymbol = Symbol.iterator;
+  // Appends `v` to the glue's own array `list` as an own data property (CreateDataProperty), not by
+  // [[Set]], which a page's accessor or read-only index on Array.prototype would catch
+  const appendOwn = (list, v) => {
+    reflectDefineProperty(list, list.length, { __proto__: null, value: v, writable: true, enumerable: true, configurable: true });
+  };
+  const webidlSequence = (v, each, fail, method) => {
+    if (method === undefined) {
+      if (v === null || (typeof v !== "object" && typeof v !== "function")) throw fail();
+      method = v[iteratorSymbol];
+      if (method === undefined || method === null) throw fail();
+    }
+    if (typeof method !== "function") throw new TypeError("@@iterator is not callable");
+    const iterator = reflectApply(method, v, []);
+    if (iterator === null || (typeof iterator !== "object" && typeof iterator !== "function")) throw new TypeError("@@iterator returned a non-object");
+    const next = iterator.next;
+    const out = [];
+    for (;;) {
+      const result = reflectApply(next, iterator, []);
+      if (result === null || (typeof result !== "object" && typeof result !== "function")) throw new TypeError("iterator.next() returned a non-object");
+      if (result.done) return out;
+      appendOwn(out, each(result.value));
+    }
+  };
   const define = (obj, name, value) =>
     defineOwn(obj, name, { __proto__: null, value, writable: true, configurable: true, enumerable: false });
   const getter = (obj, name, get, set) =>
@@ -274,6 +305,8 @@
     constructor(init = "") {
       brand(this, URLSearchParams);
       this._list = [];
+      // a primitive is the USVString branch
+      if (init === null || (typeof init !== "object" && typeof init !== "function")) init = String(init);
       if (typeof init === "string") {
         for (const part of init.replace(/^\?/, "").split("&")) {
           if (!part) continue;
@@ -281,9 +314,22 @@
           const dec = s => { try { return decodeURIComponent(s.replace(/\+/g, " ")); } catch (e) { return s; } };
           this._list.push(i < 0 ? [dec(part), ""] : [dec(part.slice(0, i)), dec(part.slice(i + 1))]);
         }
-      } else if (init && typeof init === "object") {
-        const pairs = Symbol.iterator in init ? init : objectEntries(init);
-        for (const [k, v] of pairs) this._list.push([String(k), String(v)]);
+      } else if (init !== null && (typeof init === "object" || typeof init === "function")) {
+        // (sequence<sequence<USVString>> or record<USVString, USVString> or USVString), Web IDL's
+        // union conversion: an object with an @@iterator is the sequence (read once, #es-union
+        // step 11), each element a sequence of exactly two; any other object the record
+        const fail = what => () => new TypeError(`URLSearchParams constructor: ${what} can't be converted to a sequence.`);
+        const method = init[iteratorSymbol];
+        if (method !== undefined && method !== null) {
+          const pairs = webidlSequence(init, pair => webidlSequence(pair, String, fail("Element of sequence<sequence<USVString>> branch of (sequence<sequence<USVString>> or record<USVString, USVString> or USVString)")), fail("sequence<sequence<USVString>> branch of (sequence<sequence<USVString>> or record<USVString, USVString> or USVString)"), method);
+          for (let i = 0; i < pairs.length; i++) {
+            if (pairs[i].length !== 2) throw new TypeError("URLSearchParams constructor: Expected a sequence of length 2");
+            appendOwn(this._list, pairs[i]);
+          }
+        } else {
+          const entries = objectEntries(init);
+          for (let i = 0; i < entries.length; i++) appendOwn(this._list, [String(entries[i][0]), String(entries[i][1])]);
+        }
       }
     }
     get(k) { const e = this._list.find(p => p[0] === k); return e ? e[1] : null; }
@@ -10110,7 +10156,9 @@
     const st = abortSignals.get(s);
     const followers = st.followers;
     st.followers = [];
-    for (const f of followers) if (f.active) { f.active = false; f.fn(); }
+    // (index loops here and below: testharness aborts each test's signal before the test's
+    // cleanups, which may be what restores a replaced array iterator, GAPS B261)
+    for (let i = 0; i < followers.length; i++) { const f = followers[i]; if (f.active) { f.active = false; f.fn(); } }
     const e = new st.Event("abort");
     trustEvent(e);
     dispatchSignalEvent.call(s, e);
@@ -10127,13 +10175,13 @@
     const toAbort = [];
     if (dependents.length > 0) {
       const r = reasonOf(st);
-      for (const d of dependents) {
-        const ds = abortSignals.get(d);
+      for (let i = 0; i < dependents.length; i++) {
+        const d = dependents[i], ds = abortSignals.get(d);
         if (!ds.aborted) { ds.aborted = true; ds.reason = r; toAbort.push(d); }
       }
     }
     runAbortSteps(s);
-    for (const d of toAbort) runAbortSteps(d);
+    for (let i = 0; i < toAbort.length; i++) runAbortSteps(toAbort[i]);
   };
   // AbortSignal::Any: a dependent signal (made by `create`), already aborted with the first aborted
   // one's reason, or following the signals that are not dependent and the sources of those that are
