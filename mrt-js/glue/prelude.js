@@ -4174,9 +4174,30 @@
   });
 
   // A src that leaves a frame at its initial about:blank: about:blank (with a query or fragment) and
-  // a javascript: URL (Gecko evaluates it in the frame; a result that is not a string leaves the
-  // document as it is; the evaluation is not done here, GAPS B52)
+  // a javascript: URL, whose script runFrameJavascriptURL runs
   const isInitialBlank = src => /^\s*(about:blank([?#].*)?|javascript:.*)\s*$/is.test(src);
+  const isJavascriptURL = src => /^\s*javascript:/i.test(src);
+  // A frame's javascript: src (DESIGN "javascript: URLs", B296): checked in this window (Trusted
+  // Types), then run in a task in the frame's window; a string result is loaded as the frame's new
+  // document at its document's URL, which fires the frame's load. Otherwise the document stays and,
+  // at the frame's insertion (`initial`), its about:blank's load fires, once, now. The parent's load
+  // waits for it.
+  function runFrameJavascriptURL(el, src, initial) {
+    let href;
+    try { href = global.__mrt.javascriptURLChecked(new URL(src.trim()).href); } catch (e) { href = null; }
+    const unblock = global.__mrt.blockOnload("frame " + src);
+    global.__mrt.queueTask(() => {
+      const win = el.contentWindow;
+      const doc = el.contentDocument;
+      const html = href !== null && win && doc && win.__mrt ? win.__mrt.evaluateJavascriptURL(href) : null;
+      if (html !== null && el.contentDocument === doc) {
+        global.__mrt.loadFrame(el, html, doc.URL, unblock, "", win.origin === global.origin);
+        return;
+      }
+      if (initial) el.dispatchEvent(trustEvent(new Event("load")));
+      unblock();
+    });
+  }
 
   // A frame element inserted into a document with a window got its window (the C++ layer's
   // FramesInserted): its initial about:blank's load event at once, as Gecko fires it; a srcdoc or a
@@ -4192,6 +4213,8 @@
     } else if (src !== null && src.trim() !== "" && !isInitialBlank(src)) {
       const unblock = global.__mrt.blockOnload("frame " + (srcdoc !== null ? "srcdoc" : src));
       global.__mrt.queueTask(() => global.__mrt.loadFrame(el, null, src, unblock));
+    } else if (src !== null && isJavascriptURL(src)) {
+      runFrameJavascriptURL(el, src, true);
     } else {
       el.dispatchEvent(trustEvent(new Event("load")));
     }
@@ -4200,8 +4223,9 @@
   // AfterSetAttr): srcdoc first, else its src. An about:blank src loads a new, empty about:blank
   // document of this window's origin and fires load, whatever the frame had (a cross-origin document
   // in another runtime, which ends, a same-origin one, or about:blank itself; GAPS B258), as Firefox
-  // navigates to it. Nothing for a javascript: URL, nor for an about:blank that only changes the
-  // fragment of the frame's about:blank (a fragment navigation; GAPS B52).
+  // navigates to it. Nothing for an about:blank that only changes the
+  // fragment of the frame's about:blank (a fragment navigation; GAPS B52). A javascript: URL runs
+  // its script (runFrameJavascriptURL).
   function frameSrcChanged(el) {
     const srcdoc = el.getAttribute("srcdoc");
     const src = el.getAttribute("src");
@@ -4211,6 +4235,8 @@
     } else if (src !== null && src.trim() !== "" && !isInitialBlank(src)) {
       const unblock = global.__mrt.blockOnload("frame " + (srcdoc !== null ? "srcdoc" : src));
       global.__mrt.queueTask(() => global.__mrt.loadFrame(el, null, src, unblock));
+    } else if (src !== null && isJavascriptURL(src)) {
+      runFrameJavascriptURL(el, src, false);
     } else if (src !== null && /^\s*about:blank([?#].*)?\s*$/is.test(src) && !blankFragmentOnly(el, src.trim())) {
       const unblock = global.__mrt.blockOnload("frame " + src);
       global.__mrt.queueTask(() => global.__mrt.loadFrame(el, "", src.trim(), unblock));

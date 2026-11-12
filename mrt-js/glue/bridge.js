@@ -8967,6 +8967,40 @@
     if (base) { try { return new URL(resolve(base.getAttribute("href"), pageURL.href)).href; } catch (e) {} }
     return pageURL.href;
   }
+  // Trusted Types' pre-navigation check of a javascript: URL in the window that starts the navigation
+  // (nsDocShell::PerformTrustedTypesPreNavigationCheck, sink "Location href"): the URL, its script
+  // converted by the default policy where the document requires Trusted objects, or null when an
+  // enforced policy refuses it (the violation is reported). Used by prelude.js for a frame's src.
+  function javascriptURLChecked(href) {
+    if (isWorker) return href;
+    const tt = global.__mrt.trustedTypes;
+    if (tt.requireState() === 0) return href;
+    const encoded = href.slice("javascript:".length);
+    let converted;
+    try { converted = tt.compliant(encoded, "TrustedScript", "Location href", "Location href"); }
+    catch (e) { return null; }
+    try { return new URL("javascript:" + converted).href; } catch (e) { return null; }
+  }
+  global.__mrt.javascriptURLChecked = javascriptURLChecked;
+  // HTML's "evaluate a javascript: URL" (nsJSThunk::EvaluateScript) in this window: the URL after
+  // "javascript:", percent-decoded as UTF-8 bytes (a bad sequence is U+FFFD, not an error), run as
+  // a classic script in this global and named by the URL. The result is a string primitive, the new
+  // document's HTML, or null when the script gave anything else or threw (reported at this window).
+  function evaluateJavascriptURL(href) {
+    const encoded = href.slice("javascript:".length);
+    const bytes = [];
+    for (let i = 0; i < encoded.length; i++) {
+      const c = encoded.charCodeAt(i);
+      if (c === 0x25 && /^[0-9a-f]{2}$/i.test(encoded.slice(i + 1, i + 3))) { bytes.push(parseInt(encoded.slice(i + 1, i + 3), 16)); i += 2; }
+      else if (c < 0x80) bytes.push(c);
+      else for (const b of new TextEncoder().encode(encoded.slice(i, i + (c >= 0xd800 && c < 0xdc00 ? 2 : 1)))) bytes.push(b);
+      if (c >= 0xd800 && c < 0xdc00) i++;
+    }
+    const code = new TextDecoder().decode(new Uint8Array(bytes));
+    const value = __mrtClassicScript(code, href, 1, 0, undefined, undefined, "uncaught exception in a javascript: URL:", true);
+    return typeof value === "string" ? value : null;
+  }
+  global.__mrt.evaluateJavascriptURL = evaluateJavascriptURL;
   // A navigation that is not made: the console says why, the input record keeps it, and the driver
   // shows it in the viewer (an op that only records)
   function refuseNavigation(url, why) {
@@ -8986,22 +9020,24 @@
       if (opts.link) return;
       throw new DOMException(`Location.href: '${u}' is not a valid URL.`, "SyntaxError");
     }
-    if (!navigable && (opts.reload || opts.traverse !== undefined || (opts.method || "GET") !== "GET" || !url.href.includes("#") ||
+    if (!navigable && url.protocol !== "javascript:" && (opts.reload || opts.traverse !== undefined || (opts.method || "GET") !== "GET" || !url.href.includes("#") ||
         url.href.replace(/#.*$/s, "") !== pageURL.href.replace(/#.*$/s, ""))) return refuse();
-    // a javascript: URL's script is not run (its result could replace the document); the usual
-    // placeholders, whose result is undefined, do nothing in Firefox either
-    if (url.protocol === "javascript:") {
-      let code = url.href.slice("javascript:".length);
-      try { code = decodeURIComponent(code); } catch (e) {}
-      if (/^\s*(void\s*\(?\s*0\s*\)?|undefined|)\s*;?\s*$/.test(code)) return;
-      return refuseNavigation(url.href, "javascript: URL not run");
-    }
     const rawTarget = opts.target || "";
     const target = rawTarget.toLowerCase();
+    const newWindow = target && target !== "_self" && target !== "_top" && target !== "_parent" && rawTarget !== contextNames.byWindow.get(global);
+    // a javascript: URL: its script runs in a task, in this window (DESIGN "javascript: URLs", B296)
+    if (url.protocol === "javascript:") {
+      if (newWindow) return refuseNavigation(url.href, "a new javascript: window is not supported");
+      const href = javascriptURLChecked(url.href);
+      if (href === null) return;
+      navigation.pending = { javascript: href };
+      if (!navigation.queued) { navigation.queued = true; global.__mrt.queueTask(startNavigation); }
+      return;
+    }
     // a new window (or one this window opened by that name): the driver's, in a runtime and browser
     // tab of its own (DESIGN "Top-level windows in the HTTP viewer", GAPS B188); the window's own
     // name is itself
-    if (target && target !== "_self" && target !== "_top" && target !== "_parent" && rawTarget !== contextNames.byWindow.get(global)) {
+    if (newWindow) {
       if (!env.httpViewer) return refuseNavigation(url.href, "new window " + target);
       openAuxiliary(url.href, rawTarget, opts);
       return;
@@ -9087,9 +9123,27 @@
   // document unloads (pagehide, unload) and the driver ends this runtime
   function startNavigation() {
     navigation.queued = false;
-    const nav = navigation.pending;
+    let nav = navigation.pending;
     navigation.pending = null;
     if (!nav) return;
+    if (nav.javascript !== undefined) {
+      const html = evaluateJavascriptURL(nav.javascript);
+      if (html === null) return;
+      // a frame of this runtime: its parent loads the string as the frame's new document
+      if (isFrameWindow) {
+        const el = global.frameElement;
+        if (!el) return report("console", "warn", ["navigation is not supported:", nav.javascript]);
+        const parentOrigin = el.ownerDocument.defaultView ? el.ownerDocument.defaultView.origin : "";
+        global.parent.__mrt.loadFrame(el, html, document.URL, undefined, "", parentOrigin === global.origin);
+        return;
+      }
+      if (!env.httpViewer) {
+        report("console", "warn", ["navigation is not supported:", nav.javascript]);
+        input.unhandled.push("navigation " + nav.javascript);
+        return;
+      }
+      nav = { url: pageURL.href, replace: true, method: "GET", user: navigation.input > 0, document: html };
+    }
     // (no "Leave page?" prompt: a canceled beforeunload stops the navigation, and the viewer says so)
     // (BeforeUnloadEvent's own DOMString returnValue shadows Event's boolean one)
     const before = defineOwn(trustEvent(new Event("beforeunload", { cancelable: true })), "returnValue",
@@ -9168,8 +9222,12 @@
   // replays, which made its own label clicks and toggles) is worked out here from the tree as it is
   // now, with no label forwarding. `buttons`: submit buttons too (the HTTP viewer's frame has no
   // forms; the bridge tab fires submit itself).
+  // (the clicks activate has run for: a page's dispatched click is activated by dispatchEvent, and
+  // its caller's own activate, el.click()'s or the driver's, is then not a second one)
+  const activatedClicks = new WeakSet();
   function activate(target, e, user, buttons) {
-    if (!navigable || e.defaultPrevented || e.button !== 0) return;
+    if (!navigable || e.defaultPrevented || e.button !== 0 || activatedClicks.has(e)) return;
+    activatedClicks.add(e);
     let outcome = clickOutcome.get(e);
     if (!outcome) {
       const path = clickPath(target, e), chain = postHandleClick(path, e, null);
@@ -9345,7 +9403,14 @@
     }
     return result;
   }
-  if (!isWorker) define(EventTarget.prototype, "dispatchEvent", { dispatchEvent(event) { return clickDispatch.call(this, event); } }.dispatchEvent);
+  // A click the page dispatched (untrusted) is activated after its dispatch, as Gecko's PostHandleEvent
+  // follows a link or submits a form for it (WPT Event-dispatch-click); trusted ones are activated by
+  // the code that fired them.
+  if (!isWorker) define(EventTarget.prototype, "dispatchEvent", { dispatchEvent(event) {
+    const result = clickDispatch.call(this, event);
+    if (clickOutcome.has(event) && event.isTrusted !== true) activate(this == null ? global : this, event, false, true);
+    return result;
+  } }.dispatchEvent);
   // The form's entry list (constructing the entry list; Gecko's HTMLFormElement::ConstructEntryList):
   // in tree order, each enabled control with a name, a checkbox or radio only when checked, the
   // submitter alone of the buttons, an image button as name.x and name.y (0, 0), a file input as an
@@ -9410,10 +9475,12 @@
     let url;
     try { url = new URL(resolve(action, documentBase())); } catch (e) { return; }
     if (method === "dialog") return refuseNavigation(url.href, "form method dialog not supported");
-    if (url.protocol !== "http:" && url.protocol !== "https:") return refuseNavigation(url.href, "form action scheme " + url.protocol);
-    const entries = entryList(form, submitter);
     const rel = (form.getAttribute("rel") || "").toLowerCase().split(/[\t\n\f\r ]+/);
     const common = { target, user, noReferrer: rel.includes("noreferrer"), noopener: noOpener(target, rel) };
+    // (a javascript: action runs its script, with no entries: HTML's "navigate to the action URL")
+    if (url.protocol === "javascript:") return navigateTo(url.href, common);
+    if (url.protocol !== "http:" && url.protocol !== "https:") return refuseNavigation(url.href, "form action scheme " + url.protocol);
+    const entries = entryList(form, submitter);
     if (method !== "post") {
       const query = entries.map(([k, v]) => formEncode(k) + "=" + formEncode(typeof v === "string" ? v : "")).join("&");
       return navigateTo(url.href.replace(/[?#].*$/s, "") + "?" + query + url.hash, common);

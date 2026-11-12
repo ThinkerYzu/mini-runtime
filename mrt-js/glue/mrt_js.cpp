@@ -4219,7 +4219,8 @@ NATIVE(Element_removeAttribute) {
   slotWatch.Finish(cx);
   if (old) EnqueueAttributeChanged(self, ns, local, std::move(old), std::nullopt);
   if (old && ns.empty() && local == "src") ImageSrcChanged(self);
-  if (old && ns.empty() && local == "name" && !tJs->windows.empty()) FrameAttributeChanged(self, local);
+  // (a removed srcdoc loads the frame's src: HTMLIFrameElement::AfterMaybeChangeAttr's LoadSrc)
+  if (old && ns.empty() && (local == "name" || local == "srcdoc") && !tJs->windows.empty()) FrameAttributeChanged(self, local);
   if (old) EventAttrChanged(cx, self, ns, local, std::nullopt);
   args.rval().setUndefined();
   return true;
@@ -6889,7 +6890,8 @@ NATIVE(Global_mrtModuleScript) {
 // global's, shared with the other scripts. What it throws, a SyntaxError included, is thrown; with
 // `report`, a string, it is instead reported at this window led by `report` on the console
 // (ReportPendingException, with the place it was thrown, as ScriptLoader's AutoEntryScript reports
-// it), and the result is whether it threw.
+// it), and the result is whether it threw. With `value` (an eighth argument, true) the result is
+// the script's completion value instead, undefined when it threw (a javascript: URL's, nsJSThunk).
 NATIVE(Global_mrtClassicScript) {
   JS::CallArgs args = JS::CallArgsFromVp(argc, vp);
   std::string url, callerURL;
@@ -6899,8 +6901,9 @@ NATIVE(Global_mrtClassicScript) {
   if (!JS::ToUint32(cx, args.get(2), &line) || !JS::ToUint32(cx, args.get(3), &column)) return false;
   bool introduced = args.get(4).isString();
   if (introduced && (!ArgUTF8(cx, args.get(4), callerURL) || !JS::ToUint32(cx, args.get(5), &callerLine))) return false;
+  bool wantValue = JS::ToBoolean(args.get(7));
   JS::CompileOptions options(cx);
-  options.setFileAndLine(url.c_str(), line ? line : 1).setNoScriptRval(true).setIsRunOnce(true);
+  options.setFileAndLine(url.c_str(), line ? line : 1).setNoScriptRval(!wantValue).setIsRunOnce(true);
   if (column) options.setColumn(JS::ColumnNumberOneOrigin(column));
   if (introduced) options.setIntroductionInfo(callerURL.c_str(), "injectedScript", callerLine, 0);
   JS::AutoStableStringChars chars(cx);
@@ -6912,7 +6915,8 @@ NATIVE(Global_mrtClassicScript) {
   JS::RootedValue rval(cx);
   bool ok = JS::Evaluate(cx, options, source, &rval);
   if (!args.get(6).isString()) {
-    args.rval().setUndefined();
+    if (ok && wantValue) args.rval().set(rval);
+    else args.rval().setUndefined();
     return ok;
   }
   if (!ok) {
@@ -6925,7 +6929,8 @@ NATIVE(Global_mrtClassicScript) {
     JS::RootedObject stack(cx, exnStack.stack());
     ReportExceptionAt(cx, nullptr, exn, stack, what);
   }
-  args.rval().setBoolean(!ok);
+  if (wantValue) args.rval().set(ok ? rval.get() : JS::UndefinedValue());
+  else args.rval().setBoolean(!ok);
   return true;
 }
 

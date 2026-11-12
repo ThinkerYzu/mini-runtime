@@ -1339,6 +1339,28 @@ class Actions(Evaluate):
         fake = dict(third, frames=third["frames"] + [{"frame_id": "f-x", "document_id": "d-x"}])
         self.assertEqual(self.fails(fake, "page.navigate", "frame", frame="f-x", action="reload")["code"], "invalid_request")
 
+    def test_javascript_url_navigation(self):
+        # (B296) a javascript: URL's script runs in the page; a non-string result keeps the document,
+        # a string one replaces it at the same URL, through the driver's navigation with no fetch
+        info = self.open("form.html")
+        doc = info["frames"][0]["document_id"]
+        self.value(info, "() => { location.href = 'javascript:window.ran = 1; void 0'; }", "js-undefined")
+        end = time.monotonic() + 5
+        while self.value(info, "() => window.ran === 1", "ran" + str(time.monotonic()))["value"] is not True:
+            self.assertLess(time.monotonic(), end)
+            time.sleep(0.05)
+        self.assertEqual(self.ok("page.info", {"runtime_id": info["runtime_id"]})["frames"][0]["document_id"], doc)
+        self.value(info, "() => { location.href = 'javascript:\"<title>made</title><p id=js>js</p>\"'; }", "js-string")
+        end = time.monotonic() + 15
+        while (state := self.ok("page.info", {"runtime_id": info["runtime_id"]})["frames"][0]["state"]) is None or state["title"] != "made":
+            self.assertLess(time.monotonic(), end, state)
+            time.sleep(0.05)
+        made = self.ok("page.info", {"runtime_id": info["runtime_id"]})
+        self.assertNotEqual(made["frames"][0]["document_id"], doc)
+        self.assertTrue(made["url"].endswith("/form.html"), made["url"])
+        self.assertEqual(self.value(made, "() => [document.getElementById('js').textContent, document.characterSet, history.length]", "made")["value"],
+                         ["js", "UTF-8", 1])
+
     def test_child_frame(self):
         self.start()
         info = self.ok("runtime.open", {"url": self.base + "framed.html"})

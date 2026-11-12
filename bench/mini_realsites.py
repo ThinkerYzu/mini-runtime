@@ -3442,6 +3442,13 @@ def run(name, url, app=None):
             else:
                 entries, index, kind = entries[:index + 1] + [url], index + 1, 0
             dest_site = site_of(url) or document_global(url, [])[0]
+            if req.get("document") is not None:
+                # a javascript: URL's string result (DESIGN "javascript: URLs", B296): a text/html
+                # UTF-8 document at the old document's URL, with no fetch
+                raw = req["document"].encode("utf-8", "surrogatepass").decode("utf-8", "replace").encode("utf-8")
+                got = {"url": url, "status": 200, "headers": [["content-type", "text/html;charset=utf-8"]],
+                       "body": raw.decode("utf-8"), "raw": raw, "referrer": entry_referrer.get(rt.url, "")}
+                return start_destination(rt, req, new_api, n, got, entries, index, kind, inherit=True)
             fetch_req = {"op": "fetch", "navigate": True, "url": url, "method": req.get("method") or "GET",
                          "headers": [["content-type", req["contentType"]]] if req.get("contentType") else [],
                          "body": req.get("body"), "origin": req.get("origin") or rt.origin, "referrer": req.get("referrer") or "",
@@ -3464,6 +3471,13 @@ def run(name, url, app=None):
             kind_of = headers.get("content-type", "").split(";")[0].strip().lower()
             if kind_of and kind_of not in ("text/html", "application/xhtml+xml"):
                 return None, f"a {kind_of} document, which the runtime does not show"
+            return start_destination(rt, req, new_api, n, got, entries, index, kind)
+
+        def start_destination(rt, req, new_api, n, got, entries, index, kind, inherit=False):
+            """load_destination's second half: the response `got` written and loaded into a new
+            runtime, served until ready. `inherit`: the document keeps `rt`'s origin and policies (a
+            javascript: URL's result)."""
+            url = req["url"]
             dest = document_url(got["url"], url)
             entries[index] = dest
             origin, secure, isolated = document_global(dest, got.get("headers"))
@@ -3478,8 +3492,11 @@ def run(name, url, app=None):
             new = Runtime(start_realsite(args, open(os.path.join(OUT_DIR, f"{name}-nav{n}.log"), "w"), env), None, origin,
                           open(os.path.join(OUT_DIR, f"{name}-nav{n}-requests.jsonl"), "w"), None)
             new.viewport = [width, height]
-            new.csp = trusted_types_of(csp_policies(got.get("headers"), got.get("body"), dest))
-            new.doc = doc_policies(got.get("headers"), got.get("body"), dest)
+            if inherit:
+                new.csp, new.doc = rt.csp, rt.doc
+            else:
+                new.csp = trusted_types_of(csp_policies(got.get("headers"), got.get("body"), dest))
+                new.doc = doc_policies(got.get("headers"), got.get("body"), dest)
             new.api, new.top, new.url = new_api, site_of(dest) or origin, dest
             entry_referrer[dest] = got.get("referrer") or ""
             new.navigation = {"referrer": got.get("referrer") or "", "history": {"entries": entries, "index": index}, "type": kind,
