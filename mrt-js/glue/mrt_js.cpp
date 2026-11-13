@@ -100,6 +100,9 @@ enum ProtoSlot {
   SLOT_HTML_INTERFACES,
   // not a prototype: bridge.js's hook for the legacy platform object reflectors (LegacyHook)
   SLOT_LEGACY_HOOK = SLOT_HTML_INTERFACES + HTML_INTERFACE_COUNT,
+  // not a prototype: true once the window's bindings have loaded (__mrtBindingsLoaded): from then on
+  // enumerating the global names every HTML element interface (Global_enumerate)
+  SLOT_BINDINGS_LOADED,
   SLOT_COUNT
 };
 
@@ -504,7 +507,8 @@ static bool SameOriginGlobals(JSObject* aFirst, JSObject* aSecond);
 // JS::DefaultGlobalClassOps, with a resolve hook that also makes the HTML element interfaces on first use.
 static bool Global_resolve(JSContext* cx, JS::HandleObject obj, JS::HandleId id, bool* resolvedp);
 static bool Global_mayResolve(const JSAtomState& names, jsid id, JSObject* maybeObj);
-static const JSClassOps kGlobalClassOps = {nullptr, nullptr, nullptr, JS_NewEnumerateStandardClasses, Global_resolve,
+static bool Global_enumerate(JSContext* cx, JS::HandleObject obj, JS::MutableHandleIdVector properties, bool enumerableOnly);
+static const JSClassOps kGlobalClassOps = {nullptr, nullptr, nullptr, Global_enumerate, Global_resolve,
                                            Global_mayResolve, nullptr, nullptr, nullptr, JS_GlobalObjectTraceHook};
 static const JSClass kGlobalClass = {"Window", JSCLASS_GLOBAL_FLAGS_WITH_SLOTS(SLOT_COUNT - JSCLASS_GLOBAL_SLOT_COUNT), &kGlobalClassOps};
 
@@ -1170,6 +1174,7 @@ static uint32_t ReflectorNode(JSObject* obj) {
 }
 
 static bool EnsureHTMLInterface(JSContext* cx, JS::HandleObject global, int i);
+static void CallWindowHook(JSContext* cx, JS::HandleObject global, const char* name, const JS::HandleValueArray& args);
 
 // The reflector of node `id` (null for 0): the cached one, or a new one put in the cache.
 static bool Wrap(JSContext* cx, uint32_t id, JS::MutableHandleValue rval) {
@@ -7170,15 +7175,87 @@ static bool DefineInterface(JSContext* cx, JS::HandleObject global, const char* 
 // its interface objects (its resolve hook, WebIDLGlobalNameHash): when script names one on the
 // global, or when an element of it gets its reflector. All 71 up front cost a page about 0.025 MB
 // of realm and zone. Their members are written in bridge.js.
+// The interface EnsureHTMLInterface is making, while it makes it: defining its name on the global
+// asks the resolve hook first, which must not make a second one (with no resolve of that name under
+// way, as when a reflector needs the interface, nothing else stops it)
+static thread_local JSObject* sMakingGlobal = nullptr;
+static thread_local int sMakingInterface = -1;
+
 static bool EnsureHTMLInterface(JSContext* cx, JS::HandleObject global, int i) {
   if (JS::GetReservedSlot(global, SLOT_HTML_INTERFACES + i).isObject()) return true;
+  if (sMakingGlobal == global && sMakingInterface == i) return true;
   int parent = kHTMLInterfaceParents[i];
   if (parent >= 0 && !EnsureHTMLInterface(cx, global, parent)) return false;
   // the native members of the few interfaces that have some
   const JSPropertySpec* props = !strcmp(kHTMLInterfaceNames[i], "HTMLTemplateElement") ? kHTMLTemplateElementProps : nullptr;
   const JSFunctionSpec* fns = !strcmp(kHTMLInterfaceNames[i], "HTMLSlotElement") ? kHTMLSlotElementFns : nullptr;
-  return DefineInterface(cx, global, kHTMLInterfaceNames[i], SLOT_HTML_INTERFACES + i,
-                         parent < 0 ? SLOT_HTML_ELEMENT : SLOT_HTML_INTERFACES + parent, props, fns);
+  JSObject* outerGlobal = sMakingGlobal;
+  int outerInterface = sMakingInterface;
+  sMakingGlobal = global;
+  sMakingInterface = i;
+  bool made = DefineInterface(cx, global, kHTMLInterfaceNames[i], SLOT_HTML_INTERFACES + i,
+                              parent < 0 ? SLOT_HTML_ELEMENT : SLOT_HTML_INTERFACES + parent, props, fns);
+  sMakingGlobal = outerGlobal;
+  sMakingInterface = outerInterface;
+  if (!made) return false;
+  // then what the runtime writes in JS on it (task 4c904): prelude.js's htmlInterfaceMade, with the
+  // name and the interface object just made (absent while the window's prelude.js has not loaded)
+  JS::RootedObject proto(cx, &JS::GetReservedSlot(global, SLOT_HTML_INTERFACES + i).toObject());
+  JS::RootedValue ctor(cx);
+  JS::RootedString name(cx, JS_NewStringCopyZ(cx, kHTMLInterfaceNames[i]));
+  if (!name) return false;
+  {
+    JSAutoRealm ar(cx, global);
+    if (!JS_GetProperty(cx, proto, "constructor", &ctor)) return false;
+  }
+  JS::RootedValueArray<2> args(cx);
+  args[0].setString(name);
+  args[1].set(ctor);
+  CallWindowHook(cx, global, "htmlInterfaceMade", args);
+  return true;
+}
+
+// __mrtHTMLInterfaceMade(name): whether this window has made HTML element interface `name`; never
+// makes it (prelude.js's onHTMLInterface)
+static bool Global_mrtHTMLInterfaceMade(JSContext* cx, unsigned argc, JS::Value* vp) {
+  JS::CallArgs args = JS::CallArgsFromVp(argc, vp);
+  args.rval().setBoolean(false);
+  JS::RootedObject global(cx, JS::CurrentGlobalOrNull(cx));
+  if (!args.get(0).isString()) return true;
+  JS::RootedString str(cx, args[0].toString());
+  for (int i = 0; i < HTML_INTERFACE_COUNT; i++) {
+    bool same;
+    if (!JS_StringEqualsAscii(cx, str, kHTMLInterfaceNames[i], &same)) return false;
+    if (same) {
+      args.rval().setBoolean(JS::GetReservedSlot(global, SLOT_HTML_INTERFACES + i).isObject());
+      return true;
+    }
+  }
+  return true;
+}
+
+// __mrtBindingsLoaded(): the end of this window's bridge.js (Global_enumerate)
+static bool Global_mrtBindingsLoaded(JSContext* cx, unsigned argc, JS::Value* vp) {
+  JS::CallArgs args = JS::CallArgsFromVp(argc, vp);
+  JS::SetReservedSlot(JS::CurrentGlobalOrNull(cx), SLOT_BINDINGS_LOADED, JS::TrueValue());
+  args.rval().setUndefined();
+  return true;
+}
+
+// Enumerating a window's own properties names its standard classes and, once its bindings have
+// loaded, every HTML element interface, which the resolve hook then makes, as a Firefox window's
+// enumerate hook names every interface (WebIDLGlobalNameHash::GetNames). Not for for-in and the
+// other enumerable-only walks: an interface object is not enumerable. While bridge.js loads, its own
+// walks of the global see only the interfaces made so far.
+static bool Global_enumerate(JSContext* cx, JS::HandleObject obj, JS::MutableHandleIdVector properties, bool enumerableOnly) {
+  if (!JS_NewEnumerateStandardClasses(cx, obj, properties, enumerableOnly)) return false;
+  if (enumerableOnly || !JS::GetReservedSlot(obj, SLOT_BINDINGS_LOADED).isTrue()) return true;
+  for (int i = 0; i < HTML_INTERFACE_COUNT; i++) {
+    if (JS::GetReservedSlot(obj, SLOT_HTML_INTERFACES + i).isObject()) continue;
+    JSString* str = JS_AtomizeAndPinString(cx, kHTMLInterfaceNames[i]);
+    if (!str || !properties.append(JS::PropertyKey::NonIntAtom(str))) return false;
+  }
+  return true;
 }
 
 static std::vector<MrtJs::FrameWindow*> ChildWindows(uint32_t aDoc);
@@ -7218,6 +7295,8 @@ static bool Global_resolve(JSContext* cx, JS::HandleObject obj, JS::HandleId id,
   JSLinearString* name = id.toLinearString();
   for (int i = 0; i < HTML_INTERFACE_COUNT; i++) {
     if (JS_LinearStringEqualsAscii(name, kHTMLInterfaceNames[i])) {
+      // (the one being made, defining its name: nothing to resolve)
+      if (sMakingGlobal == obj && sMakingInterface == i) return true;
       if (!EnsureHTMLInterface(cx, obj, i)) return false;
       *resolvedp = true;
       return true;
@@ -8117,6 +8196,8 @@ static bool InitGlobal(JSContext* cx, JS::HandleObject global, uint32_t doc = 1)
       !JS_DefineFunction(cx, global, "__mrtIsGuard", Global_mrtIsGuard, 1, 0) ||
       !JS_DefineFunction(cx, global, "__mrtImmutablePrototype", Global_mrtImmutablePrototype, 1, 0) ||
       !JS_DefineFunction(cx, global, "__mrtPiece", Global_mrtPiece, 1, 0) ||
+      !JS_DefineFunction(cx, global, "__mrtHTMLInterfaceMade", Global_mrtHTMLInterfaceMade, 1, 0) ||
+      !JS_DefineFunction(cx, global, "__mrtBindingsLoaded", Global_mrtBindingsLoaded, 0, 0) ||
       !JS_DefineFunction(cx, global, "__mrtInterfaceObject", Global_mrtInterfaceObject, 3, 0)) {
     return false;
   }

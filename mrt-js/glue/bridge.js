@@ -36,13 +36,17 @@
   const trustEvent = global.__mrt.events.trust;
   // Registers a platform object this file makes with the interfaces of its prototype, for the members'
   // receiver checks (prelude.js, "receiver checks"; guarded at the end of this file)
-  const { brand, implementsInterface, guardInterface, nameMembers, nameGlobal, forwardToReceiverRealm, realmMember, supersedeInterface, lazyGlobals } = global.__mrt.brands;
+  const { brand, implementsInterface, guardInterface, nameMembers, nameGlobal, forwardToReceiverRealm, realmMember, supersedeInterface, lazyGlobals, onHTMLInterface } = global.__mrt.brands;
   // A piece of this file made on first use (task 4c904; DESIGN "Bindings made on first use"): the
   // text between a "// @PIECE name" line and its "// @END name" line is compiled once as a function
   // of the names of this scope it uses (glue/pieces.txt, tools/gen_pieces.py), and
   // loadPiece(name) gives this window's instance of it; the build puts the call in its place.
   const loadPiece = global.__mrtPiece;
   delete global.__mrtPiece;
+  // (a window's: marks the end of this file, from which enumerating the window names every HTML
+  // element interface; see the end of this file)
+  const bindingsLoaded = global.__mrtBindingsLoaded;
+  delete global.__mrtBindingsLoaded;
   const mathAbs = Math.abs, mathCeil = Math.ceil, mathCos = Math.cos, mathExp = Math.exp,
     mathFloor = Math.floor, mathFround = Math.fround, mathMax = Math.max, mathMin = Math.min,
     mathRandom = Math.random, mathRound = Math.round, mathSin = Math.sin, mathSqrt = Math.sqrt,
@@ -2003,17 +2007,19 @@
   // Each on the prototypes of the interfaces that declare it in Gecko's WebIDL, as in Firefox
   // (html_interfaces.js, generated); Element's own (slot, role) on Element.prototype.
   // @HTML_INTERFACES@
-  const ownersOf = name => {
+  // fn(proto) for each owner's prototype, an HTML element interface's when the window makes it
+  // (prelude.js's onHTMLInterface, task 4c904)
+  const forOwners = (name, fn) => {
     const owners = HTML_ATTRIBUTE_OWNERS[name];
-    if (!owners) return [Element.prototype];
-    return owners.map(n => (n === "HTMLElement" ? HTMLElement : global[n]).prototype);
-  };
-  const reflect = (name, get, set) => {
-    for (const proto of ownersOf(name)) {
-      if (Object.prototype.hasOwnProperty.call(proto, name)) continue;
-      getter(proto, name, get, set);
+    if (!owners) return fn(Element.prototype);
+    for (const n of owners) {
+      if (n === "HTMLElement") fn(HTMLElement.prototype);
+      else onHTMLInterface(n, C => fn(C.prototype));
     }
   };
+  const reflect = (name, get, set) => forOwners(name, proto => {
+    if (!Object.prototype.hasOwnProperty.call(proto, name)) getter(proto, name, get, set);
+  });
 
   // Event handler IDL attributes (GlobalEventHandlers and the others): HTMLElement's on its
   // prototype, from Gecko's WebIDL (html_interfaces.js); the window's on the window itself (it is
@@ -2027,10 +2033,10 @@
     // "oninput" in document before choosing its modern input-event path.
     for (const proto of [HTMLElement.prototype, Document.prototype]) global.__mrt.defineEventHandlers(proto, handlers, proto === HTMLElement.prototype);
     // WindowEventHandlers on <body> and <frameset>, which forward them to the window
-    for (const iface of ["HTMLBodyElement", "HTMLFrameSetElement"]) {
+    for (const iface of ["HTMLBodyElement", "HTMLFrameSetElement"]) onHTMLInterface(iface, ({ prototype: proto }) => {
       const own = objectKeys(HTML_ATTRIBUTE_OWNERS).filter(n => n.startsWith("on") && HTML_ATTRIBUTE_OWNERS[n].includes(iface));
-      global.__mrt.defineEventHandlers(global[iface].prototype, own.filter(n => !Object.prototype.hasOwnProperty.call(global[iface].prototype, n)), "all");
-    }
+      global.__mrt.defineEventHandlers(proto, own.filter(n => !Object.prototype.hasOwnProperty.call(proto, n)), "all");
+    });
   }
   const WINDOW_EVENT_HANDLERS = ["ondevicemotion", "ondeviceorientation", "ondeviceorientationabsolute", "onabort", "onblur", "onfocus", "oncancel", "onauxclick", "onbeforeinput", "onbeforematch", "onbeforetoggle", "oncanplay", "oncanplaythrough", "onchange", "onclick", "onclose", "oncontentvisibilityautostatechange", "oncontextlost", "oncontextmenu", "oncommand", "oncontextrestored", "oncopy", "oncuechange", "oncut", "ondblclick", "ondrag", "ondragend", "ondragenter", "ondragexit", "ondragleave", "ondragover", "ondragstart", "ondrop", "ondurationchange", "onemptied", "onended", "onformdata", "oninput", "oninvalid", "onkeydown", "onkeypress", "onkeyup", "onload", "onloadeddata", "onloadedmetadata", "onloadstart", "onmousedown", "onmouseenter", "onmouseleave", "onmousemove", "onmouseout", "onmouseover", "onmouseup", "onwheel", "onpaste", "onpause", "onplay", "onplaying", "onprogress", "onratechange", "onreset", "onresize", "onscroll", "onscrollend", "onsecuritypolicyviolation", "onseeked", "onseeking", "onselect", "onslotchange", "onstalled", "onsubmit", "onsuspend", "ontimeupdate", "onvolumechange", "onwaiting", "onselectstart", "onselectionchange", "ontoggle", "onpointercancel", "onpointerdown", "onpointerup", "onpointermove", "onpointerout", "onpointerover", "onpointerenter", "onpointerleave", "ongotpointercapture", "onlostpointercapture", "onmozfullscreenchange", "onmozfullscreenerror", "onanimationcancel", "onanimationend", "onanimationiteration", "onanimationstart", "ontransitioncancel", "ontransitionend", "ontransitionrun", "ontransitionstart", "onwebkitanimationend", "onwebkitanimationiteration", "onwebkitanimationstart", "onwebkittransitionend", "onerror", "onafterprint", "onbeforeprint", "onbeforeunload", "onhashchange", "onlanguagechange", "onmessage", "onmessageerror", "onoffline", "ononline", "onpagehide", "onpageshow", "onpopstate", "onrejectionhandled", "onstorage", "onunhandledrejection", "onunload", "ongamepadconnected", "ongamepaddisconnected"];
   global.__mrt.defineEventHandlers(global, WINDOW_EVENT_HANDLERS.filter(n => !Object.prototype.hasOwnProperty.call(global, n)));
@@ -2106,19 +2112,18 @@
       if (n === 0 && onZero === "default") n = dflt;
       writeAttr(this, attr, n > 2147483647 ? dflt : n);
     });
-    const H = name => global[name];
+    // fn(C) once the window makes HTML element interface `name`
+    const H = (name, fn) => onHTMLInterface(name, fn);
     const limitedLength = (other, minFirst) => (el, n) => {
       if (n < 0) throw indexSize();
       const o = PARSE.nonneg(attrOf(el, other));
       if (o !== null && (minFirst ? n > o : n < o)) throw indexSize();
     };
-    for (const C of [H("HTMLInputElement"), H("HTMLTextAreaElement")]) {
-      if (!C) continue;
+    for (const name of ["HTMLInputElement", "HTMLTextAreaElement"]) H(name, C => {
       longAttr(C, "maxLength", "maxlength", "nonneg", -1, limitedLength("minlength", false));
       longAttr(C, "minLength", "minlength", "nonneg", -1, limitedLength("maxlength", true));
-    }
-    if (H("HTMLInputElement")) {
-      const I = H("HTMLInputElement");
+    });
+    H("HTMLInputElement", I => {
       unsignedAttr(I, "size", "size", "positive", 20, { onZero: "throw" });
       // HTMLInputElement::Width and Height: the image's size for an image input, else 0 (no layout
       // here: an image input's attribute)
@@ -2126,32 +2131,31 @@
         if ((attrOf(this, "type") || "").toLowerCase() !== "image") return 0;
         const n = PARSE.dimension(attrOf(this, name)); return n === null ? 0 : n;
       }, function (v) { const n = toUint32(v); writeAttr(this, name, n > 2147483647 ? 0 : n); });
-    }
-    if (H("HTMLTextAreaElement")) {
+    });
+    H("HTMLTextAreaElement", T => {
       // GetColsOrDefault and Rows: a value that is not a positive integer is the default
-      unsignedAttr(H("HTMLTextAreaElement"), "cols", "cols", "positive", 20, { onZero: "default" });
-      unsignedAttr(H("HTMLTextAreaElement"), "rows", "rows", "positive", 2, { onZero: "default" });
-    }
-    if (H("HTMLSelectElement")) unsignedAttr(H("HTMLSelectElement"), "size", "size", "positive", 0);
-    if (H("HTMLLIElement")) longAttr(H("HTMLLIElement"), "value", "value", "int", 0);
-    if (H("HTMLOListElement")) longAttr(H("HTMLOListElement"), "start", "start", "int", 1);
-    if (H("HTMLPreElement")) longAttr(H("HTMLPreElement"), "width", "width", "int", 0);
-    for (const name of ["HTMLVideoElement", "HTMLSourceElement"]) if (H(name)) for (const p of ["width", "height"]) unsignedAttr(H(name), p, p, "dimension", 0);
-    for (const name of ["HTMLObjectElement", "HTMLMarqueeElement"]) if (H(name)) for (const p of ["hspace", "vspace"]) unsignedAttr(H(name), p, p, "dimension", 0);
-    if (H("HTMLMarqueeElement")) {
-      const M = H("HTMLMarqueeElement");
+      unsignedAttr(T, "cols", "cols", "positive", 20, { onZero: "default" });
+      unsignedAttr(T, "rows", "rows", "positive", 2, { onZero: "default" });
+    });
+    H("HTMLSelectElement", C => unsignedAttr(C, "size", "size", "positive", 0));
+    H("HTMLLIElement", C => longAttr(C, "value", "value", "int", 0));
+    H("HTMLOListElement", C => longAttr(C, "start", "start", "int", 1));
+    H("HTMLPreElement", C => longAttr(C, "width", "width", "int", 0));
+    for (const name of ["HTMLVideoElement", "HTMLSourceElement"]) H(name, C => { for (const p of ["width", "height"]) unsignedAttr(C, p, p, "dimension", 0); });
+    for (const name of ["HTMLObjectElement", "HTMLMarqueeElement"]) H(name, C => { for (const p of ["hspace", "vspace"]) unsignedAttr(C, p, p, "dimension", 0); });
+    H("HTMLMarqueeElement", M => {
       unsignedAttr(M, "scrollAmount", "scrollamount", "nonneg", 6);
       unsignedAttr(M, "scrollDelay", "scrolldelay", "nonneg", 85);
       // Loop: 0 or below is -1; the setter takes only -1 and positive values
       getter(M.prototype, "loop", function () { const n = PARSE.int(attrOf(this, "loop")); return n === null || n <= 0 ? -1 : n; },
         function (v) { const n = toInt32(v); if (n === -1 || n > 0) writeAttr(this, "loop", n); });
-    }
-    if (H("HTMLTableCellElement")) {
+    });
+    H("HTMLTableCellElement", C => {
       // ParseClampedNonNegativeInt: colspan in [1, 1000], rowspan in [0, 65534], both 1 when invalid
-      unsignedAttr(H("HTMLTableCellElement"), "colSpan", "colspan", "nonneg", 1, { clamp: [1, 1000] });
-      unsignedAttr(H("HTMLTableCellElement"), "rowSpan", "rowspan", "nonneg", 1, { clamp: [0, 65534] });
-    }
-    if (H("HTMLTableColElement")) unsignedAttr(H("HTMLTableColElement"), "span", "span", "nonneg", 1, { clamp: [1, 1000] });
+      unsignedAttr(C, "colSpan", "colspan", "nonneg", 1, { clamp: [1, 1000] });
+      unsignedAttr(C, "rowSpan", "rowspan", "nonneg", 1, { clamp: [0, 65534] });
+    });
+    H("HTMLTableColElement", C => unsignedAttr(C, "span", "span", "nonneg", 1, { clamp: [1, 1000] }));
     // HTMLMeterElement's and HTMLProgressElement's doubles, with their clamping
     const doubleAttr = (C, prop, get, positive) => getter(C.prototype, prop, function () { return get(this); }, function (v) {
       const n = toDouble(v, `${C.name}.${prop}`);
@@ -2159,8 +2163,7 @@
       writeAttr(this, prop, n);
     });
     const num = (el, name) => parseDouble(attrOf(el, name));
-    if (H("HTMLMeterElement")) {
-      const M = H("HTMLMeterElement");
+    H("HTMLMeterElement", M => {
       const min = el => num(el, "min") ?? 0;
       const max = el => mathMax(num(el, "max") ?? 1, min(el));
       const clamp = (el, v) => { const lo = min(el), hi = max(el); return v <= lo ? lo : mathMin(v, hi); };
@@ -2171,20 +2174,19 @@
       doubleAttr(M, "low", low);
       doubleAttr(M, "high", el => { const hi = max(el), v = num(el, "high"); return v === null ? hi : v >= hi ? hi : mathMax(v, low(el)); });
       doubleAttr(M, "optimum", el => { const v = num(el, "optimum"); return v === null ? (min(el) + max(el)) / 2 : clamp(el, v); });
-    }
-    if (H("HTMLProgressElement")) {
-      const P = H("HTMLProgressElement");
+    });
+    H("HTMLProgressElement", P => {
       const max = el => { const v = num(el, "max"); return v === null || v <= 0 ? 1 : v; };
       doubleAttr(P, "max", max, true);
       doubleAttr(P, "value", el => { const v = num(el, "value"); return v === null || v < 0 ? 0 : mathMin(v, max(el)); });
-    }
+    });
     // HTMLInputElement.valueAsNumber for number, range and date inputs (time, datetime-local, month
     // and week read NaN here: GAPS B277); InvalidStateError on setting one it does not
     // apply to
-    if (H("HTMLInputElement")) {
+    H("HTMLInputElement", I => {
       const NUMERIC_TYPES = ["date", "month", "week", "time", "datetime-local", "number", "range"];
       const inputType = el => (attrOf(el, "type") || "").toLowerCase();
-      getter(H("HTMLInputElement").prototype, "valueAsNumber", function () {
+      getter(I.prototype, "valueAsNumber", function () {
         const type = inputType(this), v = this.value;
         if (type === "number") return parseDouble(v) ?? NaN;
         if (type === "range") {
@@ -2201,10 +2203,10 @@
         if (type === "number" || type === "range") this.value = numberIsNaN(n) ? "" : `${n}`;
         else if (type === "date") this.value = numberIsNaN(n) ? "" : new Date(n).toISOString().slice(0, 10);
       });
-    }
+    });
     // HTMLLabelElement.htmlFor reflects for
-    if (H("HTMLLabelElement")) getter(H("HTMLLabelElement").prototype, "htmlFor", function () { return attrOf(this, "for") ?? ""; },
-      function (v) { writeAttr(this, "for", v); });
+    H("HTMLLabelElement", C => getter(C.prototype, "htmlFor", function () { return attrOf(this, "for") ?? ""; },
+      function (v) { writeAttr(this, "for", v); }));
   }
   // The image's legacy and newer attributes (HTMLImageElement.h): plain strings (GetHTMLAttr), URLs
   // (GetURIAttr: resolved, "" when absent), the enumerated ones (GetEnumAttr: the keyword in its
@@ -2215,11 +2217,11 @@
     for (const [prop, attr] of objectEntries({ align: "align", border: "border", useMap: "usemap", srcset: "srcset" })) {
       reflect(prop, function () { return this.getAttribute(attr) ?? ""; }, function (v) { this.setAttribute(attr, String(v)); });
     }
-    for (const C of [HTMLImageElement, HTMLSourceElement]) {
+    for (const name of ["HTMLImageElement", "HTMLSourceElement"]) onHTMLInterface(name, C => {
       if (!Object.prototype.hasOwnProperty.call(C.prototype, "sizes")) {
         getter(C.prototype, "sizes", function () { return this.getAttribute("sizes") ?? ""; }, function (v) { this.setAttribute("sizes", String(v)); });
       }
-    }
+    });
     for (const [prop, attr] of objectEntries({ longDesc: "longdesc", lowsrc: "lowsrc" })) {
       reflect(prop, function () {
         const v = this.getAttribute(attr);
@@ -2234,16 +2236,18 @@
     }, function (v) { this.setAttribute(attr, String(v)); });
     enumerated("decoding", "decoding", ["sync", "async", "auto"], "auto");
     enumerated("fetchPriority", "fetchpriority", ["high", "low", "auto"], "auto");
-    for (const name of ["hspace", "vspace"]) {
-      getter(HTMLImageElement.prototype, name, function () {
-        const m = /^[\t\n\f\r ]*\+?([0-9]+)/.exec(this.getAttribute(name) ?? "");
-        const n = m ? Number(m[1]) : 0;
-        return n <= 2147483647 ? n : 0;
-      }, function (v) {
-        const n = Number(v) >>> 0;
-        this.setAttribute(name, String(n > 2147483647 ? 0 : n));
-      });
-    }
+    onHTMLInterface("HTMLImageElement", ({ prototype: proto }) => {
+      for (const name of ["hspace", "vspace"]) {
+        getter(proto, name, function () {
+          const m = /^[\t\n\f\r ]*\+?([0-9]+)/.exec(this.getAttribute(name) ?? "");
+          const n = m ? Number(m[1]) : 0;
+          return n <= 2147483647 ? n : 0;
+        }, function (v) {
+          const n = Number(v) >>> 0;
+          this.setAttribute(name, String(n > 2147483647 ? 0 : n));
+        });
+      }
+    });
   }
   if (!isWorker) for (const [prop, attr] of objectEntries({ async: "async", defer: "defer", noModule: "nomodule", hidden: "hidden", disabled: "disabled",
     checked: "checked", selected: "selected", required: "required", readOnly: "readonly", multiple: "multiple", autofocus: "autofocus",
@@ -2400,19 +2404,20 @@
     // HTML's DOMTokenList attributes and their supported tokens (Gecko: Element::sAnchorAndFormRelValues,
     // HTMLLinkElement's sSupportedRelValueCombinations with dom.manifest.enabled and
     // network.modulepreload as release has them, HTMLIFrameElement::sSupportedSandboxTokens)
-    const P = name => typeof global[name] === "function" ? global[name].prototype : null;
+    // tokenList on HTML element interface `name`'s prototype once the window makes it
+    const tokenListOf = (name, ...args) => onHTMLInterface(name, C => tokenList(C.prototype, ...args));
     const anchorRel = ["noreferrer", "noopener", "opener"];
     const linkRel = ["modulepreload", "manifest", "preload", "prefetch", "dns-prefetch", "stylesheet", "next", "alternate", "preconnect", "icon", "search"];
     const sandbox = ["allow-same-origin", "allow-forms", "allow-scripts", "allow-top-navigation", "allow-top-navigation-by-user-activation",
       "allow-pointer-lock", "allow-orientation-lock", "allow-popups", "allow-modals", "allow-popups-to-escape-sandbox", "allow-presentation",
       "allow-storage-access-by-user-activation", "allow-downloads", "allow-top-navigation-to-custom-protocols"];
-    tokenList(P("HTMLAnchorElement"), "relList", "rel", anchorRel);
-    tokenList(P("HTMLAreaElement"), "relList", "rel", anchorRel);
-    tokenList(P("HTMLFormElement"), "relList", "rel", anchorRel);
-    tokenList(P("HTMLLinkElement"), "relList", "rel", linkRel);
-    tokenList(P("HTMLLinkElement"), "sizes", "sizes");
-    tokenList(P("HTMLOutputElement"), "htmlFor", "for");
-    tokenList(P("HTMLIFrameElement"), "sandbox", "sandbox", sandbox);
+    tokenListOf("HTMLAnchorElement", "relList", "rel", anchorRel);
+    tokenListOf("HTMLAreaElement", "relList", "rel", anchorRel);
+    tokenListOf("HTMLFormElement", "relList", "rel", anchorRel);
+    tokenListOf("HTMLLinkElement", "relList", "rel", linkRel);
+    tokenListOf("HTMLLinkElement", "sizes", "sizes");
+    tokenListOf("HTMLOutputElement", "htmlFor", "for");
+    tokenListOf("HTMLIFrameElement", "sandbox", "sandbox", sandbox);
     getter(EP, "scrollTopMax", function () { return mathMax(0, this.scrollHeight - this.clientHeight); });
     getter(EP, "scrollLeftMax", function () { return mathMax(0, this.scrollWidth - this.clientWidth); });
     getter(EP, "currentCSSZoom", function () { return 1; });
@@ -2558,9 +2563,9 @@
     });
   }
   // `text` is the content of a, script and title (option's is below; on body it is a legacy color attribute)
-  if (!isWorker) for (const name of ["HTMLAnchorElement", "HTMLScriptElement", "HTMLTitleElement"]) {
-    getter(global[name].prototype, "text", function () { return this.textContent; }, function (v) { this.textContent = String(v); });
-  }
+  if (!isWorker) for (const name of ["HTMLAnchorElement", "HTMLScriptElement", "HTMLTitleElement"]) onHTMLInterface(name, C => {
+    getter(C.prototype, "text", function () { return this.textContent; }, function (v) { this.textContent = String(v); });
+  });
 
   // ---- DOM APIs written in JS over the native ones (DESIGN "The DOM APIs"; phase 2 moves the
   // ones that hold memory to C++) ----
@@ -6684,6 +6689,14 @@
   // through what the page put on the prototypes. An Attr (a bridge.js object, not an arena node) can
   // be a boundary: it has no parent and no children, so no mutation moves it, and it is kept here.
   if (!isWorker) {
+    // All of it is a piece (task 4c904), made when the page first names one of the interfaces, calls
+    // one of Document's members below or asks the selection for its range. Document's members are
+    // stand-ins from the start, in their order, with the members' names and lengths: the receiver
+    // checks and realm forwarding at the end of this file wrap them, and they call the piece's
+    // implementation (`traversal`).
+    const traversal = { __proto__: null };
+    const ensureTraversal = lazyGlobals(["AbstractRange", "StaticRange", "Range", "NodeFilter", "TreeWalker", "NodeIterator", "XPathResult", "XPathExpression", "XPathEvaluator", "XSLTProcessor"], () => {
+    // @PIECE traversal
     const nodeGet = name => objectGetOwnPropertyDescriptor(Node.prototype, name).get;
     const parentGet = nodeGet("parentNode"), firstGet = nodeGet("firstChild"), lastGet = nodeGet("lastChild");
     const nextGet = nodeGet("nextSibling"), prevGet = nodeGet("previousSibling"), ownerGet = nodeGet("ownerDocument");
@@ -7250,12 +7263,12 @@
     });
     constants([Range, Range.prototype], RANGE_CONSTANTS);
     finishInterface(Range, "Range", AbstractRange);
-    defineOwn(Document.prototype, "createRange", { __proto__: null, writable: true, configurable: true, enumerable: true, value: { createRange() {
+    traversal.createRange = { createRange() {
       if (nodeTypeOf(this) !== 9) throw new TypeError("'createRange' called on an object that does not implement interface Document.");
       return newRange(Range.prototype, this, 0);
-    } }.createRange });
+    } }.createRange;
     // for Selection (above): a live range from the anchor to the focus, in tree order
-    rangeBetween = (anchor, anchorOffset, focus, focusOffset) => {
+    traversal.rangeBetween = (anchor, anchorOffset, focus, focusOffset) => {
       const r = newRange(Range.prototype, anchor, anchorOffset);
       try {
         if (rootOf(focus) === rootOf(anchor) && position(focus, focusOffset, anchor, anchorOffset) === -1) setBounds(rangeStates.get(r), focus, focusOffset, anchor, anchorOffset);
@@ -7466,8 +7479,8 @@
         return w;
       },
     };
-    op(Document.prototype, "createNodeIterator", docOps.createNodeIterator, 1);
-    op(Document.prototype, "createTreeWalker", docOps.createTreeWalker, 1);
+    traversal.createNodeIterator = docOps.createNodeIterator;
+    traversal.createTreeWalker = docOps.createTreeWalker;
 
     // ---- XPath (DOM #xpath; DESIGN "XPath") ----
     //
@@ -7680,7 +7693,7 @@
       return null;
     });
     finishInterface(XPathEvaluator, "XPathEvaluator", null);
-    xpathMixin(Document.prototype, "Document", (o, what) => {
+    xpathMixin(traversal, "Document", (o, what) => {
       if (nodeTypeOf(o) !== 9) throw new TypeError(`'${what}' called on an object that does not implement interface Document.`);
       return o;
     });
@@ -7796,7 +7809,7 @@
     const compileStylesheet = style => {
       const url = documentURL(documentOf(style)), hash = url.indexOf("#");
       xsltHost.error = null;
-      return xsltCompile(style, pageURL.href, hash < 0 ? url : url.slice(0, hash), xsltHost);
+      return xsltCompile(style, currentPageURL().href, hash < 0 ? url : url.slice(0, hash), xsltHost);
     };
     // txMozillaXSLTProcessor::ensureStylesheet: compiled again after its document changed
     const ensureStylesheet = st => {
@@ -7997,6 +8010,15 @@
       defineOwn(P, "constructor", { value: XSLTProcessor, writable: true, enumerable: false, configurable: true });
     }
     finishInterface(XSLTProcessor, "XSLTProcessor", null);
+    // @END traversal
+    });
+    for (const [name, length] of [["createRange", 0], ["createNodeIterator", 1], ["createTreeWalker", 1], ["createExpression", 1],
+                                  ["createNSResolver", 1], ["evaluate", 2]]) {
+      const f = { [name](...args) { ensureTraversal(); return reflectApply(traversal[name], this, args); } }[name];
+      defineOwn(f, "length", { __proto__: null, value: length, configurable: true });
+      defineOwn(Document.prototype, name, { __proto__: null, value: f, writable: true, configurable: true, enumerable: true });
+    }
+    rangeBetween = (anchor, anchorOffset, focus, focusOffset) => { ensureTraversal(); return traversal.rangeBetween(anchor, anchorOffset, focus, focusOffset); };
   }
 
   // TextMetrics (CanvasRenderingContext2D.webidl), its members in Gecko's order, all of them on in
@@ -16325,6 +16347,14 @@
     for (const [name, C] of guarded) guardInterface(C.prototype, name);
     // the operations that make objects, in their receiver's window (prelude.js, "realms", GAPS B286)
     for (const [name, keys] of REALM_FACTORIES) { const C = made(name); if (C !== null) forwardToReceiverRealm(C.prototype, name, keys); }
+    // an HTML element interface the window makes from now on gets the same (prelude.js's
+    // htmlInterfaceMade then names and shapes it), and enumerating the window names them all
+    if (!isWorker) {
+      global.__mrt.setHTMLFinish((name, C) => {
+        guardInterface(C.prototype, name);
+        for (const [iface, keys] of REALM_FACTORIES) if (iface === name) forwardToReceiverRealm(C.prototype, name, keys);
+      });
+    }
     if (isWorker) guardWorkerGlobal();
     else guardGlobal();
     if (isFrameWindow) lockPrototypes();
@@ -16336,6 +16366,7 @@
       for (const key of reflectOwnKeys(location)) {
         defineOwn(location, key, "value" in objectGetOwnPropertyDescriptor(location, key) ? { writable: false, configurable: false } : { configurable: false });
       }
+      bindingsLoaded();
     }
   }
 })(this);

@@ -153,21 +153,52 @@
       defineOwn(proto, key, { value: g, writable: d.writable, enumerable: d.enumerable, configurable: d.configurable });
     }
   }
+  // HTML element interfaces made on first use (task 4c904; DESIGN "Bindings made on first use"). The
+  // C++ layer makes each of the 71 interfaces below HTMLElement when script names it, an element of
+  // it gets a reflector or a window enumerates its names (EnsureHTMLInterface). What this file and
+  // bridge.js write on one waits until then: onHTMLInterface(name, fn) runs fn(C), C the interface
+  // object, at once when the window has made it, else when it makes it, in the order given. An
+  // interface made after bridge.js has loaded then gets what the end of bridge.js gives the others
+  // (its receiver checks and realm forwarding, `htmlFinish`), and is named and shaped.
+  const htmlInterfaceMadeNative = isWorker ? null : global.__mrtHTMLInterfaceMade;
+  delete global.__mrtHTMLInterfaceMade;
+  const htmlPending = objectCreate(null), htmlInterfaces = objectCreate(null);
+  let htmlFinish = null;
+  const onHTMLInterface = (name, fn) => {
+    if (isWorker) return;
+    // (one made before the C++ layer could tell this file: while the runtime's scripts load, the
+    // global's property is still the interface object)
+    if (htmlInterfaces[name] === undefined && htmlInterfaceMadeNative(name)) htmlInterfaces[name] = global[name];
+    if (htmlInterfaces[name] !== undefined) fn(htmlInterfaces[name]);
+    else (htmlPending[name] ??= []).push(fn);
+  };
+  const htmlInterfaceMade = (name, C) => {
+    htmlInterfaces[name] = C;
+    const fns = htmlPending[name];
+    delete htmlPending[name];
+    if (fns !== undefined) for (const fn of fns) fn(C);
+    if (htmlFinish === null) return;
+    htmlFinish(name, C);
+    if (nameInterface(C) !== C) replaceInterfaceObjects(global);
+  };
+
   // The functions the C++ layer put on its interface prototypes before this file ran, and the few of
-  // this file's that check `this` themselves: they are never wrapped. The HTML element interfaces with native members are made here
-  // for it (EnsureHTMLInterface makes the others on first use, with none).
+  // this file's that check `this` themselves: they are never wrapped. Those of the two HTML element
+  // interfaces with native members are taken when the window makes them.
   const nativeMembers = new WeakSet();
+  const addNativeMembers = proto => {
+    for (const key of reflectOwnKeys(proto)) {
+      const d = objectGetOwnPropertyDescriptor(proto, key);
+      for (const f of [d.value, d.get, d.set]) if (typeof f === "function") nativeMembers.add(f);
+    }
+  };
   if (!isWorker) {
     for (const name of ["EventTarget", "Node", "Element", "HTMLElement", "SVGElement", "CharacterData", "Text", "Comment",
       "CDATASection", "ProcessingInstruction", "Document", "XMLDocument", "HTMLDocument", "DocumentType",
-      "DocumentFragment", "ShadowRoot", "MutationObserver", "MutationRecord", "CustomElementRegistry",
-      "HTMLTemplateElement", "HTMLSlotElement"]) {
-      const proto = global[name].prototype;
-      for (const key of reflectOwnKeys(proto)) {
-        const d = objectGetOwnPropertyDescriptor(proto, key);
-        for (const f of [d.value, d.get, d.set]) if (typeof f === "function") nativeMembers.add(f);
-      }
+      "DocumentFragment", "ShadowRoot", "MutationObserver", "MutationRecord", "CustomElementRegistry"]) {
+      addNativeMembers(global[name].prototype);
     }
+    for (const name of ["HTMLTemplateElement", "HTMLSlotElement"]) onHTMLInterface(name, C => addNativeMembers(C.prototype));
   }
 
   // CSS animations and transitions (B81, ca52c) run in the style engine on the documents' animation
@@ -4171,11 +4202,10 @@
   winGetter("length", () => __mrtWindows(WINDOWS.frames).length);
   winGetter("closed", () => __mrtWindows(WINDOWS.closed, global));
   define(global, "opener", null);
-  const frameProto = !isWorker && global.HTMLIFrameElement && global.HTMLIFrameElement.prototype;
-  if (frameProto) {
+  onHTMLInterface("HTMLIFrameElement", ({ prototype: frameProto }) => {
     defineOwn(frameProto, "contentWindow", { get() { return __mrtWindows(WINDOWS.contentWindow, this); }, configurable: true, enumerable: true });
     defineOwn(frameProto, "contentDocument", { get() { return __mrtWindows(WINDOWS.contentDocument, this); }, configurable: true, enumerable: true });
-  }
+  });
 
   // document.open, write and close (HTML #dynamic-markup-insertion; Gecko's Document::Open,
   // WriteCommon and Close). A document's active parser is the C++ layer's (__mrtWriteParser): the
@@ -4665,7 +4695,11 @@
     // the receiver checks (bridge.js registers its objects and guards its interfaces), and the
     // interfaces made on first use (bridge.js's pieces, task 4c904)
     brands: { brand, implementsInterface, guardInterface, nameMembers, nameGlobal, forwardToReceiverRealm, realmMember, supersedeInterface,
-              lazyGlobals },
+              lazyGlobals, onHTMLInterface },
+    // the C++ layer's call once it has made an HTML element interface, and bridge.js's finish for one
+    // made after it has loaded
+    htmlInterfaceMade,
+    setHTMLFinish(f) { htmlFinish = f; },
     makeDeclaration,
     // Web IDL's buffer source conversion checks ([AllowResizable], [AllowShared])
     bufferChecks,
