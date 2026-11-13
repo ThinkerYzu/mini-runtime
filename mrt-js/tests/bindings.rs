@@ -166,6 +166,44 @@ const CASES: &[(&str, &str, &[&str])] = &[
         ],
     ),
     (
+        // task 8cf71: DOMException and QuotaExceededError as native interfaces (native_interfaces.h):
+        // their shape, the conversions in Web IDL's order, what the C++ layer throws once the page
+        // deleted window.DOMException (bench/bridge-cases/dom-exception.html has the frames and the
+        // structured clone). Firefox 160 gives the same lines except a lone surrogate in a message,
+        // which it stores as UTF-8 (65533); Web IDL's DOMString keeps it (55296), as the runtime did.
+        "native DOMException",
+        r#"<script>
+const kind = f => { try { f(); return "none"; } catch (e) { return e instanceof DOMException ? e.name : e.constructor.name + ": " + e.message; } };
+const D = DOMException, Q = QuotaExceededError;
+const g = Object.getOwnPropertyDescriptor(window, "DOMException");
+const nameDesc = Object.getOwnPropertyDescriptor(D.prototype, "name");
+console.log(Object.getOwnPropertyNames(D).slice(0, 3).join(), D.length, Q.length, g.writable, g.enumerable, g.configurable, Object.getPrototypeOf(Q) === D, Object.getPrototypeOf(Q.prototype) === D.prototype);
+console.log(typeof nameDesc.get, nameDesc.set, nameDesc.enumerable, nameDesc.configurable, nameDesc.get.name, nameDesc.get.length, /\[native code\]/.test(String(D)), Object.keys(Q.prototype).join());
+const order = [];
+const e1 = new D({ toString() { order.push("m"); return "M"; } }, { toString() { order.push("n"); return "N"; } });
+console.log(order.join(), e1.message, e1.name, e1.code, kind(() => new D(Symbol())), new D("\uD800").message.charCodeAt(0), new D(null, 1).message, new D("", "SyntaxError").code);
+const qo = [];
+const q1 = new Q("q", { get requested() { qo.push("r"); return 4; }, get quota() { qo.push("q"); return "3"; } });
+console.log(qo.join(), q1.quota, q1.requested, q1.code, new Q("x", null).requested, kind(() => new Q("", "x")), kind(() => new Q("", { quota: -1 })), kind(() => new Q("", { quota: NaN })));
+console.log(kind(() => Object.getOwnPropertyDescriptor(Q.prototype, "quota").get.call(new D())), kind(() => Q("")), Error.isError(q1), Object.getOwnPropertyNames(q1).length);
+class MyErr extends D { constructor() { super("a", "b"); } }
+const my = new MyErr();
+console.log(my instanceof MyErr, my instanceof D, my.name, my.message, Object.prototype.toString.call(my), /prelude/.test(new D().stack));
+delete window.DOMException;
+const thrown = (() => { try { document.createElement(""); } catch (e) { return e; } })();
+console.log(typeof window.DOMException, "DOMException" in window, thrown instanceof D, thrown.name, thrown.code);
+</script>"#,
+        &[
+            "length,name,prototype 0 0 true false true true true",
+            "function undefined true true get name 0 true quota,requested",
+            "m,n M N 0 TypeError: can't convert symbol to string 55296 null 12",
+            "q,r 3 4 22 null TypeError: QuotaExceededError constructor: Argument 2 can't be converted to a dictionary. RangeError: QuotaExceededError constructor: quota must not be negative TypeError: QuotaExceededError constructor: 'quota' member of QuotaExceededErrorOptions is not a finite floating-point value.",
+            "TypeError: 'get quota' called on an object that does not implement interface QuotaExceededError. TypeError: QuotaExceededError constructor: 'new' is required true 0",
+            "true true b a [object DOMException] false",
+            "undefined false true InvalidCharacterError 5",
+        ],
+    ),
+    (
         // task 299d9: attributes have a namespace and prefix (DOM #concept-attribute), setAttribute and
         // removeAttribute take the first by qualified name, the names are validated; selector
         // matching for :empty, :lang, :enabled/:disabled and :target; required arguments; a NUL in

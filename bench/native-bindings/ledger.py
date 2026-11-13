@@ -45,6 +45,11 @@ IFACE_STAGE = [
           r"XSLTProcessor|Selection"),
 ]
 
+# Stages done: an interface of one whose constructor and members are all native now is "native-now",
+# with its data members (constants, length, name); one with JS left keeps its stage, which then fails
+# the stage's own check.
+DONE_STAGES = {"2"}
+
 # What stays in JS, as a piece made on first use (stage 8 c395e isolates any not yet a piece). An
 # interface goes here by name, or because every JS member of it is written in a section of that group.
 IFACE_GROUP = [
@@ -138,7 +143,7 @@ CORE = {"exception": "2", "bootstrap": "8", "events": "3", "abort": "3", "dom": 
 # The generated inputs: what reads each now, and where its data goes
 GENERATED = {
     "dom_arity.js": ("tools/gen_dom_arity.py from WPT's pinned dom.idl; prelude.js shapeInterface",
-                     "C++ required-argument tables in the registry (stage 2 8cf71); the JS file stays while a JS member reads it, removed in c395e"),
+                     "C++ required-argument tables in the registry, from the first stage whose members have required arguments (stage 3 c925a; stage 2 8cf71 had none); the JS file stays while a JS member reads it, removed in c395e"),
     "html_interfaces.js": ("tools/gen_html_interfaces.py; bridge.js, the HTML element interfaces' members and reflection",
                            "registry entries and reflected-attribute tables (stage 6 bd9f6)"),
     "event_attribute_names.js": ("tools/gen_event_attribute_names.py; prelude.js Trusted Types' event handler attributes",
@@ -339,11 +344,14 @@ def main():
                 inner = re.sub(r"^\[global proto |\]$|^\[", "", n).split(".")[0].rstrip("]")
                 dest = (iface_dest(inner[:1].upper() + inner[1:], members) or iface_dest(r.get("parent") or "", members)
                         or ("stage8" if n.startswith("[global") or n == "console" else None))
+            if (r["t"] == "iface" and dest and dest[5:] in DONE_STAGES and entry.get("ctor_impl") == "native"
+                    and all(m["impl"] in (["native"], ["data"]) for m in members)):
+                dest = "native-now"
             entry["dest"] = dest
             for mem in members:
                 gs = [x[3] for x in mem["where"] if x]
                 svc = sorted({g for g in gs if g not in CORE and g not in ("engine", "page")})
-                if mem["impl"] == ["native"]:
+                if mem["impl"] == ["native"] or dest == "native-now":
                     mem["dest"] = "native-now"
                 elif dest and dest.startswith("stage"):
                     mem["dest"] = dest

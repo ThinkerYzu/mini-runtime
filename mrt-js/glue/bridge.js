@@ -11979,7 +11979,15 @@
     if (impl) set(readBlobImpl(impl));
     return !!impl;
   };
-  const cloneOptions = { isPlatform, readBlob, fail: CLONE_FAIL };
+  // which exception an object with DOMException's or QuotaExceededError's class string is, by their
+  // native getters, which accept only real ones (of any window): null when it is neither
+  const exceptionGetter = (C, key) => objectGetOwnPropertyDescriptor(C.prototype, key).get;
+  const exceptionName = exceptionGetter(DOMException, "name"), exceptionQuota = exceptionGetter(QuotaExceededError, "quota");
+  const exceptionKind = v => {
+    try { reflectApply(exceptionName, v, []); } catch { return null; }
+    try { reflectApply(exceptionQuota, v, []); return "QuotaExceededError"; } catch { return "DOMException"; }
+  };
+  const cloneOptions = { isPlatform, readBlob, fail: CLONE_FAIL, exceptionKind };
   // IndexedDB itself is a piece (task 4c904), made when the page first names one of its interfaces
   // or reads indexedDB. Until then the hooks stand in: with no database open there is nothing to
   // clean up after the microtasks, to report or to lose.

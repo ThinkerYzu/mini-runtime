@@ -23,7 +23,7 @@
   const numberIsNaN = Number.isNaN;
   const stringFromCharCode = String.fromCharCode, stringFromCodePoint = String.fromCodePoint;
   const promiseReject = Promise.reject.bind(Promise), promiseResolve = Promise.resolve.bind(Promise);
-  const reflectApply = Reflect.apply, reflectDefineProperty = Reflect.defineProperty,
+  const reflectApply = Reflect.apply, reflectConstruct = Reflect.construct, reflectDefineProperty = Reflect.defineProperty,
     reflectDeleteProperty = Reflect.deleteProperty, reflectGet = Reflect.get,
     reflectGetOwnPropertyDescriptor = Reflect.getOwnPropertyDescriptor, reflectHas = Reflect.has,
     reflectOwnKeys = Reflect.ownKeys, reflectSet = Reflect.set;
@@ -2119,105 +2119,13 @@
 
   // ---- classList, and the ChildNode and ParentNode helpers ----
 
-  // DOMException, as Web IDL defines it (#idl-DOMException, #es-DOMException-specialness): an
-  // interface object whose [[Prototype]] is Function.prototype and a prototype object whose
-  // [[Prototype]] is Error.prototype. Each instance is made by Error itself (Reflect.construct), so it
-  // has [[ErrorData]] (Error.isError, the engine's Error.prototype.stack accessor) and no own
-  // properties; its name and message are internal slots read by the prototype's getters, which
-  // brand-check their receiver. The slots live in one WeakMap every window shares, so a frame's
-  // getters accept the page's exceptions, as a platform object of another realm.
-  // The error names table's legacy codes (#dfn-error-names-table).
-  const DOM_EXCEPTION_CODES = { __proto__: null, IndexSizeError: 1, HierarchyRequestError: 3, WrongDocumentError: 4,
-    InvalidCharacterError: 5, NoModificationAllowedError: 7, NotFoundError: 8, NotSupportedError: 9,
-    InUseAttributeError: 10, InvalidStateError: 11, SyntaxError: 12, InvalidModificationError: 13, NamespaceError: 14,
-    InvalidAccessError: 15, TypeMismatchError: 17, SecurityError: 18, NetworkError: 19, AbortError: 20,
-    URLMismatchError: 21, QuotaExceededError: 22, TimeoutError: 23, InvalidNodeTypeError: 24, DataCloneError: 25 };
-  const DOM_EXCEPTION_CONSTANTS = ["INDEX_SIZE_ERR", "DOMSTRING_SIZE_ERR", "HIERARCHY_REQUEST_ERR",
-    "WRONG_DOCUMENT_ERR", "INVALID_CHARACTER_ERR", "NO_DATA_ALLOWED_ERR", "NO_MODIFICATION_ALLOWED_ERR",
-    "NOT_FOUND_ERR", "NOT_SUPPORTED_ERR", "INUSE_ATTRIBUTE_ERR", "INVALID_STATE_ERR", "SYNTAX_ERR",
-    "INVALID_MODIFICATION_ERR", "NAMESPACE_ERR", "INVALID_ACCESS_ERR", "VALIDATION_ERR", "TYPE_MISMATCH_ERR",
-    "SECURITY_ERR", "NETWORK_ERR", "ABORT_ERR", "URL_MISMATCH_ERR", "QUOTA_EXCEEDED_ERR", "TIMEOUT_ERR",
-    "INVALID_NODE_TYPE_ERR", "DATA_CLONE_ERR"];
-  const domExceptionSlots = share("domExceptionSlots", () => new WeakMap());
-  const ErrorConstructor = Error, reflectConstruct = Reflect.construct;
-  const toDOMString = v => `${v}`; // ToString: throws on a Symbol, as Web IDL's DOMString conversion
-  const exceptionSlots = (self, what) => {
-    const slots = self !== null && (typeof self === "object" || typeof self === "function") ? domExceptionSlots.get(self) : undefined;
-    if (!slots) throw new TypeError(`'${what}' called on an object that does not implement interface DOMException.`);
-    return slots;
-  };
-  // Makes the instance for `new.target`: an Error object with no own properties (SpiderMonkey gives
-  // each Error its own fileName, lineNumber and columnNumber; a platform object has none).
-  const ERROR_OWN_PROPERTIES = ["fileName", "lineNumber", "columnNumber"];
-  const newException = (newTarget, slots) => {
-    const self = reflectConstruct(ErrorConstructor, [], newTarget);
-    for (const key of ERROR_OWN_PROPERTIES) delete self[key];
-    domExceptionSlots.set(self, slots);
-    return self;
-  };
-  // An interface object's "prototype" and its prototype object's "constructor" (#interface-object).
-  const linkInterface = (ctor, proto) => {
-    defineOwn(ctor, "prototype", { value: proto, writable: false, enumerable: false, configurable: false });
-    defineOwn(proto, "constructor", { value: ctor, writable: true, enumerable: false, configurable: true });
-    defineOwn(proto, Symbol.toStringTag, { value: ctor.name, writable: false, enumerable: false, configurable: true });
-  };
-  // Reads an own accessor's getter out of an object literal, so it has the name "get <attribute>".
-  const attributes = (proto, literal) => {
-    for (const key of Object.keys(literal)) {
-      const getter = Object.getOwnPropertyDescriptor(literal, key).get;
-      defineOwn(proto, key, { get: getter, set: undefined, enumerable: true, configurable: true });
-    }
-  };
-  const DOMException = function DOMException(message = "", name = "Error") {
-    if (new.target === undefined) throw new TypeError("DOMException constructor: 'new' is required");
-    return newException(new.target, { __proto__: null, message: toDOMString(message), name: toDOMString(name) });
-  };
-  linkInterface(DOMException, Object.create(Error.prototype));
-  attributes(DOMException.prototype, {
-    get name() { return exceptionSlots(this, "get name").name; },
-    get message() { return exceptionSlots(this, "get message").message; },
-    get code() { return DOM_EXCEPTION_CODES[exceptionSlots(this, "get code").name] || 0; },
-  });
-  DOM_EXCEPTION_CONSTANTS.forEach((constant, i) => {
-    const desc = { value: i + 1, writable: false, enumerable: true, configurable: false };
-    defineOwn(DOMException, constant, desc);
-    defineOwn(DOMException.prototype, constant, desc);
-  });
-  define(global, "DOMException", DOMException);
-
-  // QuotaExceededError (Web IDL #quotaexceedederror): a DOMException named "QuotaExceededError" with
-  // the quota and the amount requested, each a double or null.
-  const optionalDouble = (options, key) => {
-    const v = options[key];
-    if (v === undefined) return null;
-    const d = +v;
-    if (!Number.isFinite(d)) throw new TypeError(`QuotaExceededError constructor: '${key}' member of QuotaExceededErrorOptions is not a finite floating-point value.`);
-    if (d < 0) throw new RangeError(`QuotaExceededError constructor: '${key}' must not be negative.`);
-    return d;
-  };
-  const QuotaExceededError = function QuotaExceededError(message = "", options = undefined) {
-    if (new.target === undefined) throw new TypeError("QuotaExceededError constructor: 'new' is required");
-    message = toDOMString(message);
-    if (options === null || options === undefined) options = {};
-    else if (typeof options !== "object" && typeof options !== "function") throw new TypeError("QuotaExceededError constructor: Value can't be converted to a dictionary.");
-    // dictionary members are read in lexicographic order (#es-dictionary)
-    const quota = optionalDouble(options, "quota"), requested = optionalDouble(options, "requested");
-    if (quota !== null && requested !== null && requested < quota)
-      throw new RangeError("QuotaExceededError constructor: 'requested' must not be less than 'quota'.");
-    return newException(new.target, { __proto__: null, message, name: "QuotaExceededError", quota, requested });
-  };
-  Object.setPrototypeOf(QuotaExceededError, DOMException);
-  linkInterface(QuotaExceededError, Object.create(DOMException.prototype));
-  const quotaSlots = (self, what) => {
-    const slots = self !== null && (typeof self === "object" || typeof self === "function") ? domExceptionSlots.get(self) : undefined;
-    if (!slots || !descOwn(slots, "quota")) throw new TypeError(`'${what}' called on an object that does not implement interface QuotaExceededError.`);
-    return slots;
-  };
-  attributes(QuotaExceededError.prototype, {
-    get quota() { return quotaSlots(this, "get quota").quota; },
-    get requested() { return quotaSlots(this, "get requested").requested; },
-  });
-  define(global, "QuotaExceededError", QuotaExceededError);
+  // DOMException and QuotaExceededError are native (mrt_js.cpp's native_interfaces.h, task 8cf71):
+  // their names are put on the global here, where the global's key order has them, and the prelude
+  // keeps its own reference for what it throws.
+  const nativeInterface = global.__mrtNativeInterface;
+  delete global.__mrtNativeInterface;
+  const DOMException = nativeInterface("DOMException");
+  nativeInterface("QuotaExceededError");
 
   // Gecko: dom/base/nsDOMTokenList.cpp. A list reads and writes its attribute itself (`class`, not
   // `className`: a Polymer element that declares a `className` property shadows it with an accessor

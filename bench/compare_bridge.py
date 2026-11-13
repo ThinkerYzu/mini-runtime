@@ -169,6 +169,9 @@ from a local server, and the two logs it writes to `window.__log` are diffed. Th
   text-selection  a text control's selection (GAPS B214, task 36009): selectionStart, selectionEnd and
                 selectionDirection, setSelectionRange, select() and its focus, the caret after a value is
                 set, the types with no text selection, the select and selectionchange events
+  dom-exception DOMException and QuotaExceededError, native since task 8cf71: receivers and exceptions of a
+                frame's realm, what each window throws, a deleted or redefined window.DOMException,
+                the constructors' errors, the structured clone and postMessage
   class-strings Object.prototype.toString of the window, documents and nodes (GAPS B141, task e57cb): each
                 interface prototype's @@toStringTag, the window's chain to Object.prototype, HTMLDocument
   tag-names     getElementsByTagName by qualified name (GAPS B233, task 90edc): names that are not CSS type

@@ -38,6 +38,10 @@ Each own property of each interface object, prototype, namespace and instance wi
   `piece:<group>`, JS that stays JS and is (or by stage 8 `c395e` becomes) a piece made on first use.
   A core member written in a service's section also gets `adapter`: the service it will call.
 
+A stage that is done is in `DONE_STAGES`: an interface of it whose constructor and members are all
+native is `native-now` with its data members (constants, `length`, `name`); one with JS left keeps its
+stage. Stage 2 (`8cf71`, DOMException and QuotaExceededError) is done.
+
 Interfaces go to stages by name (`IFACE_STAGE`), services by name (`IFACE_GROUP`), and an interface
 whose JS is all in one service's code goes to that service (an `IDBVersionChangeEvent` stays with
 IndexedDB). The window's own members follow the section that writes them. Sections and their parts
@@ -52,7 +56,7 @@ window. `LEDGER.md` sums them by section and part; `functions.json` lists each.
 The per-window JS side tables (top-level `Map`/`Set`/`WeakMap`/`WeakSet`) are listed with their
 owners. The C++ tables (wrapper cache, custom elements, mutation observers, live boundaries, frame
 windows) and what save, restore and compaction do with them are DESIGN's "Page state outside the
-arena"; `mrt_js_memory_detail` now reports their allocated sizes as `native_bindings`.
+arena"; `mrt_js_memory_detail` now reports their allocated sizes as `native_bindings`, with the registry's per-realm records (`realm_bindings` bytes and `realm_binding_records`, every thread's; one per window or worker global, freed with it) since stage 2.
 
 ## Regenerating
 

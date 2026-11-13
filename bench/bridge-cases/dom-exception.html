@@ -1,0 +1,41 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>dom-exception</title>
+<!-- DOMException and QuotaExceededError (Web IDL #idl-DOMException, #quotaexceedederror; native in
+     the runtime since task 8cf71): receivers and exceptions of another realm, what each window's C++
+     layer throws, the page deleting window.DOMException, the constructors' errors, and the structured
+     clone through structuredClone and postMessage. -->
+<iframe id="f"></iframe>
+<script>
+window.__log = [];
+const log = (...a) => window.__log.push(a.map(String).join(" "));
+const kind = f => { try { f(); return "none"; } catch (e) { return e instanceof DOMException ? e.name : e.constructor.name + ": " + e.message; } };
+const D = DOMException, Q = QuotaExceededError;
+const nameDesc = Object.getOwnPropertyDescriptor(D.prototype, "name");
+const quotaGet = Object.getOwnPropertyDescriptor(Q.prototype, "quota").get;
+const fw = frames[0], F = fw.DOMException, FQ = fw.QuotaExceededError;
+const fe = new F("x", "NotFoundError"), fq = new FQ("y", { quota: 2 });
+log("frame", F === D, fe instanceof D, fe instanceof F, nameDesc.get.call(fe), Object.getPrototypeOf(fe) === F.prototype,
+    quotaGet.call(fq), fq.requested, kind(() => quotaGet.call(fe)), Object.getPrototypeOf(FQ) === F);
+const ft = (() => { try { fw.document.createElement(""); } catch (e) { return e; } })();
+log("frame throws", ft instanceof F, ft instanceof D, ft.name, fw.eval("try { document.createElement('') } catch (e) { e.constructor === DOMException }"));
+log("frame getter error", (() => { try { Object.getOwnPropertyDescriptor(F.prototype, "message").get.call({}); } catch (e) { return e instanceof fw.TypeError; } })());
+log("quota errors", kind(() => new Q("", { requested: -1 })), kind(() => new Q("", { quota: 3, requested: 1 })), kind(() => new Q("", 5)),
+    kind(() => new Q("", { quota: Infinity })), kind(() => new Q("", { quota: 1n })), new Q("", { quota: 0, requested: 0 }).requested);
+log("defaults", new D().message === "", new D().name, new D(undefined, undefined).name, new Q().message === "", new Q().name, new Q().quota, new Q(undefined, undefined).requested);
+const c1 = structuredClone(new D("m", "NotFoundError")), c2 = structuredClone(new Q("q", { quota: 1, requested: 2 }));
+log("clone", c1 instanceof D, c1.name, c1.message, c1.code, c2 instanceof Q, c2.quota, c2.requested, c2.message, c2.name);
+const c3 = structuredClone(new Q("n"));
+log("clone null", c3.quota, c3.requested, kind(() => structuredClone(Object.create(D.prototype))));
+delete window.DOMException;
+const thrown = (() => { try { document.querySelector("!!"); } catch (e) { return e; } })();
+log("deleted", typeof window.DOMException, "DOMException" in window, thrown instanceof D, thrown.name, thrown.code,
+    Object.getOwnPropertyNames(window).includes("DOMException"));
+window.DOMException = 7;
+log("redefined", window.DOMException, (() => { try { document.createElement(""); } catch (e) { return e instanceof D; } })());
+fw.postMessage(new Q("pm", { quota: 4, requested: 9 }), "*");
+fw.addEventListener("message", e => {
+  log("posted", e.data instanceof FQ, e.data instanceof Q, e.data.quota, e.data.requested, e.data.message);
+  log("done");
+});
+</script>

@@ -24,6 +24,7 @@ fn main() {
     println!("cargo:rerun-if-changed=build.rs");
     println!("cargo:rerun-if-changed=glue/mrt_js.cpp");
     println!("cargo:rerun-if-changed=glue/mrt_js.h");
+    println!("cargo:rerun-if-changed=glue/native_interfaces.h");
     println!("cargo:rerun-if-env-changed=MRT_JS_OBJDIR");
     println!("cargo:rerun-if-env-changed=CXX");
 

@@ -40,6 +40,7 @@
 
 #include <malloc.h>
 #include <algorithm>
+#include <atomic>
 #include <chrono>
 #include <cmath>
 #include <deque>
@@ -103,6 +104,8 @@ enum ProtoSlot {
   // not a prototype: true once the window's bindings have loaded (__mrtBindingsLoaded): from then on
   // enumerating the global names every HTML element interface (Global_enumerate)
   SLOT_BINDINGS_LOADED,
+  // not a prototype: the holder of the realm's RealmBindings record (native_interfaces.h)
+  SLOT_NATIVE_BINDINGS,
   SLOT_COUNT
 };
 
@@ -479,6 +482,8 @@ struct MrtJs {
   // The nodes the document's parser put into the tree since its last stop (mrt_js_parser_inserted),
   // for the reactions that wait for the stop (mrt_js_parser_stopped).
   std::vector<uint32_t> parserInserted;
+  // The DOMExceptions' states, by exception (native_interfaces.h), shared by the page's windows
+  std::unique_ptr<JS::PersistentRootedObject> exceptionStates;
 };
 
 // One context per thread, so the hooks that get no closure find it here.
@@ -1260,29 +1265,17 @@ static bool ThrowSimpleException(JSContext* cx, unsigned aNumber, const std::str
   return ThrowSimpleException(cx, MRT_MSG_TYPEERR, message);
 }
 
-// Throws `new DOMException(message, aName)` of the current realm, the prelude's class
-// (ErrorResult::ThrowDOMException), with a printf-formatted message; false, for the native to return.
-// Before the prelude has defined DOMException (never for a page's call) it throws a TypeError.
+static bool ThrowNativeDOMException(JSContext* cx, const char* aName, const std::string& aText);
+
+// Throws a new DOMException named `aName` of the current realm (ErrorResult::ThrowDOMException), with
+// a printf-formatted message; false, for the native to return. The realm's own DOMException
+// (native_interfaces.h), whatever the page did to window.DOMException.
 [[gnu::format(printf, 3, 4)]] static bool ThrowNamedDOMException(JSContext* cx, const char* aName, const char* aFormat, ...) {
   va_list args;
   va_start(args, aFormat);
   std::string text = FormatMessage(aFormat, args);
   va_end(args);
-  JS::RootedObject global(cx, JS::CurrentGlobalOrNull(cx));
-  JS::RootedValue ctor(cx);
-  if (!JS_GetProperty(cx, global, "DOMException", &ctor)) return false;
-  if (!ctor.isObject()) return ThrowTypeError(cx, "%s: %s", aName, text.c_str());
-  JS::RootedValueArray<2> ctorArgs(cx);
-  JS::RootedString message(cx, JS_NewStringCopyUTF8Z(cx, JS::ConstUTF8CharsZ(text.c_str(), text.size())));
-  JS::RootedString name(cx, JS_NewStringCopyZ(cx, aName));
-  if (!message || !name) return false;
-  ctorArgs[0].setString(message);
-  ctorArgs[1].setString(name);
-  JS::RootedObject exception(cx);
-  if (!JS::Construct(cx, ctor, ctorArgs, &exception)) return false;
-  JS::RootedValue v(cx, JS::ObjectValue(*exception));
-  JS_SetPendingException(cx, v);
-  return false;
+  return ThrowNativeDOMException(cx, aName, text);
 }
 
 // The DOMException for one of mrt_dom's insertion/removal results: 1 HierarchyRequestError,
@@ -7064,6 +7057,15 @@ static bool EventTarget_constructor(JSContext* cx, unsigned argc, JS::Value* vp)
 // checks only `this` (a setter called with no argument converts undefined).
 enum { TRAMPOLINE_NATIVE, TRAMPOLINE_CHECK };
 static const char* SlotInterface(int slot, int* aParent);
+// the registry's interfaces (native_interfaces.h): their slot field is kNativeSlotBase + index
+static const int kRegistrySlotBase = 0x1000;
+static bool NativeImplements(JSContext* cx, int i, JS::HandleValue thisv, bool* yes);
+static const char* NativeInterfaceName(int i);
+// The name of the interface of a trampoline's slot field.
+static const char* TrampolineInterface(int slot) {
+  int parent;
+  return slot >= kRegistrySlotBase ? NativeInterfaceName(slot - kRegistrySlotBase) : SlotInterface(slot, &parent);
+}
 
 // Whether node `id` implements the interface of prototype slot `slot`
 static bool NodeImplementsSlot(uint32_t id, int slot) {
@@ -7079,16 +7081,26 @@ static bool MemberTrampoline(JSContext* cx, unsigned argc, JS::Value* vp) {
   JSObject* callee = &args.callee();
   int32_t check = js::GetFunctionNativeReserved(callee, TRAMPOLINE_CHECK).toInt32();
   int slot = check & 0xffff, required = check >> 16;
-  // (Node's own members: the native's ThisNode checks `this`)
-  if (slot != SLOT_NODE) {
+  if (slot >= kRegistrySlotBase) {
+    // a registry interface's member: the entry's own check, its TypeError in the member's realm
+    bool yes;
+    if (!NativeImplements(cx, slot - kRegistrySlotBase, args.thisv(), &yes)) return false;
+    if (!yes) {
+      JSAutoRealm ar(cx, callee);
+      JS::RootedString fid(cx, JS_GetMaybePartialFunctionId(JS_GetObjectFunction(callee)));
+      JS::UniqueChars member = fid ? JS_EncodeStringToUTF8(cx, fid) : nullptr;
+      return ThrowTypeError(cx, "'%s' called on an object that does not implement interface %s.", member ? member.get() : "",
+                            TrampolineInterface(slot));
+    }
+  } else if (slot != SLOT_NODE) {
+    // (Node's own members: the native's ThisNode checks `this`)
     uint32_t id = NodeOf(args.thisv());
     if (!id || !NodeImplementsSlot(id, slot)) return ThrowNotImplementing(cx, args);
   }
   if (args.length() < unsigned(required)) {
     JS::RootedString fid(cx, JS_GetMaybePartialFunctionId(JS_GetObjectFunction(callee)));
     JS::UniqueChars member = fid ? JS_EncodeStringToUTF8(cx, fid) : nullptr;
-    int parent;
-    return ThrowTypeError(cx, "%s.%s: At least %d argument%s required, but only %u passed", SlotInterface(slot, &parent),
+    return ThrowTypeError(cx, "%s.%s: At least %d argument%s required, but only %u passed", TrampolineInterface(slot),
                           member ? member.get() : "", required, required == 1 ? "" : "s", args.length());
   }
   JSNative native = reinterpret_cast<JSNative>(js::GetFunctionNativeReserved(callee, TRAMPOLINE_NATIVE).toPrivate());
@@ -7243,6 +7255,10 @@ static bool Global_mrtBindingsLoaded(JSContext* cx, unsigned argc, JS::Value* vp
   return true;
 }
 
+#include "native_interfaces.h"
+static_assert(kNativeSlotBase == kRegistrySlotBase, "one registry slot base");
+static const char* NativeInterfaceName(int i) { return kNativeInterfaces[i].name; }
+
 // Enumerating a window's own properties names its standard classes and, once its bindings have
 // loaded, every HTML element interface, which the resolve hook then makes, as a Firefox window's
 // enumerate hook names every interface (WebIDLGlobalNameHash::GetNames). Not for for-in and the
@@ -7251,6 +7267,7 @@ static bool Global_mrtBindingsLoaded(JSContext* cx, unsigned argc, JS::Value* vp
 static bool Global_enumerate(JSContext* cx, JS::HandleObject obj, JS::MutableHandleIdVector properties, bool enumerableOnly) {
   if (!JS_NewEnumerateStandardClasses(cx, obj, properties, enumerableOnly)) return false;
   if (enumerableOnly || !JS::GetReservedSlot(obj, SLOT_BINDINGS_LOADED).isTrue()) return true;
+  if (!EnumerateNativeInterfaces(cx, obj, properties)) return false;
   for (int i = 0; i < HTML_INTERFACE_COUNT; i++) {
     if (JS::GetReservedSlot(obj, SLOT_HTML_INTERFACES + i).isObject()) continue;
     JSString* str = JS_AtomizeAndPinString(cx, kHTMLInterfaceNames[i]);
@@ -7291,6 +7308,11 @@ static bool Global_resolve(JSContext* cx, JS::HandleObject obj, JS::HandleId id,
     }
   }
   if (!JS_ResolveStandardClass(cx, obj, id, resolvedp)) return false;
+  // the registry's interfaces (native_interfaces.h), the first time their name is asked for
+  if (!*resolvedp && id.isString()) {
+    if (!ResolveNativeInterface(cx, obj, id.toLinearString(), resolvedp)) return false;
+    if (*resolvedp) return true;
+  }
   // only once InitGlobal has made HTMLElement, their parent
   if (*resolvedp || !id.isString() || !JS::GetReservedSlot(obj, SLOT_HTML_ELEMENT).isObject()) return true;
   JSLinearString* name = id.toLinearString();
@@ -7313,6 +7335,7 @@ static bool Global_mayResolve(const JSAtomState& names, jsid id, JSObject* maybe
   if (JS_MayResolveStandardClass(names, id, maybeObj)) return true;
   if (!id.isString()) return false;
   JSLinearString* s = id.toLinearString();
+  if (MayResolveNativeInterface(s)) return true;
   return JS::GetLinearStringLength(s) > 4 && JS::GetLinearStringCharAt(s, 0) == 'H' &&
          JS::GetLinearStringCharAt(s, 1) == 'T' && JS::GetLinearStringCharAt(s, 2) == 'M' &&
          JS::GetLinearStringCharAt(s, 3) == 'L';
@@ -8199,7 +8222,8 @@ static bool InitGlobal(JSContext* cx, JS::HandleObject global, uint32_t doc = 1)
       !JS_DefineFunction(cx, global, "__mrtPiece", Global_mrtPiece, 1, 0) ||
       !JS_DefineFunction(cx, global, "__mrtHTMLInterfaceMade", Global_mrtHTMLInterfaceMade, 1, 0) ||
       !JS_DefineFunction(cx, global, "__mrtBindingsLoaded", Global_mrtBindingsLoaded, 0, 0) ||
-      !JS_DefineFunction(cx, global, "__mrtInterfaceObject", Global_mrtInterfaceObject, 3, 0)) {
+      !JS_DefineFunction(cx, global, "__mrtInterfaceObject", Global_mrtInterfaceObject, 3, 0) ||
+      !JS_DefineFunction(cx, global, "__mrtNativeInterface", Global_mrtNativeInterface, 1, 0)) {
     return false;
   }
   if (!DefineBindingProbe(cx, global)) return false;
@@ -8595,6 +8619,7 @@ void mrt_js_free(MrtJs* js) {
   js->rejectionHandled.clear();
   js->notifyBatches.clear();
   js->handledBatches.clear();
+  js->exceptionStates.reset();
   js->global.reset();
   js->cache.clear();
   js->ce = CustomElements();  // its JS::Heap pointers, while the context is alive
@@ -9352,7 +9377,8 @@ static bool InitWorkerGlobal(JSContext* cx, JS::HandleObject global, const char*
       !JS_DefineFunction(cx, global, "__mrtIsGuard", Global_mrtIsGuard, 1, 0) ||
       !JS_DefineFunction(cx, global, "__mrtImmutablePrototype", Global_mrtImmutablePrototype, 1, 0) ||
       !JS_DefineFunction(cx, global, "__mrtPiece", Global_mrtPiece, 1, 0) ||
-      !JS_DefineFunction(cx, global, "__mrtInterfaceObject", Global_mrtInterfaceObject, 3, 0)) {
+      !JS_DefineFunction(cx, global, "__mrtInterfaceObject", Global_mrtInterfaceObject, 3, 0) ||
+      !JS_DefineFunction(cx, global, "__mrtNativeInterface", Global_mrtNativeInterface, 1, 0)) {
     return false;
   }
   if (!DefineBindingProbe(cx, global)) return false;
@@ -10754,6 +10780,9 @@ size_t mrt_js_memory_detail(MrtJs* js, char* out, size_t cap) {
     field("xpath_results", js->xpathResults.capacity() * sizeof(void*));
     field("signal_slots", js->signalSlots.capacity() * sizeof(uint32_t));
     field("piece_stencils", js->pieceStencils.size());
+    // the registry's per-realm records (native_interfaces.h), every thread's
+    field("realm_bindings", sRealmBindingsBytes.load());
+    field("realm_binding_records", sRealmBindingsLive.load());
     j += "}}";
   }
   if (cap) {

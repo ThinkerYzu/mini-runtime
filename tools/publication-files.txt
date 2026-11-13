@@ -40,6 +40,7 @@ bench/bridge-cases/declarations.html
 bench/bridge-cases/document-all.html
 bench/bridge-cases/document-factories.html
 bench/bridge-cases/document-input.html
+bench/bridge-cases/dom-exception.html
 bench/bridge-cases/dom-parser-xml.html
 bench/bridge-cases/editing.html
 bench/bridge-cases/element-namespaces.html
@@ -419,6 +420,7 @@ mrt-js/glue/html_interfaces.h
 mrt-js/glue/html_interfaces.js
 mrt-js/glue/mrt_js.cpp
 mrt-js/glue/mrt_js.h
+mrt-js/glue/native_interfaces.h
 mrt-js/glue/prelude.js
 mrt-js/glue/webgl.js
 mrt-js/glue/webgl_idl.js

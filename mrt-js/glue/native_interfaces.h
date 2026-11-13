@@ -1,0 +1,487 @@
+// The native interface registry (A27 native bindings, NATIVE-DOM-BINDINGS.md "The registry"), and
+// its first interfaces, DOMException and QuotaExceededError (task 8cf71). Included once, by
+// mrt_js.cpp, after the interface helpers it uses (DefineFunctionsChecked, DefinePropertiesChecked,
+// the exception helpers); not a header of its own.
+//
+// Firefox's bindings make an interface object, its prototype and one function per member when a
+// window first uses the interface, and nothing per window before that. The registry does the same
+// for the interfaces that are not reached by a fixed global slot: a static table describes each one,
+// and each realm keeps what it has made in a RealmBindings record.
+
+// ---- the table ----
+
+// A constant of an interface, on both the interface object and its prototype.
+struct NativeConst {
+  const char* name;
+  int32_t value;
+};
+
+// What the prototype object inherits from when the interface has no parent: Object.prototype, or the
+// realm's Error.prototype (DOMException, Web IDL #es-DOMException-specialness).
+enum class ProtoParent : uint8_t { Object, Error };
+
+// Where an interface is exposed (Web IDL [Exposed]).
+enum NativeExposure : uint8_t { EXPOSED_WINDOW = 1, EXPOSED_WORKER = 2 };
+
+struct NativeInterface {
+  const char* name;      // the global's property name and the interface's name in messages
+  int16_t parent;        // index of the inherited interface in kNativeInterfaces, -1 for none
+  ProtoParent protoParent;  // (for a root interface)
+  uint8_t exposure;
+  const JSPropertySpec* props;
+  const JSFunctionSpec* fns;
+  const NativeConst* consts;  // ends with a null name
+  JSNative ctor;              // Illegal_constructor when there is none
+  uint16_t ctorLength;
+  // Whether `obj` (unwrapped, not a WindowProxy) implements the interface: the members' receiver
+  // check (Web IDL #implements), by native state, never by [[Prototype]].
+  bool (*implements)(JSContext* cx, JS::HandleObject obj, bool* yes);
+};
+
+// The trampoline's slot field for registry interface i (MemberTrampoline): above every global slot.
+static const int kNativeSlotBase = 0x1000;
+static_assert(SLOT_COUNT < kNativeSlotBase, "global slots and registry indexes overlap");
+
+// ---- DOMException and QuotaExceededError (Web IDL #idl-DOMException, #quotaexceedederror) ----
+//
+// An instance is made by the realm's Error constructor with the interface object as NewTarget, as
+// #es-DOMException-specialness asks: it has [[ErrorData]] (Error.isError, the engine's
+// Error.prototype.stack accessor) and no own properties (SpiderMonkey's own fileName, lineNumber and
+// columnNumber are deleted). Its name, message, legacy code and, for a QuotaExceededError, quota and
+// requested are kept in a state object of kExceptionStateClass, found through one WeakMap per
+// context (MrtJs::exceptionStates): every window of the page shares it, so a frame's getters accept
+// the page's exceptions as a platform object of another realm.
+
+enum { EXC_NAME, EXC_MESSAGE, EXC_CODE, EXC_QUOTA, EXC_REQUESTED, EXC_SLOTS };
+static const JSClass kExceptionStateClass = {"DOMExceptionState", JSCLASS_HAS_RESERVED_SLOTS(EXC_SLOTS)};
+
+// The error names table's legacy codes (#dfn-error-names-table).
+static const NativeConst kDOMExceptionNameCodes[] = {
+    {"IndexSizeError", 1}, {"HierarchyRequestError", 3}, {"WrongDocumentError", 4}, {"InvalidCharacterError", 5},
+    {"NoModificationAllowedError", 7}, {"NotFoundError", 8}, {"NotSupportedError", 9}, {"InUseAttributeError", 10},
+    {"InvalidStateError", 11}, {"SyntaxError", 12}, {"InvalidModificationError", 13}, {"NamespaceError", 14},
+    {"InvalidAccessError", 15}, {"TypeMismatchError", 17}, {"SecurityError", 18}, {"NetworkError", 19},
+    {"AbortError", 20}, {"URLMismatchError", 21}, {"QuotaExceededError", 22}, {"TimeoutError", 23},
+    {"InvalidNodeTypeError", 24}, {"DataCloneError", 25}, {nullptr, 0}};
+static const NativeConst kDOMExceptionConsts[] = {
+    {"INDEX_SIZE_ERR", 1}, {"DOMSTRING_SIZE_ERR", 2}, {"HIERARCHY_REQUEST_ERR", 3}, {"WRONG_DOCUMENT_ERR", 4},
+    {"INVALID_CHARACTER_ERR", 5}, {"NO_DATA_ALLOWED_ERR", 6}, {"NO_MODIFICATION_ALLOWED_ERR", 7},
+    {"NOT_FOUND_ERR", 8}, {"NOT_SUPPORTED_ERR", 9}, {"INUSE_ATTRIBUTE_ERR", 10}, {"INVALID_STATE_ERR", 11},
+    {"SYNTAX_ERR", 12}, {"INVALID_MODIFICATION_ERR", 13}, {"NAMESPACE_ERR", 14}, {"INVALID_ACCESS_ERR", 15},
+    {"VALIDATION_ERR", 16}, {"TYPE_MISMATCH_ERR", 17}, {"SECURITY_ERR", 18}, {"NETWORK_ERR", 19},
+    {"ABORT_ERR", 20}, {"URL_MISMATCH_ERR", 21}, {"QUOTA_EXCEEDED_ERR", 22}, {"TIMEOUT_ERR", 23},
+    {"INVALID_NODE_TYPE_ERR", 24}, {"DATA_CLONE_ERR", 25}, {nullptr, 0}};
+
+enum { IFACE_DOM_EXCEPTION, IFACE_QUOTA_EXCEEDED_ERROR };
+
+// The WeakMap of the exceptions' states, made in the current realm on first use (the page's
+// windows share one compartment, so the page's window and its frames all use it).
+static JSObject* ExceptionStates(JSContext* cx) {
+  MrtJs* js = tJs;
+  if (!js->exceptionStates) {
+    // (in the page's own realm, so that no frame's global is kept alive by it)
+    JSAutoRealm ar(cx, *js->global);
+    JSObject* map = JS::NewWeakMapObject(cx);
+    if (!map) return nullptr;
+    js->exceptionStates = std::make_unique<JS::PersistentRootedObject>(cx, map);
+  }
+  return *js->exceptionStates;
+}
+
+// The state object of exception `obj` (unwrapped), or null when it is not one.
+static bool ExceptionStateOf(JSContext* cx, JS::HandleObject obj, JS::MutableHandleObject state) {
+  state.set(nullptr);
+  if (!tJs->exceptionStates) return true;
+  JS::RootedObject map(cx, *tJs->exceptionStates);
+  if (JS::GetCompartment(map) != JS::GetCompartment(obj)) return true;
+  JS::RootedValue key(cx, JS::ObjectValue(*obj)), v(cx);
+  {
+    JSAutoRealm ar(cx, map);
+    if (!JS::GetWeakMapEntry(cx, map, key, &v)) return false;
+  }
+  if (v.isObject()) state.set(&v.toObject());
+  return true;
+}
+
+static bool DOMException_implements(JSContext* cx, JS::HandleObject obj, bool* yes) {
+  JS::RootedObject state(cx);
+  if (!ExceptionStateOf(cx, obj, &state)) return false;
+  *yes = state != nullptr;
+  return true;
+}
+static bool QuotaExceededError_implements(JSContext* cx, JS::HandleObject obj, bool* yes) {
+  JS::RootedObject state(cx);
+  if (!ExceptionStateOf(cx, obj, &state)) return false;
+  *yes = state && !JS::GetReservedSlot(state, EXC_QUOTA).isUndefined();
+  return true;
+}
+
+// A new exception of the interface whose interface object is `newTarget` (a DOMException's or a
+// subclass's), in the current realm: an Error with no own properties, its state recorded. `quota`
+// and `requested` are undefined except for a QuotaExceededError (a double or null each).
+static bool NewException(JSContext* cx, JS::HandleObject newTarget, JS::HandleString name, JS::HandleString message,
+                         JS::HandleValue quota, JS::HandleValue requested, JS::MutableHandleObject rval) {
+  JS::RootedObject errorCtor(cx);
+  if (!JS_GetClassObject(cx, JSProto_Error, &errorCtor)) return false;
+  JS::RootedValue errorValue(cx, JS::ObjectValue(*errorCtor));
+  if (!JS::Construct(cx, errorValue, newTarget, JS::HandleValueArray::empty(), rval)) return false;
+  for (const char* key : {"fileName", "lineNumber", "columnNumber"}) {
+    if (!JS_DeleteProperty(cx, rval, key)) return false;
+  }
+  int32_t code = 0;
+  for (const NativeConst* c = kDOMExceptionNameCodes; c->name; c++) {
+    bool same;
+    if (!JS_StringEqualsAscii(cx, name, c->name, &same)) return false;
+    if (same) {
+      code = c->value;
+      break;
+    }
+  }
+  JS::RootedObject map(cx, ExceptionStates(cx));
+  if (!map) return false;
+  JS::RootedObject state(cx, JS_NewObjectWithGivenProto(cx, &kExceptionStateClass, nullptr));
+  if (!state) return false;
+  JS::SetReservedSlot(state, EXC_NAME, JS::StringValue(name));
+  JS::SetReservedSlot(state, EXC_MESSAGE, JS::StringValue(message));
+  JS::SetReservedSlot(state, EXC_CODE, JS::Int32Value(code));
+  JS::SetReservedSlot(state, EXC_QUOTA, quota);
+  JS::SetReservedSlot(state, EXC_REQUESTED, requested);
+  if (JS::GetCompartment(map) != JS::GetCompartment(rval)) return ThrowTypeError(cx, "DOMException made outside the page's compartment");
+  JS::RootedValue key(cx, JS::ObjectValue(*rval)), value(cx, JS::ObjectValue(*state));
+  JSAutoRealm ar(cx, map);
+  return JS::SetWeakMapEntry(cx, map, key, value);
+}
+
+// Web IDL's DOMString conversion of an optional argument with a default: the default for undefined,
+// otherwise ToString (a Symbol throws; lone surrogates are kept, the string is the engine's own).
+static bool OptionalDOMString(JSContext* cx, JS::HandleValue v, const char* aDefault, JS::MutableHandleString rval) {
+  rval.set(v.isUndefined() ? JS_NewStringCopyZ(cx, aDefault) : JS::ToString(cx, v));
+  return rval != nullptr;
+}
+
+// new DOMException(message = "", name = "Error")
+static bool DOMException_constructor(JSContext* cx, unsigned argc, JS::Value* vp) {
+  JS::CallArgs args = JS::CallArgsFromVp(argc, vp);
+  JSAutoRealm ar(cx, &args.callee());
+  if (!args.isConstructing()) return ThrowTypeError(cx, "DOMException constructor: 'new' is required");
+  JS::RootedString message(cx), name(cx);
+  if (!OptionalDOMString(cx, args.get(0), "", &message) || !OptionalDOMString(cx, args.get(1), "Error", &name)) return false;
+  JS::RootedObject newTarget(cx, &args.newTarget().toObject()), obj(cx);
+  if (!NewException(cx, newTarget, name, message, JS::UndefinedHandleValue, JS::UndefinedHandleValue, &obj)) return false;
+  args.rval().setObject(*obj);
+  return true;
+}
+
+// A member of QuotaExceededErrorOptions (`double` quota, requested, both optional): null when
+// absent, otherwise a finite, non-negative number.
+static bool QuotaOption(JSContext* cx, JS::HandleObject options, const char* key, JS::MutableHandleValue rval) {
+  rval.setNull();
+  if (!options) return true;
+  JS::RootedValue v(cx);
+  if (!JS_GetProperty(cx, options, key, &v)) return false;
+  if (v.isUndefined()) return true;
+  double d;
+  if (!JS::ToNumber(cx, v, &d)) return false;
+  if (!std::isfinite(d)) {
+    return ThrowTypeError(cx, "QuotaExceededError constructor: '%s' member of QuotaExceededErrorOptions is not a finite floating-point value.", key);
+  }
+  if (d < 0) {
+    JS_ReportErrorNumberUTF8(cx, GetMrtErrorMessage, nullptr, MRT_MSG_RANGEERR,
+                             (std::string("QuotaExceededError constructor: ") + key + " must not be negative").c_str());
+    return false;
+  }
+  rval.setDouble(d);
+  return true;
+}
+
+// new QuotaExceededError(message = "", options = {}), with Firefox 160's messages
+static bool QuotaExceededError_constructor(JSContext* cx, unsigned argc, JS::Value* vp) {
+  JS::CallArgs args = JS::CallArgsFromVp(argc, vp);
+  JSAutoRealm ar(cx, &args.callee());
+  if (!args.isConstructing()) return ThrowTypeError(cx, "QuotaExceededError constructor: 'new' is required");
+  JS::RootedString message(cx);
+  if (!OptionalDOMString(cx, args.get(0), "", &message)) return false;
+  // a dictionary: undefined and null are an empty one; members in lexicographic order (#es-dictionary)
+  JS::RootedObject options(cx);
+  JS::HandleValue o = args.get(1);
+  if (o.isObject()) options = &o.toObject();
+  else if (!o.isNullOrUndefined()) return ThrowTypeError(cx, "QuotaExceededError constructor: Argument 2 can't be converted to a dictionary.");
+  JS::RootedValue quota(cx), requested(cx);
+  if (!QuotaOption(cx, options, "quota", &quota) || !QuotaOption(cx, options, "requested", &requested)) return false;
+  if (quota.isDouble() && requested.isDouble() && requested.toDouble() < quota.toDouble()) {
+    JS_ReportErrorNumberUTF8(cx, GetMrtErrorMessage, nullptr, MRT_MSG_RANGEERR,
+                             "QuotaExceededError constructor: requested must not be less than quota");
+    return false;
+  }
+  JS::RootedString name(cx, JS_NewStringCopyZ(cx, "QuotaExceededError"));
+  JS::RootedObject newTarget(cx, &args.newTarget().toObject()), obj(cx);
+  if (!name || !NewException(cx, newTarget, name, message, quota, requested, &obj)) return false;
+  args.rval().setObject(*obj);
+  return true;
+}
+
+// The state of the getter's receiver, which the trampoline has checked already.
+static JSObject* ReceiverExceptionState(JSContext* cx, const JS::CallArgs& args) {
+  JSObject* obj = &args.thisv().toObject();
+  if (js::IsCrossCompartmentWrapper(obj)) obj = js::CheckedUnwrapStatic(obj);
+  JS::RootedObject target(cx, obj), state(cx);
+  if (!target || !ExceptionStateOf(cx, target, &state)) return nullptr;
+  return state;
+}
+
+// A getter returning reserved slot `Slot` of the receiver's state.
+template <int Slot>
+static bool ExceptionState_get(JSContext* cx, unsigned argc, JS::Value* vp) {
+  JS::CallArgs args = JS::CallArgsFromVp(argc, vp);
+  JSObject* state = ReceiverExceptionState(cx, args);
+  if (!state) {
+    if (!JS_IsExceptionPending(cx)) ThrowTypeError(cx, "not an exception");
+    return false;
+  }
+  args.rval().set(JS::GetReservedSlot(state, Slot));
+  return JS_WrapValue(cx, args.rval());
+}
+
+static const JSPropertySpec kDOMExceptionProps[] = {
+    JS_PSG("name", ExceptionState_get<EXC_NAME>, JSPROP_ENUMERATE),
+    JS_PSG("message", ExceptionState_get<EXC_MESSAGE>, JSPROP_ENUMERATE),
+    JS_PSG("code", ExceptionState_get<EXC_CODE>, JSPROP_ENUMERATE),
+    JS_PS_END};
+static const JSPropertySpec kQuotaExceededErrorProps[] = {
+    JS_PSG("quota", ExceptionState_get<EXC_QUOTA>, JSPROP_ENUMERATE),
+    JS_PSG("requested", ExceptionState_get<EXC_REQUESTED>, JSPROP_ENUMERATE),
+    JS_PS_END};
+
+static const NativeInterface kNativeInterfaces[] = {
+    {"DOMException", -1, ProtoParent::Error, EXPOSED_WINDOW | EXPOSED_WORKER, kDOMExceptionProps, nullptr,
+     kDOMExceptionConsts, DOMException_constructor, 0, DOMException_implements},
+    {"QuotaExceededError", IFACE_DOM_EXCEPTION, ProtoParent::Object, EXPOSED_WINDOW | EXPOSED_WORKER,
+     kQuotaExceededErrorProps, nullptr, nullptr, QuotaExceededError_constructor, 0, QuotaExceededError_implements},
+};
+static const int kNativeInterfaceCount = int(sizeof(kNativeInterfaces) / sizeof(kNativeInterfaces[0]));
+
+// ---- per-realm records ----
+//
+// What a realm has made: each interface's prototype and interface object, and whether its name has
+// been put on the global once (by the resolve hook or __mrtNativeInterface). A name the page deleted
+// or redefined after that is never put back, as a Firefox window's resolve hook defines a name only
+// the first time. The record is a C++ allocation owned by a holder object in the global's
+// SLOT_NATIVE_BINDINGS, which traces it and deletes it when the global dies.
+struct RealmBindings {
+  std::vector<JS::Heap<JSObject*>> protos, ctors;
+  std::vector<uint8_t> named;
+  explicit RealmBindings(size_t n) : protos(n), ctors(n), named(n) {}
+  size_t Bytes() const {
+    return sizeof(*this) + protos.capacity() * sizeof(protos[0]) + ctors.capacity() * sizeof(ctors[0]) + named.capacity();
+  }
+};
+
+// Live records and their bytes, in every thread (a worker's context has its own globals): the
+// native_bindings report and the frame churn check.
+static std::atomic<size_t> sRealmBindingsLive{0}, sRealmBindingsBytes{0};
+
+static void RealmBindings_trace(JSTracer* trc, JSObject* obj) {
+  auto* r = JS::GetMaybePtrFromReservedSlot<RealmBindings>(obj, 0);
+  if (!r) return;
+  for (auto& p : r->protos) JS::TraceEdge(trc, &p, "native interface prototype");
+  for (auto& c : r->ctors) JS::TraceEdge(trc, &c, "native interface object");
+}
+static void RealmBindings_finalize(JS::GCContext* gcx, JSObject* obj) {
+  auto* r = JS::GetMaybePtrFromReservedSlot<RealmBindings>(obj, 0);
+  if (!r) return;
+  sRealmBindingsLive--;
+  sRealmBindingsBytes -= r->Bytes();
+  delete r;
+}
+static const JSClassOps kRealmBindingsOps = {nullptr, nullptr, nullptr, nullptr, nullptr,
+                                             nullptr, RealmBindings_finalize, nullptr, nullptr, RealmBindings_trace};
+static const JSClass kRealmBindingsClass = {"RealmBindings", JSCLASS_HAS_RESERVED_SLOTS(1) | JSCLASS_FOREGROUND_FINALIZE,
+                                            &kRealmBindingsOps};
+
+// The record of `global`, made on first use (in the global's realm); null only on OOM.
+static RealmBindings* RealmBindingsOf(JSContext* cx, JS::HandleObject global) {
+  JS::Value v = JS::GetReservedSlot(global, SLOT_NATIVE_BINDINGS);
+  if (v.isObject()) return JS::GetMaybePtrFromReservedSlot<RealmBindings>(&v.toObject(), 0);
+  JSAutoRealm ar(cx, global);
+  JS::RootedObject holder(cx, JS_NewObjectWithGivenProto(cx, &kRealmBindingsClass, nullptr));
+  if (!holder) return nullptr;
+  auto* r = new RealmBindings(kNativeInterfaceCount);
+  JS::SetReservedSlot(holder, 0, JS::PrivateValue(r));
+  sRealmBindingsLive++;
+  sRealmBindingsBytes += r->Bytes();
+  JS::SetReservedSlot(global, SLOT_NATIVE_BINDINGS, JS::ObjectValue(*holder));
+  return r;
+}
+
+// ---- making an interface ----
+
+// Constants with Web IDL's descriptor: {writable: false, enumerable: true, configurable: false}.
+static bool DefineNativeConsts(JSContext* cx, JS::HandleObject obj, const NativeConst* consts) {
+  for (; consts && consts->name; consts++) {
+    if (!JS_DefineProperty(cx, obj, consts->name, consts->value, JSPROP_ENUMERATE | JSPROP_READONLY | JSPROP_PERMANENT)) {
+      return false;
+    }
+  }
+  return true;
+}
+
+// Interface `i` of `global`'s realm, made if it is not yet (its parent first), into *aProto and
+// *aCtor. Does not put the name on the global (DefineNativeInterfaceName).
+// The objects are made in Web IDL's step order (#interface-object, #interface-prototype-object):
+// the interface object's length, name, prototype, then its constants; the prototype's constructor,
+// attributes, operations, constants, then @@toStringTag. The members are MemberTrampoline functions
+// whose receiver check is the entry's `implements`.
+static bool EnsureInterface(JSContext* cx, JS::HandleObject global, int i, JS::MutableHandleObject aProto,
+                            JS::MutableHandleObject aCtor) {
+  RealmBindings* r = RealmBindingsOf(cx, global);
+  if (!r) return false;
+  if (!r->protos[i]) {
+    const NativeInterface& e = kNativeInterfaces[i];
+    JSAutoRealm ar(cx, global);
+    JS::RootedObject parentProto(cx), parentCtor(cx);
+    if (e.parent >= 0) {
+      if (!EnsureInterface(cx, global, e.parent, &parentProto, &parentCtor)) return false;
+    } else {
+      parentProto = e.protoParent == ProtoParent::Error ? JS::GetRealmErrorPrototype(cx) : JS::GetRealmObjectPrototype(cx);
+      parentCtor = JS::GetRealmFunctionPrototype(cx);
+      if (!parentProto || !parentCtor) return false;
+    }
+    JS::RootedObject proto(cx, JS_NewObjectWithGivenProto(cx, nullptr, parentProto));
+    JSFunction* fun = proto ? JS_NewFunction(cx, e.ctor, e.ctorLength, JSFUN_CONSTRUCTOR, e.name) : nullptr;
+    if (!fun) return false;
+    JS::RootedObject ctor(cx, JS_GetFunctionObject(fun));
+    JS::RootedValue ignored(cx);
+    int slot = kNativeSlotBase + i;
+    if (!JS_SetPrototype(cx, ctor, parentCtor) || !JS_GetProperty(cx, ctor, "length", &ignored) ||
+        !JS_GetProperty(cx, ctor, "name", &ignored) ||
+        !JS_DefineProperty(cx, ctor, "prototype", proto, JSPROP_PERMANENT | JSPROP_READONLY) ||
+        !DefineNativeConsts(cx, ctor, e.consts) || !JS_DefineProperty(cx, proto, "constructor", ctor, 0) ||
+        (e.props && !DefinePropertiesChecked(cx, proto, e.props, slot)) ||
+        (e.fns && !DefineFunctionsChecked(cx, proto, e.fns, slot)) || !DefineNativeConsts(cx, proto, e.consts)) {
+      return false;
+    }
+    JS::RootedId tag(cx, JS::PropertyKey::Symbol(JS::GetWellKnownSymbol(cx, JS::SymbolCode::toStringTag)));
+    JS::RootedValue tagValue(cx);
+    if (!NewString(cx, e.name, strlen(e.name), &tagValue) || !JS_DefinePropertyById(cx, proto, tag, tagValue, JSPROP_READONLY)) {
+      return false;
+    }
+    r->protos[i] = proto;
+    r->ctors[i] = ctor;
+  }
+  aProto.set(r->protos[i]);
+  aCtor.set(r->ctors[i]);
+  return true;
+}
+// Interface `i`'s interface object in `global`'s realm, made if it is not yet.
+static bool EnsureInterfaceObject(JSContext* cx, JS::HandleObject global, int i, JS::MutableHandleObject aCtor) {
+  JS::RootedObject proto(cx);
+  return EnsureInterface(cx, global, i, &proto, aCtor);
+}
+
+// Puts interface `i`'s name on `global` ({writable, configurable, not enumerable}), the first time
+// only; true with nothing done after that.
+static bool DefineNativeInterfaceName(JSContext* cx, JS::HandleObject global, int i, bool* aDefined) {
+  *aDefined = false;
+  RealmBindings* r = RealmBindingsOf(cx, global);
+  if (!r) return false;
+  if (r->named[i]) return true;
+  // (set first: defining the name asks the resolve hook, which then leaves it alone)
+  r->named[i] = 1;
+  JS::RootedObject ctor(cx);
+  if (!EnsureInterfaceObject(cx, global, i, &ctor)) return false;
+  JSAutoRealm ar(cx, global);
+  if (!JS_DefineProperty(cx, global, kNativeInterfaces[i].name, ctor, 0)) return false;
+  *aDefined = true;
+  return true;
+}
+
+// The registry index of interface `name` exposed in a global of `exposure`, or -1.
+static int NativeInterfaceIndex(JSLinearString* name, uint8_t exposure) {
+  for (int i = 0; i < kNativeInterfaceCount; i++) {
+    if ((kNativeInterfaces[i].exposure & exposure) && JS_LinearStringEqualsAscii(name, kNativeInterfaces[i].name)) return i;
+  }
+  return -1;
+}
+
+// The resolve hook's part (Global_resolve): a registry name not yet put on this window.
+static bool ResolveNativeInterface(JSContext* cx, JS::HandleObject global, JSLinearString* name, bool* resolvedp) {
+  int i = NativeInterfaceIndex(name, EXPOSED_WINDOW);
+  if (i < 0) return true;
+  return DefineNativeInterfaceName(cx, global, i, resolvedp);
+}
+
+// Whether the resolve hook may define `id` for the registry (Global_mayResolve).
+static bool MayResolveNativeInterface(JSLinearString* s) {
+  size_t length = JS::GetLinearStringLength(s);
+  for (int i = 0; i < kNativeInterfaceCount; i++) {
+    const char* name = kNativeInterfaces[i].name;
+    if (strlen(name) != length) continue;
+    size_t k = 0;
+    while (k < length && JS::GetLinearStringCharAt(s, k) == char16_t(name[k])) k++;
+    if (k == length) return true;
+  }
+  return false;
+}
+
+// The enumerate hook's part (Global_enumerate): the registry names this window has not put yet.
+static bool EnumerateNativeInterfaces(JSContext* cx, JS::HandleObject global, JS::MutableHandleIdVector properties) {
+  JS::Value v = JS::GetReservedSlot(global, SLOT_NATIVE_BINDINGS);
+  RealmBindings* r = v.isObject() ? JS::GetMaybePtrFromReservedSlot<RealmBindings>(&v.toObject(), 0) : nullptr;
+  for (int i = 0; i < kNativeInterfaceCount; i++) {
+    if (!(kNativeInterfaces[i].exposure & EXPOSED_WINDOW) || (r && r->named[i])) continue;
+    JSString* str = JS_AtomizeAndPinString(cx, kNativeInterfaces[i].name);
+    if (!str || !properties.append(JS::PropertyKey::NonIntAtom(str))) return false;
+  }
+  return true;
+}
+
+// __mrtNativeInterface(name): registry interface `name`'s interface object, its name put on the
+// global now if it never was. prelude.js calls it where it used to define the interface, so the
+// global's key order stays the one the binding tests pin (and a worker's global, which has no
+// resolve hook, gets the name at all).
+static bool Global_mrtNativeInterface(JSContext* cx, unsigned argc, JS::Value* vp) {
+  JS::CallArgs args = JS::CallArgsFromVp(argc, vp);
+  JS::RootedObject global(cx, JS::CurrentGlobalOrNull(cx));
+  JSLinearString* name = args.get(0).isString() ? JS_EnsureLinearString(cx, args[0].toString()) : nullptr;
+  int i = name ? NativeInterfaceIndex(name, EXPOSED_WINDOW | EXPOSED_WORKER) : -1;
+  if (i < 0) return ThrowTypeError(cx, "no native interface");
+  bool defined;
+  JS::RootedObject ctor(cx);
+  if (!DefineNativeInterfaceName(cx, global, i, &defined) || !EnsureInterfaceObject(cx, global, i, &ctor)) return false;
+  args.rval().setObject(*ctor);
+  return true;
+}
+
+// The receiver check of a registry member (MemberTrampoline): `thisv` seen through the engine's
+// permitted wrappers.
+static bool NativeImplements(JSContext* cx, int i, JS::HandleValue thisv, bool* yes) {
+  *yes = false;
+  if (!thisv.isObject()) return true;
+  JSObject* obj = &thisv.toObject();
+  if (js::IsCrossCompartmentWrapper(obj)) {
+    obj = js::CheckedUnwrapStatic(obj);
+    if (!obj) return true;
+  }
+  JS::RootedObject target(cx, obj);
+  return kNativeInterfaces[i].implements(cx, target, yes);
+}
+
+// Throws a new DOMException named `aName` with `aText` of the current realm, made from the realm's
+// own interface (never what the page put at window.DOMException); false, for the native to return.
+static bool ThrowNativeDOMException(JSContext* cx, const char* aName, const std::string& aText) {
+  JS::RootedObject global(cx, JS::CurrentGlobalOrNull(cx)), ctor(cx), obj(cx);
+  // (a global without the registry's slot, the debugger's: a TypeError naming the exception)
+  if (!global || JSCLASS_RESERVED_SLOTS(JS::GetClass(global)) <= SLOT_NATIVE_BINDINGS) {
+    return ThrowTypeError(cx, "%s: %s", aName, aText.c_str());
+  }
+  JS::RootedString message(cx, JS_NewStringCopyUTF8Z(cx, JS::ConstUTF8CharsZ(aText.c_str(), aText.size())));
+  JS::RootedString name(cx, JS_NewStringCopyZ(cx, aName));
+  if (!message || !name || !EnsureInterfaceObject(cx, global, IFACE_DOM_EXCEPTION, &ctor) ||
+      !NewException(cx, ctor, name, message, JS::UndefinedHandleValue, JS::UndefinedHandleValue, &obj)) {
+    return false;
+  }
+  JS::RootedValue v(cx, JS::ObjectValue(*obj));
+  JS_SetPendingException(cx, v);
+  return false;
+}
+

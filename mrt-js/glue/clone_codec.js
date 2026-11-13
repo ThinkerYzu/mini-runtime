@@ -30,9 +30,12 @@
   // be read over Xrays); `isPlatform(v)` is true for an object the clone cannot carry;
   // `readBlob(v, set)` is false when `v` is not a real Blob, else true, and calls `set` with its
   // bytes, now or later (Firefox reads a Blob only asynchronously: the caller waits before it sends
-  // the encoding). Throws `fail` for what cannot be cloned, after calling `onFail` with it.
+  // the encoding); `exceptionKind(v, cls)` is the interface of an object whose class string is
+  // DOMException or QuotaExceededError, "DOMException" for a plain one, or null when `v` is not an
+  // exception at all (the default trusts the class string). Throws `fail` for what cannot be cloned, after calling `onFail` with it.
   function encode(value, { unwrap = v => v, bytes = (b, o, l) => new Uint8Array(b, o, l), isPlatform = () => false,
-                           readBlob = () => false, fail, onFail = () => {}, transferIndex = () => -1 }) {
+                           readBlob = () => false, fail, onFail = () => {}, transferIndex = () => -1,
+                           exceptionKind = (v, cls) => cls }) {
     const seen = new Map();
     const enc = v => {
       switch (typeof v) {
@@ -76,9 +79,13 @@
           return ["w", id, cls, cls === "BigInt" ? String(v.valueOf()) : v.valueOf()];
         case "Error": return ["e", id, String(v.name), String(v.message)];
         // Web IDL's [Serializable] DOMException and QuotaExceededError (#idl-DOMException,
-        // #quotaexceedederror): their name and message, and the quota and the amount requested
-        case "DOMException": return ["de", id, String(v.name), String(v.message)];
-        case "QuotaExceededError": return ["qe", id, String(v.message), v.quota, v.requested];
+        // #quotaexceedederror): their name and message, and the quota and the amount requested; an
+        // object that only has their class string is cloned as an object
+        case "DOMException": case "QuotaExceededError":
+          switch (exceptionKind(v, cls)) {
+            case "DOMException": return ["de", id, String(v.name), String(v.message)];
+            case "QuotaExceededError": return ["qe", id, String(v.message), v.quota, v.requested];
+          }
       }
       if (VIEWS.includes(cls)) return ["ta", id, cls, toB64(bytes(v.buffer, v.byteOffset, v.byteLength))];
       // what the structured clone refuses: promises, weak collections, proxies of functions
