@@ -42,7 +42,7 @@ A stage that is done is in `DONE_STAGES`: an interface of it whose constructor a
 native is `native-now` with its data members (constants, `length`, `name`); one with JS left keeps its
 stage. Stage 2 (`8cf71`, DOMException and QuotaExceededError) is done. A stage still in progress lists
 the interfaces it has moved in `DONE_IFACES`, which count as done on the same terms (stage 3 `c925a`,
-checkpoint 3a: AbortSignal and AbortController).
+checkpoint 3a: AbortSignal and AbortController; 3b: Event, CustomEvent and the 30 other event interfaces).
 
 Interfaces go to stages by name (`IFACE_STAGE`), services by name (`IFACE_GROUP`), and an interface
 whose JS is all in one service's code goes to that service (an `IDBVersionChangeEvent` stays with

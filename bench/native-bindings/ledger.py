@@ -52,6 +52,12 @@ DONE_STAGES = {"2"}
 # The interfaces a stage still in progress has moved, by checkpoint (stage 3 c925a runs as ordered
 # checkpoints): each is native-now on the same terms as a done stage's.
 DONE_IFACES = {"AbortSignal", "AbortController"}  # stage 3a
+DONE_IFACES |= {  # stage 3b: the event interfaces (native_events.h)
+    "Event", "CustomEvent", "UIEvent", "MouseEvent", "PointerEvent", "KeyboardEvent", "FocusEvent", "CompositionEvent", "MessageEvent",
+    "CloseEvent", "ErrorEvent", "PopStateEvent", "StorageEvent", "ProgressEvent", "PageTransitionEvent", "HashChangeEvent",
+    "AnimationEvent", "TransitionEvent", "WheelEvent", "DragEvent", "TouchEvent", "InputEvent", "SubmitEvent", "PromiseRejectionEvent",
+    "TrackEvent", "AnimationPlaybackEvent", "ToggleEvent", "SecurityPolicyViolationEvent", "TextEvent", "BeforeUnloadEvent",
+    "DeviceOrientationEvent", "DeviceMotionEvent"}
 
 # What stays in JS, as a piece made on first use (stage 8 c395e isolates any not yet a piece). An
 # interface goes here by name, or because every JS member of it is written in a section of that group.

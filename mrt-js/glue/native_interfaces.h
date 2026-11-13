@@ -26,10 +26,13 @@ enum class ProtoParent : uint8_t { Object, Error, EventTarget };
 // by default the constructor, attributes, operations, constants, @@toStringTag (Web IDL's order);
 // NI_MEMBERS_FIRST: the operations, attributes, constants, then the constructor and @@toStringTag,
 // the order the JS glue gave the interfaces it wrote that way (AbortSignal, AbortController).
-enum NativeInterfaceFlags : uint8_t { NI_MEMBERS_FIRST = 1 };
+// NI_NO_INTERFACE_OBJECT: [LegacyNoInterfaceObject], the prototype has no constructor (DeviceAcceleration).
+enum NativeInterfaceFlags : uint8_t { NI_MEMBERS_FIRST = 1, NI_NO_INTERFACE_OBJECT = 2 };
 
-// Where an interface is exposed (Web IDL [Exposed]).
-enum NativeExposure : uint8_t { EXPOSED_WINDOW = 1, EXPOSED_WORKER = 2 };
+// Where an interface is exposed (Web IDL [Exposed]). EXPOSED_BY_SCRIPT: named only where the JS glue
+// names it (__mrtNativeInterface), never by the resolve hook (the event interfaces, whose names the
+// glue puts on window and worker globals in its own order and conditions).
+enum NativeExposure : uint8_t { EXPOSED_WINDOW = 1, EXPOSED_WORKER = 2, EXPOSED_BY_SCRIPT = 4 };
 
 struct NativeInterface {
   const char* name;      // the global's property name and the interface's name in messages
@@ -46,6 +49,9 @@ struct NativeInterface {
   bool (*implements)(JSContext* cx, JS::HandleObject obj, bool* yes);
   const JSFunctionSpec* staticFns;  // static operations, on the interface object after its constants
   uint8_t flags;                    // NativeInterfaceFlags
+  // When set, makes the prototype's members after its constructor, in their own order; `consts` are
+  // then the interface object's only (the event interfaces, native_events.h).
+  bool (*defineMembers)(JSContext* cx, JS::HandleObject proto, int i);
 };
 
 // The trampoline's slot field for registry interface i (MemberTrampoline): above every global slot.
@@ -82,7 +88,53 @@ static const NativeConst kDOMExceptionConsts[] = {
     {"ABORT_ERR", 20}, {"URL_MISMATCH_ERR", 21}, {"QUOTA_EXCEEDED_ERR", 22}, {"TIMEOUT_ERR", 23},
     {"INVALID_NODE_TYPE_ERR", 24}, {"DATA_CLONE_ERR", 25}, {nullptr, 0}};
 
-enum { IFACE_DOM_EXCEPTION, IFACE_QUOTA_EXCEEDED_ERROR, IFACE_ABORT_SIGNAL, IFACE_ABORT_CONTROLLER };
+// The event interfaces (native_events.h): name, parent's registry index (-1 for Event), the interface
+// object's constants, and whether it has a constructor.
+#define MRT_EVENT_INTERFACES(X)                                      \
+  X(Event, -1, kEventConsts, true)                                   \
+  X(CustomEvent, IFACE_Event, nullptr, true)                         \
+  X(UIEvent, IFACE_Event, kUIEventConsts, true)                      \
+  X(MouseEvent, IFACE_UIEvent, kMouseEventConsts, true)              \
+  X(PointerEvent, IFACE_MouseEvent, nullptr, true)                   \
+  X(KeyboardEvent, IFACE_UIEvent, nullptr, true)                     \
+  X(FocusEvent, IFACE_UIEvent, nullptr, true)                        \
+  X(CompositionEvent, IFACE_UIEvent, nullptr, true)                  \
+  X(MessageEvent, IFACE_Event, nullptr, true)                        \
+  X(CloseEvent, IFACE_Event, nullptr, true)                          \
+  X(ErrorEvent, IFACE_Event, nullptr, true)                          \
+  X(PopStateEvent, IFACE_Event, nullptr, true)                       \
+  X(StorageEvent, IFACE_Event, nullptr, true)                        \
+  X(ProgressEvent, IFACE_Event, nullptr, true)                       \
+  X(PageTransitionEvent, IFACE_Event, nullptr, true)                 \
+  X(HashChangeEvent, IFACE_Event, nullptr, true)                     \
+  X(AnimationEvent, IFACE_Event, nullptr, true)                      \
+  X(TransitionEvent, IFACE_Event, nullptr, true)                     \
+  X(WheelEvent, IFACE_MouseEvent, nullptr, true)                     \
+  X(DragEvent, IFACE_MouseEvent, nullptr, true)                      \
+  X(TouchEvent, IFACE_UIEvent, nullptr, true)                        \
+  X(InputEvent, IFACE_UIEvent, nullptr, true)                        \
+  X(SubmitEvent, IFACE_Event, nullptr, true)                         \
+  X(PromiseRejectionEvent, IFACE_Event, nullptr, true)               \
+  X(TrackEvent, IFACE_Event, nullptr, true)                          \
+  X(AnimationPlaybackEvent, IFACE_Event, nullptr, true)              \
+  X(ToggleEvent, IFACE_Event, nullptr, true)                         \
+  X(SecurityPolicyViolationEvent, IFACE_Event, nullptr, true)        \
+  X(TextEvent, IFACE_UIEvent, nullptr, false)                        \
+  X(BeforeUnloadEvent, IFACE_Event, nullptr, false)                  \
+  X(DeviceOrientationEvent, IFACE_Event, nullptr, true)              \
+  X(DeviceMotionEvent, IFACE_Event, nullptr, true)
+
+enum {
+  IFACE_DOM_EXCEPTION,
+  IFACE_QUOTA_EXCEEDED_ERROR,
+  IFACE_ABORT_SIGNAL,
+  IFACE_ABORT_CONTROLLER,
+#define MRT_EVENT_INDEX(name, parent, consts, constructible) IFACE_##name,
+  MRT_EVENT_INTERFACES(MRT_EVENT_INDEX)
+#undef MRT_EVENT_INDEX
+  IFACE_DEVICE_ACCELERATION,
+  IFACE_DEVICE_ROTATION_RATE,
+};
 
 // The WeakMap of the exceptions' states, made in the current realm on first use (the page's
 // windows share one compartment, so the page's window and its frames all use it).
@@ -263,6 +315,7 @@ static const JSPropertySpec kQuotaExceededErrorProps[] = {
     JS_PS_END};
 
 #include "native_abort.h"
+#include "native_events.h"
 
 static const NativeInterface kNativeInterfaces[] = {
     {"DOMException", -1, ProtoParent::Error, EXPOSED_WINDOW | EXPOSED_WORKER, kDOMExceptionProps, nullptr,
@@ -273,6 +326,16 @@ static const NativeInterface kNativeInterfaces[] = {
      nullptr, Illegal_constructor, 0, AbortSignal_implements, kAbortSignalStatics, NI_MEMBERS_FIRST},
     {"AbortController", -1, ProtoParent::Object, EXPOSED_WINDOW | EXPOSED_WORKER, kAbortControllerProps,
      kAbortControllerFns, nullptr, AbortController_constructor, 0, AbortController_implements, nullptr, NI_MEMBERS_FIRST},
+#define MRT_EVENT_ENTRY(name, parent, consts, constructible)                                                          \
+  {#name, int16_t(parent), ProtoParent::Object, EXPOSED_BY_SCRIPT, nullptr, nullptr, consts,                          \
+   constructible ? EventConstructor<IFACE_##name> : Illegal_constructor, uint16_t(constructible ? 1 : 0),              \
+   EventInterface_implements<IFACE_##name>, nullptr, 0, DefineEventMembers},
+    MRT_EVENT_INTERFACES(MRT_EVENT_ENTRY)
+#undef MRT_EVENT_ENTRY
+    {"DeviceAcceleration", -1, ProtoParent::Object, 0, kDeviceAccelerationProps, nullptr, nullptr, Illegal_constructor, 0,
+     DevicePart_implements<IFACE_DEVICE_ACCELERATION>, nullptr, NI_NO_INTERFACE_OBJECT},
+    {"DeviceRotationRate", -1, ProtoParent::Object, 0, kDeviceRotationRateProps, nullptr, nullptr, Illegal_constructor, 0,
+     DevicePart_implements<IFACE_DEVICE_ROTATION_RATE>, nullptr, NI_NO_INTERFACE_OBJECT},
 };
 static const int kNativeInterfaceCount = int(sizeof(kNativeInterfaces) / sizeof(kNativeInterfaces[0]));
 
@@ -381,15 +444,20 @@ static bool EnsureInterface(JSContext* cx, JS::HandleObject global, int i, JS::M
     JS::RootedValue ignored(cx);
     int slot = kNativeSlotBase + i;
     bool membersFirst = e.flags & NI_MEMBERS_FIRST;
+    bool withCtor = !(e.flags & NI_NO_INTERFACE_OBJECT);
     if (!JS_SetPrototype(cx, ctor, parentCtor) || !JS_GetProperty(cx, ctor, "length", &ignored) ||
         !JS_GetProperty(cx, ctor, "name", &ignored) ||
         !JS_DefineProperty(cx, ctor, "prototype", proto, JSPROP_PERMANENT | JSPROP_READONLY) ||
-        !DefineNativeConsts(cx, ctor, e.consts) || (e.staticFns && !JS_DefineFunctions(cx, ctor, e.staticFns)) ||
-        (!membersFirst && !JS_DefineProperty(cx, proto, "constructor", ctor, 0)) ||
+        !DefineNativeConsts(cx, ctor, e.consts) || (e.staticFns && !JS_DefineFunctions(cx, ctor, e.staticFns))) {
+      return false;
+    }
+    if (e.defineMembers) {
+      if (!JS_DefineProperty(cx, proto, "constructor", ctor, 0) || !e.defineMembers(cx, proto, i)) return false;
+    } else if ((!membersFirst && withCtor && !JS_DefineProperty(cx, proto, "constructor", ctor, 0)) ||
         (membersFirst && e.fns && !DefineFunctionsChecked(cx, proto, e.fns, slot)) ||
         (e.props && !DefinePropertiesChecked(cx, proto, e.props, slot)) ||
         (!membersFirst && e.fns && !DefineFunctionsChecked(cx, proto, e.fns, slot)) || !DefineNativeConsts(cx, proto, e.consts) ||
-        (membersFirst && !JS_DefineProperty(cx, proto, "constructor", ctor, 0))) {
+        (membersFirst && withCtor && !JS_DefineProperty(cx, proto, "constructor", ctor, 0))) {
       return false;
     }
     JS::RootedId tag(cx, JS::PropertyKey::Symbol(JS::GetWellKnownSymbol(cx, JS::SymbolCode::toStringTag)));
@@ -447,7 +515,7 @@ static bool MayResolveNativeInterface(JSLinearString* s) {
   size_t length = JS::GetLinearStringLength(s);
   for (int i = 0; i < kNativeInterfaceCount; i++) {
     const char* name = kNativeInterfaces[i].name;
-    if (strlen(name) != length) continue;
+    if (!(kNativeInterfaces[i].exposure & EXPOSED_WINDOW) || strlen(name) != length) continue;
     size_t k = 0;
     while (k < length && JS::GetLinearStringCharAt(s, k) == char16_t(name[k])) k++;
     if (k == length) return true;
@@ -475,7 +543,7 @@ static bool Global_mrtNativeInterface(JSContext* cx, unsigned argc, JS::Value* v
   JS::CallArgs args = JS::CallArgsFromVp(argc, vp);
   JS::RootedObject global(cx, JS::CurrentGlobalOrNull(cx));
   JSLinearString* name = args.get(0).isString() ? JS_EnsureLinearString(cx, args[0].toString()) : nullptr;
-  int i = name ? NativeInterfaceIndex(name, EXPOSED_WINDOW | EXPOSED_WORKER) : -1;
+  int i = name ? NativeInterfaceIndex(name, EXPOSED_WINDOW | EXPOSED_WORKER | EXPOSED_BY_SCRIPT) : -1;
   if (i < 0) return ThrowTypeError(cx, "no native interface");
   bool defined;
   JS::RootedObject ctor(cx);

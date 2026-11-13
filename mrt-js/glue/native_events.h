@@ -1,0 +1,1468 @@
+// Event, CustomEvent and the event subclasses as native platform objects (DOM #interface-event,
+// UI Events, HTML's event interfaces; Gecko's dom/events), task c925a checkpoint 3b (A27 native
+// bindings stage 3). Included once, by native_interfaces.h, before the registry table.
+//
+// An event is an object of kEventClass. Its reserved slots hold its record and its interface: the
+// registry index of the most derived event interface it implements (an event implements that one and
+// its ancestors). The record is a null-prototype JS object with the event's state (Gecko's
+// WidgetEvent and dom::Event members): type, target, the flags, the subclass members, and the
+// runtime's own `_` members that prelude.js's dispatch reads and writes (the stop flags, the path
+// while dispatching, the legacy target, whether a listener threw). It stays a JS object until
+// dispatch is native (stage 3d), so the JS dispatch keeps reading it as it was; the event owns it
+// through its slot, so it lives exactly as long as the event. An interface the JS adds to an event
+// (IndexedDB's IDBVersionChangeEvent) goes into the record's `ifaces` object, made when first needed.
+//
+// [LegacyUnforgeable] isTrusted is an own accessor of each event whose getter is the one of the
+// event's interface in that interface's window (Gecko copies it from the unforgeable holder): one
+// getter per interface prototype, found through a WeakMap of prototypes every window of the page
+// shares (an event's prototype may be another window's, or a page subclass's).
+//
+// The JS that keeps using events (dispatch, createEvent, the runtime's own events, IndexedDB) reaches
+// the records through __mrtEvents (DefineEventAdapters).
+
+// ---- the objects ----
+
+enum { EVENT_RECORD, EVENT_IFACE, EVENT_SLOTS };
+static const JSClass kEventClass = {"Event", JSCLASS_HAS_RESERVED_SLOTS(EVENT_SLOTS)};
+
+// Each event interface's parent, by registry index (-1: Event, the root).
+static const int16_t kEventParents[] = {
+#define MRT_EVENT_PARENT(name, parent, consts, constructible) parent,
+    MRT_EVENT_INTERFACES(MRT_EVENT_PARENT)
+#undef MRT_EVENT_PARENT
+};
+static const char* const kEventNames[] = {
+#define MRT_EVENT_NAME(name, parent, consts, constructible) #name,
+    MRT_EVENT_INTERFACES(MRT_EVENT_NAME)
+#undef MRT_EVENT_NAME
+};
+static const int kEventCount = int(sizeof(kEventNames) / sizeof(kEventNames[0]));
+
+static bool IsEventIface(int i) { return i >= IFACE_Event && i < IFACE_Event + kEventCount; }
+static int EventParent(int i) { return kEventParents[i - IFACE_Event]; }
+
+// Whether event interface `leaf` is `i` or inherits from it.
+static bool EventIfaceInherits(int leaf, int i) {
+  for (int k = leaf; k >= 0; k = EventParent(k)) {
+    if (k == i) return true;
+  }
+  return false;
+}
+
+// The event `v` is, seen through a permitted wrapper, when it is one of `cx`'s current compartment
+// (the page's windows share one); null otherwise. An event of another compartment (a cross-origin
+// frame's) is not one here, as the JS records' shared table never held one: its record would be read
+// in the wrong compartment.
+static JSObject* EventFromValue(JSContext* cx, JS::HandleValue v) {
+  if (!v.isObject()) return nullptr;
+  JSObject* obj = &v.toObject();
+  if (js::IsCrossCompartmentWrapper(obj)) obj = js::CheckedUnwrapStatic(obj);
+  if (!obj || JS::GetClass(obj) != &kEventClass) return nullptr;
+  return JS::GetCompartment(obj) == js::GetContextCompartment(cx) ? obj : nullptr;
+}
+static JSObject* EventRecord(JSObject* event) { return &JS::GetReservedSlot(event, EVENT_RECORD).toObject(); }
+static int EventLeaf(JSObject* event) { return JS::GetReservedSlot(event, EVENT_IFACE).toInt32(); }
+
+// The registry index of event interface `name`, or -1 for a name the JS adds (IDBVersionChangeEvent).
+static int EventIfaceIndex(JSLinearString* name) {
+  for (int k = 0; k < kEventCount; k++) {
+    if (JS_LinearStringEqualsAscii(name, kEventNames[k])) return IFACE_Event + k;
+  }
+  return -1;
+}
+
+// Whether `event` implements the interface named by `iface`: an Int32 registry index, or a string (a
+// registry name, or one the JS added to the record's `ifaces`).
+static bool EventImplements(JSContext* cx, JS::HandleObject event, JS::HandleValue iface, bool* yes) {
+  *yes = false;
+  if (iface.isInt32()) {
+    *yes = EventIfaceInherits(EventLeaf(event), iface.toInt32());
+    return true;
+  }
+  if (!iface.isString()) return true;
+  JSLinearString* name = JS_EnsureLinearString(cx, iface.toString());
+  if (!name) return false;
+  int i = EventIfaceIndex(name);
+  if (i >= 0) {
+    *yes = EventIfaceInherits(EventLeaf(event), i);
+    return true;
+  }
+  JS::RootedObject record(cx, EventRecord(event));
+  JS::RootedValue ifaces(cx), v(cx);
+  if (!JS_GetProperty(cx, record, "ifaces", &ifaces)) return false;
+  if (!ifaces.isObject()) return true;
+  JS::RootedObject ifacesObj(cx, &ifaces.toObject());
+  JS::RootedString key(cx, iface.toString());
+  JS::RootedId id(cx);
+  if (!JS_StringToId(cx, key, &id) || !JS_GetPropertyById(cx, ifacesObj, id, &v)) {
+    return false;
+  }
+  *yes = v.isTrue();
+  return true;
+}
+
+template <int I>
+static bool EventInterface_implements(JSContext* cx, JS::HandleObject obj, bool* yes) {
+  // (an event of another compartment is not one here: EventFromValue)
+  *yes = JS::GetClass(obj) == &kEventClass && JS::GetCompartment(obj) == js::GetContextCompartment(cx) &&
+         EventIfaceInherits(EventLeaf(obj), I);
+  return true;
+}
+
+// The record of `thisv` when it is an event implementing `iface`, else the TypeError a Firefox
+// binding throws for `member` ("get type") and null.
+static JSObject* EventStateChecked(JSContext* cx, JS::HandleValue thisv, JS::HandleValue iface, const char* member) {
+  JS::RootedObject event(cx, EventFromValue(cx, thisv));
+  bool yes = false;
+  if (event && !EventImplements(cx, event, iface, &yes)) return nullptr;
+  if (!yes) {
+    JS::UniqueChars name;
+    if (iface.isInt32()) {
+      ThrowTypeError(cx, "'%s' called on an object that does not implement interface %s.", member, kEventNames[iface.toInt32() - IFACE_Event]);
+    } else {
+      JS::RootedString s(cx, iface.isString() ? iface.toString() : nullptr);
+      name = s ? JS_EncodeStringToUTF8(cx, s) : nullptr;
+      ThrowTypeError(cx, "'%s' called on an object that does not implement interface %s.", member, name ? name.get() : "");
+    }
+    return nullptr;
+  }
+  return EventRecord(event);
+}
+
+// The record of a member's receiver, which the trampoline has checked already.
+static JSObject* ReceiverRecord(const JS::CallArgs& args) {
+  JSObject* obj = &args.thisv().toObject();
+  if (js::IsCrossCompartmentWrapper(obj)) obj = js::CheckedUnwrapStatic(obj);
+  return EventRecord(obj);
+}
+
+// The UTF-8 of the member's own name ("get type"), for messages.
+static std::string CalleeLabel(JSContext* cx, JSObject* callee) {
+  JS::RootedString fid(cx, JS_GetMaybePartialFunctionId(JS_GetObjectFunction(callee)));
+  JS::UniqueChars s = fid ? JS_EncodeStringToUTF8(cx, fid) : nullptr;
+  return s ? s.get() : "";
+}
+
+// ---- the record's members ----
+
+static bool RecordGet(JSContext* cx, JS::HandleObject record, const char* key, JS::MutableHandleValue v) {
+  return JS_GetProperty(cx, record, key, v);
+}
+static bool RecordSet(JSContext* cx, JS::HandleObject record, const char* key, JS::HandleValue v) {
+  return JS_SetProperty(cx, record, key, v);
+}
+static bool RecordSetBool(JSContext* cx, JS::HandleObject record, const char* key, bool b) {
+  JS::RootedValue v(cx, JS::BooleanValue(b));
+  return JS_SetProperty(cx, record, key, v);
+}
+// JS truthiness of record member `key`
+static bool RecordTruthy(JSContext* cx, JS::HandleObject record, const char* key, bool* yes) {
+  JS::RootedValue v(cx);
+  if (!JS_GetProperty(cx, record, key, &v)) return false;
+  *yes = JS::ToBoolean(v);
+  return true;
+}
+
+// ---- the tables ----
+
+enum EventDefault : uint8_t { D_ZERO, D_NULL, D_FALSE, D_EMPTY, D_UNDEF, D_ARRAY, D_NUM, D_STR };
+enum EventMemberKind : uint8_t { EM_END, EM_FIELD, EM_FN, EM_ACCESSOR, EM_CONST };
+
+// A member of an event interface's prototype, in the order the prototype has its keys. A field is a
+// record member of its name with a getter reading it; a constructor sets it from the dictionary
+// member of its name (as it is, undefined giving the default).
+struct EventMember {
+  EventMemberKind kind;
+  const char* name;
+  JSNative op, setter;      // EM_FN: the operation; EM_ACCESSOR: getter and setter
+  uint8_t length, required;  // EM_FN: the function's length, the arguments it requires
+  EventDefault def;          // EM_FIELD
+  double num;                // EM_FIELD D_NUM, EM_CONST
+  const char* str;           // EM_FIELD D_STR
+};
+#define EV_FIELD(n, d) {EM_FIELD, n, nullptr, nullptr, 0, 0, d, 0, nullptr}
+#define EV_FIELD_NUM(n, v) {EM_FIELD, n, nullptr, nullptr, 0, 0, D_NUM, v, nullptr}
+#define EV_FIELD_STR(n, s) {EM_FIELD, n, nullptr, nullptr, 0, 0, D_STR, 0, s}
+#define EV_FN(n, op, len, req) {EM_FN, n, op, nullptr, len, req, D_ZERO, 0, nullptr}
+#define EV_ACCESSOR(n, g, s) {EM_ACCESSOR, n, g, s, 0, 0, D_ZERO, 0, nullptr}
+#define EV_CONST(n, v) {EM_CONST, n, nullptr, nullptr, 0, 0, D_ZERO, v, nullptr}
+#define EV_END {EM_END, nullptr, nullptr, nullptr, 0, 0, D_ZERO, 0, nullptr}
+
+// The value of a field's default.
+static bool FieldDefault(JSContext* cx, const EventMember& m, JS::MutableHandleValue v) {
+  switch (m.def) {
+    case D_ZERO: v.setInt32(0); return true;
+    case D_NULL: v.setNull(); return true;
+    case D_FALSE: v.setBoolean(false); return true;
+    case D_EMPTY: v.setString(JS_GetEmptyString(cx)); return true;
+    case D_UNDEF: v.setUndefined(); return true;
+    case D_NUM: v.setNumber(m.num); return true;
+    case D_STR: return NewString(cx, m.str, strlen(m.str), v);
+    case D_ARRAY: {
+      JSObject* a = JS::NewArrayObject(cx, 0);
+      if (!a) return false;
+      v.setObject(*a);
+      return true;
+    }
+  }
+  return true;
+}
+
+// ---- making an event ----
+
+// The window's clock (prelude.js's clockNow through __mrt.now): an event's timeStamp.
+static bool EventClockNow(JSContext* cx, JS::MutableHandleValue rval) {
+  rval.setInt32(0);
+  JS::RootedObject global(cx, JS::CurrentGlobalOrNull(cx));
+  JS::RootedValue mrt(cx), fn(cx);
+  if (!JS_GetProperty(cx, global, "__mrt", &mrt) || !mrt.isObject()) return true;
+  JS::RootedObject mrtObj(cx, &mrt.toObject());
+  if (!JS_GetProperty(cx, mrtObj, "now", &fn) || !fn.isObject()) return true;
+  return JS_CallFunctionValue(cx, mrtObj, fn, JS::HandleValueArray::empty(), rval);
+}
+
+// The WeakMap of the isTrusted getters by interface prototype, made in the page's realm on first use.
+static JSObject* EventTrustedGetters(JSContext* cx) {
+  MrtJs* js = tJs;
+  if (!js->eventTrustedGetters) {
+    JSAutoRealm ar(cx, *js->global);
+    JSObject* map = JS::NewWeakMapObject(cx);
+    if (!map) return nullptr;
+    js->eventTrustedGetters = std::make_unique<JS::PersistentRootedObject>(cx, map);
+  }
+  return *js->eventTrustedGetters;
+}
+static bool TrustedGetterOf(JSContext* cx, JS::HandleObject proto, JS::MutableHandleValue rval) {
+  rval.setUndefined();
+  JS::RootedObject map(cx, EventTrustedGetters(cx));
+  if (!map) return false;
+  if (JS::GetCompartment(map) != JS::GetCompartment(proto)) return true;
+  JS::RootedValue key(cx, JS::ObjectValue(*proto));
+  JSAutoRealm ar(cx, map);
+  return JS::GetWeakMapEntry(cx, map, key, rval);
+}
+
+static bool EventIsTrusted_get(JSContext* cx, unsigned argc, JS::Value* vp);
+
+// Prototype `proto`'s isTrusted getter, for interface `iface` (an index or a name), made if it has
+// none yet.
+static bool EnsureTrustedGetter(JSContext* cx, JS::HandleObject proto, JS::HandleValue iface) {
+  JS::RootedValue have(cx);
+  if (!TrustedGetterOf(cx, proto, &have)) return false;
+  if (have.isObject()) return true;
+  JSFunction* fun = js::NewFunctionWithReserved(cx, EventIsTrusted_get, 0, 0, "get isTrusted");
+  if (!fun) return false;
+  JS::RootedObject getter(cx, JS_GetFunctionObject(fun));
+  js::SetFunctionNativeReserved(getter, 0, iface);
+  JS::RootedObject map(cx, EventTrustedGetters(cx));
+  if (JS::GetCompartment(map) != JS::GetCompartment(proto)) return true;
+  JS::RootedValue key(cx, JS::ObjectValue(*proto)), value(cx, JS::ObjectValue(*getter));
+  JSAutoRealm ar(cx, map);
+  return JS::SetWeakMapEntry(cx, map, key, value);
+}
+
+// A new event of the current realm with prototype `proto` and interface `leaf`: the record with
+// Event's members, `bubbles`, `cancelable` and `composed` given, and its isTrusted accessor.
+static bool NewEventObject(JSContext* cx, JS::HandleObject proto, int leaf, JS::HandleString type, bool bubbles,
+                           bool cancelable, bool composed, JS::MutableHandleObject rval) {
+  JS::RootedObject event(cx, JS_NewObjectWithGivenProto(cx, &kEventClass, proto));
+  JS::RootedObject record(cx, event ? JS_NewObjectWithGivenProto(cx, nullptr, nullptr) : nullptr);
+  if (!record) return false;
+  JS::SetReservedSlot(event, EVENT_RECORD, JS::ObjectValue(*record));
+  JS::SetReservedSlot(event, EVENT_IFACE, JS::Int32Value(leaf));
+  JS::RootedValue v(cx), now(cx);
+  if (!EventClockNow(cx, &now)) return false;
+  auto put = [&](const char* key, JS::HandleValue value) { return JS_DefineProperty(cx, record, key, value, JSPROP_ENUMERATE); };
+  auto putBool = [&](const char* key, bool b) {
+    v.setBoolean(b);
+    return put(key, v);
+  };
+  auto putArray = [&](const char* key) {
+    JSObject* a = JS::NewArrayObject(cx, 0);
+    if (!a) return false;
+    v.setObject(*a);
+    return put(key, v);
+  };
+  v.setString(type);
+  if (!put("type", v)) return false;
+  v.setNull();
+  if (!put("target", v) || !put("currentTarget", v)) return false;
+  v.setInt32(0);
+  if (!put("eventPhase", v) || !putBool("bubbles", bubbles) || !putBool("cancelable", cancelable) ||
+      !putBool("defaultPrevented", false) || !putBool("composed", composed) || !put("timeStamp", now) ||
+      !putBool("isTrusted", false)) {
+    return false;
+  }
+  v.setNull();
+  // (the dispatch and initialized flags, DOM #dispatch-flag and #initialized-flag; the path and its
+  // closed roots and closed trees' slots, filled while dispatching)
+  if (!put("fixed", v) || !putBool("_trustedDispatch", false) || !putBool("_stop", false) || !putBool("_stopNow", false) ||
+      !putBool("_dispatching", false) || !putBool("_initialized", true) || !putArray("_path") || !putArray("_closedRoot") ||
+      !putArray("_closedSlot")) {
+    return false;
+  }
+  v.setUndefined();
+  if (!put("_legacyTarget", v) || !putBool("_exceptionWasRaised", false) || !put("_onErrorArgs", v)) return false;
+  // isTrusted: the getter of the nearest prototype that has one, else this window's Event's
+  JS::RootedValue getter(cx);
+  JS::RootedObject p(cx, proto);
+  while (p && getter.isUndefined()) {
+    if (!TrustedGetterOf(cx, p, &getter) || !JS_GetPrototype(cx, p, &p)) return false;
+  }
+  if (!getter.isObject()) {
+    JS::RootedObject global(cx, JS::CurrentGlobalOrNull(cx)), eventProto(cx), ctor(cx);
+    if (!EnsureInterface(cx, global, IFACE_Event, &eventProto, &ctor) || !TrustedGetterOf(cx, eventProto, &getter)) return false;
+  }
+  if (getter.isObject()) {
+    JS::RootedObject getterObj(cx, &getter.toObject());
+    JS::RootedObject none(cx);
+    if (!JS_WrapObject(cx, &getterObj) ||
+        !JS_DefineProperty(cx, event, "isTrusted", getterObj, none, JSPROP_ENUMERATE | JSPROP_PERMANENT)) {
+      return false;
+    }
+  }
+  rval.set(event);
+  return true;
+}
+
+// ---- constructors ----
+
+static const EventMember* EventMembersOf(int i);
+
+// Web IDL's dictionary conversion of an event constructor's init: undefined and null are none.
+static bool EventInitDict(JSContext* cx, JS::HandleValue v, const char* what, JS::MutableHandleObject rval) {
+  rval.set(nullptr);
+  if (v.isNullOrUndefined()) return true;
+  if (!v.isObject()) return ThrowTypeError(cx, "%s: Argument 2 can't be converted to a dictionary.", what);
+  rval.set(&v.toObject());
+  return true;
+}
+static bool InitMember(JSContext* cx, JS::HandleObject init, const char* key, JS::MutableHandleValue v) {
+  v.setUndefined();
+  return !init || JS_GetProperty(cx, init, key, v);
+}
+
+// Web IDL double?: undefined and null are null, anything not finite a TypeError.
+static bool NullableDouble(JSContext* cx, JS::HandleValue v, const std::string& what, JS::MutableHandleValue rval) {
+  if (v.isNullOrUndefined()) {
+    rval.setNull();
+    return true;
+  }
+  double d;
+  if (!JS::ToNumber(cx, v, &d)) return false;
+  if (!std::isfinite(d)) return ThrowTypeError(cx, "%s is not a finite floating-point value.", what.c_str());
+  rval.setNumber(d);
+  return true;
+}
+
+// DeviceOrientationEvent's members from `src` (the init dictionary, or the init method's arguments
+// as an object): alpha, beta, gamma (double?) and absolute; `what(m)` names a member in messages.
+template <typename What>
+static bool OrientationFields(JSContext* cx, JS::HandleObject src, What what, JS::MutableHandleValueVector out) {
+  JS::RootedValue v(cx), d(cx);
+  for (const char* key : {"alpha", "beta", "gamma"}) {
+    if (!InitMember(cx, src, key, &v) || !NullableDouble(cx, v, what(key), &d) || !out.append(d)) return false;
+  }
+  if (!InitMember(cx, src, "absolute", &v)) return false;
+  return out.append(JS::BooleanValue(JS::ToBoolean(v)));
+}
+
+// DeviceAcceleration and DeviceRotationRate (LegacyNoInterfaceObject): objects of kDevicePartClass
+// whose slots hold the kind and the three values.
+enum { PART_KIND, PART_V0, PART_V1, PART_V2, PART_SLOTS };
+static const JSClass kDevicePartClass = {"DevicePart", JSCLASS_HAS_RESERVED_SLOTS(PART_SLOTS)};
+
+static bool NewDevicePart(JSContext* cx, int iface, JS::HandleValue dictValue, const std::string& what,
+                          JS::MutableHandleValue rval) {
+  static const char* const kAccelerationKeys[] = {"x", "y", "z"};
+  static const char* const kRotationKeys[] = {"alpha", "beta", "gamma"};
+  const char* const* keys = iface == IFACE_DEVICE_ACCELERATION ? kAccelerationKeys : kRotationKeys;
+  JS::RootedObject dict(cx);
+  if (dictValue.isObject()) dict = &dictValue.toObject();
+  else if (!dictValue.isNullOrUndefined()) return ThrowTypeError(cx, "%s can't be converted to a dictionary.", what.c_str());
+  JS::RootedValueArray<3> values(cx);
+  JS::RootedValue v(cx);
+  for (int k = 0; k < 3; k++) {
+    if (!InitMember(cx, dict, keys[k], &v) || !NullableDouble(cx, v, what + "'s '" + keys[k] + "' member", values[k])) return false;
+  }
+  JS::RootedObject global(cx, JS::CurrentGlobalOrNull(cx)), proto(cx), ctor(cx);
+  if (!EnsureInterface(cx, global, iface, &proto, &ctor)) return false;
+  JS::RootedObject part(cx, JS_NewObjectWithGivenProto(cx, &kDevicePartClass, proto));
+  if (!part) return false;
+  JS::SetReservedSlot(part, PART_KIND, JS::Int32Value(iface));
+  for (int k = 0; k < 3; k++) JS::SetReservedSlot(part, PART_V0 + k, values[k]);
+  rval.setObject(*part);
+  return true;
+}
+
+// DeviceMotionEvent's members from `src`: acceleration, accelerationIncludingGravity, rotationRate
+// (each a new part from its dictionary) and interval (double?).
+template <typename What>
+static bool MotionFields(JSContext* cx, JS::HandleObject src, What what, JS::MutableHandleValueVector out) {
+  JS::RootedValue v(cx), part(cx);
+  const char* keys[] = {"acceleration", "accelerationIncludingGravity", "rotationRate"};
+  for (int k = 0; k < 3; k++) {
+    if (!InitMember(cx, src, keys[k], &v) ||
+        !NewDevicePart(cx, k < 2 ? IFACE_DEVICE_ACCELERATION : IFACE_DEVICE_ROTATION_RATE, v, what(keys[k]), &part) ||
+        !out.append(part)) {
+      return false;
+    }
+  }
+  if (!InitMember(cx, src, "interval", &v) || !NullableDouble(cx, v, what("interval"), &part)) return false;
+  return out.append(part);
+}
+
+// Sets the record's members of interface `i`'s fields from `init` (each as it is; undefined: the
+// default), as the JS constructors did.
+static bool FillFields(JSContext* cx, int i, JS::HandleObject init, JS::HandleObject record) {
+  const EventMember* m = EventMembersOf(i);
+  JS::RootedValue v(cx);
+  for (; m && m->kind != EM_END; m++) {
+    if (m->kind != EM_FIELD) continue;
+    if (!InitMember(cx, init, m->name, &v)) return false;
+    if (v.isUndefined() && !FieldDefault(cx, *m, &v)) return false;
+    // MessageEventInit's ports is a sequence<MessagePort>: any iterable, kept as a frozen array
+    if (i == IFACE_MessageEvent && !strcmp(m->name, "ports") && init) {
+      JS::RootedValue ports(cx);
+      if (!JS_GetProperty(cx, init, "ports", &ports)) return false;
+      if (!ports.isUndefined()) {
+        JS::ForOfIterator it(cx);
+        bool ok = ports.isObject();
+        if (ok && !it.init(ports, JS::ForOfIterator::AllowNonIterable)) return false;
+        if (!ok || !it.valueIsIterable()) {
+          return ThrowTypeError(cx, "MessageEvent constructor: 'ports' member of MessageEventInit can't be converted to a sequence.");
+        }
+        JS::RootedValueVector items(cx);
+        JS::RootedValue item(cx);
+        for (bool done;;) {
+          if (!it.next(&item, &done)) return false;
+          if (done) break;
+          if (!items.append(item)) return false;
+        }
+        JS::RootedObject array(cx, JS::NewArrayObject(cx, items));
+        if (!array || !JS_FreezeObject(cx, array)) return false;
+        v.setObject(*array);
+      }
+    }
+    if (!JS_DefineProperty(cx, record, m->name, v, JSPROP_ENUMERATE)) return false;
+  }
+  return true;
+}
+
+// Constructs an event of interface `i` (the constructor's steps, for `new` and for createEvent):
+// `type` already a string, `init` the dictionary or null, `proto` the new object's prototype.
+static bool ConstructEvent(JSContext* cx, int i, const char* what, JS::HandleString type, JS::HandleObject init,
+                           JS::HandleObject proto, JS::MutableHandleObject rval) {
+  JS::RootedValue v(cx);
+  // the members the JS constructors checked before Event's (UIEventInit's view a Window?,
+  // DragEventInit's dataTransfer an object?, the device events' members)
+  if (EventIfaceInherits(i, IFACE_UIEvent)) {
+    if (!InitMember(cx, init, "view", &v)) return false;
+    bool ok = v.isNullOrUndefined();
+    if (!ok && v.isObject()) {
+      JS::RootedObject view(cx, &v.toObject());
+      JS::RootedValue self(cx);
+      if (!JS_GetProperty(cx, view, "window", &self)) return false;
+      ok = self.isObject() && &self.toObject() == view;
+    }
+    if (!ok) return ThrowTypeError(cx, "%s: 'view' member of UIEventInit is not an object.", what);
+  }
+  if (i == IFACE_DragEvent) {
+    if (!InitMember(cx, init, "dataTransfer", &v)) return false;
+    if (!v.isNullOrUndefined() && (!v.isObject() || JS::IsCallable(&v.toObject()))) {
+      return ThrowTypeError(cx, "%s: 'dataTransfer' member of DragEventInit is not an object.", what);
+    }
+  }
+  JS::RootedValueVector special(cx);
+  if (i == IFACE_DeviceOrientationEvent &&
+      !OrientationFields(cx, init, [&](const char* m) { return std::string(what) + ": '" + m + "' member of DeviceOrientationEventInit"; },
+                         &special)) {
+    return false;
+  }
+  if (i == IFACE_DeviceMotionEvent &&
+      !MotionFields(cx, init, [&](const char* m) { return std::string(what) + ": '" + m + "' member of DeviceMotionEventInit"; },
+                    &special)) {
+    return false;
+  }
+  bool flags[3];
+  const char* flagKeys[] = {"bubbles", "cancelable", "composed"};
+  for (int k = 0; k < 3; k++) {
+    if (!InitMember(cx, init, flagKeys[k], &v)) return false;
+    flags[k] = JS::ToBoolean(v);
+  }
+  JS::RootedObject event(cx);
+  if (!NewEventObject(cx, proto, i, type, flags[0], flags[1], flags[2], &event)) return false;
+  JS::RootedObject record(cx, EventRecord(event));
+  // each interface's fields, Event's children first
+  int chain[8], n = 0;
+  for (int k = i; k > IFACE_Event && n < 8; k = EventParent(k)) chain[n++] = k;
+  if (special.length()) {
+    const EventMember* m = EventMembersOf(i);
+    for (size_t k = 0; m->kind != EM_END; m++) {
+      if (m->kind == EM_FIELD && !JS_DefineProperty(cx, record, m->name, special[k++], JSPROP_ENUMERATE)) return false;
+    }
+    n = 0;
+  }
+  while (n > 0) {
+    if (!FillFields(cx, chain[--n], init, record)) return false;
+  }
+  rval.set(event);
+  return true;
+}
+
+// The prototype of `newTarget` (Web IDL's "create an object implementing the interface"): its
+// "prototype" when that is an object, else interface `i`'s prototype of the current realm.
+static bool EventPrototypeFor(JSContext* cx, int i, JS::HandleObject newTarget, JS::MutableHandleObject proto) {
+  JS::RootedValue p(cx);
+  if (!JS_GetProperty(cx, newTarget, "prototype", &p)) return false;
+  if (p.isObject()) {
+    proto.set(&p.toObject());
+    return true;
+  }
+  JS::RootedObject global(cx, JS::CurrentGlobalOrNull(cx)), ctor(cx);
+  return EnsureInterface(cx, global, i, proto, &ctor);
+}
+
+// new <Interface>(type, eventInitDict)
+template <int I>
+static bool EventConstructor(JSContext* cx, unsigned argc, JS::Value* vp) {
+  JS::CallArgs args = JS::CallArgsFromVp(argc, vp);
+  JSAutoRealm ar(cx, &args.callee());
+  std::string what = std::string(kEventNames[I - IFACE_Event]) + " constructor";
+  if (!args.isConstructing()) return ThrowTypeError(cx, "%s: 'new' is required", what.c_str());
+  if (args.length() < 1) return ThrowTypeError(cx, "%s: At least 1 argument required, but only 0 passed", what.c_str());
+  JS::RootedString type(cx, JS::ToString(cx, args[0]));
+  JS::RootedObject init(cx), newTarget(cx, &args.newTarget().toObject()), proto(cx), event(cx);
+  if (!type || !EventInitDict(cx, args.get(1), what.c_str(), &init) || !EventPrototypeFor(cx, I, newTarget, &proto) ||
+      !ConstructEvent(cx, I, what.c_str(), type, init, proto, &event)) {
+    return false;
+  }
+  args.rval().setObject(*event);
+  return true;
+}
+
+// ---- Event's members ----
+
+// A field's getter: reserved slot 0 the member's name, 1 the interface (an index, or a name for an
+// interface the JS defines, defineAttributes).
+static bool EventField_get(JSContext* cx, unsigned argc, JS::Value* vp) {
+  JS::CallArgs args = JS::CallArgsFromVp(argc, vp);
+  JS::RootedObject callee(cx, &args.callee());
+  JS::RootedValue iface(cx, js::GetFunctionNativeReserved(callee, 1));
+  JS::RootedObject record(cx, EventStateChecked(cx, args.thisv(), iface, CalleeLabel(cx, callee).c_str()));
+  if (!record) return false;
+  JS::RootedString key(cx, js::GetFunctionNativeReserved(callee, 0).toString());
+  JS::RootedId id(cx);
+  if (!JS_StringToId(cx, key, &id) || !JS_GetPropertyById(cx, record, id, args.rval())) return false;
+  return JS_WrapValue(cx, args.rval());
+}
+static JSObject* NewFieldGetter(JSContext* cx, const char* name, JS::HandleValue iface) {
+  std::string label = std::string("get ") + name;
+  JSFunction* fun = js::NewFunctionWithReserved(cx, EventField_get, 0, 0, label.c_str());
+  if (!fun) return nullptr;
+  JSString* atom = JS_AtomizeString(cx, name);
+  if (!atom) return nullptr;
+  JSObject* obj = JS_GetFunctionObject(fun);
+  js::SetFunctionNativeReserved(obj, 0, JS::StringValue(atom));
+  js::SetFunctionNativeReserved(obj, 1, iface);
+  return obj;
+}
+
+// [LegacyUnforgeable] isTrusted: reserved slot 0 the getter's interface.
+static bool EventIsTrusted_get(JSContext* cx, unsigned argc, JS::Value* vp) {
+  JS::CallArgs args = JS::CallArgsFromVp(argc, vp);
+  JS::RootedValue iface(cx, js::GetFunctionNativeReserved(&args.callee(), 0));
+  JS::RootedObject record(cx, EventStateChecked(cx, args.thisv(), iface, "get isTrusted"));
+  return record && RecordGet(cx, record, "isTrusted", args.rval());
+}
+
+// The path as the current target may see it: without the nodes of closed shadow trees it is not in,
+// from the closed roots and closed trees' slots marked when the path was built (DOM
+// #dom-event-composedpath; Gecko's EventDispatcher::GetComposedPathFor).
+static bool Event_composedPath(JSContext* cx, unsigned argc, JS::Value* vp) {
+  JS::CallArgs args = JS::CallArgsFromVp(argc, vp);
+  JSAutoRealm ar(cx, &args.callee());
+  JS::RootedObject record(cx, ReceiverRecord(args));
+  JS::RootedValue current(cx), pathValue(cx), rootsValue(cx), slotsValue(cx), v(cx);
+  JS::RootedValueVector out(cx);
+  if (!RecordGet(cx, record, "currentTarget", &current) || !RecordGet(cx, record, "_path", &pathValue) ||
+      !RecordGet(cx, record, "_closedRoot", &rootsValue) || !RecordGet(cx, record, "_closedSlot", &slotsValue)) {
+    return false;
+  }
+  uint32_t length = 0;
+  JS::RootedObject path(cx, pathValue.isObject() ? &pathValue.toObject() : nullptr);
+  if (path && !JS::GetArrayLength(cx, path, &length)) return false;
+  if (JS::ToBoolean(current) && length > 0) {
+    JS::RootedValueVector items(cx);
+    std::vector<uint8_t> root(length), slot(length);
+    JS::RootedObject roots(cx, rootsValue.isObject() ? &rootsValue.toObject() : nullptr);
+    JS::RootedObject slots(cx, slotsValue.isObject() ? &slotsValue.toObject() : nullptr);
+    for (uint32_t k = 0; k < length; k++) {
+      if (!JS_GetElement(cx, path, k, &v) || !items.append(v)) return false;
+      if (roots) {
+        if (!JS_GetElement(cx, roots, k, &v)) return false;
+        root[k] = v.isTrue();
+      }
+      if (slots) {
+        if (!JS_GetElement(cx, slots, k, &v)) return false;
+        slot[k] = v.isTrue();
+      }
+    }
+    int at = 0, level = 0;
+    for (int k = int(length) - 1; k >= 0; k--) {
+      if (root[k]) level++;
+      if (items[k] == current) {
+        at = k;
+        break;
+      }
+      if (slot[k]) level--;
+      if (k == 0) level = 0;
+    }
+    JS::RootedValueVector before(cx);
+    int max = level, cur = level;
+    for (int k = at - 1; k >= 0; k--) {
+      if (root[k]) cur++;
+      if (cur <= max && !before.append(items[k])) return false;
+      if (slot[k]) {
+        cur--;
+        if (cur < max) max = cur;
+      }
+    }
+    for (size_t k = before.length(); k > 0; k--) {
+      if (!out.append(before[k - 1])) return false;
+    }
+    if (!out.append(current)) return false;
+    max = cur = level;
+    for (int k = at + 1; k < int(length); k++) {
+      if (slot[k]) cur++;
+      if (cur <= max && !out.append(items[k])) return false;
+      if (root[k]) {
+        cur--;
+        if (cur < max) max = cur;
+      }
+    }
+  }
+  for (size_t k = 0; k < out.length(); k++) {
+    if (!JS_WrapValue(cx, out[k])) return false;
+  }
+  JSObject* array = JS::NewArrayObject(cx, out);
+  if (!array) return false;
+  args.rval().setObject(*array);
+  return true;
+}
+
+static bool Event_stopPropagation(JSContext* cx, unsigned argc, JS::Value* vp) {
+  JS::CallArgs args = JS::CallArgsFromVp(argc, vp);
+  JS::RootedObject record(cx, ReceiverRecord(args));
+  args.rval().setUndefined();
+  return RecordSetBool(cx, record, "_stop", true);
+}
+static bool Event_stopImmediatePropagation(JSContext* cx, unsigned argc, JS::Value* vp) {
+  JS::CallArgs args = JS::CallArgsFromVp(argc, vp);
+  JS::RootedObject record(cx, ReceiverRecord(args));
+  args.rval().setUndefined();
+  return RecordSetBool(cx, record, "_stop", true) && RecordSetBool(cx, record, "_stopNow", true);
+}
+
+// Event::PreventDefaultInternal: nothing in a passive listener but a console warning once (the
+// member's window's, prelude.js's __mrt.warnPassive)
+static bool PreventDefault(JSContext* cx, JS::HandleObject callee, JS::HandleObject record) {
+  bool passive, cancelable;
+  if (!RecordTruthy(cx, record, "_inPassiveListener", &passive)) return false;
+  if (passive) {
+    JSAutoRealm ar(cx, callee);
+    JS::RootedObject global(cx, JS::CurrentGlobalOrNull(cx));
+    JS::RootedValue mrt(cx), fn(cx), ignored(cx);
+    JS::RootedValueArray<1> hookArgs(cx);
+    if (!JS_GetProperty(cx, global, "__mrt", &mrt) || !mrt.isObject()) return true;
+    JS::RootedObject mrtObj(cx, &mrt.toObject());
+    if (!JS_GetProperty(cx, mrtObj, "warnPassive", &fn) || !fn.isObject() || !RecordGet(cx, record, "type", hookArgs[0]) ||
+        !JS_WrapValue(cx, hookArgs[0])) {
+      return false;
+    }
+    return JS_CallFunctionValue(cx, mrtObj, fn, hookArgs, &ignored);
+  }
+  if (!RecordTruthy(cx, record, "cancelable", &cancelable)) return false;
+  return !cancelable || RecordSetBool(cx, record, "defaultPrevented", true);
+}
+static bool Event_preventDefault(JSContext* cx, unsigned argc, JS::Value* vp) {
+  JS::CallArgs args = JS::CallArgsFromVp(argc, vp);
+  JS::RootedObject record(cx, ReceiverRecord(args)), callee(cx, &args.callee());
+  args.rval().setUndefined();
+  return PreventDefault(cx, callee, record);
+}
+
+// Event::InitEvent: nothing while the event is being dispatched; otherwise the type and flags anew,
+// the stop and canceled flags cleared and the target forgotten. False with *done when dispatching.
+static bool InitEventSteps(JSContext* cx, JS::HandleObject record, JS::HandleValue type, JS::HandleValue bubbles,
+                           JS::HandleValue cancelable) {
+  bool dispatching;
+  if (!RecordTruthy(cx, record, "_dispatching", &dispatching)) return false;
+  if (dispatching) return true;
+  JS::RootedValue v(cx);
+  JS::RootedString typeString(cx, JS::ToString(cx, type));
+  if (!typeString) return false;
+  v.setString(typeString);
+  if (!RecordSetBool(cx, record, "_initialized", true) || !RecordSet(cx, record, "type", v) ||
+      !RecordSetBool(cx, record, "bubbles", JS::ToBoolean(bubbles)) ||
+      !RecordSetBool(cx, record, "cancelable", JS::ToBoolean(cancelable)) ||
+      !RecordSetBool(cx, record, "defaultPrevented", false) || !RecordSetBool(cx, record, "_stop", false) ||
+      !RecordSetBool(cx, record, "_stopNow", false)) {
+    return false;
+  }
+  v.setNull();
+  return RecordSet(cx, record, "target", v);
+}
+static bool Event_initEvent(JSContext* cx, unsigned argc, JS::Value* vp) {
+  JS::CallArgs args = JS::CallArgsFromVp(argc, vp);
+  JS::RootedObject record(cx, ReceiverRecord(args));
+  args.rval().setUndefined();
+  return InitEventSteps(cx, record, args.get(0), args.get(1), args.get(2));
+}
+
+// Whether the event is being dispatched (the init methods do nothing then).
+static bool Dispatching(JSContext* cx, JS::HandleObject record, bool* yes) { return RecordTruthy(cx, record, "_dispatching", yes); }
+
+// Event.webidl's legacy and Gecko members (GAPS B237): srcElement, returnValue, cancelBubble,
+// originalTarget and explicitOriginalTarget (the target before retargeting: the path's first node
+// while it has one)
+static bool Event_getSrcElement(JSContext* cx, unsigned argc, JS::Value* vp) {
+  JS::CallArgs args = JS::CallArgsFromVp(argc, vp);
+  JS::RootedObject record(cx, ReceiverRecord(args));
+  return RecordGet(cx, record, "target", args.rval()) && JS_WrapValue(cx, args.rval());
+}
+static bool Event_getReturnValue(JSContext* cx, unsigned argc, JS::Value* vp) {
+  JS::CallArgs args = JS::CallArgsFromVp(argc, vp);
+  JS::RootedObject record(cx, ReceiverRecord(args));
+  bool prevented;
+  if (!RecordTruthy(cx, record, "defaultPrevented", &prevented)) return false;
+  args.rval().setBoolean(!prevented);
+  return true;
+}
+static bool Event_setReturnValue(JSContext* cx, unsigned argc, JS::Value* vp) {
+  JS::CallArgs args = JS::CallArgsFromVp(argc, vp);
+  JS::RootedObject record(cx, ReceiverRecord(args)), callee(cx, &args.callee());
+  bool value = JS::ToBoolean(args.get(0));
+  args.rval().setUndefined();
+  return value || PreventDefault(cx, callee, record);
+}
+static bool Event_getCancelBubble(JSContext* cx, unsigned argc, JS::Value* vp) {
+  JS::CallArgs args = JS::CallArgsFromVp(argc, vp);
+  JS::RootedObject record(cx, ReceiverRecord(args));
+  return RecordGet(cx, record, "_stop", args.rval());
+}
+static bool Event_setCancelBubble(JSContext* cx, unsigned argc, JS::Value* vp) {
+  JS::CallArgs args = JS::CallArgsFromVp(argc, vp);
+  JS::RootedObject record(cx, ReceiverRecord(args));
+  bool value = JS::ToBoolean(args.get(0));
+  args.rval().setUndefined();
+  return !value || RecordSetBool(cx, record, "_stop", true);
+}
+static bool Event_getOriginalTarget(JSContext* cx, unsigned argc, JS::Value* vp) {
+  JS::CallArgs args = JS::CallArgsFromVp(argc, vp);
+  JS::RootedObject record(cx, ReceiverRecord(args));
+  JS::RootedValue path(cx);
+  uint32_t length = 0;
+  if (!RecordGet(cx, record, "_path", &path)) return false;
+  JS::RootedObject pathObj(cx, path.isObject() ? &path.toObject() : nullptr);
+  if (pathObj && !JS::GetArrayLength(cx, pathObj, &length)) return false;
+  if (length ? !JS_GetElement(cx, pathObj, 0, args.rval()) : !RecordGet(cx, record, "target", args.rval())) return false;
+  return JS_WrapValue(cx, args.rval());
+}
+
+static const NativeConst kEventConsts[] = {{"NONE", 0},     {"CAPTURING_PHASE", 1}, {"AT_TARGET", 2},  {"BUBBLING_PHASE", 3},
+                                           {"ALT_MASK", 1}, {"CONTROL_MASK", 2},    {"SHIFT_MASK", 4}, {"META_MASK", 8},
+                                           {nullptr, 0}};
+static const EventMember kEventMembers[] = {
+    EV_FN("composedPath", Event_composedPath, 0, 0),
+    EV_FN("stopPropagation", Event_stopPropagation, 0, 0),
+    EV_FN("stopImmediatePropagation", Event_stopImmediatePropagation, 0, 0),
+    EV_FN("preventDefault", Event_preventDefault, 0, 0),
+    EV_FN("initEvent", Event_initEvent, 1, 1),
+    EV_FIELD("type", D_EMPTY), EV_FIELD("target", D_NULL), EV_FIELD("currentTarget", D_NULL), EV_FIELD("eventPhase", D_ZERO),
+    EV_FIELD("bubbles", D_FALSE), EV_FIELD("cancelable", D_FALSE), EV_FIELD("defaultPrevented", D_FALSE),
+    EV_FIELD("composed", D_FALSE), EV_FIELD("timeStamp", D_ZERO),
+    EV_ACCESSOR("srcElement", Event_getSrcElement, nullptr),
+    EV_ACCESSOR("returnValue", Event_getReturnValue, Event_setReturnValue),
+    EV_ACCESSOR("cancelBubble", Event_getCancelBubble, Event_setCancelBubble),
+    EV_ACCESSOR("originalTarget", Event_getOriginalTarget, nullptr),
+    EV_ACCESSOR("explicitOriginalTarget", Event_getOriginalTarget, nullptr),
+    EV_CONST("NONE", 0), EV_CONST("CAPTURING_PHASE", 1), EV_CONST("AT_TARGET", 2), EV_CONST("BUBBLING_PHASE", 3),
+    EV_CONST("ALT_MASK", 1), EV_CONST("CONTROL_MASK", 2), EV_CONST("SHIFT_MASK", 4), EV_CONST("META_MASK", 8),
+    EV_END};
+
+// ---- the init methods ----
+
+// Number(v) | 0, undefined giving `dflt`
+static bool Int32Arg(JSContext* cx, JS::HandleValue v, int32_t dflt, JS::MutableHandleValue rval) {
+  int32_t n = dflt;
+  if (!v.isUndefined() && !JS::ToInt32(cx, v, &n)) return false;
+  rval.setInt32(n);
+  return true;
+}
+static JS::Value OrNull(JS::HandleValue v) { return v.isUndefined() ? JS::NullValue() : v.get(); }
+
+// CustomEvent::InitCustomEvent (a Gecko-specific deprecated method)
+static bool CustomEvent_initCustomEvent(JSContext* cx, unsigned argc, JS::Value* vp) {
+  JS::CallArgs args = JS::CallArgsFromVp(argc, vp);
+  JS::RootedObject record(cx, ReceiverRecord(args));
+  args.rval().setUndefined();
+  bool dispatching;
+  if (!Dispatching(cx, record, &dispatching)) return false;
+  if (dispatching) return true;
+  JS::RootedValue detail(cx, OrNull(args.get(3)));
+  return InitEventSteps(cx, record, args.get(0), args.get(1), args.get(2)) && RecordSet(cx, record, "detail", detail);
+}
+
+// UIEvent::InitUIEvent: the WebIDL long argument ToInt32
+static bool InitUIEventSteps(JSContext* cx, JS::HandleObject record, const JS::CallArgs& args, JS::HandleValue detailArg) {
+  JS::RootedValue view(cx, OrNull(args.get(3))), detail(cx);
+  return Int32Arg(cx, detailArg, 0, &detail) && InitEventSteps(cx, record, args.get(0), args.get(1), args.get(2)) &&
+         RecordSet(cx, record, "view", view) && RecordSet(cx, record, "detail", detail);
+}
+static bool UIEvent_initUIEvent(JSContext* cx, unsigned argc, JS::Value* vp) {
+  JS::CallArgs args = JS::CallArgsFromVp(argc, vp);
+  JS::RootedObject record(cx, ReceiverRecord(args));
+  args.rval().setUndefined();
+  bool dispatching;
+  if (!Dispatching(cx, record, &dispatching)) return false;
+  return dispatching || InitUIEventSteps(cx, record, args, args.get(4));
+}
+
+// MouseEvent::InitMouseEvent (button a short)
+static bool InitMouseEventSteps(JSContext* cx, JS::HandleObject record, const JS::CallArgs& args) {
+  if (!InitUIEventSteps(cx, record, args, args.get(4))) return false;
+  JS::RootedValue v(cx);
+  const char* coords[] = {"screenX", "screenY", "clientX", "clientY"};
+  for (int k = 0; k < 4; k++) {
+    if (!Int32Arg(cx, args.get(5 + k), 0, &v) || !RecordSet(cx, record, coords[k], v)) return false;
+  }
+  const char* keys[] = {"ctrlKey", "altKey", "shiftKey", "metaKey"};
+  for (int k = 0; k < 4; k++) {
+    if (!RecordSetBool(cx, record, keys[k], JS::ToBoolean(args.get(9 + k)))) return false;
+  }
+  if (!Int32Arg(cx, args.get(13), 0, &v)) return false;
+  v.setInt32(int16_t(v.toInt32()));
+  if (!RecordSet(cx, record, "button", v)) return false;
+  v.set(OrNull(args.get(14)));
+  return RecordSet(cx, record, "relatedTarget", v);
+}
+static bool MouseEvent_initMouseEvent(JSContext* cx, unsigned argc, JS::Value* vp) {
+  JS::CallArgs args = JS::CallArgsFromVp(argc, vp);
+  JS::RootedObject record(cx, ReceiverRecord(args));
+  args.rval().setUndefined();
+  bool dispatching;
+  if (!Dispatching(cx, record, &dispatching)) return false;
+  return dispatching || InitMouseEventSteps(cx, record, args);
+}
+// initNSMouseEvent: initMouseEvent with the first 15 arguments
+static bool MouseEvent_initNSMouseEvent(JSContext* cx, unsigned argc, JS::Value* vp) { return MouseEvent_initMouseEvent(cx, argc, vp); }
+
+// KeyboardEvent::InitKeyboardEventJS (the location an unsigned long)
+static bool KeyboardEvent_initKeyboardEvent(JSContext* cx, unsigned argc, JS::Value* vp) {
+  JS::CallArgs args = JS::CallArgsFromVp(argc, vp);
+  JS::RootedObject record(cx, ReceiverRecord(args));
+  args.rval().setUndefined();
+  bool dispatching;
+  if (!Dispatching(cx, record, &dispatching)) return false;
+  if (dispatching) return true;
+  if (!InitUIEventSteps(cx, record, args, JS::UndefinedHandleValue)) return false;
+  JS::RootedValue v(cx);
+  JS::RootedString key(cx, args.get(4).isUndefined() ? JS_GetEmptyString(cx) : JS::ToString(cx, args.get(4)));
+  if (!key) return false;
+  v.setString(key);
+  uint32_t location = 0;
+  if (!RecordSet(cx, record, "key", v) || (!args.get(5).isUndefined() && !JS::ToUint32(cx, args.get(5), &location))) return false;
+  v.setNumber(location);
+  if (!RecordSet(cx, record, "location", v)) return false;
+  const char* keys[] = {"ctrlKey", "altKey", "shiftKey", "metaKey"};
+  for (int k = 0; k < 4; k++) {
+    if (!RecordSetBool(cx, record, keys[k], JS::ToBoolean(args.get(6 + k)))) return false;
+  }
+  return true;
+}
+
+// CompositionEvent::InitCompositionEvent (its data a DOMString?, null by default)
+static bool CompositionEvent_initCompositionEvent(JSContext* cx, unsigned argc, JS::Value* vp) {
+  JS::CallArgs args = JS::CallArgsFromVp(argc, vp);
+  JS::RootedObject record(cx, ReceiverRecord(args));
+  args.rval().setUndefined();
+  bool dispatching;
+  if (!Dispatching(cx, record, &dispatching)) return false;
+  if (dispatching) return true;
+  if (!InitUIEventSteps(cx, record, args, JS::UndefinedHandleValue)) return false;
+  JS::RootedValue data(cx, JS::NullValue());
+  if (!args.get(4).isNullOrUndefined()) {
+    JSString* s = JS::ToString(cx, args[4]);
+    if (!s) return false;
+    data.setString(s);
+  }
+  return RecordSet(cx, record, "data", data);
+}
+
+// DragEventInit's and initDragEvent's dataTransfer: an object or null (the runtime has no
+// DataTransfer)
+static bool CheckDataTransfer(JSContext* cx, JS::HandleValue v, const char* what) {
+  if (v.isNullOrUndefined() || (v.isObject() && !JS::IsCallable(&v.toObject()))) return true;
+  return ThrowTypeError(cx, "%s is not an object.", what);
+}
+static bool DragEvent_initDragEvent(JSContext* cx, unsigned argc, JS::Value* vp) {
+  JS::CallArgs args = JS::CallArgsFromVp(argc, vp);
+  JS::RootedObject record(cx, ReceiverRecord(args));
+  args.rval().setUndefined();
+  if (!CheckDataTransfer(cx, args.get(15), "DragEvent.initDragEvent: Argument 16")) return false;
+  bool dispatching;
+  if (!Dispatching(cx, record, &dispatching)) return false;
+  if (dispatching) return true;
+  JS::RootedValue dataTransfer(cx, OrNull(args.get(15)));
+  return InitMouseEventSteps(cx, record, args) && RecordSet(cx, record, "dataTransfer", dataTransfer);
+}
+
+// TextEvent's initTextEvent (its data defaults to the string "undefined", TextEvent.webidl)
+static bool TextEvent_initTextEvent(JSContext* cx, unsigned argc, JS::Value* vp) {
+  JS::CallArgs args = JS::CallArgsFromVp(argc, vp);
+  JS::RootedObject record(cx, ReceiverRecord(args));
+  args.rval().setUndefined();
+  bool dispatching;
+  if (!Dispatching(cx, record, &dispatching)) return false;
+  if (dispatching) return true;
+  if (!InitUIEventSteps(cx, record, args, JS::UndefinedHandleValue)) return false;
+  JS::RootedString data(cx, args.get(4).isUndefined() ? JS_NewStringCopyZ(cx, "undefined") : JS::ToString(cx, args.get(4)));
+  if (!data) return false;
+  JS::RootedValue v(cx, JS::StringValue(data));
+  return RecordSet(cx, record, "data", v);
+}
+
+// BeforeUnloadEvent's own DOMString returnValue (an onbeforeunload handler's string result goes into
+// it, prelude.js's _beforeUnload)
+static bool BeforeUnloadEvent_getReturnValue(JSContext* cx, unsigned argc, JS::Value* vp) {
+  JS::CallArgs args = JS::CallArgsFromVp(argc, vp);
+  JS::RootedObject record(cx, ReceiverRecord(args));
+  return RecordGet(cx, record, "returnValue", args.rval());
+}
+static bool BeforeUnloadEvent_setReturnValue(JSContext* cx, unsigned argc, JS::Value* vp) {
+  JS::CallArgs args = JS::CallArgsFromVp(argc, vp);
+  JS::RootedObject record(cx, ReceiverRecord(args));
+  if (args.length() < 1) {
+    return ThrowTypeError(cx, "BeforeUnloadEvent.returnValue setter: At least 1 argument required, but only 0 passed");
+  }
+  JS::RootedString s(cx, JS::ToString(cx, args[0]));
+  if (!s) return false;
+  JS::RootedValue v(cx, JS::StringValue(s));
+  args.rval().setUndefined();
+  return RecordSet(cx, record, "returnValue", v);
+}
+
+// The device events' init methods: the generated ones (InitEvent, then the members; orientation's
+// even while dispatching)
+static bool AssignFields(JSContext* cx, int i, JS::HandleObject record, JS::HandleValueVector values) {
+  const EventMember* m = EventMembersOf(i);
+  for (size_t k = 0; m->kind != EM_END; m++) {
+    if (m->kind == EM_FIELD && !RecordSet(cx, record, m->name, values[k++])) return false;
+  }
+  return true;
+}
+// The init method's arguments 3.. as an object with the members' names, for the shared conversion
+static JSObject* ArgsObject(JSContext* cx, const JS::CallArgs& args, std::initializer_list<const char*> keys) {
+  JS::RootedObject o(cx, JS_NewPlainObject(cx));
+  if (!o) return nullptr;
+  unsigned k = 3;
+  for (const char* key : keys) {
+    if (!JS_DefineProperty(cx, o, key, args.get(k++), JSPROP_ENUMERATE)) return nullptr;
+  }
+  return o;
+}
+static bool DeviceOrientationEvent_init(JSContext* cx, unsigned argc, JS::Value* vp) {
+  JS::CallArgs args = JS::CallArgsFromVp(argc, vp);
+  JS::RootedObject record(cx, ReceiverRecord(args));
+  args.rval().setUndefined();
+  JS::RootedObject src(cx, ArgsObject(cx, args, {"alpha", "beta", "gamma", "absolute"}));
+  JS::RootedValueVector values(cx);
+  if (!src || !OrientationFields(cx, src, [](const char* m) { return std::string("DeviceOrientationEvent.initDeviceOrientationEvent: '") + m + "'"; },
+                                 &values)) {
+    return false;
+  }
+  return InitEventSteps(cx, record, args.get(0), args.get(1), args.get(2)) &&
+         AssignFields(cx, IFACE_DeviceOrientationEvent, record, values);
+}
+static bool DeviceMotionEvent_init(JSContext* cx, unsigned argc, JS::Value* vp) {
+  JS::CallArgs args = JS::CallArgsFromVp(argc, vp);
+  JSAutoRealm ar(cx, &args.callee());
+  JS::RootedObject record(cx, ReceiverRecord(args));
+  args.rval().setUndefined();
+  JS::RootedObject src(cx, ArgsObject(cx, args, {"acceleration", "accelerationIncludingGravity", "rotationRate", "interval"}));
+  JS::RootedValueVector values(cx);
+  if (!src || !MotionFields(cx, src, [](const char* m) { return std::string("DeviceMotionEvent.initDeviceMotionEvent: '") + m + "'"; },
+                            &values)) {
+    return false;
+  }
+  bool dispatching;
+  if (!Dispatching(cx, record, &dispatching)) return false;
+  if (dispatching) return true;
+  return InitEventSteps(cx, record, args.get(0), args.get(1), args.get(2)) && AssignFields(cx, IFACE_DeviceMotionEvent, record, values);
+}
+
+// ---- UIEvent's and MouseEvent's computed members ----
+//
+// The rest of UIEvent.webidl and MouseEvent.webidl as Gecko has them (B237): which, layerX/layerY
+// (the page point for a trusted event, 0 for a script's), rangeParent/rangeOffset, pageX/pageY (the
+// client point plus the view's scroll position), x/y, offsetX/offsetY (from the target's padding box
+// when it has a box), mozPressure, mozInputSource, getModifierState. A trusted input event may carry
+// the tab's values of these (setFields' `fixed`), which the getters return instead.
+
+// The receiver's `fixed` value of `key`, if it has one.
+static bool FixedValue(JSContext* cx, const JS::CallArgs& args, const char* key, bool* found) {
+  *found = false;
+  JS::RootedObject record(cx, ReceiverRecord(args));
+  JS::RootedValue fixed(cx);
+  if (!RecordGet(cx, record, "fixed", &fixed)) return false;
+  if (!fixed.isObject()) return true;
+  JS::RootedObject fixedObj(cx, &fixed.toObject());
+  if (!JS_HasProperty(cx, fixedObj, key, found)) return false;
+  return !*found || (JS_GetProperty(cx, fixedObj, key, args.rval()) && JS_WrapValue(cx, args.rval()));
+}
+
+// a + b with JS's + (a string on either side concatenates)
+static bool JsAdd(JSContext* cx, JS::HandleValue a, JS::HandleValue b, JS::MutableHandleValue rval) {
+  if (a.isString() || b.isString()) {
+    JS::RootedString sa(cx, JS::ToString(cx, a)), sb(cx, sa ? JS::ToString(cx, b) : nullptr);
+    JSString* s = sb ? JS_ConcatStrings(cx, sa, sb) : nullptr;
+    if (!s) return false;
+    rval.setString(s);
+    return true;
+  }
+  double x, y;
+  if (!JS::ToNumber(cx, a, &x) || !JS::ToNumber(cx, b, &y)) return false;
+  rval.setNumber(x + y);
+  return true;
+}
+static bool GetMember(JSContext* cx, JS::HandleValue obj, const char* key, JS::MutableHandleValue rval) {
+  rval.setUndefined();
+  if (!obj.isObject()) return true;
+  JS::RootedObject o(cx, &obj.toObject());
+  return JS_GetProperty(cx, o, key, rval);
+}
+
+// page(e, axis): e.clientX + the view's scrollX (the view when it has one, else the member's window)
+static bool PagePoint(JSContext* cx, const JS::CallArgs& args, bool x, JS::MutableHandleValue rval) {
+  JS::RootedValue client(cx), view(cx), scroll(cx);
+  if (!GetMember(cx, args.thisv(), x ? "clientX" : "clientY", &client) || !GetMember(cx, args.thisv(), "view", &view)) return false;
+  bool useView = false;
+  if (JS::ToBoolean(view)) {
+    if (!GetMember(cx, view, "scrollX", &scroll)) return false;
+    useView = !scroll.isUndefined();
+  }
+  if (!useView) view.setObject(*JS::CurrentGlobalOrNull(cx));
+  return GetMember(cx, view, x ? "scrollX" : "scrollY", &scroll) && JsAdd(cx, client, scroll, rval);
+}
+
+template <bool X>
+static bool MouseEvent_getPage(JSContext* cx, unsigned argc, JS::Value* vp) {
+  JS::CallArgs args = JS::CallArgsFromVp(argc, vp);
+  JSAutoRealm ar(cx, &args.callee());
+  bool found;
+  if (!FixedValue(cx, args, X ? "pageX" : "pageY", &found)) return false;
+  return found || PagePoint(cx, args, X, args.rval());
+}
+template <bool X>
+static bool UIEvent_getLayer(JSContext* cx, unsigned argc, JS::Value* vp) {
+  JS::CallArgs args = JS::CallArgsFromVp(argc, vp);
+  JSAutoRealm ar(cx, &args.callee());
+  bool found;
+  if (!FixedValue(cx, args, X ? "layerX" : "layerY", &found)) return false;
+  if (found) return true;
+  JS::RootedValue trusted(cx);
+  if (!GetMember(cx, args.thisv(), "isTrusted", &trusted)) return false;
+  if (!JS::ToBoolean(trusted)) {
+    args.rval().setInt32(0);
+    return true;
+  }
+  return PagePoint(cx, args, X, args.rval());
+}
+// a getter returning a constant, unless the event has a fixed value
+template <int Kind>
+static bool UIEvent_getConstant(JSContext* cx, unsigned argc, JS::Value* vp) {
+  JS::CallArgs args = JS::CallArgsFromVp(argc, vp);
+  static const char* const kKeys[] = {"which", "rangeParent", "rangeOffset", "mozPressure", "mozInputSource"};
+  bool found;
+  if (!FixedValue(cx, args, kKeys[Kind], &found)) return false;
+  if (!found) {
+    if (Kind == 1) args.rval().setNull();
+    else args.rval().setInt32(0);
+  }
+  return true;
+}
+// MouseEvent::Which: button + 1
+static bool MouseEvent_getWhich(JSContext* cx, unsigned argc, JS::Value* vp) {
+  JS::CallArgs args = JS::CallArgsFromVp(argc, vp);
+  bool found;
+  if (!FixedValue(cx, args, "which", &found)) return false;
+  if (found) return true;
+  JS::RootedValue button(cx), one(cx, JS::Int32Value(1));
+  return GetMember(cx, args.thisv(), "button", &button) && JsAdd(cx, button, one, args.rval());
+}
+template <bool X>
+static bool MouseEvent_getXY(JSContext* cx, unsigned argc, JS::Value* vp) {
+  JS::CallArgs args = JS::CallArgsFromVp(argc, vp);
+  bool found;
+  if (!FixedValue(cx, args, X ? "x" : "y", &found)) return false;
+  return found || GetMember(cx, args.thisv(), X ? "clientX" : "clientY", args.rval());
+}
+
+// parseFloat(v) || 0
+static bool ParseFloatOrZero(JSContext* cx, JS::HandleValue v, double* d) {
+  *d = 0;
+  JS::RootedString s(cx, JS::ToString(cx, v));
+  if (!s) return false;
+  JS::UniqueChars chars = JS_EncodeStringToUTF8(cx, s);
+  if (!chars) return false;
+  const char* p = chars.get();
+  while (*p && isspace(static_cast<unsigned char>(*p))) p++;
+  char* end;
+  double value = strtod(p, &end);
+  if (end != p && std::isfinite(value) && !(*p == 'i' || *p == 'I' || *p == 'n' || *p == 'N')) *d = value;
+  else if (!strncmp(p, "Infinity", 8) || !strncmp(p, "+Infinity", 9)) *d = INFINITY;
+  else if (!strncmp(p, "-Infinity", 9)) *d = -INFINITY;
+  return true;
+}
+
+// Event::GetOffsetCoords: from the target's padding box when it is a connected element, else the
+// page point
+template <bool X>
+static bool MouseEvent_getOffset(JSContext* cx, unsigned argc, JS::Value* vp) {
+  JS::CallArgs args = JS::CallArgsFromVp(argc, vp);
+  JSAutoRealm ar(cx, &args.callee());
+  bool found;
+  if (!FixedValue(cx, args, X ? "offsetX" : "offsetY", &found)) return false;
+  if (found) return true;
+  JS::RootedValue target(cx), nodeType(cx), connected(cx);
+  if (!GetMember(cx, args.thisv(), "target", &target)) return false;
+  bool element = JS::ToBoolean(target);
+  if (element) {
+    if (!GetMember(cx, target, "nodeType", &nodeType)) return false;
+    element = nodeType.isNumber() && nodeType.toNumber() == 1;
+  }
+  if (element) {
+    if (!GetMember(cx, target, "isConnected", &connected)) return false;
+    element = JS::ToBoolean(connected);
+  }
+  if (!element) return PagePoint(cx, args, X, args.rval());
+  JS::RootedObject t(cx, &target.toObject()), global(cx, JS::CurrentGlobalOrNull(cx));
+  JS::RootedValue rect(cx), style(cx), client(cx), edge(cx), border(cx);
+  JS::RootedValueArray<1> styleArgs(cx);
+  styleArgs[0].set(target);
+  if (!JS_CallFunctionName(cx, t, "getBoundingClientRect", JS::HandleValueArray::empty(), &rect) ||
+      !JS_CallFunctionName(cx, global, "getComputedStyle", styleArgs, &style) ||
+      !GetMember(cx, args.thisv(), X ? "clientX" : "clientY", &client) || !GetMember(cx, rect, X ? "left" : "top", &edge) ||
+      !GetMember(cx, style, X ? "borderLeftWidth" : "borderTopWidth", &border)) {
+    return false;
+  }
+  double c, e, b;
+  if (!JS::ToNumber(cx, client, &c) || !JS::ToNumber(cx, edge, &e) || !ParseFloatOrZero(cx, border, &b)) return false;
+  args.rval().setNumber(c - e - b);
+  return true;
+}
+
+// getModifierState over the four modifier flags
+static bool MouseEvent_getModifierState(JSContext* cx, unsigned argc, JS::Value* vp) {
+  JS::CallArgs args = JS::CallArgsFromVp(argc, vp);
+  JS::RootedString key(cx, JS::ToString(cx, args[0]));
+  if (!key) return false;
+  static const char* const kModifiers[][2] = {{"Alt", "altKey"}, {"Control", "ctrlKey"}, {"Shift", "shiftKey"}, {"Meta", "metaKey"}};
+  JSLinearString* linear = JS_EnsureLinearString(cx, key);
+  if (!linear) return false;
+  args.rval().setBoolean(false);
+  for (auto& m : kModifiers) {
+    if (JS_LinearStringEqualsAscii(linear, m[0])) {
+      JS::RootedValue v(cx);
+      if (!GetMember(cx, args.thisv(), m[1], &v)) return false;
+      args.rval().setBoolean(JS::ToBoolean(v));
+    }
+  }
+  return true;
+}
+
+// ---- the subclasses' members ----
+
+static const NativeConst kUIEventConsts[] = {{"SCROLL_PAGE_UP", -32768}, {"SCROLL_PAGE_DOWN", 32768}, {nullptr, 0}};
+static const NativeConst kMouseEventConsts[] = {{"MOZ_SOURCE_UNKNOWN", 0}, {"MOZ_SOURCE_MOUSE", 1},  {"MOZ_SOURCE_PEN", 2},
+                                                {"MOZ_SOURCE_ERASER", 3},  {"MOZ_SOURCE_CURSOR", 4}, {"MOZ_SOURCE_TOUCH", 5},
+                                                {"MOZ_SOURCE_KEYBOARD", 6}, {nullptr, 0}};
+
+static const EventMember kCustomEventMembers[] = {EV_FN("initCustomEvent", CustomEvent_initCustomEvent, 1, 1), EV_FIELD("detail", D_NULL),
+                                                  EV_END};
+static const EventMember kUIEventMembers[] = {
+    EV_FIELD("view", D_NULL), EV_FIELD("detail", D_ZERO), EV_FN("initUIEvent", UIEvent_initUIEvent, 1, 1),
+    EV_ACCESSOR("which", UIEvent_getConstant<0>, nullptr), EV_ACCESSOR("layerX", UIEvent_getLayer<true>, nullptr),
+    EV_ACCESSOR("layerY", UIEvent_getLayer<false>, nullptr), EV_ACCESSOR("rangeParent", UIEvent_getConstant<1>, nullptr),
+    EV_ACCESSOR("rangeOffset", UIEvent_getConstant<2>, nullptr), EV_CONST("SCROLL_PAGE_UP", -32768),
+    EV_CONST("SCROLL_PAGE_DOWN", 32768), EV_END};
+static const EventMember kMouseEventMembers[] = {
+    EV_FIELD("clientX", D_ZERO), EV_FIELD("clientY", D_ZERO), EV_FIELD("screenX", D_ZERO), EV_FIELD("screenY", D_ZERO),
+    EV_FIELD("button", D_ZERO), EV_FIELD("buttons", D_ZERO), EV_FIELD("ctrlKey", D_FALSE), EV_FIELD("shiftKey", D_FALSE),
+    EV_FIELD("altKey", D_FALSE), EV_FIELD("metaKey", D_FALSE), EV_FIELD("relatedTarget", D_NULL), EV_FIELD("movementX", D_ZERO),
+    EV_FIELD("movementY", D_ZERO), EV_FN("initMouseEvent", MouseEvent_initMouseEvent, 1, 1),
+    EV_ACCESSOR("which", MouseEvent_getWhich, nullptr), EV_ACCESSOR("pageX", MouseEvent_getPage<true>, nullptr),
+    EV_ACCESSOR("pageY", MouseEvent_getPage<false>, nullptr), EV_ACCESSOR("x", MouseEvent_getXY<true>, nullptr),
+    EV_ACCESSOR("y", MouseEvent_getXY<false>, nullptr), EV_ACCESSOR("offsetX", MouseEvent_getOffset<true>, nullptr),
+    EV_ACCESSOR("offsetY", MouseEvent_getOffset<false>, nullptr), EV_ACCESSOR("mozPressure", UIEvent_getConstant<3>, nullptr),
+    EV_ACCESSOR("mozInputSource", UIEvent_getConstant<4>, nullptr),
+    EV_FN("getModifierState", MouseEvent_getModifierState, 1, 1), EV_FN("initNSMouseEvent", MouseEvent_initNSMouseEvent, 15, 1),
+    EV_CONST("MOZ_SOURCE_UNKNOWN", 0), EV_CONST("MOZ_SOURCE_MOUSE", 1), EV_CONST("MOZ_SOURCE_PEN", 2),
+    EV_CONST("MOZ_SOURCE_ERASER", 3), EV_CONST("MOZ_SOURCE_CURSOR", 4), EV_CONST("MOZ_SOURCE_TOUCH", 5),
+    EV_CONST("MOZ_SOURCE_KEYBOARD", 6), EV_END};
+static const EventMember kPointerEventMembers[] = {
+    EV_FIELD("pointerId", D_ZERO), EV_FIELD_NUM("width", 1), EV_FIELD_NUM("height", 1), EV_FIELD("pressure", D_ZERO),
+    EV_FIELD("tangentialPressure", D_ZERO), EV_FIELD("tiltX", D_ZERO), EV_FIELD("tiltY", D_ZERO), EV_FIELD("twist", D_ZERO),
+    EV_FIELD_NUM("altitudeAngle", M_PI / 2), EV_FIELD("azimuthAngle", D_ZERO), EV_FIELD("pointerType", D_EMPTY),
+    EV_FIELD("isPrimary", D_FALSE), EV_END};
+static const EventMember kKeyboardEventMembers[] = {
+    EV_FIELD("key", D_EMPTY), EV_FIELD("code", D_EMPTY), EV_FIELD("location", D_ZERO), EV_FIELD("keyCode", D_ZERO),
+    EV_FIELD("charCode", D_ZERO), EV_FIELD("which", D_ZERO), EV_FIELD("ctrlKey", D_FALSE), EV_FIELD("shiftKey", D_FALSE),
+    EV_FIELD("altKey", D_FALSE), EV_FIELD("metaKey", D_FALSE), EV_FIELD("repeat", D_FALSE), EV_FIELD("isComposing", D_FALSE),
+    EV_FN("initKeyboardEvent", KeyboardEvent_initKeyboardEvent, 1, 1), EV_END};
+static const EventMember kFocusEventMembers[] = {EV_FIELD("relatedTarget", D_NULL), EV_END};
+static const EventMember kCompositionEventMembers[] = {
+    EV_FIELD("data", D_EMPTY), EV_FN("initCompositionEvent", CompositionEvent_initCompositionEvent, 1, 1), EV_END};
+static const EventMember kMessageEventMembers[] = {EV_FIELD("data", D_NULL),   EV_FIELD("origin", D_EMPTY),
+                                                   EV_FIELD("lastEventId", D_EMPTY), EV_FIELD("source", D_NULL),
+                                                   EV_FIELD("ports", D_ARRAY), EV_END};
+static const EventMember kCloseEventMembers[] = {EV_FIELD("wasClean", D_FALSE), EV_FIELD("code", D_ZERO), EV_FIELD("reason", D_EMPTY),
+                                                 EV_END};
+static const EventMember kErrorEventMembers[] = {EV_FIELD("message", D_EMPTY), EV_FIELD("filename", D_EMPTY), EV_FIELD("lineno", D_ZERO),
+                                                 EV_FIELD("colno", D_ZERO), EV_FIELD("error", D_UNDEF), EV_END};
+// (the defaults the JS glue gave: 0 for a member it had no default for)
+static const EventMember kPopStateEventMembers[] = {EV_FIELD("state", D_ZERO), EV_END};
+static const EventMember kStorageEventMembers[] = {EV_FIELD("key", D_NULL), EV_FIELD("oldValue", D_NULL), EV_FIELD("newValue", D_NULL),
+                                                   EV_FIELD("url", D_EMPTY), EV_FIELD("storageArea", D_NULL), EV_END};
+static const EventMember kProgressEventMembers[] = {EV_FIELD("loaded", D_ZERO), EV_FIELD("total", D_ZERO),
+                                                    EV_FIELD("lengthComputable", D_ZERO), EV_END};
+static const EventMember kPageTransitionEventMembers[] = {EV_FIELD("persisted", D_ZERO), EV_END};
+static const EventMember kHashChangeEventMembers[] = {EV_FIELD("oldURL", D_ZERO), EV_FIELD("newURL", D_ZERO), EV_END};
+static const EventMember kAnimationEventMembers[] = {EV_FIELD("animationName", D_EMPTY), EV_FIELD("elapsedTime", D_ZERO),
+                                                     EV_FIELD("pseudoElement", D_EMPTY), EV_END};
+static const EventMember kTransitionEventMembers[] = {EV_FIELD("propertyName", D_EMPTY), EV_FIELD("elapsedTime", D_ZERO),
+                                                      EV_FIELD("pseudoElement", D_EMPTY), EV_END};
+static const EventMember kWheelEventMembers[] = {EV_FIELD("deltaX", D_ZERO), EV_FIELD("deltaY", D_ZERO), EV_FIELD("deltaZ", D_ZERO),
+                                                 EV_FIELD("deltaMode", D_ZERO), EV_END};
+static const EventMember kDragEventMembers[] = {EV_FIELD("dataTransfer", D_NULL), EV_FN("initDragEvent", DragEvent_initDragEvent, 1, 1),
+                                                EV_END};
+static const EventMember kTouchEventMembers[] = {EV_FIELD("touches", D_ZERO), EV_END};
+static const EventMember kInputEventMembers[] = {EV_FIELD("data", D_NULL), EV_FIELD("inputType", D_EMPTY),
+                                                 EV_FIELD("isComposing", D_FALSE), EV_END};
+static const EventMember kSubmitEventMembers[] = {EV_FIELD("submitter", D_ZERO), EV_END};
+static const EventMember kPromiseRejectionEventMembers[] = {EV_FIELD("promise", D_ZERO), EV_FIELD("reason", D_EMPTY), EV_END};
+static const EventMember kTrackEventMembers[] = {EV_FIELD("track", D_NULL), EV_END};
+static const EventMember kAnimationPlaybackEventMembers[] = {EV_FIELD("currentTime", D_NULL), EV_FIELD("timelineTime", D_NULL), EV_END};
+static const EventMember kToggleEventMembers[] = {EV_FIELD("oldState", D_EMPTY), EV_FIELD("newState", D_EMPTY), EV_END};
+static const EventMember kSecurityPolicyViolationEventMembers[] = {
+    EV_FIELD("documentURI", D_EMPTY), EV_FIELD("referrer", D_EMPTY), EV_FIELD("blockedURI", D_EMPTY),
+    EV_FIELD("violatedDirective", D_EMPTY), EV_FIELD("effectiveDirective", D_EMPTY), EV_FIELD("originalPolicy", D_EMPTY),
+    EV_FIELD("sourceFile", D_EMPTY), EV_FIELD("sample", D_EMPTY), EV_FIELD_STR("disposition", "enforce"),
+    EV_FIELD("statusCode", D_ZERO), EV_FIELD("lineNumber", D_ZERO), EV_FIELD("columnNumber", D_ZERO), EV_END};
+static const EventMember kTextEventMembers[] = {EV_FIELD("data", D_EMPTY), EV_FN("initTextEvent", TextEvent_initTextEvent, 1, 1), EV_END};
+static const EventMember kBeforeUnloadEventMembers[] = {
+    EV_ACCESSOR("returnValue", BeforeUnloadEvent_getReturnValue, BeforeUnloadEvent_setReturnValue), EV_END};
+static const EventMember kDeviceOrientationEventMembers[] = {
+    EV_FIELD("alpha", D_NULL), EV_FIELD("beta", D_NULL), EV_FIELD("gamma", D_NULL), EV_FIELD("absolute", D_FALSE),
+    EV_FN("initDeviceOrientationEvent", DeviceOrientationEvent_init, 1, 1), EV_END};
+static const EventMember kDeviceMotionEventMembers[] = {
+    EV_FIELD("acceleration", D_NULL), EV_FIELD("accelerationIncludingGravity", D_NULL), EV_FIELD("rotationRate", D_NULL),
+    EV_FIELD("interval", D_NULL), EV_FN("initDeviceMotionEvent", DeviceMotionEvent_init, 1, 1), EV_END};
+
+static const EventMember* const kEventMemberTables[] = {
+#define MRT_EVENT_MEMBERS(name, parent, consts, constructible) k##name##Members,
+    MRT_EVENT_INTERFACES(MRT_EVENT_MEMBERS)
+#undef MRT_EVENT_MEMBERS
+};
+static const EventMember* EventMembersOf(int i) { return kEventMemberTables[i - IFACE_Event]; }
+
+// Interface `i`'s prototype members, in its table's order (the registry's defineMembers).
+static bool DefineEventMembers(JSContext* cx, JS::HandleObject proto, int i) {
+  int slot = kNativeSlotBase + i;
+  JS::RootedValue iface(cx, JS::Int32Value(i));
+  for (const EventMember* m = EventMembersOf(i); m->kind != EM_END; m++) {
+    JS::RootedObject getter(cx), setter(cx);
+    switch (m->kind) {
+      case EM_FIELD:
+        if (!(getter = NewFieldGetter(cx, m->name, iface)) ||
+            !JS_DefineProperty(cx, proto, m->name, getter, setter, JSPROP_ENUMERATE)) {
+          return false;
+        }
+        break;
+      case EM_FN: {
+        JS::RootedObject fun(cx, NewTrampoline(cx, m->op, m->length, m->name, slot, m->required));
+        if (!fun || !JS_DefineProperty(cx, proto, m->name, fun, JSPROP_ENUMERATE)) return false;
+        break;
+      }
+      case EM_ACCESSOR: {
+        std::string label = std::string("get ") + m->name;
+        if (!(getter = NewTrampoline(cx, m->op, 0, label.c_str(), slot, 0))) return false;
+        if (m->setter) {
+          label[0] = 's';
+          if (!(setter = NewTrampoline(cx, m->setter, 1, label.c_str(), slot, 0))) return false;
+        }
+        if (!JS_DefineProperty(cx, proto, m->name, getter, setter, JSPROP_ENUMERATE)) return false;
+        break;
+      }
+      case EM_CONST:
+        if (!JS_DefineProperty(cx, proto, m->name, m->num, JSPROP_ENUMERATE | JSPROP_READONLY | JSPROP_PERMANENT)) return false;
+        break;
+      case EM_END:
+        break;
+    }
+  }
+  return EnsureTrustedGetter(cx, proto, iface);
+}
+
+// ---- DeviceAcceleration and DeviceRotationRate ----
+
+template <int I>
+static bool DevicePart_implements(JSContext* cx, JS::HandleObject obj, bool* yes) {
+  *yes = JS::GetClass(obj) == &kDevicePartClass && JS::GetReservedSlot(obj, PART_KIND).toInt32() == I;
+  return true;
+}
+template <int Slot>
+static bool DevicePart_get(JSContext* cx, unsigned argc, JS::Value* vp) {
+  JS::CallArgs args = JS::CallArgsFromVp(argc, vp);
+  JSObject* obj = &args.thisv().toObject();
+  if (js::IsCrossCompartmentWrapper(obj)) obj = js::CheckedUnwrapStatic(obj);
+  args.rval().set(JS::GetReservedSlot(obj, Slot));
+  return true;
+}
+static const JSPropertySpec kDeviceAccelerationProps[] = {JS_PSG("x", DevicePart_get<PART_V0>, JSPROP_ENUMERATE),
+                                                          JS_PSG("y", DevicePart_get<PART_V1>, JSPROP_ENUMERATE),
+                                                          JS_PSG("z", DevicePart_get<PART_V2>, JSPROP_ENUMERATE), JS_PS_END};
+static const JSPropertySpec kDeviceRotationRateProps[] = {JS_PSG("alpha", DevicePart_get<PART_V0>, JSPROP_ENUMERATE),
+                                                          JS_PSG("beta", DevicePart_get<PART_V1>, JSPROP_ENUMERATE),
+                                                          JS_PSG("gamma", DevicePart_get<PART_V2>, JSPROP_ENUMERATE), JS_PS_END};
+
+// ---- the adapters (__mrtEvents) ----
+//
+// What the JS that keeps using events calls: record(e) (the record, or undefined), state(e, iface,
+// member) (the record, or the receiver check's TypeError), implements(e, iface), addInterface(e,
+// iface) (an event the JS makes as a subclass's: the registry interface when it inherits from the
+// event's, else a name in the record's ifaces), defineAttributes(proto, iface, names) (field getters
+// for an interface the JS writes), create(iface, type, init) (createEvent's uninitialized event and
+// the runtime's own events of an interface without a constructor).
+
+static bool EventsRecord(JSContext* cx, unsigned argc, JS::Value* vp) {
+  JS::CallArgs args = JS::CallArgsFromVp(argc, vp);
+  JSObject* event = EventFromValue(cx, args.get(0));
+  if (!event) {
+    args.rval().setUndefined();
+    return true;
+  }
+  args.rval().setObject(*EventRecord(event));
+  return JS_WrapValue(cx, args.rval());
+}
+static bool EventsState(JSContext* cx, unsigned argc, JS::Value* vp) {
+  JS::CallArgs args = JS::CallArgsFromVp(argc, vp);
+  JS::RootedString member(cx, JS::ToString(cx, args.get(2)));
+  JS::UniqueChars label = member ? JS_EncodeStringToUTF8(cx, member) : nullptr;
+  if (!label) return false;
+  JSObject* record = EventStateChecked(cx, args.get(0), args.get(1), label.get());
+  if (!record) return false;
+  args.rval().setObject(*record);
+  return JS_WrapValue(cx, args.rval());
+}
+static bool EventsImplements(JSContext* cx, unsigned argc, JS::Value* vp) {
+  JS::CallArgs args = JS::CallArgsFromVp(argc, vp);
+  JS::RootedObject event(cx, EventFromValue(cx, args.get(0)));
+  bool yes = false;
+  if (event && !EventImplements(cx, event, args.get(1), &yes)) return false;
+  args.rval().setBoolean(yes);
+  return true;
+}
+static bool EventsAddInterface(JSContext* cx, unsigned argc, JS::Value* vp) {
+  JS::CallArgs args = JS::CallArgsFromVp(argc, vp);
+  args.rval().setUndefined();
+  JS::RootedObject event(cx, EventFromValue(cx, args.get(0)));
+  if (!event || !args.get(1).isString()) return true;
+  JSLinearString* name = JS_EnsureLinearString(cx, args[1].toString());
+  if (!name) return false;
+  int i = EventIfaceIndex(name);
+  if (i >= 0) {
+    if (EventIfaceInherits(i, EventLeaf(event))) JS::SetReservedSlot(event, EVENT_IFACE, JS::Int32Value(i));
+    return true;
+  }
+  JS::RootedObject record(cx, EventRecord(event));
+  JS::RootedValue ifaces(cx);
+  JSAutoRealm ar(cx, record);
+  if (!JS_GetProperty(cx, record, "ifaces", &ifaces)) return false;
+  if (!ifaces.isObject()) {
+    JSObject* o = JS_NewObjectWithGivenProto(cx, nullptr, nullptr);
+    if (!o) return false;
+    ifaces.setObject(*o);
+    if (!JS_DefineProperty(cx, record, "ifaces", ifaces, JSPROP_ENUMERATE)) return false;
+  }
+  JS::RootedObject ifacesObj(cx, &ifaces.toObject());
+  JS::RootedString key(cx, args[1].toString());
+  JS::RootedId id(cx);
+  JS::RootedValue yes(cx, JS::TrueValue());
+  return JS_StringToId(cx, key, &id) && JS_SetPropertyById(cx, ifacesObj, id, yes);
+}
+static bool EventsDefineAttributes(JSContext* cx, unsigned argc, JS::Value* vp) {
+  JS::CallArgs args = JS::CallArgsFromVp(argc, vp);
+  args.rval().setUndefined();
+  if (!args.get(0).isObject() || !args.get(1).isString() || !args.get(2).isObject()) return ThrowTypeError(cx, "defineAttributes: bad arguments");
+  JS::RootedObject proto(cx, &args[0].toObject()), names(cx, &args[2].toObject());
+  JS::RootedValue iface(cx, args[1]), name(cx);
+  if (!EnsureTrustedGetter(cx, proto, iface)) return false;
+  uint32_t length;
+  if (!JS::GetArrayLength(cx, names, &length)) return false;
+  for (uint32_t k = 0; k < length; k++) {
+    if (!JS_GetElement(cx, names, k, &name)) return false;
+    JS::RootedString s(cx, JS::ToString(cx, name));
+    JS::UniqueChars chars = s ? JS_EncodeStringToUTF8(cx, s) : nullptr;
+    if (!chars) return false;
+    JS::RootedObject getter(cx, NewFieldGetter(cx, chars.get(), iface)), none(cx);
+    if (!getter || !JS_DefineProperty(cx, proto, chars.get(), getter, none, JSPROP_ENUMERATE)) return false;
+  }
+  return true;
+}
+static bool EventsCreate(JSContext* cx, unsigned argc, JS::Value* vp) {
+  JS::CallArgs args = JS::CallArgsFromVp(argc, vp);
+  JSLinearString* name = args.get(0).isString() ? JS_EnsureLinearString(cx, args[0].toString()) : nullptr;
+  int i = name ? EventIfaceIndex(name) : -1;
+  if (i < 0) return ThrowTypeError(cx, "create: no event interface");
+  JS::RootedString type(cx, args.get(1).isUndefined() ? JS_GetEmptyString(cx) : JS::ToString(cx, args.get(1)));
+  JS::RootedObject init(cx), global(cx, JS::CurrentGlobalOrNull(cx)), proto(cx), ctor(cx), event(cx);
+  std::string what = std::string(kEventNames[i - IFACE_Event]) + " constructor";
+  if (!type || !EventInitDict(cx, args.get(2), what.c_str(), &init) || !EnsureInterface(cx, global, i, &proto, &ctor) ||
+      !ConstructEvent(cx, i, what.c_str(), type, init, proto, &event)) {
+    return false;
+  }
+  JS::RootedObject record(cx, EventRecord(event));
+  JS::RootedValue v(cx);
+  if (i == IFACE_BeforeUnloadEvent) {
+    v.setString(JS_GetEmptyString(cx));
+    if (!JS_DefineProperty(cx, record, "returnValue", v, JSPROP_ENUMERATE) ||
+        !JS_DefineProperty(cx, record, "_beforeUnload", JS::TrueHandleValue, JSPROP_ENUMERATE)) {
+      return false;
+    }
+  } else if (i == IFACE_DeviceMotionEvent) {
+    // (createEvent's has its members null)
+    for (const char* key : {"acceleration", "accelerationIncludingGravity", "rotationRate"}) {
+      if (!JS_DefineProperty(cx, record, key, JS::NullHandleValue, JSPROP_ENUMERATE)) return false;
+    }
+  }
+  args.rval().setObject(*event);
+  return true;
+}
+
+static const JSFunctionSpec kEventAdapters[] = {
+    JS_FN("record", EventsRecord, 1, 0),
+    JS_FN("state", EventsState, 3, 0),
+    JS_FN("implements", EventsImplements, 2, 0),
+    JS_FN("addInterface", EventsAddInterface, 2, 0),
+    JS_FN("defineAttributes", EventsDefineAttributes, 3, 0),
+    JS_FN("create", EventsCreate, 3, 0),
+    JS_FS_END};
+
+// __mrtEvents on `global`: prelude.js takes it and deletes the name.
+static bool DefineEventAdapters(JSContext* cx, JS::HandleObject global) {
+  JS::RootedObject adapters(cx, JS_NewPlainObject(cx));
+  return adapters && JS_DefineFunctions(cx, adapters, kEventAdapters) &&
+         JS_DefineProperty(cx, global, "__mrtEvents", adapters, 0);
+}

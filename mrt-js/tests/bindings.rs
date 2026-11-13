@@ -264,6 +264,46 @@ console.log(seen.length, "churn ok");
         ],
     ),
     (
+        // task c925a checkpoint 3b: Event and CustomEvent are native objects (native_events.h): the
+        // prototypes' keys in the pinned order, the receiver checks, the [LegacyUnforgeable]
+        // isTrusted (one getter per interface prototype), a page subclass, the record the dispatch
+        // reads (phase, targets, composedPath, initEvent ignored while dispatching), and many events
+        // made and dropped
+        "native Event",
+        r#"<div id=d><span id=s></span></div><script>
+const kind = f => { try { f(); return "none"; } catch (e) { return e.constructor.name + ": " + e.message; } };
+console.log(Reflect.ownKeys(Event.prototype).map(String).join(), Object.getOwnPropertyNames(Event).join(), Reflect.ownKeys(CustomEvent.prototype).map(String).join(), Event.length, /\[native code\]/.test(String(Event)));
+const e = new Event("a", { bubbles: 1, cancelable: true }), d1 = Object.getOwnPropertyDescriptor(e, "isTrusted");
+console.log(Reflect.ownKeys(e).join(), d1.configurable, d1.enumerable, e.isTrusted, e.bubbles, e.cancelable, e.composed, e.eventPhase, typeof e.timeStamp, Object.prototype.toString.call(e));
+console.log(kind(() => Event()), kind(() => new Event()), kind(() => new Event("x", 5)), kind(() => Event.prototype.preventDefault.call({})), kind(() => Object.getOwnPropertyDescriptor(Event.prototype, "type").get.call({})), kind(() => d1.get.call({})), kind(() => e.initEvent()));
+e.preventDefault(); e.cancelBubble = true;
+console.log(e.defaultPrevented, e.returnValue, e.cancelBubble, e.srcElement, e.originalTarget, e.composedPath().length);
+class My extends CustomEvent { constructor() { super("my", { detail: 7 }); } }
+const m = new My(), c = new CustomEvent("c");
+console.log(m.detail, m.type, m instanceof Event, Object.getPrototypeOf(m) === My.prototype, Object.getOwnPropertyDescriptor(m, "isTrusted").get === Object.getOwnPropertyDescriptor(c, "isTrusted").get, d1.get === Object.getOwnPropertyDescriptor(c, "isTrusted").get, c.detail);
+c.initCustomEvent("c2", true, false, 9);
+console.log(c.type, c.bubbles, c.detail, kind(() => CustomEvent.prototype.initCustomEvent.call(e, "z")));
+const dv = document.getElementById("d"), sp = document.getElementById("s"), seen = [];
+dv.addEventListener("q", ev => { seen.push(ev.eventPhase, ev.target === sp, ev.currentTarget === dv, ev.composedPath().length, ev.originalTarget === sp); ev.initEvent("z"); seen.push(ev.type); ev.stopPropagation(); });
+document.addEventListener("q", () => seen.push("never"));
+const q = new Event("q", { bubbles: true });
+console.log(sp.dispatchEvent(q), seen.join(), q.eventPhase, q.currentTarget, q.target === sp, q.composedPath().length);
+let n = 0;
+for (let i = 0; i < 3000; i++) { const x = new CustomEvent("t" + i, { detail: i }); n += x.detail === i ? 1 : 0; }
+console.log(n);
+</script>"#,
+        &[
+            "constructor,composedPath,stopPropagation,stopImmediatePropagation,preventDefault,initEvent,type,target,currentTarget,eventPhase,bubbles,cancelable,defaultPrevented,composed,timeStamp,srcElement,returnValue,cancelBubble,originalTarget,explicitOriginalTarget,NONE,CAPTURING_PHASE,AT_TARGET,BUBBLING_PHASE,ALT_MASK,CONTROL_MASK,SHIFT_MASK,META_MASK,Symbol(Symbol.toStringTag) length,name,prototype,NONE,CAPTURING_PHASE,AT_TARGET,BUBBLING_PHASE,ALT_MASK,CONTROL_MASK,SHIFT_MASK,META_MASK constructor,initCustomEvent,detail,Symbol(Symbol.toStringTag) 1 true",
+            "isTrusted false true false true true false 0 number [object Event]",
+            "TypeError: Event constructor: 'new' is required TypeError: Event constructor: At least 1 argument required, but only 0 passed TypeError: Event constructor: Argument 2 can't be converted to a dictionary. TypeError: 'preventDefault' called on an object that does not implement interface Event. TypeError: 'get type' called on an object that does not implement interface Event. TypeError: 'get isTrusted' called on an object that does not implement interface Event. TypeError: Event.initEvent: At least 1 argument required, but only 0 passed",
+            "true false true null null 0",
+            "7 my true true true false null",
+            "c2 true 9 TypeError: 'initCustomEvent' called on an object that does not implement interface CustomEvent.",
+            "true 3,true,true,6,true,q 0 null true 0",
+            "3000",
+        ],
+    ),
+    (
         // task 299d9: attributes have a namespace and prefix (DOM #concept-attribute), setAttribute and
         // removeAttribute take the first by qualified name, the names are validated; selector
         // matching for :empty, :lang, :enabled/:disabled and :target; required arguments; a NUL in

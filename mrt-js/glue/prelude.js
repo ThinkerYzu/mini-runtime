@@ -65,7 +65,8 @@
   // wraps each one; the C++ layer's own members check in C++ (ThisNode). What an object implements:
   //   - a node, a window, a worker's global or a new EventTarget(): the C++ layer knows
   //     (__mrtImplements, its reflector's interface and the ones above it);
-  //   - an event: its record's interfaces (eventStates, below);
+  //   - an event: the C++ layer knows (native_events.h: its interface and the ones above it, and an
+  //     interface the JS added, addInterface);
   //   - an object the JS layer makes (a URL, an XMLHttpRequest, an Attr ...): `brands` holds the
   //     prototype it had when its constructor or factory registered it with brand(), whose chain names
   //     its interfaces (`interfaceOfPrototype`: each guarded interface's prototype, by name, so a
@@ -81,6 +82,10 @@
   // uses signals (addEventListener's signal option here, bridge.js's scheduler and Web Locks) calls.
   const abortNative = global.__mrtAbort;
   delete global.__mrtAbort;
+  // The C++ layer's events (native_events.h, task c925a): what the JS that reads or makes events
+  // calls (dispatch here, bridge.js's createEvent, the runtime's own events, IndexedDB).
+  const eventsNative = global.__mrtEvents;
+  delete global.__mrtEvents;
   // ---- realms (Web IDL #internally-create-a-new-object-implementing-the-interface, GAPS B286) ----
   //
   // Each window (and worker) has a realm record, shared by all windows and keyed by the realm's own
@@ -426,28 +431,19 @@
 
   // ---- events ----
 
-  // An event's state (Gecko's WidgetEvent and dom::Event members), in a table by event that every
-  // window of the runtime shares (an event made in one window may be dispatched in another), not on
-  // the event: a Firefox event's only own property is isTrusted, and its attributes are read-only
-  // accessors on the interfaces' prototypes (GAPS B143). A record has a null prototype; `ifaces`
-  // names the runtime's interfaces the event implements (each constructor of the chain adds its
-  // own), for the accessors' brand checks; `fixed` holds the tab's values of computed members
-  // (bridge.js's fireInput); the `_` members are the runtime's own (the stop flags, the path while
-  // dispatching, the legacy target override, whether a listener threw, onerror's arguments).
-  const eventStates = share("eventStates", () => new WeakMap());
+  // An event's state (Gecko's WidgetEvent and dom::Event members) is its record, a null-prototype
+  // object the event holds in C++ (native_events.h): its members, and the runtime's own `_` members
+  // (the stop flags, the path while dispatching, the legacy target override, whether a listener
+  // threw, onerror's arguments); `fixed` holds the tab's values of computed members (bridge.js's
+  // fireInput). recordOf(e) is the record, or undefined for anything that is not an event.
+  const recordOf = eventsNative.record;
   // The record of an event implementing `iface`, else the TypeError a Firefox binding throws for
   // `member` ("get type", "composedPath") called on something else
-  function eventState(e, iface, member) {
-    const s = (typeof e === "object" && e !== null) ? eventStates.get(e) : undefined;
-    if (s !== undefined && s.ifaces[iface] === true) return s;
-    throw new TypeError(`'${member}' called on an object that does not implement interface ${iface}.`);
-  }
+  const eventState = eventsNative.state;
   // Whether `o` implements interface `iface` (see "receiver checks" above)
   function implementsInterface(o, iface) {
     if (o === null || (typeof o !== "object" && typeof o !== "function")) return false;
     for (let p = brands.get(o); p; p = objectGetPrototypeOf(p)) if (interfaceOfPrototype.get(p) === iface) return true;
-    const s = eventStates.get(o);
-    if (s !== undefined) return s.ifaces[iface] === true;
     return nativeImplements(o, iface);
   }
   // The operations and promise attributes that return a promise, by interface: their receiver check
@@ -807,25 +803,12 @@
     nameMembers(global, true);
   }
 
-  // Read-only attributes of interface `iface` on its prototype, each reading the record's member of
-  // its name (Web IDL: enumerable, configurable, a getter named "get <name>" and no setter)
-  function defineEventAttributes(proto, iface, names) {
-    if (!isTrustedGetters.has(proto)) {
-      const label = "get isTrusted";
-      isTrustedGetters.set(proto, { [label]() { return eventState(this, iface, label).isTrusted; } }[label]);
-    }
-    for (let i = 0; i < names.length; i++) {
-      const name = names[i], label = "get " + name;
-      const get = { [label]() { return eventState(this, iface, label)[name]; } }[label];
-      defineOwn(proto, name, { get, enumerable: true, configurable: true });
-    }
-  }
   // The runtime's own values for an event it made (trusted input from the tab, a transition's,
   // a violation's): a member the record has is set there; one the prototype computes (pageX, which)
   // goes into `fixed`, which its getter returns instead; one the runtime lacks becomes an own data
   // property, as before (a Firefox member the runtime does not have)
   function setEventFields(e, fields) {
-    const s = eventStates.get(e);
+    const s = recordOf(e);
     for (const [k, v] of objectEntries(fields)) {
       if (k === "isTrusted") { if (s && v === true) trustEvent(e); }
       else if (s && k[0] !== "_" && k !== "ifaces" && k !== "fixed" && k in s) s[k] = v;
@@ -839,168 +822,17 @@
   // any other dispatch untrusted (DOM "dispatchEvent" step 2: a script's dispatch, a page
   // redispatching a trusted event), so mark an event just before dispatching it. Returns the event.
   function trustEvent(e) {
-    const s = eventStates.get(e);
+    const s = recordOf(e);
     if (s !== undefined) s.isTrusted = s._trustedDispatch = true;
     return e;
   }
-  // [LegacyUnforgeable] readonly attribute isTrusted: an own accessor of each event, enumerable and
-  // not configurable. Its getter is the one of the event's interface (Gecko copies it from that
-  // interface's unforgeable holder: every MouseEvent of a window has one getter, Event's another),
-  // brand-checked for that interface: by interface prototype (defineEventAttributes makes them),
-  // in a table every window shares, as an event's prototype may be another window's.
-  const isTrustedGetters = share("isTrustedGetters", () => new WeakMap());
-  function isTrustedGetterOf(e) {
-    for (let p = objectGetPrototypeOf(e); p !== null; p = objectGetPrototypeOf(p)) {
-      const get = isTrustedGetters.get(p);
-      if (get !== undefined) return get;
-    }
-    return isTrustedGetters.get(Event.prototype);
-  }
-
-  // An event constructor's eventInitDict (Web IDL #js-dictionary): undefined and null are the empty
-  // dictionary, anything else that is not an object a TypeError; `what` is "Event constructor"
-  const eventInitDict = (init, what) => {
-    if (init === undefined || init === null) return {};
-    if (typeof init !== "object" && typeof init !== "function") throw new TypeError(`${what}: Argument 2 can't be converted to a dictionary.`);
-    return init;
-  };
-  class Event {
-    constructor(type, init) {
-      if (arguments.length < 1) throw notEnoughArguments("Event constructor", 1, 0);
-      type = `${type}`;
-      init = eventInitDict(init, "Event constructor");
-      eventStates.set(this, {
-        __proto__: null,
-        ifaces: { __proto__: null, Event: true },
-        type,
-        target: null,
-        currentTarget: null,
-        eventPhase: 0,
-        bubbles: !!init.bubbles,
-        cancelable: !!init.cancelable,
-        defaultPrevented: false,
-        composed: !!init.composed,
-        timeStamp: clockNow(),
-        isTrusted: false,
-        fixed: null,
-        _trustedDispatch: false,
-        _stop: false,
-        _stopNow: false,
-        // the dispatch and initialized flags (DOM #dispatch-flag, #initialized-flag): createEvent's
-        // event is not initialized until an init*Event call (Gecko: its mMessage is eVoidEvent)
-        _dispatching: false,
-        _initialized: true,
-        _path: [],
-        // which path entries are closed shadow roots, and slots of closed trees reached from their
-        // assigned nodes (DOM's root-of-closed-tree and slot-in-closed-tree)
-        _closedRoot: [],
-        _closedSlot: [],
-        _legacyTarget: undefined,
-        _exceptionWasRaised: false,
-        _onErrorArgs: undefined,
-      });
-      defineOwn(this, "isTrusted", { get: isTrustedGetterOf(this), enumerable: true, configurable: false });
-    }
-    // The path as the current target may see it: without the nodes of closed shadow trees it is not
-    // in, from the closed roots and closed trees' slots marked when the path was built, so a tree
-    // changed by a listener does not change it (DOM #dom-event-composedpath; Gecko's
-    // EventDispatcher::GetComposedPathFor and TargetPathInfo).
-    composedPath() {
-      const s = eventState(this, "Event", "composedPath");
-      const current = s.currentTarget, path = s._path;
-      if (!current || !path.length) return [];
-      const closedRoot = i => s._closedRoot[i] === true, closedSlot = i => s._closedSlot[i] === true;
-      let at = 0, level = 0;
-      for (let i = path.length - 1; i >= 0; i--) {
-        if (closedRoot(i)) level++;
-        if (path[i] === current) { at = i; break; }
-        if (closedSlot(i)) level--;
-        if (i === 0) level = 0;
-      }
-      const out = [];
-      let max = level, cur = level;
-      for (let i = at - 1; i >= 0; i--) {
-        if (closedRoot(i)) cur++;
-        if (cur <= max) out.push(path[i]);
-        if (closedSlot(i)) { cur--; if (cur < max) max = cur; }
-      }
-      out.reverse();
-      out.push(current);
-      max = cur = level;
-      for (let i = at + 1; i < path.length; i++) {
-        if (closedSlot(i)) cur++;
-        if (cur <= max) out.push(path[i]);
-        if (closedRoot(i)) { cur--; if (cur < max) max = cur; }
-      }
-      return out;
-    }
-    stopPropagation() { eventState(this, "Event", "stopPropagation")._stop = true; }
-    stopImmediatePropagation() { const s = eventState(this, "Event", "stopImmediatePropagation"); s._stop = s._stopNow = true; }
-    // Event::PreventDefaultInternal: nothing in a passive listener, but a console warning once
-    preventDefault() {
-      const s = eventState(this, "Event", "preventDefault");
-      if (s._inPassiveListener) warnPassivePreventDefault(s.type);
-      else if (s.cancelable) s.defaultPrevented = true;
-    }
-    // Event::InitEvent: nothing while the event is being dispatched (its path is set); otherwise the
-    // type and flags anew, the stop and canceled flags cleared and the target forgotten
-    initEvent(type, bubbles = false, cancelable = false) {
-      const s = eventState(this, "Event", "initEvent");
-      if (arguments.length < 1) throw new TypeError("Event.initEvent: At least 1 argument required, but only 0 passed");
-      if (s._dispatching) return;
-      s._initialized = true;
-      s.type = String(type);
-      s.bubbles = !!bubbles;
-      s.cancelable = !!cancelable;
-      s.defaultPrevented = false;
-      s._stop = s._stopNow = false;
-      s.target = null;
-    }
-  }
-  defineEventAttributes(Event.prototype, "Event", ["type", "target", "currentTarget", "eventPhase", "bubbles", "cancelable",
-    "defaultPrevented", "composed", "timeStamp"]);
-  class CustomEvent extends Event {
-    constructor(type, init) {
-      if (arguments.length < 1) throw notEnoughArguments("CustomEvent constructor", 1, 0);
-      type = `${type}`;
-      init = eventInitDict(init, "CustomEvent constructor");
-      super(type, init);
-      const s = eventStates.get(this);
-      s.ifaces.CustomEvent = true;
-      s.detail = init.detail === undefined ? null : init.detail;
-    }
-    // CustomEvent::InitCustomEvent (a Gecko-specific deprecated method)
-    initCustomEvent(type, bubbles = false, cancelable = false, detail = null) {
-      const s = eventState(this, "CustomEvent", "initCustomEvent");
-      if (arguments.length < 1) throw new TypeError("CustomEvent.initCustomEvent: At least 1 argument required, but only 0 passed");
-      if (s._dispatching) return;
-      this.initEvent(type, bubbles, cancelable);
-      s.detail = detail;
-    }
-  }
-  defineEventAttributes(CustomEvent.prototype, "CustomEvent", ["detail"]);
-  // Event.webidl's legacy and Gecko members (B237: YouTube's BotGuard types members of the events it
-  // makes): srcElement (the target), returnValue (not canceled; setting false cancels, Event::
-  // SetReturnValue), cancelBubble (the stop flag; setting true stops, Event::SetCancelBubble),
-  // originalTarget and explicitOriginalTarget (the target before retargeting: the path's first node
-  // while it has one), the phase constants and the legacy modifier masks, on Event and its prototype
-  const stateOfEvent = (e, label) => eventState(e, "Event", label);
-  for (const [key, desc] of objectEntries(objectGetOwnPropertyDescriptors({
-    get srcElement() { return stateOfEvent(this, "get srcElement").target; },
-    get returnValue() { return !stateOfEvent(this, "get returnValue").defaultPrevented; },
-    set returnValue(v) { stateOfEvent(this, "set returnValue"); if (!v) this.preventDefault(); },
-    get cancelBubble() { return stateOfEvent(this, "get cancelBubble")._stop; },
-    set cancelBubble(v) { stateOfEvent(this, "set cancelBubble"); if (v) this.stopPropagation(); },
-    get originalTarget() { const s = stateOfEvent(this, "get originalTarget"); return s._path.length ? s._path[0] : s.target; },
-    get explicitOriginalTarget() { const s = stateOfEvent(this, "get explicitOriginalTarget"); return s._path.length ? s._path[0] : s.target; },
-  }))) defineOwn(Event.prototype, key, { ...desc, enumerable: true });
-  for (const [name, value] of objectEntries({ NONE: 0, CAPTURING_PHASE: 1, AT_TARGET: 2, BUBBLING_PHASE: 3, ALT_MASK: 1, CONTROL_MASK: 2, SHIFT_MASK: 4, META_MASK: 8 })) {
-    for (const o of [Event, Event.prototype]) defineOwn(o, name, { value, writable: false, enumerable: true, configurable: false });
-  }
-  // a WebIDL interface's prototype names it for Object.prototype.toString ("[object CustomEvent]")
-  for (const C of [Event, CustomEvent]) defineOwn(C.prototype, Symbol.toStringTag, { value: C.name, configurable: true });
-  define(global, "Event", Event);
-  define(global, "CustomEvent", CustomEvent);
+  // Event and CustomEvent are native (native_events.h, task c925a): their names go on the global
+  // here, where its key order has them. The subclasses are bridge.js's to name.
+  // (the JS Event this replaced was the first code to name the lazy globals Iterator and Symbol, here:
+  // naming them first keeps the global's key order the pinned one)
+  void [Iterator, Symbol];
+  const Event = global.__mrtNativeInterface("Event");
+  const CustomEvent = global.__mrtNativeInterface("CustomEvent");
 
   // The listeners of a target, in a property keyed by a symbol: adding it to a node's reflector
   // preserves the reflector (its addProperty hook), as a listener keeps a Gecko wrapper alive.
@@ -1283,7 +1115,7 @@
     const r = realmOf(callback);
     return (r !== null ? r : ownRealm).swapEvent;
   }
-  // (`s` is the event's record, eventStates; `shadow`: the target's inShadowTree in the path)
+  // (`s` is the event's record, recordOf; `shadow`: the target's inShadowTree in the path)
   function invoke(target, event, s, capturePhase, shadow) {
     // (a content attribute's handler no read or listener found yet goes last)
     if (!capturePhase) placeUnseenHandler(target, s.type);
@@ -1425,7 +1257,7 @@
   // when the path was built, the last ones were in a shadow tree (ShouldClearTargets).
   function dispatchEvent(event) {
     if (this == null) return dispatchEvent.call(global, event);
-    const s = typeof event === "object" && event !== null ? eventStates.get(event) : undefined;
+    const s = recordOf(event);
     if (s === undefined) {
       throw new TypeError(arguments.length < 1 ? "EventTarget.dispatchEvent: At least 1 argument required, but only 0 passed"
         : "EventTarget.dispatchEvent: Argument 1 does not implement interface Event.");
@@ -1545,7 +1377,7 @@
   // override; nsDocumentViewer::LoadComplete sets the event's mTarget to the document)
   function fireWindowLoad() {
     const event = new Event("load");
-    eventStates.get(event)._legacyTarget = global.document;
+    recordOf(event)._legacyTarget = global.document;
     global.dispatchEvent(trustEvent(event));
   }
   // the window gets them through its prototype chain (Window.prototype, then EventTarget.prototype)
@@ -1770,7 +1602,7 @@
       const fields = iface === "TransitionEvent" ? { propertyName: name, elapsedTime: elapsed, pseudoElement: pseudo }
         : { animationName: name, elapsedTime: elapsed, pseudoElement: pseudo };
       // (without bridge.js, as in the bindings tests, there are no such interfaces: own fields)
-      if (proto) { objectAssign(eventStates.get(event), fields); eventStates.get(event).ifaces[iface] = true; }
+      if (proto) { objectAssign(recordOf(event), fields); eventsNative.addInterface(event, iface); }
       else setEventFields(event, fields);
       trustEvent(event);
       try { node.dispatchEvent(event); } catch (e) { reportException(e, "uncaught exception in an animation event:"); }
@@ -4621,8 +4453,9 @@
       protos[name] = proto;
     },
     // an event's record and the helpers over it (bridge.js's event interfaces)
-    events: { state: eventState, recordOf: e => eventStates.get(e), initDict: eventInitDict, notEnoughArguments, defineAttributes: defineEventAttributes, setFields: setEventFields,
-      trust: trustEvent, trustedDispatch: e => eventStates.get(e)?._trustedDispatch === true,
+    events: { state: eventState, recordOf, notEnoughArguments, setFields: setEventFields, trust: trustEvent,
+      implements: eventsNative.implements, addInterface: eventsNative.addInterface, defineAttributes: eventsNative.defineAttributes,
+      create: eventsNative.create, trustedDispatch: e => recordOf(e)?._trustedDispatch === true,
       // whether `target` has a listener (or handler) of `type` that is not passive: the WebDriver
       // executor's cancelability of a trusted wheel or touch event (bridge.js, task df66f)
       hasActiveListener(target, type) {
@@ -4743,6 +4576,10 @@
     // handler attribute of a native interface (onabort), as defineEventHandlers' accessors on a
     // target other than the global; and the signals' natives, for bridge.js
     fireAbort(target) { reflectApply(dispatchEvent, target, [trustEvent(new Event("abort"))]); },
+    // what the C++ layer's events ask of this window (native_events.h): the clock of an event's
+    // timeStamp, and the console warning of a preventDefault() in a passive listener
+    now: clockNow,
+    warnPassive: warnPassivePreventDefault,
     handlerGet(target, name) { return eventHandlerOf(target, name) ?? null; },
     handlerSet(target, name, value) {
       if (value !== null && value !== undefined) { watchResize(target, name.slice(2)); observeTransitions(name.slice(2)); }

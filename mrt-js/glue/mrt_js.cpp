@@ -484,6 +484,8 @@ struct MrtJs {
   std::vector<uint32_t> parserInserted;
   // The DOMExceptions' states, by exception (native_interfaces.h), shared by the page's windows
   std::unique_ptr<JS::PersistentRootedObject> exceptionStates;
+  // the events' isTrusted getters by interface prototype (native_events.h)
+  std::unique_ptr<JS::PersistentRootedObject> eventTrustedGetters;
 };
 
 // One context per thread, so the hooks that get no closure find it here.
@@ -8224,7 +8226,7 @@ static bool InitGlobal(JSContext* cx, JS::HandleObject global, uint32_t doc = 1)
       !JS_DefineFunction(cx, global, "__mrtBindingsLoaded", Global_mrtBindingsLoaded, 0, 0) ||
       !JS_DefineFunction(cx, global, "__mrtInterfaceObject", Global_mrtInterfaceObject, 3, 0) ||
       !JS_DefineFunction(cx, global, "__mrtNativeInterface", Global_mrtNativeInterface, 1, 0) ||
-      !DefineAbortAdapters(cx, global)) {
+      !DefineAbortAdapters(cx, global) || !DefineEventAdapters(cx, global)) {
     return false;
   }
   if (!DefineBindingProbe(cx, global)) return false;
@@ -8621,6 +8623,7 @@ void mrt_js_free(MrtJs* js) {
   js->notifyBatches.clear();
   js->handledBatches.clear();
   js->exceptionStates.reset();
+  js->eventTrustedGetters.reset();
   js->global.reset();
   js->cache.clear();
   js->ce = CustomElements();  // its JS::Heap pointers, while the context is alive
@@ -9290,7 +9293,14 @@ static bool Global_mrtImplements(JSContext* cx, unsigned argc, JS::Value* vp) {
   else if (clasp == &kGlobalClass) slot = SLOT_WINDOW;
   else if (clasp == &kEventTargetClass) slot = SLOT_EVENT_TARGET;
   else if (clasp == &kCustomElementRegistryClass) slot = SLOT_CUSTOM_ELEMENT_REGISTRY;
-  else if (clasp == &kAbortSignalClass) {
+  else if (clasp == &kEventClass) {
+    // (an event: its interface and those it inherits, or one the JS added)
+    JS::RootedObject event(cx, obj);
+    bool yes = false;
+    if (JS::GetCompartment(event) == js::GetContextCompartment(cx) && !EventImplements(cx, event, args[1], &yes)) return false;
+    args.rval().setBoolean(yes);
+    return true;
+  } else if (clasp == &kAbortSignalClass) {
     // (a registry interface: AbortSignal, then EventTarget's slot)
     slot = SLOT_EVENT_TARGET;
     kind = "AbortSignal";
@@ -9387,7 +9397,7 @@ static bool InitWorkerGlobal(JSContext* cx, JS::HandleObject global, const char*
       !JS_DefineFunction(cx, global, "__mrtPiece", Global_mrtPiece, 1, 0) ||
       !JS_DefineFunction(cx, global, "__mrtInterfaceObject", Global_mrtInterfaceObject, 3, 0) ||
       !JS_DefineFunction(cx, global, "__mrtNativeInterface", Global_mrtNativeInterface, 1, 0) ||
-      !DefineAbortAdapters(cx, global)) {
+      !DefineAbortAdapters(cx, global) || !DefineEventAdapters(cx, global)) {
     return false;
   }
   if (!DefineBindingProbe(cx, global)) return false;

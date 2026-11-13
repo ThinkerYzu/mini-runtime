@@ -4236,7 +4236,7 @@
   // case) stands for, an uninitialized event of it (type "", bubbles and cancelable false), and
   // NotSupportedError for any other name (TextEvent is a TextEvent: dom.events.textevent.enabled is
   // on in release). The interfaces without a constructor, and DeviceMotionEvent, whose members
-  // createEvent leaves null, are made by eventFactories (below).
+  // createEvent leaves null, are made as Gecko makes them (native_events.h's create).
   if (!isWorker) {
     const CREATE_EVENT = { mouseevent: "MouseEvent", mouseevents: "MouseEvent", dragevent: "DragEvent", keyboardevent: "KeyboardEvent",
       compositionevent: "CompositionEvent", textevent: "TextEvent", deviceorientationevent: "DeviceOrientationEvent", devicemotionevent: "DeviceMotionEvent", uievent: "UIEvent",
@@ -4248,11 +4248,11 @@
       if (arguments.length < 1) throw new TypeError("Document.createEvent: At least 1 argument required, but only 0 passed");
       const C = CREATE_EVENT[String(name).toLowerCase()];
       if (!C) throw new DOMException("Operation is not supported", "NotSupportedError");
-      const e = eventFactories[C] ? eventFactories[C]() : new (eventInterfaces[C] ?? global[C])("");
+      const e = events.create(C);
       // (not initialized: dispatching it before an init*Event call throws, EventDispatcher::Dispatch)
       events.recordOf(e)._initialized = false;
       // a UIEvent's view is the window of the document's pres context (UIEvent::UIEvent)
-      if (C !== "Event" && events.recordOf(e).ifaces.UIEvent) events.recordOf(e).view = this.defaultView ?? null;
+      if (C !== "Event" && events.implements(e, "UIEvent")) events.recordOf(e).view = this.defaultView ?? null;
       return e;
     });
   }
@@ -5350,375 +5350,25 @@
     define(global, "EventTarget", ET);
     supersedeInterface(EventTarget, ET);
   }
-  // the dictionary defaults that are not 0 (MessageEventInit, CloseEventInit, ErrorEventInit: its
-  // `any error` has no default, so it is undefined)
-  const EVENT_INIT_DEFAULTS = { view: null, relatedTarget: null, dataTransfer: null, data: null, origin: "", lastEventId: "", source: null, wasClean: false, reason: "", message: "", filename: "", error: undefined };
-  // an interface's own defaults where a field name means something else elsewhere (KeyboardEvent's key)
-  const EVENT_INIT_DEFAULTS_OF = { TransitionEvent: { propertyName: "", elapsedTime: 0, pseudoElement: "" }, AnimationEvent: { animationName: "", elapsedTime: 0, pseudoElement: "" }, StorageEvent: { key: null, oldValue: null, newValue: null, url: "", storageArea: null },
-    KeyboardEvent: { key: "", code: "" }, CompositionEvent: { data: "" },
-    PointerEvent: { width: 1, height: 1, altitudeAngle: Math.PI / 2, pointerType: "" }, InputEvent: { inputType: "" }, TrackEvent: { track: null },
-    AnimationPlaybackEvent: { currentTime: null, timelineTime: null }, ToggleEvent: { oldState: "", newState: "" },
-    SecurityPolicyViolationEvent: { documentURI: "", referrer: "", blockedURI: "", violatedDirective: "", effectiveDirective: "", originalPolicy: "",
-      sourceFile: "", sample: "", disposition: "enforce" } };
-  // The event records' accessors (prelude.js): an event's members are in its record, read by
-  // accessors on its interfaces' prototypes, not own properties of the event (GAPS B143)
+  // The event records' adapters (prelude.js, over native_events.h)
   const events = global.__mrt.events;
-  const checkDataTransfer = (v, what) => {
-    if (v !== undefined && v !== null && typeof v !== "object") throw new TypeError(`${what} is not an object.`);
-  };
-  // the event interfaces by name, as this file made them, for createEvent (a page may delete the
-  // window's properties)
+  // The event interfaces are native (native_events.h, task c925a): their names go on the global
+  // here, in this order (the global's key order); `eventInterfaces` keeps them by name for
+  // createEvent and the runtime's own events (a page may delete the window's properties).
   const eventInterfaces = { __proto__: null, Event, CustomEvent };
-  // each interface's parent in Gecko's WebIDL, when it is not Event (MouseEvent : UIEvent)
-  const EVENT_PARENTS = { MouseEvent: "UIEvent", PointerEvent: "MouseEvent", WheelEvent: "MouseEvent", DragEvent: "MouseEvent", KeyboardEvent: "UIEvent",
-    FocusEvent: "UIEvent", InputEvent: "UIEvent", TouchEvent: "UIEvent", CompositionEvent: "UIEvent" };
-  for (const [name, fields] of [["UIEvent", ["view", "detail"]], ["MouseEvent", ["clientX", "clientY", "screenX", "screenY", "button", "buttons", "ctrlKey", "shiftKey", "altKey", "metaKey", "relatedTarget", "movementX", "movementY"]],
-    ["PointerEvent", ["pointerId", "width", "height", "pressure", "tangentialPressure", "tiltX", "tiltY", "twist", "altitudeAngle", "azimuthAngle", "pointerType", "isPrimary"]],
-    ["KeyboardEvent", ["key", "code", "location", "keyCode", "charCode", "which", "ctrlKey", "shiftKey", "altKey", "metaKey", "repeat", "isComposing"]], ["FocusEvent", ["relatedTarget"]], ["CompositionEvent", ["data"]],
-    ["MessageEvent", ["data", "origin", "lastEventId", "source", "ports"]], ["CloseEvent", ["wasClean", "code", "reason"]], ["ErrorEvent", ["message", "filename", "lineno", "colno", "error"]], ["PopStateEvent", ["state"]],
-    ["StorageEvent", ["key", "oldValue", "newValue", "url", "storageArea"]], ["ProgressEvent", ["loaded", "total", "lengthComputable"]], ["PageTransitionEvent", ["persisted"]],
-    ["HashChangeEvent", ["oldURL", "newURL"]], ["AnimationEvent", ["animationName", "elapsedTime", "pseudoElement"]], ["TransitionEvent", ["propertyName", "elapsedTime", "pseudoElement"]], ["WheelEvent", ["deltaX", "deltaY", "deltaZ", "deltaMode"]],
-    ["DragEvent", ["dataTransfer"]],
-    ["TouchEvent", ["touches"]], ["InputEvent", ["data", "inputType", "isComposing"]], ["SubmitEvent", ["submitter"]], ["PromiseRejectionEvent", ["promise", "reason"]],
-    ["TrackEvent", ["track"]], ["AnimationPlaybackEvent", ["currentTime", "timelineTime"]], ["ToggleEvent", ["oldState", "newState"]],
-    ["SecurityPolicyViolationEvent", ["documentURI", "referrer", "blockedURI", "violatedDirective", "effectiveDirective", "originalPolicy", "sourceFile", "sample",
-      "disposition", "statusCode", "lineNumber", "columnNumber"]]]) {
+  for (const name of ["UIEvent", "MouseEvent", "PointerEvent", "KeyboardEvent", "FocusEvent", "CompositionEvent", "MessageEvent", "CloseEvent",
+    "ErrorEvent", "PopStateEvent", "StorageEvent", "ProgressEvent", "PageTransitionEvent", "HashChangeEvent", "AnimationEvent", "TransitionEvent",
+    "WheelEvent", "DragEvent", "TouchEvent", "InputEvent", "SubmitEvent", "PromiseRejectionEvent", "TrackEvent", "AnimationPlaybackEvent",
+    "ToggleEvent", "SecurityPolicyViolationEvent"]) {
     if (name === "TouchEvent" && !touchEnabled) continue;
     if (name === "DragEvent" && isWorker) continue;
-    const own = EVENT_INIT_DEFAULTS_OF[name] || {};
-    const C = class extends (global[EVENT_PARENTS[name]] || Event) {
-      // (each field a member of the event's record, read by this interface's accessor of its name;
-      // a field may share its name with an inherited getter, as KeyboardEvent's which with UIEvent's)
-      constructor(type, init) {
-        if (arguments.length < 1) throw events.notEnoughArguments(`${name} constructor`, 1, 0);
-        type = `${type}`;
-        init = events.initDict(init, `${name} constructor`);
-        // UIEventInit's view is a Window? (Web IDL: anything else is a TypeError)
-        const view = init.view;
-        if (view !== undefined && view !== null && !(typeof view === "object" && view.window === view)) {
-          throw new TypeError(`${name} constructor: 'view' member of UIEventInit is not an object.`);
-        }
-        // DragEventInit's dataTransfer is a DataTransfer? (the runtime has no DataTransfer: any object)
-        if (name === "DragEvent") checkDataTransfer(init.dataTransfer, "DragEvent constructor: 'dataTransfer' member of DragEventInit");
-        super(type, init);
-        const s = events.recordOf(this);
-        s.ifaces[name] = true;
-        for (const f of fields) {
-          s[f] = init[f] === undefined ? (f in own ? own[f] : f in EVENT_INIT_DEFAULTS ? EVENT_INIT_DEFAULTS[f]
-            : f.endsWith("Key") || f === "repeat" || f === "isComposing" || f === "isPrimary" ? false : f === "ports" ? [] : 0) : init[f];
-        }
-        // MessageEventInit's ports is a sequence<MessagePort>: any iterable, kept as a frozen array
-        if (name === "MessageEvent" && init.ports !== undefined) {
-          const ports = init.ports;
-          if (ports === null || (typeof ports !== "object" && typeof ports !== "function") || typeof ports[Symbol.iterator] !== "function") {
-            throw new TypeError("MessageEvent constructor: 'ports' member of MessageEventInit can't be converted to a sequence.");
-          }
-          s.ports = Object.freeze([...ports]);
-        }
-      }
-    };
-    defineOwn(C, "name", { value: name });
-    // (the constructor's one required argument: Web IDL #es-interface-call, `length` 1)
-    defineOwn(C, "length", { value: 1 });
-    events.defineAttributes(C.prototype, name, fields);
-    eventInterfaces[name] = C;
-    defineOwn(C.prototype, Symbol.toStringTag, { value: name, configurable: true });
-    define(global, name, C);
+    const C = eventInterfaces[name] = global.__mrt.nativeInterface(name);
     if (name === "TransitionEvent" || name === "AnimationEvent") global.__mrt.setAnimationEventPrototype(name, C.prototype);
   }
-  // UIEvent::InitUIEvent and MouseEvent::InitMouseEvent (the legacy initializers of createEvent's
-  // events): nothing while the event is being dispatched; the WebIDL long arguments ToInt32
-  {
-    const int32 = v => Number(v) | 0;
-    define(global.UIEvent.prototype, "initUIEvent", function initUIEvent(type, bubbles = false, cancelable = false, view = null, detail = 0) {
-      const s = events.state(this, "UIEvent", "initUIEvent");
-      if (arguments.length < 1) throw new TypeError("UIEvent.initUIEvent: At least 1 argument required, but only 0 passed");
-      if (s._dispatching) return;
-      this.initEvent(type, bubbles, cancelable);
-      s.view = view;
-      s.detail = int32(detail);
-    });
-    define(global.MouseEvent.prototype, "initMouseEvent", function initMouseEvent(type, bubbles = false, cancelable = false, view = null, detail = 0,
-      screenX = 0, screenY = 0, clientX = 0, clientY = 0, ctrlKey = false, altKey = false, shiftKey = false, metaKey = false, button = 0, relatedTarget = null) {
-      const s = events.state(this, "MouseEvent", "initMouseEvent");
-      if (arguments.length < 1) throw new TypeError("MouseEvent.initMouseEvent: At least 1 argument required, but only 0 passed");
-      if (s._dispatching) return;
-      global.UIEvent.prototype.initUIEvent.call(this, type, bubbles, cancelable, view, detail);
-      objectAssign(s, { screenX: int32(screenX), screenY: int32(screenY), clientX: int32(clientX), clientY: int32(clientY),
-        ctrlKey: !!ctrlKey, altKey: !!altKey, shiftKey: !!shiftKey, metaKey: !!metaKey, button: (Number(button) << 16) >> 16, relatedTarget });
-    });
-    // KeyboardEvent::InitKeyboardEventJS (the location an unsigned long: ToUint32)
-    define(global.KeyboardEvent.prototype, "initKeyboardEvent", function initKeyboardEvent(type, bubbles = false, cancelable = false, view = null, key = "",
-      location = 0, ctrlKey = false, altKey = false, shiftKey = false, metaKey = false) {
-      const s = events.state(this, "KeyboardEvent", "initKeyboardEvent");
-      if (arguments.length < 1) throw new TypeError("KeyboardEvent.initKeyboardEvent: At least 1 argument required, but only 0 passed");
-      if (s._dispatching) return;
-      global.UIEvent.prototype.initUIEvent.call(this, type, bubbles, cancelable, view, 0);
-      objectAssign(s, { key: `${key}`, location: Number(location) >>> 0, ctrlKey: !!ctrlKey, altKey: !!altKey, shiftKey: !!shiftKey, metaKey: !!metaKey });
-    });
-  }
-
-  // The other interfaces of createEvent's table (GAPS B140), as Gecko 160's WebIDL has them:
-  // DragEvent's initDragEvent (the class is the loop's), TextEvent : UIEvent and BeforeUnloadEvent :
-  // Event (no constructor: made only by createEvent and, for BeforeUnloadEvent, the navigation),
-  // DeviceOrientationEvent and DeviceMotionEvent : Event (device.sensors.* are on in release).
-  // eventFactories holds how createEvent makes the ones `new C("")` does not make as Gecko does.
-  const eventFactories = { __proto__: null };
-  // a nullable double member (Web IDL double?: undefined/null are null, NaN or infinity a TypeError)
-  const nullableDouble = (v, what) => {
-    if (v === undefined || v === null) return null;
-    const n = Number(v);
-    if (!numberIsFinite(n)) throw new TypeError(`${what} is not a finite floating-point value.`);
-    return n;
-  };
-  // an interface object without a constructor, `Parent`'s child; its events are made by
-  // reflectConstruct(Parent, args, C), so they carry Parent's record and C's prototype
-  const eventClassWithoutConstructor = (name, Parent, fields) => {
-    const C = { [name]: function () { throw new TypeError("Illegal constructor."); } }[name];
-    objectSetPrototypeOf(C, Parent);
-    defineOwn(C, "prototype", { value: objectCreate(Parent.prototype), writable: false, enumerable: false, configurable: false });
-    defineOwn(C.prototype, "constructor", { value: C, writable: true, enumerable: false, configurable: true });
-    defineOwn(C.prototype, Symbol.toStringTag, { value: name, configurable: true });
-    events.defineAttributes(C.prototype, name, fields);
-    eventInterfaces[name] = C;
-    define(global, name, C);
-    return C;
-  };
+  // the other interfaces of createEvent's table (GAPS B140): TextEvent and BeforeUnloadEvent (no
+  // constructor), DeviceOrientationEvent and DeviceMotionEvent (device.sensors.* are on in release)
   if (!isWorker) {
-    // CompositionEvent::InitCompositionEvent (its data a DOMString?, null by default)
-    define(global.CompositionEvent.prototype, "initCompositionEvent", function initCompositionEvent(type, bubbles = false, cancelable = false, view = null, data = null) {
-      const s = events.state(this, "CompositionEvent", "initCompositionEvent");
-      if (arguments.length < 1) throw new TypeError("CompositionEvent.initCompositionEvent: At least 1 argument required, but only 0 passed");
-      if (s._dispatching) return;
-      eventInterfaces.UIEvent.prototype.initUIEvent.call(this, type, bubbles, cancelable, view, 0);
-      s.data = data === null ? null : `${data}`;
-    });
-    define(global.DragEvent.prototype, "initDragEvent", function initDragEvent(type, bubbles = false, cancelable = false, view = null, detail = 0,
-      screenX = 0, screenY = 0, clientX = 0, clientY = 0, ctrlKey = false, altKey = false, shiftKey = false, metaKey = false, button = 0,
-      relatedTarget = null, dataTransfer = null) {
-      const s = events.state(this, "DragEvent", "initDragEvent");
-      if (arguments.length < 1) throw new TypeError("DragEvent.initDragEvent: At least 1 argument required, but only 0 passed");
-      checkDataTransfer(dataTransfer, "DragEvent.initDragEvent: Argument 16");
-      if (s._dispatching) return;
-      eventInterfaces.MouseEvent.prototype.initMouseEvent.call(this, type, bubbles, cancelable, view, detail, screenX, screenY, clientX, clientY,
-        ctrlKey, altKey, shiftKey, metaKey, button, relatedTarget);
-      s.dataTransfer = dataTransfer;
-    });
-
-    // TextEvent (dom.events.textevent.enabled is on in 160): data "" until initTextEvent, whose data
-    // defaults to the string "undefined" (TextEvent.webidl)
-    const UIEventC = eventInterfaces.UIEvent;
-    const TextEventC = eventClassWithoutConstructor("TextEvent", UIEventC, ["data"]);
-    define(TextEventC.prototype, "initTextEvent", function initTextEvent(type, bubbles = false, cancelable = false, view = null, data = "undefined") {
-      const s = events.state(this, "TextEvent", "initTextEvent");
-      if (arguments.length < 1) throw new TypeError("TextEvent.initTextEvent: At least 1 argument required, but only 0 passed");
-      if (s._dispatching) return;
-      UIEventC.prototype.initUIEvent.call(this, type, bubbles, cancelable, view, 0);
-      s.data = `${data}`;
-    });
-    eventFactories.TextEvent = () => {
-      const e = reflectConstruct(UIEventC, [""], TextEventC);
-      const s = events.recordOf(e);
-      s.ifaces.TextEvent = true;
-      s.data = "";
-      return e;
-    };
-
-    // BeforeUnloadEvent: its own DOMString returnValue shadows Event's boolean one; an onbeforeunload
-    // handler's string result goes into it (prelude.js, _beforeUnload: JSEventHandler::HandleEvent
-    // takes any BeforeUnloadEvent)
-    const BeforeUnloadEventC = eventClassWithoutConstructor("BeforeUnloadEvent", Event, []);
-    {
-      const label = "get returnValue", setLabel = "set returnValue";
-      defineOwn(BeforeUnloadEventC.prototype, "returnValue", {
-        get: { [label]() { return events.state(this, "BeforeUnloadEvent", label).returnValue; } }[label],
-        set: { [setLabel](v) {
-          const s = events.state(this, "BeforeUnloadEvent", setLabel);
-          if (arguments.length < 1) throw new TypeError("BeforeUnloadEvent.returnValue setter: At least 1 argument required, but only 0 passed");
-          s.returnValue = `${v}`;
-        } }[setLabel],
-        enumerable: true, configurable: true });
-    }
-    eventFactories.BeforeUnloadEvent = (type = "", init = undefined) => {
-      const e = reflectConstruct(Event, [type, init], BeforeUnloadEventC);
-      const s = events.recordOf(e);
-      s.ifaces.BeforeUnloadEvent = true;
-      s.returnValue = "";
-      s._beforeUnload = true;
-      return e;
-    };
-
-    // DeviceOrientationEvent (its init method the generated one: InitEvent, then the members even
-    // while dispatching)
-    const orientationFields = ["alpha", "beta", "gamma", "absolute"];
-    const orientation = (src, what) => ({ alpha: nullableDouble(src.alpha, what("alpha")), beta: nullableDouble(src.beta, what("beta")),
-      gamma: nullableDouble(src.gamma, what("gamma")), absolute: !!src.absolute });
-    const DeviceOrientationEventC = { DeviceOrientationEvent: class extends Event {
-      constructor(type, init) {
-        if (arguments.length < 1) throw events.notEnoughArguments("DeviceOrientationEvent constructor", 1, 0);
-        type = `${type}`;
-        init = events.initDict(init, "DeviceOrientationEvent constructor");
-        const fields = orientation(init, m => `DeviceOrientationEvent constructor: '${m}' member of DeviceOrientationEventInit`);
-        super(type, init);
-        const s = events.recordOf(this);
-        s.ifaces.DeviceOrientationEvent = true;
-        objectAssign(s, fields);
-      }
-    } }.DeviceOrientationEvent;
-    events.defineAttributes(DeviceOrientationEventC.prototype, "DeviceOrientationEvent", orientationFields);
-    define(DeviceOrientationEventC.prototype, "initDeviceOrientationEvent", function initDeviceOrientationEvent(type, bubbles = false, cancelable = false,
-      alpha = null, beta = null, gamma = null, absolute = false) {
-      const s = events.state(this, "DeviceOrientationEvent", "initDeviceOrientationEvent");
-      if (arguments.length < 1) throw new TypeError("DeviceOrientationEvent.initDeviceOrientationEvent: At least 1 argument required, but only 0 passed");
-      const fields = orientation({ alpha, beta, gamma, absolute }, m => `DeviceOrientationEvent.initDeviceOrientationEvent: '${m}'`);
-      this.initEvent(type, bubbles, cancelable);
-      objectAssign(s, fields);
-    });
-    defineOwn(DeviceOrientationEventC.prototype, Symbol.toStringTag, { value: "DeviceOrientationEvent", configurable: true });
-    defineOwn(DeviceOrientationEventC, "length", { value: 1 });
-    eventInterfaces.DeviceOrientationEvent = DeviceOrientationEventC;
-    define(global, "DeviceOrientationEvent", DeviceOrientationEventC);
-
-    // DeviceMotionEvent and its DeviceAcceleration and DeviceRotationRate members (interfaces with no
-    // interface object, LegacyNoInterfaceObject): the constructor and initDeviceMotionEvent make the
-    // three members from their dictionaries, createEvent's event has them null
-    const motionParts = new WeakMap();
-    const partProto = (name, keys) => {
-      const proto = objectCreate(Object.prototype);
-      for (const key of keys) {
-        const label = "get " + key;
-        defineOwn(proto, key, { get: { [label]() {
-          const values = motionParts.get(this);
-          if (!values || values.iface !== name) throw new TypeError(`'${label}' called on an object that does not implement interface ${name}.`);
-          return values[key];
-        } }[label], enumerable: true, configurable: true });
-      }
-      defineOwn(proto, Symbol.toStringTag, { value: name, configurable: true });
-      return proto;
-    };
-    const accelerationProto = partProto("DeviceAcceleration", ["x", "y", "z"]);
-    const rotationProto = partProto("DeviceRotationRate", ["alpha", "beta", "gamma"]);
-    const motionDict = (v, what) => {
-      if (v === undefined || v === null) return {};
-      if (typeof v !== "object" && typeof v !== "function") throw new TypeError(`${what} can't be converted to a dictionary.`);
-      return v;
-    };
-    const part = (proto, iface, keys, dict, what) => {
-      dict = motionDict(dict, what);
-      const values = { iface };
-      for (const key of keys) values[key] = nullableDouble(dict[key], `${what}'s '${key}' member`);
-      const o = objectCreate(proto);
-      motionParts.set(o, values);
-      return o;
-    };
-    const motion = (src, what) => ({
-      acceleration: part(accelerationProto, "DeviceAcceleration", ["x", "y", "z"], src.acceleration, what("acceleration")),
-      accelerationIncludingGravity: part(accelerationProto, "DeviceAcceleration", ["x", "y", "z"], src.accelerationIncludingGravity, what("accelerationIncludingGravity")),
-      rotationRate: part(rotationProto, "DeviceRotationRate", ["alpha", "beta", "gamma"], src.rotationRate, what("rotationRate")),
-      interval: nullableDouble(src.interval, what("interval")),
-    });
-    const DeviceMotionEventC = { DeviceMotionEvent: class extends Event {
-      constructor(type, init) {
-        if (arguments.length < 1) throw events.notEnoughArguments("DeviceMotionEvent constructor", 1, 0);
-        type = `${type}`;
-        init = events.initDict(init, "DeviceMotionEvent constructor");
-        const fields = motion(init, m => `DeviceMotionEvent constructor: '${m}' member of DeviceMotionEventInit`);
-        super(type, init);
-        const s = events.recordOf(this);
-        s.ifaces.DeviceMotionEvent = true;
-        objectAssign(s, fields);
-      }
-    } }.DeviceMotionEvent;
-    events.defineAttributes(DeviceMotionEventC.prototype, "DeviceMotionEvent", ["acceleration", "accelerationIncludingGravity", "rotationRate", "interval"]);
-    define(DeviceMotionEventC.prototype, "initDeviceMotionEvent", function initDeviceMotionEvent(type, bubbles = false, cancelable = false,
-      acceleration = undefined, accelerationIncludingGravity = undefined, rotationRate = undefined, interval = null) {
-      const s = events.state(this, "DeviceMotionEvent", "initDeviceMotionEvent");
-      if (arguments.length < 1) throw new TypeError("DeviceMotionEvent.initDeviceMotionEvent: At least 1 argument required, but only 0 passed");
-      const fields = motion({ acceleration, accelerationIncludingGravity, rotationRate, interval }, m => `DeviceMotionEvent.initDeviceMotionEvent: '${m}'`);
-      if (s._dispatching) return;
-      this.initEvent(type, bubbles, cancelable);
-      objectAssign(s, fields);
-    });
-    defineOwn(DeviceMotionEventC.prototype, Symbol.toStringTag, { value: "DeviceMotionEvent", configurable: true });
-    defineOwn(DeviceMotionEventC, "length", { value: 1 });
-    eventInterfaces.DeviceMotionEvent = DeviceMotionEventC;
-    define(global, "DeviceMotionEvent", DeviceMotionEventC);
-    eventFactories.DeviceMotionEvent = () => {
-      const e = new DeviceMotionEventC("");
-      objectAssign(events.recordOf(e), { acceleration: null, accelerationIncludingGravity: null, rotationRate: null });
-      return e;
-    };
-  }
-
-  // The rest of UIEvent.webidl, MouseEvent.webidl and KeyboardEvent.webidl as Gecko has them (B237:
-  // YouTube's BotGuard types members of a createEvent("MouseEvents") event, pageY among them):
-  // UIEvent: which (0; MouseEvent::Which is button + 1, KeyboardEvent::Which the charCode of a
-  // keypress, else the keyCode), layerX/layerY (mLayerPoint, 0 for an event without a pres context:
-  // a script's; for a trusted one the page point, Blink's answer without a positioned layer),
-  // rangeParent/rangeOffset (no frame: null, 0), SCROLL_PAGE_UP/DOWN. MouseEvent: pageX/pageY
-  // (Event::GetPageCoords: the client point plus the root scroll position), x/y (clientX/clientY),
-  // offsetX/offsetY (Event::GetOffsetCoords: from the target's padding box when it has a box, else
-  // the page point), mozPressure (0), mozInputSource (MOZ_SOURCE_UNKNOWN for a script's event),
-  // getModifierState over the four modifier flags, initNSMouseEvent, the MOZ_SOURCE_ constants.
-  // KeyboardEvent's charCode and which are its init's (Gecko's script-initialized values, 0 by
-  // default). A trusted input event gets the tab's values of these as its own (fireInput).
-  {
-    const ui = global.UIEvent, mouse = global.MouseEvent;
-    // each getter brand-checked, and returning the tab's value of the member when the event has one
-    // (setFields: a trusted input event's pageX, which, ...)
-    const accessors = (C, members) => {
-      for (const [key, desc] of objectEntries(objectGetOwnPropertyDescriptors(members))) {
-        if (desc.get) {
-          const compute = desc.get, label = "get " + key;
-          desc.get = { [label]() {
-            const fixed = events.state(this, C.name, label).fixed;
-            return fixed !== null && key in fixed ? fixed[key] : reflectApply(compute, this, []);
-          } }[label];
-        }
-        defineOwn(C.prototype, key, { ...desc, enumerable: true });
-      }
-    };
-    const constants = (C, table) => {
-      for (const [name, value] of objectEntries(table)) for (const o of [C, C.prototype]) defineOwn(o, name, { value, writable: false, enumerable: true, configurable: false });
-    };
-    const viewOf = e => (e.view && e.view.scrollX !== undefined ? e.view : global);
-    const page = (e, axis) => (axis === "x" ? e.clientX + viewOf(e).scrollX : e.clientY + viewOf(e).scrollY);
-    accessors(ui, {
-      get which() { return 0; },
-      get layerX() { return this.isTrusted ? page(this, "x") : 0; },
-      get layerY() { return this.isTrusted ? page(this, "y") : 0; },
-      get rangeParent() { return null; },
-      get rangeOffset() { return 0; },
-    });
-    constants(ui, { SCROLL_PAGE_UP: -32768, SCROLL_PAGE_DOWN: 32768 });
-    const MODIFIERS = { Alt: "altKey", Control: "ctrlKey", Shift: "shiftKey", Meta: "metaKey" };
-    const offset = (e, axis) => {
-      const t = e.target;
-      if (!t || t.nodeType !== 1 || !t.isConnected) return page(e, axis);
-      const r = t.getBoundingClientRect(), cs = global.getComputedStyle(t);
-      return axis === "x" ? e.clientX - r.left - (parseFloat(cs.borderLeftWidth) || 0) : e.clientY - r.top - (parseFloat(cs.borderTopWidth) || 0);
-    };
-    accessors(mouse, {
-      get which() { return this.button + 1; },
-      get pageX() { return page(this, "x"); },
-      get pageY() { return page(this, "y"); },
-      get x() { return this.clientX; },
-      get y() { return this.clientY; },
-      get offsetX() { return offset(this, "x"); },
-      get offsetY() { return offset(this, "y"); },
-      get mozPressure() { return 0; },
-      get mozInputSource() { return 0; },
-      getModifierState(key) {
-        if (arguments.length < 1) throw new TypeError("MouseEvent.getModifierState: At least 1 argument required, but only 0 passed");
-        const f = MODIFIERS[String(key)];
-        return f ? !!this[f] : false;
-      },
-      initNSMouseEvent(type, bubbles, cancelable, view, detail, screenX, screenY, clientX, clientY, ctrlKey, altKey, shiftKey, metaKey, button, relatedTarget) {
-        if (arguments.length < 1) throw new TypeError("MouseEvent.initNSMouseEvent: At least 1 argument required, but only 0 passed");
-        mouse.prototype.initMouseEvent.apply(this, Array.prototype.slice.call(arguments, 0, 15));
-      },
-    });
-    constants(mouse, { MOZ_SOURCE_UNKNOWN: 0, MOZ_SOURCE_MOUSE: 1, MOZ_SOURCE_PEN: 2, MOZ_SOURCE_ERASER: 3, MOZ_SOURCE_CURSOR: 4, MOZ_SOURCE_TOUCH: 5, MOZ_SOURCE_KEYBOARD: 6 });
+    for (const name of ["TextEvent", "BeforeUnloadEvent", "DeviceOrientationEvent", "DeviceMotionEvent"]) eventInterfaces[name] = global.__mrt.nativeInterface(name);
   }
 
   // window.postMessage and MessageChannel: delivered on a 0 ms timer (React's scheduler uses them)
@@ -9480,7 +9130,7 @@
       nav = { url: pageURL.href, replace: true, method: "GET", user: navigation.input > 0, document: html };
     }
     // (no "Leave page?" prompt: a canceled beforeunload stops the navigation, and the viewer says so)
-    const before = trustEvent(eventFactories.BeforeUnloadEvent("beforeunload", { cancelable: true }));
+    const before = trustEvent(events.create("BeforeUnloadEvent", "beforeunload", { cancelable: true }));
     global.dispatchEvent(before);
     if (before.defaultPrevented || (typeof before.returnValue === "string" && before.returnValue !== "")) {
       return refuseNavigation(nav.url, "beforeunload canceled");
@@ -11985,8 +11635,8 @@
   class IDBVersionChangeEvent extends Event {
     constructor(type, init = {}) {
       super(type, init);
+      events.addInterface(this, "IDBVersionChangeEvent");
       const s = events.recordOf(this);
-      s.ifaces.IDBVersionChangeEvent = true;
       s.oldVersion = init.oldVersion === undefined ? 0 : init.oldVersion;
       s.newVersion = init.newVersion === undefined ? null : init.newVersion;
     }
@@ -15955,7 +15605,7 @@
     "Crypto", "DOMParser", "DOMStringList", "FileReader", "FormData", "Headers", "HTMLOptionsCollection",
     "IDBCursor", "IDBCursorWithValue", "IDBDatabase", "IDBFactory", "IDBIndex", "IDBKeyRange", "IDBObjectStore", "IDBRequest",
     "IDBOpenDBRequest", "IDBTransaction", "LockManager", "MediaError", "MediaSource", "MessagePort", "MimeType", "MimeTypeArray",
-    "MouseEvent", "PerformanceObserver", "PermissionStatus", "Plugin", "PluginArray", "Request", "Response", "Selection",
+    "PerformanceObserver", "PermissionStatus", "Plugin", "PluginArray", "Request", "Response", "Selection",
     "SharedWorker", "SourceBuffer", "SourceBufferList", "TextTrack", "TextTrackCue", "VTTCue", "TextTrackCueList",
     "TextTrackList", "TimeRanges", "URL", "URLSearchParams", "ValidityState", "WebSocket", "Worker",
     "XMLHttpRequestEventTarget", "XMLHttpRequest", "XMLHttpRequestUpload", "XMLSerializer",
