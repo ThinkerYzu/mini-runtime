@@ -10163,191 +10163,19 @@
   });
   // ---- AbortSignal, AbortController (Gecko's dom/abort) ----
   //
-  // A signal's state (AbortSignalImpl and AbortSignal) lives in a map shared by the windows, so a
-  // signal from another window passes the brand checks: whether it is aborted; its reason, undefined
-  // when aborted without one until the `reason` getter makes the AbortError (MaybeAssignAbortError,
-  // once, so every read sees the same exception); its followers, the abort algorithms run before its
-  // `abort` event (the scheduler's tasks, a lock request); and for AbortSignal.any its source and
-  // dependent signals. The realm's DOMException and Event are kept for what the signal makes later.
-  const abortSignals = share("abortSignals", () => new WeakMap());
-  const controllerSignals = share("abortControllers", () => new WeakMap());
-  const isAbortSignal = s => s !== null && typeof s === "object" && abortSignals.has(s);
-  const abortSignalOf = (self, member) => {
-    const st = self !== null && typeof self === "object" ? abortSignals.get(self) : undefined;
-    if (!st) throw new TypeError(`'${member}' called on an object that does not implement interface AbortSignal.`);
-    return st;
-  };
-  // AbortSignal::Create: a signal with `proto` (AbortSignal's or TaskSignal's)
-  const createSignal = (proto, aborted = false, reason = undefined) => {
-    const s = brand(objectCreate(proto));
-    abortSignals.set(s, { aborted, reason, followers: [], dependent: false, sources: [], dependents: [], DOMException, Event });
-    return s;
-  };
-  // AbortSignalImpl::GetReason
-  const reasonOf = st => {
-    if (!st.aborted) return undefined;
-    if (st.reason === undefined) st.reason = new st.DOMException("The operation was aborted. ", "AbortError");
-    return st.reason;
-  };
+  // Native (mrt_js.cpp's native_abort.h, task c925a): their names are put on the global here, where
+  // the global's key order has them. The scheduler's TaskSignal and TaskController and Web Locks below
+  // use the signals through the C++ layer's natives (abortNative).
+  const abortNative = global.__mrt.abort;
+  const AbortSignal = global.__mrt.nativeInterface("AbortSignal");
+  global.__mrt.nativeInterface("AbortController");
+  const isAbortSignal = abortNative.isSignal;
   // AbortFollower::Follow: `fn` runs when the signal aborts, unless the returned function (Unfollow)
   // ran first; nothing follows an aborted signal
   const followAbort = (signal, fn) => {
-    const st = abortSignals.get(signal);
-    if (st.aborted) return () => {};
-    const follower = { fn, active: true };
-    st.followers.push(follower);
-    return () => {
-      follower.active = false;
-      const i = st.followers.indexOf(follower);
-      if (i >= 0) st.followers.splice(i, 1);
-    };
+    const id = abortNative.follow(signal, fn);
+    return () => abortNative.unfollow(signal, id);
   };
-  // (prelude.js's addEventListener, which runs before this file: its signal option, GAPS B109)
-  shared.isAbortSignal = isAbortSignal;
-  shared.abortSignalAborted = s => abortSignals.get(s).aborted;
-  shared.followAbort = followAbort;
-  const dispatchSignalEvent = EventTarget.prototype.dispatchEvent;
-  // AbortSignal::RunAbortSteps: the abort algorithms (a follower removed by an earlier one does not
-  // run), then a trusted `abort`
-  const runAbortSteps = s => {
-    const st = abortSignals.get(s);
-    const followers = st.followers;
-    st.followers = [];
-    // (index loops here and below: testharness aborts each test's signal before the test's
-    // cleanups, which may be what restores a replaced array iterator, GAPS B261)
-    for (let i = 0; i < followers.length; i++) { const f = followers[i]; if (f.active) { f.active = false; f.fn(); } }
-    const e = new st.Event("abort");
-    trustEvent(e);
-    dispatchSignalEvent.call(s, e);
-  };
-  // AbortSignalImpl::SignalAbort with AbortSignal::SignalAbortWithDependents: the dependents not yet
-  // aborted take the reason first, then the signal's abort steps run, then each dependent's
-  const signalAbort = (s, reason) => {
-    const st = abortSignals.get(s);
-    if (st.aborted) return;
-    st.aborted = true;
-    st.reason = reason;
-    const dependents = st.dependents;
-    st.dependents = [];
-    const toAbort = [];
-    if (dependents.length > 0) {
-      const r = reasonOf(st);
-      for (let i = 0; i < dependents.length; i++) {
-        const d = dependents[i], ds = abortSignals.get(d);
-        if (!ds.aborted) { ds.aborted = true; ds.reason = r; toAbort.push(d); }
-      }
-    }
-    runAbortSteps(s);
-    for (let i = 0; i < toAbort.length; i++) runAbortSteps(toAbort[i]);
-  };
-  // AbortSignal::Any: a dependent signal (made by `create`), already aborted with the first aborted
-  // one's reason, or following the signals that are not dependent and the sources of those that are
-  const anySignal = (signals, create) => {
-    const result = create();
-    const rs = abortSignals.get(result);
-    for (const s of signals) {
-      const st = abortSignals.get(s);
-      if (st.aborted) { rs.aborted = true; rs.reason = reasonOf(st); return result; }
-    }
-    rs.dependent = true;
-    const dependOn = source => {
-      if (!rs.sources.includes(source)) rs.sources.push(source);
-      const ss = abortSignals.get(source);
-      if (!ss.dependents.includes(result)) ss.dependents.push(result);
-    };
-    for (const s of signals) {
-      const st = abortSignals.get(s);
-      if (!st.dependent) dependOn(s);
-      else for (const source of st.sources) dependOn(source);
-    }
-    return result;
-  };
-  // sequence<AbortSignal>'s conversion, Gecko's binding messages
-  const signalSequence = (v, method) => {
-    if (v === null || typeof v !== "object" || typeof v[Symbol.iterator] !== "function") throw new TypeError(`${method}: Argument 1 can't be converted to a sequence.`);
-    const list = [];
-    for (const s of v) {
-      if (s === null || typeof s !== "object") throw new TypeError(`${method}: Element of argument 1 is not an object.`);
-      if (!isAbortSignal(s)) throw new TypeError(`${method}: Element of argument 1 does not implement interface AbortSignal.`);
-      list.push(s);
-    }
-    return list;
-  };
-
-  const AbortSignal = function AbortSignal() { throw new TypeError("Illegal constructor."); };
-  objectSetPrototypeOf(AbortSignal, global.EventTarget);
-  AbortSignal.prototype = objectCreate(EventTarget.prototype);
-  {
-    const statics = {
-      // (optional any: length 0)
-      abort() { return createSignal(AbortSignal.prototype, true, arguments[0]); },
-      // [EnforceRange] unsigned long long; the delay is capped at int32's maximum, as Gecko's timers
-      timeout(milliseconds) {
-        if (arguments.length < 1) throw new TypeError("AbortSignal.timeout: At least 1 argument required, but only 0 passed");
-        const n = Number(milliseconds);
-        if (!numberIsFinite(n)) throw new TypeError("AbortSignal.timeout: Argument 1 is not a finite value, so is out of range for unsigned long long.");
-        const ms = mathTrunc(n);
-        if (ms < 0 || ms > Number.MAX_SAFE_INTEGER) throw new TypeError("AbortSignal.timeout: Argument 1 is out of range for unsigned long long.");
-        const signal = createSignal(AbortSignal.prototype);
-        const st = abortSignals.get(signal);
-        // AbortSignalTimeoutHandler::Call
-        global.__mrt.queueTimeout(() => signalAbort(signal, new st.DOMException("The operation timed out.", "TimeoutError")), mathMin(ms, 2147483647));
-        return signal;
-      },
-      any(signals) {
-        if (arguments.length < 1) throw new TypeError("AbortSignal.any: At least 1 argument required, but only 0 passed");
-        return anySignal(signalSequence(signals, "AbortSignal.any"), () => createSignal(AbortSignal.prototype));
-      },
-    };
-    for (const name of ["abort", "timeout", "any"]) defineOwn(AbortSignal, name, { value: statics[name], writable: true, enumerable: true, configurable: true });
-    const proto = AbortSignal.prototype;
-    // the operations, then the attributes, as Gecko's bindings define them
-    defineOwn(proto, "throwIfAborted", { value: { throwIfAborted() {
-      const st = abortSignalOf(this, "throwIfAborted");
-      if (st.aborted) throw reasonOf(st);
-    } }.throwIfAborted, writable: true, enumerable: true, configurable: true });
-    const accessors = {
-      get aborted() { return abortSignalOf(this, "get aborted").aborted; },
-      get reason() { return reasonOf(abortSignalOf(this, "get reason")); },
-    };
-    for (const name of ["aborted", "reason"]) defineOwn(proto, name, { get: objectGetOwnPropertyDescriptor(accessors, name).get, enumerable: true, configurable: true });
-    const handlers = {};
-    global.__mrt.defineEventHandlers(handlers, ["onabort"]);
-    const inner = objectGetOwnPropertyDescriptor(handlers, "onabort");
-    const onabort = objectGetOwnPropertyDescriptor({
-      get onabort() { abortSignalOf(this, "get onabort"); return inner.get.call(this); },
-      set onabort(value) { abortSignalOf(this, "set onabort"); inner.set.call(this, value); },
-    }, "onabort");
-    defineOwn(proto, "onabort", { get: onabort.get, set: onabort.set, enumerable: true, configurable: true });
-    defineOwn(proto, "constructor", { value: AbortSignal, writable: true, enumerable: false, configurable: true });
-    defineOwn(proto, Symbol.toStringTag, { value: "AbortSignal", configurable: true });
-    defineOwn(AbortSignal, "prototype", { writable: false, enumerable: false, configurable: false });
-  }
-
-  // AbortController: its signal made with it ([SameObject]); a subclass's prototype from new.target
-  const AbortController = function AbortController() {
-    if (new.target === undefined) throw new TypeError("AbortController constructor: 'new' is required");
-    const proto = new.target.prototype;
-    const self = objectCreate(proto !== null && typeof proto === "object" ? proto : AbortController.prototype);
-    controllerSignals.set(self, createSignal(AbortSignal.prototype));
-    return self;
-  };
-  AbortController.prototype = {};
-  {
-    const controllerOf = (self, member) => {
-      const s = self !== null && typeof self === "object" ? controllerSignals.get(self) : undefined;
-      if (!s) throw new TypeError(`'${member}' called on an object that does not implement interface AbortController.`);
-      return s;
-    };
-    const proto = AbortController.prototype;
-    defineOwn(proto, "abort", { value: { abort() { signalAbort(controllerOf(this, "abort"), arguments[0]); } }.abort, writable: true, enumerable: true, configurable: true });
-    defineOwn(proto, "signal", { get: objectGetOwnPropertyDescriptor({ get signal() { return controllerOf(this, "get signal"); } }, "signal").get, enumerable: true, configurable: true });
-    defineOwn(proto, "constructor", { value: AbortController, writable: true, enumerable: false, configurable: true });
-    defineOwn(proto, Symbol.toStringTag, { value: "AbortController", configurable: true });
-    defineOwn(AbortController, "prototype", { writable: false, enumerable: false, configurable: false });
-  }
-  define(global, "AbortSignal", AbortSignal);
-  define(global, "AbortController", AbortController);
 
   // ---- Prioritized task scheduling: scheduler, TaskController, TaskSignal (Gecko's dom/webscheduling) ----
   //
@@ -10409,7 +10237,7 @@
     objectSetPrototypeOf(TaskSignal.prototype, AbortSignal.prototype);
     defineOwn(TaskSignal, "prototype", { writable: false, enumerable: false, configurable: false });
     const makeTaskSignal = (priority, dependent = false) => {
-      const s = createSignal(TaskSignal.prototype);
+      const s = brand(abortNative.create(TaskSignal.prototype));
       signalData.set(s, { priority, priorityChanging: false, dependent, source: null, dependents: [] });
       return s;
     };
@@ -10422,7 +10250,7 @@
     // or following a source TaskSignal's (that one's own source when it is dependent itself)
     defineOwn(TaskSignal, "any", { value: { any(signals) {
       if (arguments.length < 1) throw new TypeError("TaskSignal.any: At least 1 argument required, but only 0 passed");
-      const list = signalSequence(signals, "TaskSignal.any");
+      const list = abortNative.sequence(signals, "TaskSignal.any");
       const init = arguments[1];
       if (init !== undefined && init !== null && typeof init !== "object" && typeof init !== "function") throw new TypeError("TaskSignal.any: Argument 2 can't be converted to a dictionary.");
       let p = init === undefined || init === null ? undefined : init.priority;
@@ -10430,7 +10258,7 @@
       const sourceSignal = p !== null && typeof p === "object" && signalData.has(p) ? p : null;
       const priority = sourceSignal ? null : taskPriority(p, "TaskPriority branch of (TaskPriority or TaskSignal)", "TaskSignal.any");
       // TaskSignal::Any: AbortSignal::Any making a TaskSignal
-      const result = anySignal(list, () => makeTaskSignal(priority, true));
+      const result = abortNative.any(list, () => makeTaskSignal(priority, true));
       const d = signalData.get(result);
       if (sourceSignal) {
         let source = sourceSignal, sd = signalData.get(source);
@@ -10514,8 +10342,7 @@
       const p = init === undefined || init === null ? undefined : init.priority;
       const priority = p === undefined ? "user-visible" : taskPriority(p, "'priority' member of TaskControllerInit", "TaskController constructor");
       const proto = new.target.prototype;
-      const self = objectCreate(proto !== null && typeof proto === "object" ? proto : TaskController.prototype);
-      controllerSignals.set(self, makeTaskSignal(priority));
+      const self = abortNative.controller(proto !== null && typeof proto === "object" ? proto : TaskController.prototype, makeTaskSignal(priority));
       controllers.add(self);
       return self;
     };
@@ -10525,7 +10352,7 @@
     defineOwn(TaskController.prototype, "setPriority", { value: { setPriority(priority) {
       if (this === null || typeof this !== "object" || !controllers.has(this)) throw new TypeError("'setPriority' called on an object that does not implement interface TaskController.");
       if (arguments.length < 1) throw new TypeError("TaskController.setPriority: At least 1 argument required, but only 0 passed");
-      signalPriorityChange(controllerSignals.get(this), taskPriority(priority, "argument 1", "TaskController.setPriority"));
+      signalPriorityChange(abortNative.signalOf(this), taskPriority(priority, "argument 1", "TaskController.setPriority"));
     } }.setPriority, writable: true, enumerable: true, configurable: true });
     defineOwn(TaskController.prototype, Symbol.toStringTag, { value: "TaskController", configurable: true });
 
@@ -10538,7 +10365,7 @@
       if (!d) throw new TypeError(`'${member}' called on an object that does not implement interface Scheduler.`);
       return d;
     };
-    const rejectWithReason = (signal, reject) => { reject(reasonOf(abortSignals.get(signal))); };
+    const rejectWithReason = (signal, reject) => { reject(abortNative.reason(signal)); };
     // CreateTask: queued in the loop, following its abort source; `callback` absent for a yield
     const createTask = (sched, abortSource, source, continuation, callback, state, resolve, reject) => {
       const t = { order: ++loop.order, source, continuation, scheduled: false, settled: false };
@@ -10613,7 +10440,7 @@
       }
       return new Promise((resolve, reject) => {
         // an aborted signal: rejected with its reason
-        if (signal && abortSignals.get(signal).aborted) { rejectWithReason(signal, reject); return; }
+        if (signal && abortNative.aborted(signal)) { rejectWithReason(signal, reject); return; }
         // the priority source: the option, else a TaskSignal's, else user-visible
         const source = priority !== undefined ? priority : signal && signalData.has(signal) ? signal : "user-visible";
         const state = { abortSource: signal || null, prioritySource: source };
@@ -10867,8 +10694,7 @@
     if (options.signal) {
       if (options.steal) return fail(lockError("request", "`steal` and `signal` cannot be used together", "NotSupportedError"));
       if (options.ifAvailable) return fail(lockError("request", "`ifAvailable` and `signal` cannot be used together", "NotSupportedError"));
-      const st = abortSignals.get(options.signal);
-      if (st.aborted) return fail(reasonOf(st));
+      if (abortNative.aborted(options.signal)) return fail(abortNative.reason(options.signal));
     }
     const id = lockNextId++;
     return new Promise((resolve, reject) => {
@@ -10879,7 +10705,7 @@
         req.unfollow = followAbort(signal, () => {
           lockRequests.delete(id);
           req.dead = true;
-          reject(reasonOf(abortSignals.get(signal)));
+          reject(abortNative.reason(signal));
           locksToHub({ op: "abort", id, name, origin: global.origin });
         });
       }

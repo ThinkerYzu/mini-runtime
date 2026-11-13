@@ -204,6 +204,66 @@ console.log(typeof window.DOMException, "DOMException" in window, thrown instanc
         ],
     ),
     (
+        // task c925a (A27 native bindings stage 3a): AbortSignal and AbortController are native
+        // (native_abort.h): their shape, the abort steps' order (a dependent marked aborted before
+        // any abort event, the reason made once and shared), a listener's signal (an unfollowed one
+        // removes nothing), the bindings' errors, a subclass, deleted globals, and many signals made and
+        // dropped. (This harness has no frames and no scheduler: a realsite page checked a frame's
+        // AbortSignal and TaskController over the native objects.)
+        "native AbortSignal",
+        r#"<script>
+const kind = f => { try { f(); return "none"; } catch (e) { return e instanceof DOMException ? e.name : e.constructor.name + ": " + e.message; } };
+const S = AbortSignal, C = AbortController;
+console.log(Object.getOwnPropertyNames(S).join(), Reflect.ownKeys(S.prototype).map(String).join(), Object.getPrototypeOf(S) === EventTarget, Object.getPrototypeOf(S.prototype) === EventTarget.prototype, S.timeout.length, S.any.length, /\[native code\]/.test(String(S.any)));
+const c = new C(), s = c.signal, log = [];
+s.addEventListener("abort", e => log.push("l:" + e.isTrusted + ":" + (window.event === e)));
+s.onabort = e => log.push("h");
+const other = new EventTarget();
+other.addEventListener("x", () => log.push("never"), { signal: s });
+c.abort("r1");
+c.abort("r2");
+other.dispatchEvent(new Event("x"));
+let thrown;
+try { s.throwIfAborted(); } catch (e) { thrown = e; }
+console.log(log.join(), s.aborted, s.reason, c.signal === s, thrown, typeof s.onabort);
+const a = new C(), b = new C(), dep = S.any([a.signal, b.signal]), dep2 = S.any([dep]), order = [];
+dep.onabort = () => order.push("dep:" + dep2.aborted);
+dep2.onabort = () => order.push("dep2");
+a.signal.onabort = () => order.push("a:" + dep.aborted);
+a.abort();
+console.log(order.join(), dep.reason === a.signal.reason, dep.reason.name, dep2.reason === dep.reason, b.signal.aborted);
+console.log(kind(() => S.any()), kind(() => S.any(5)), kind(() => S.any([{}])), kind(() => S.any([null])), kind(() => S.timeout(-1)), kind(() => S.timeout(NaN)));
+console.log(kind(() => new S()), kind(() => C()), kind(() => S.prototype.throwIfAborted.call(c)), kind(() => Object.getOwnPropertyDescriptor(C.prototype, "signal").get.call(s)));
+class MyC extends C {}
+const my = new MyC();
+const fs = S.abort("x");
+console.log(my instanceof MyC, my.signal instanceof S, Object.getPrototypeOf(my) === MyC.prototype, S.prototype.throwIfAborted.call(new C().signal), Object.getPrototypeOf(fs) === S.prototype, fs.reason);
+delete window.AbortSignal;
+delete window.AbortController;
+const thrown2 = kind(() => S.prototype.throwIfAborted.call(fs));
+console.log(typeof window.AbortSignal, typeof window.AbortController, new C().signal instanceof S, thrown2);
+const t2 = new EventTarget(), c3 = new C(), seen = [];
+const cb = () => seen.push(1);
+t2.addEventListener("y", cb, { signal: c3.signal });
+t2.removeEventListener("y", cb);
+t2.addEventListener("y", cb);
+c3.abort();
+t2.dispatchEvent(new Event("y"));
+for (let i = 0; i < 2000; i++) { const cc = new C(); t2.addEventListener("z" + i, () => {}, { signal: cc.signal }); if (i % 2) cc.abort(); }
+console.log(seen.length, "churn ok");
+</script>"#,
+        &[
+            "length,name,prototype,abort,timeout,any throwIfAborted,aborted,reason,onabort,constructor,Symbol(Symbol.toStringTag) true true 1 1 true",
+            "l:true:true,h true r1 true r1 function",
+            "a:true,dep:true,dep2 true AbortError true false",
+            "TypeError: AbortSignal.any: At least 1 argument required, but only 0 passed TypeError: AbortSignal.any: Argument 1 can't be converted to a sequence. TypeError: AbortSignal.any: Element of argument 1 does not implement interface AbortSignal. TypeError: AbortSignal.any: Element of argument 1 is not an object. TypeError: AbortSignal.timeout: Argument 1 is out of range for unsigned long long. TypeError: AbortSignal.timeout: Argument 1 is not a finite value, so is out of range for unsigned long long.",
+            "TypeError: Illegal constructor. TypeError: AbortController constructor: 'new' is required TypeError: 'throwIfAborted' called on an object that does not implement interface AbortSignal. TypeError: 'get signal' called on an object that does not implement interface AbortController.",
+            "true true true undefined true x",
+            "undefined undefined true String: undefined",
+            "1 churn ok",
+        ],
+    ),
+    (
         // task 299d9: attributes have a namespace and prefix (DOM #concept-attribute), setAttribute and
         // removeAttribute take the first by qualified name, the names are validated; selector
         // matching for :empty, :lang, :enabled/:disabled and :target; required arguments; a NUL in

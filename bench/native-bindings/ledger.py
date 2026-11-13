@@ -49,6 +49,9 @@ IFACE_STAGE = [
 # with its data members (constants, length, name); one with JS left keeps its stage, which then fails
 # the stage's own check.
 DONE_STAGES = {"2"}
+# The interfaces a stage still in progress has moved, by checkpoint (stage 3 c925a runs as ordered
+# checkpoints): each is native-now on the same terms as a done stage's.
+DONE_IFACES = {"AbortSignal", "AbortController"}  # stage 3a
 
 # What stays in JS, as a piece made on first use (stage 8 c395e isolates any not yet a piece). An
 # interface goes here by name, or because every JS member of it is written in a section of that group.
@@ -344,7 +347,7 @@ def main():
                 inner = re.sub(r"^\[global proto |\]$|^\[", "", n).split(".")[0].rstrip("]")
                 dest = (iface_dest(inner[:1].upper() + inner[1:], members) or iface_dest(r.get("parent") or "", members)
                         or ("stage8" if n.startswith("[global") or n == "console" else None))
-            if (r["t"] == "iface" and dest and dest[5:] in DONE_STAGES and entry.get("ctor_impl") == "native"
+            if (r["t"] == "iface" and dest and (dest[5:] in DONE_STAGES or r["name"] in DONE_IFACES) and entry.get("ctor_impl") == "native"
                     and all(m["impl"] in (["native"], ["data"]) for m in members)):
                 dest = "native-now"
             entry["dest"] = dest

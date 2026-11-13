@@ -40,7 +40,9 @@ Each own property of each interface object, prototype, namespace and instance wi
 
 A stage that is done is in `DONE_STAGES`: an interface of it whose constructor and members are all
 native is `native-now` with its data members (constants, `length`, `name`); one with JS left keeps its
-stage. Stage 2 (`8cf71`, DOMException and QuotaExceededError) is done.
+stage. Stage 2 (`8cf71`, DOMException and QuotaExceededError) is done. A stage still in progress lists
+the interfaces it has moved in `DONE_IFACES`, which count as done on the same terms (stage 3 `c925a`,
+checkpoint 3a: AbortSignal and AbortController).
 
 Interfaces go to stages by name (`IFACE_STAGE`), services by name (`IFACE_GROUP`), and an interface
 whose JS is all in one service's code goes to that service (an `IDBVersionChangeEvent` stays with
@@ -56,7 +58,7 @@ window. `LEDGER.md` sums them by section and part; `functions.json` lists each.
 The per-window JS side tables (top-level `Map`/`Set`/`WeakMap`/`WeakSet`) are listed with their
 owners. The C++ tables (wrapper cache, custom elements, mutation observers, live boundaries, frame
 windows) and what save, restore and compaction do with them are DESIGN's "Page state outside the
-arena"; `mrt_js_memory_detail` now reports their allocated sizes as `native_bindings`, with the registry's per-realm records (`realm_bindings` bytes and `realm_binding_records`, every thread's; one per window or worker global, freed with it) since stage 2.
+arena"; `mrt_js_memory_detail` now reports their allocated sizes as `native_bindings`, with the registry's per-realm records (`realm_bindings` bytes and `realm_binding_records`, every thread's; one per window or worker global, freed with it) since stage 2, and the AbortSignal states (`abort_signals` bytes and `abort_signal_records`) since stage 3a.
 
 ## Regenerating
 
@@ -87,4 +89,6 @@ python3 -S bench/native-bindings/compare_wpt.py bench/native-bindings/wpt-hibern
 ```
 
 Run one measurement at a time, and no Firefox harness beside them. The coverage run's memory is not
-a measurement (coverage counters), nor is the probe run's (the probe compiles lazy functions).
+a measurement (coverage counters), nor is the probe run's (the probe compiles lazy functions). In a
+coverage run the runtime leaves its memory reports empty: SpiderMonkey's `CollectRuntimeStats`
+crashes there (a zone's script counts table), on any page.

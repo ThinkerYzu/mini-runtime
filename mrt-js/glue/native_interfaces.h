@@ -16,9 +16,17 @@ struct NativeConst {
   int32_t value;
 };
 
-// What the prototype object inherits from when the interface has no parent: Object.prototype, or the
-// realm's Error.prototype (DOMException, Web IDL #es-DOMException-specialness).
-enum class ProtoParent : uint8_t { Object, Error };
+// What the prototype object inherits from when the interface has no registry parent:
+// Object.prototype, the realm's Error.prototype (DOMException, Web IDL #es-DOMException-specialness),
+// or EventTarget's prototype in the global's SLOT_EVENT_TARGET (AbortSignal: EventTarget is still a
+// slot interface, whose interface object bridge.js replaces).
+enum class ProtoParent : uint8_t { Object, Error, EventTarget };
+
+// How an entry's prototype orders its own keys (the key-order fixture pins each interface's):
+// by default the constructor, attributes, operations, constants, @@toStringTag (Web IDL's order);
+// NI_MEMBERS_FIRST: the operations, attributes, constants, then the constructor and @@toStringTag,
+// the order the JS glue gave the interfaces it wrote that way (AbortSignal, AbortController).
+enum NativeInterfaceFlags : uint8_t { NI_MEMBERS_FIRST = 1 };
 
 // Where an interface is exposed (Web IDL [Exposed]).
 enum NativeExposure : uint8_t { EXPOSED_WINDOW = 1, EXPOSED_WORKER = 2 };
@@ -36,6 +44,8 @@ struct NativeInterface {
   // Whether `obj` (unwrapped, not a WindowProxy) implements the interface: the members' receiver
   // check (Web IDL #implements), by native state, never by [[Prototype]].
   bool (*implements)(JSContext* cx, JS::HandleObject obj, bool* yes);
+  const JSFunctionSpec* staticFns;  // static operations, on the interface object after its constants
+  uint8_t flags;                    // NativeInterfaceFlags
 };
 
 // The trampoline's slot field for registry interface i (MemberTrampoline): above every global slot.
@@ -72,7 +82,7 @@ static const NativeConst kDOMExceptionConsts[] = {
     {"ABORT_ERR", 20}, {"URL_MISMATCH_ERR", 21}, {"QUOTA_EXCEEDED_ERR", 22}, {"TIMEOUT_ERR", 23},
     {"INVALID_NODE_TYPE_ERR", 24}, {"DATA_CLONE_ERR", 25}, {nullptr, 0}};
 
-enum { IFACE_DOM_EXCEPTION, IFACE_QUOTA_EXCEEDED_ERROR };
+enum { IFACE_DOM_EXCEPTION, IFACE_QUOTA_EXCEEDED_ERROR, IFACE_ABORT_SIGNAL, IFACE_ABORT_CONTROLLER };
 
 // The WeakMap of the exceptions' states, made in the current realm on first use (the page's
 // windows share one compartment, so the page's window and its frames all use it).
@@ -252,11 +262,17 @@ static const JSPropertySpec kQuotaExceededErrorProps[] = {
     JS_PSG("requested", ExceptionState_get<EXC_REQUESTED>, JSPROP_ENUMERATE),
     JS_PS_END};
 
+#include "native_abort.h"
+
 static const NativeInterface kNativeInterfaces[] = {
     {"DOMException", -1, ProtoParent::Error, EXPOSED_WINDOW | EXPOSED_WORKER, kDOMExceptionProps, nullptr,
      kDOMExceptionConsts, DOMException_constructor, 0, DOMException_implements},
     {"QuotaExceededError", IFACE_DOM_EXCEPTION, ProtoParent::Object, EXPOSED_WINDOW | EXPOSED_WORKER,
      kQuotaExceededErrorProps, nullptr, nullptr, QuotaExceededError_constructor, 0, QuotaExceededError_implements},
+    {"AbortSignal", -1, ProtoParent::EventTarget, EXPOSED_WINDOW | EXPOSED_WORKER, kAbortSignalProps, kAbortSignalFns,
+     nullptr, Illegal_constructor, 0, AbortSignal_implements, kAbortSignalStatics, NI_MEMBERS_FIRST},
+    {"AbortController", -1, ProtoParent::Object, EXPOSED_WINDOW | EXPOSED_WORKER, kAbortControllerProps,
+     kAbortControllerFns, nullptr, AbortController_constructor, 0, AbortController_implements, nullptr, NI_MEMBERS_FIRST},
 };
 static const int kNativeInterfaceCount = int(sizeof(kNativeInterfaces) / sizeof(kNativeInterfaces[0]));
 
@@ -341,6 +357,18 @@ static bool EnsureInterface(JSContext* cx, JS::HandleObject global, int i, JS::M
     JS::RootedObject parentProto(cx), parentCtor(cx);
     if (e.parent >= 0) {
       if (!EnsureInterface(cx, global, e.parent, &parentProto, &parentCtor)) return false;
+    } else if (e.protoParent == ProtoParent::EventTarget) {
+      // EventTarget's interface object is what its prototype's own constructor is now: bridge.js's,
+      // which prelude.js's nameGlobal later replaces by a native everywhere it is a [[Prototype]]
+      parentProto = &JS::GetReservedSlot(global, SLOT_EVENT_TARGET).toObject();
+      JS::Rooted<mozilla::Maybe<JS::PropertyDescriptor>> desc(cx);
+      if (!JS_GetOwnPropertyDescriptor(cx, parentProto, "constructor", &desc)) return false;
+      if (desc.isSome() && desc->hasValue() && desc->value().isObject() && JS::IsCallable(&desc->value().toObject())) {
+        parentCtor = &desc->value().toObject();
+      } else {
+        parentCtor = JS::GetRealmFunctionPrototype(cx);
+      }
+      if (!parentCtor) return false;
     } else {
       parentProto = e.protoParent == ProtoParent::Error ? JS::GetRealmErrorPrototype(cx) : JS::GetRealmObjectPrototype(cx);
       parentCtor = JS::GetRealmFunctionPrototype(cx);
@@ -352,12 +380,16 @@ static bool EnsureInterface(JSContext* cx, JS::HandleObject global, int i, JS::M
     JS::RootedObject ctor(cx, JS_GetFunctionObject(fun));
     JS::RootedValue ignored(cx);
     int slot = kNativeSlotBase + i;
+    bool membersFirst = e.flags & NI_MEMBERS_FIRST;
     if (!JS_SetPrototype(cx, ctor, parentCtor) || !JS_GetProperty(cx, ctor, "length", &ignored) ||
         !JS_GetProperty(cx, ctor, "name", &ignored) ||
         !JS_DefineProperty(cx, ctor, "prototype", proto, JSPROP_PERMANENT | JSPROP_READONLY) ||
-        !DefineNativeConsts(cx, ctor, e.consts) || !JS_DefineProperty(cx, proto, "constructor", ctor, 0) ||
+        !DefineNativeConsts(cx, ctor, e.consts) || (e.staticFns && !JS_DefineFunctions(cx, ctor, e.staticFns)) ||
+        (!membersFirst && !JS_DefineProperty(cx, proto, "constructor", ctor, 0)) ||
+        (membersFirst && e.fns && !DefineFunctionsChecked(cx, proto, e.fns, slot)) ||
         (e.props && !DefinePropertiesChecked(cx, proto, e.props, slot)) ||
-        (e.fns && !DefineFunctionsChecked(cx, proto, e.fns, slot)) || !DefineNativeConsts(cx, proto, e.consts)) {
+        (!membersFirst && e.fns && !DefineFunctionsChecked(cx, proto, e.fns, slot)) || !DefineNativeConsts(cx, proto, e.consts) ||
+        (membersFirst && !JS_DefineProperty(cx, proto, "constructor", ctor, 0))) {
       return false;
     }
     JS::RootedId tag(cx, JS::PropertyKey::Symbol(JS::GetWellKnownSymbol(cx, JS::SymbolCode::toStringTag)));

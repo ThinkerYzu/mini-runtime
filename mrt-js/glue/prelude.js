@@ -77,6 +77,10 @@
   const nativeImplements = global.__mrtImplements;
   // (not one of the window's names: Firefox has none of the kind)
   delete global.__mrtImplements;
+  // The C++ layer's AbortSignal and AbortController (native_abort.h, task c925a): what the JS that
+  // uses signals (addEventListener's signal option here, bridge.js's scheduler and Web Locks) calls.
+  const abortNative = global.__mrtAbort;
+  delete global.__mrtAbort;
   // ---- realms (Web IDL #internally-create-a-new-object-implementing-the-interface, GAPS B286) ----
   //
   // Each window (and worker) has a realm record, shared by all windows and keyed by the realm's own
@@ -1069,8 +1073,7 @@
   // flag. The dictionary's members are read in Web IDL's order, the inherited dictionary's first:
   // capture, then once, passive and signal. `passive` and `signal` are undefined when not given
   // (Optional<bool> and Optional<AbortSignal> not passed); a signal that is not an AbortSignal, null
-  // too, is the binding's TypeError. The AbortSignal brand check is bridge.js's, which fills
-  // shared.isAbortSignal (it runs after this file).
+  // too, is the binding's TypeError (the brand check is the C++ layer's, abortNative.isSignal).
   const isDictionary = v => (typeof v === "object" && v !== null) || typeof v === "function";
   const captureOf = options => (isDictionary(options) ? !!options.capture : !!options);
   function listenerOptionsOf(options) {
@@ -1079,7 +1082,7 @@
     if (signal !== undefined) {
       const member = "EventTarget.addEventListener: 'signal' member of AddEventListenerOptions";
       if (!isDictionary(signal)) throw new TypeError(`${member} is not an object.`);
-      if (typeof shared.isAbortSignal !== "function" || !shared.isAbortSignal(signal)) throw new TypeError(`${member} does not implement interface AbortSignal.`);
+      if (!abortNative.isSignal(signal)) throw new TypeError(`${member} does not implement interface AbortSignal.`);
     }
     return { capture, once, passive: passive === undefined ? undefined : !!passive, signal };
   }
@@ -1108,8 +1111,9 @@
     return -1;
   }
   // The listeners added with a signal (GAPS B109): for a target's list, one record per such entry,
-  // { type, callback, capture, unfollow }, unfollow ending its follow of the signal
-  // (ListenerSignalFollower). Kept beside the list so the listeners without a signal cost nothing.
+  // { type, callback, capture, signal, follower }, the follower's id ending its follow of the signal
+  // (ListenerSignalFollower, abortNative.unfollow). Kept beside the list so the listeners without a
+  // signal cost nothing.
   const signalFollowers = share("listenerSignalFollowers", () => new WeakMap());
   // The dispatches in progress, innermost last: { target, type, now } with `now` invoke's copy of
   // the target's listeners of `type`.
@@ -1127,7 +1131,7 @@
     if (followers) {
       const k = followers.findIndex(f => f.type === type && f.callback === callback && f.capture === capture);
       if (k >= 0) {
-        followers[k].unfollow();
+        abortNative.unfollow(followers[k].signal, followers[k].follower);
         followers.splice(k, 1);
         if (followers.length === 0) signalFollowers.delete(list);
       }
@@ -1164,7 +1168,7 @@
     const { capture, once, passive, signal } = listenerOptionsOf(options);
     if (callback == null) return;
     // (AddEventListenerInternal: an aborted signal adds nothing)
-    if (signal !== undefined && shared.abortSignalAborted(signal)) return;
+    if (signal !== undefined && abortNative.aborted(signal)) return;
     observeTransitions(type);
     const target = this ?? global;
     placeUnseenHandler(target, type);
@@ -1175,13 +1179,13 @@
       // ListenerSignalFollower: the abort removes this entry (removeEntry ends the follow first if
       // the entry goes another way)
       if (signal !== undefined) {
-        const unfollow = shared.followAbort(signal, () => {
+        const follower = abortNative.follow(signal, () => {
           const i = find(list, type, callback, capture);
           if (i >= 0) removeEntry(target, list, i);
         });
         let followers = signalFollowers.get(list);
         if (!followers) signalFollowers.set(list, (followers = []));
-        followers.push({ type, callback, capture, unfollow });
+        followers.push({ type, callback, capture, signal, follower });
       }
     }
     watchResize(this ?? global, type);
@@ -4734,6 +4738,18 @@
     // a timeout of the browser's own (Timeout::Reason::eAbortSignalTimeout): in the window's
     // timeouts, so it waits for the scheduler's tasks as they do, but at nesting level 0, unclamped
     queueTimeout(fn, ms) { addTimer(fn, ms, [], false, true, PRIORITY_NORMAL, false); },
+    // The JS adapters of the C++ layer's AbortSignal (native_abort.h, task c925a) until dispatch and
+    // listener storage are native: its trusted abort event, through this window's dispatch; an event
+    // handler attribute of a native interface (onabort), as defineEventHandlers' accessors on a
+    // target other than the global; and the signals' natives, for bridge.js
+    fireAbort(target) { reflectApply(dispatchEvent, target, [trustEvent(new Event("abort"))]); },
+    handlerGet(target, name) { return eventHandlerOf(target, name) ?? null; },
+    handlerSet(target, name, value) {
+      if (value !== null && value !== undefined) { watchResize(target, name.slice(2)); observeTransitions(name.slice(2)); }
+      setEventHandlerOf(target, name, (typeof value === "object" || typeof value === "function") && value !== null ? value : null);
+    },
+    abort: abortNative,
+    nativeInterface,
     webTasks,
     // a worker's global: how its uncaught exceptions are reported (bridge.js's worker section)
     setWorkerErrorReport(fn) { workerErrorReport = fn; },

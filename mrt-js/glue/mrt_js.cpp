@@ -8223,7 +8223,8 @@ static bool InitGlobal(JSContext* cx, JS::HandleObject global, uint32_t doc = 1)
       !JS_DefineFunction(cx, global, "__mrtHTMLInterfaceMade", Global_mrtHTMLInterfaceMade, 1, 0) ||
       !JS_DefineFunction(cx, global, "__mrtBindingsLoaded", Global_mrtBindingsLoaded, 0, 0) ||
       !JS_DefineFunction(cx, global, "__mrtInterfaceObject", Global_mrtInterfaceObject, 3, 0) ||
-      !JS_DefineFunction(cx, global, "__mrtNativeInterface", Global_mrtNativeInterface, 1, 0)) {
+      !JS_DefineFunction(cx, global, "__mrtNativeInterface", Global_mrtNativeInterface, 1, 0) ||
+      !DefineAbortAdapters(cx, global)) {
     return false;
   }
   if (!DefineBindingProbe(cx, global)) return false;
@@ -9289,7 +9290,14 @@ static bool Global_mrtImplements(JSContext* cx, unsigned argc, JS::Value* vp) {
   else if (clasp == &kGlobalClass) slot = SLOT_WINDOW;
   else if (clasp == &kEventTargetClass) slot = SLOT_EVENT_TARGET;
   else if (clasp == &kCustomElementRegistryClass) slot = SLOT_CUSTOM_ELEMENT_REGISTRY;
-  else if (clasp == &kWorkerGlobalClass || clasp == &kSharedWorkerGlobalClass) {
+  else if (clasp == &kAbortSignalClass) {
+    // (a registry interface: AbortSignal, then EventTarget's slot)
+    slot = SLOT_EVENT_TARGET;
+    kind = "AbortSignal";
+  } else if (clasp == &kAbortControllerClass) {
+    slot = -1;
+    kind = "AbortController";
+  } else if (clasp == &kWorkerGlobalClass || clasp == &kSharedWorkerGlobalClass) {
     slot = SLOT_WORKER_GLOBAL_SCOPE;
     kind = clasp->name;
   } else return true;
@@ -9378,7 +9386,8 @@ static bool InitWorkerGlobal(JSContext* cx, JS::HandleObject global, const char*
       !JS_DefineFunction(cx, global, "__mrtImmutablePrototype", Global_mrtImmutablePrototype, 1, 0) ||
       !JS_DefineFunction(cx, global, "__mrtPiece", Global_mrtPiece, 1, 0) ||
       !JS_DefineFunction(cx, global, "__mrtInterfaceObject", Global_mrtInterfaceObject, 3, 0) ||
-      !JS_DefineFunction(cx, global, "__mrtNativeInterface", Global_mrtNativeInterface, 1, 0)) {
+      !JS_DefineFunction(cx, global, "__mrtNativeInterface", Global_mrtNativeInterface, 1, 0) ||
+      !DefineAbortAdapters(cx, global)) {
     return false;
   }
   if (!DefineBindingProbe(cx, global)) return false;
@@ -10561,6 +10570,15 @@ void mrt_js_gc(MrtJs* js) {
   }
 }
 
+// Whether this is a code coverage run (JS_CODE_COVERAGE_OUTPUT_DIR: the native-binding ledger's
+// bare-frame run, whose memory is no measurement). CollectRuntimeStats then crashes measuring a zone's
+// script counts table (malloc_usable_size on it), on any page and before task c925a too, so the
+// memory reports are left empty.
+static bool CoverageRun() {
+  static const bool coverage = getenv("JS_CODE_COVERAGE_OUTPUT_DIR") != nullptr;
+  return coverage;
+}
+
 // CollectRuntimeStats needs an embedder subclass. Each realm's and zone's stats are tagged with
 // the realm or zone in `extra`, so the page's can be picked out.
 struct Stats : JS::RuntimeStats {
@@ -10577,6 +10595,7 @@ struct Stats : JS::RuntimeStats {
 // compressions are attached by the sweep of a later GC, so this waits for the helper threads and
 // GCs again until the source cache stops shrinking. Returns the milliseconds it waited.
 static size_t SourceCacheBytes(MrtJs* js) {
+  if (CoverageRun()) return 0;
   Stats stats;
   if (!JS::CollectRuntimeStats(js->cx, &stats, nullptr, false)) return 0;
   return stats.runtime.sharedImmutableStringsCache;
@@ -10635,7 +10654,7 @@ size_t mrt_js_memory_detail(MrtJs* js, char* out, size_t cap) {
     j += b;
   };
   j = "{";
-  if (!JS::CollectRuntimeStats(js->cx, &stats, nullptr, false)) {
+  if (CoverageRun() || !JS::CollectRuntimeStats(js->cx, &stats, nullptr, false)) {
     j += "}";
   } else {
     JS::Realm* realm = JS::GetObjectRealmOrNull(*js->global);
@@ -10783,6 +10802,9 @@ size_t mrt_js_memory_detail(MrtJs* js, char* out, size_t cap) {
     // the registry's per-realm records (native_interfaces.h), every thread's
     field("realm_bindings", sRealmBindingsBytes.load());
     field("realm_binding_records", sRealmBindingsLive.load());
+    // AbortSignal states (native_abort.h, task c925a), every thread's
+    field("abort_signals", sAbortSignalBytes.load());
+    field("abort_signal_records", sAbortSignalsLive.load());
     j += "}}";
   }
   if (cap) {
@@ -10796,7 +10818,7 @@ size_t mrt_js_memory_detail(MrtJs* js, char* out, size_t cap) {
 void mrt_js_memory(MrtJs* js, MrtJsMemory* out) {
   memset(out, 0, sizeof(*out));
   Stats stats;
-  if (!JS::CollectRuntimeStats(js->cx, &stats, nullptr, false)) return;
+  if (CoverageRun() || !JS::CollectRuntimeStats(js->cx, &stats, nullptr, false)) return;
   // The page's realm and zone are the ones of its global; the others are the runtime's own (the
   // atoms zone), which Firefox reports outside the window too.
   JS::Realm* realm = JS::GetObjectRealmOrNull(*js->global);
