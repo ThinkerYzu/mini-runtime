@@ -1,0 +1,559 @@
+"""The native-binding migration ledger (A27 stage 1, task acbdb; NATIVE-DOM-BINDINGS.md).
+
+Every member a window, a same-origin frame window and a dedicated worker expose, what implements it
+now, where its JS is, and the stage that moves it (or the JS piece it stays in); plus every JS function
+a bare frame window instantiates, by section of the assembled prelude.js and bridge.js, and the
+generated inputs. Fails (exit 1) when anything has no destination.
+
+usage: python3 -S bench/native-bindings/ledger.py PROBE_LOG FRAME_LCOV OUT_DIR
+  PROBE_LOG   the console log of pages/probe-shapes.html run with MRT_BINDINGS_PROBE=1 (README.md)
+  FRAME_LCOV  the bare frame realm's .info file of pages/f1.html run with JS_CODE_COVERAGE_OUTPUT_DIR
+  OUT_DIR     gets ledger.json, key-order.json, functions.json and LEDGER.md
+"""
+import collections
+import hashlib
+import json
+from pathlib import Path
+import re
+import sys
+
+ROOT = Path(__file__).resolve().parents[2]
+GLUE = ROOT / "mrt-js" / "glue"
+
+STAGES = {
+    "2": ("8cf71", "registry, conversions, DOMException pilot"),
+    "3": ("c925a", "Event, EventTarget, dispatch, abort"),
+    "4": ("13f40", "Node, Document, Element, CharacterData and mixins"),
+    "5": ("e9dce", "collections, Attr, NamedNodeMap, DOMTokenList"),
+    "6": ("bd9f6", "HTML reflection and element members, CSSStyleDeclaration"),
+    "7": ("5bd41", "ranges, traversal, XPath, XSLT"),
+    "8": ("c395e", "remove replaced JS bootstrap; remaining JS made into pieces"),
+}
+
+# Interfaces by the stage that moves them (NATIVE-DOM-BINDINGS.md "Stages"). First match wins.
+IFACE_STAGE = [
+    ("2", r"DOMException|QuotaExceededError"),
+    ("3", r"Event|EventTarget|AbortController|AbortSignal|CustomEvent|[A-Za-z]+Event"),
+    ("4", r"Node|Document|HTMLDocument|XMLDocument|Element|CharacterData|Text|Comment|CDATASection|ProcessingInstruction|"
+          r"DocumentType|DocumentFragment|ShadowRoot|DOMImplementation|DOMParser|XMLSerializer|MutationObserver|"
+          r"MutationRecord|CustomElementRegistry"),
+    ("5", r"HTMLCollection|NodeList|RadioNodeList|HTMLFormControlsCollection|HTMLOptionsCollection|HTMLAllCollection|"
+          r"Attr|NamedNodeMap|DOMTokenList|DOMStringMap|DOMStringList"),
+    ("6", r"HTML[A-Za-z]*Element|SVG[A-Za-z]*Element|Image|Option|Audio|CSSStyleDeclaration|CSSStyleProperties|"
+          r"ValidityState"),
+    ("7", r"Range|StaticRange|AbstractRange|NodeIterator|TreeWalker|NodeFilter|XPathEvaluator|XPathExpression|XPathResult|"
+          r"XSLTProcessor|Selection"),
+]
+
+# What stays in JS, as a piece made on first use (stage 8 c395e isolates any not yet a piece). An
+# interface goes here by name, or because every JS member of it is written in a section of that group.
+IFACE_GROUP = [
+    ("network", r"Request|Response|Headers|FormData|XMLHttpRequest[A-Za-z]*|WebSocket"),
+    ("url", r"URL|URLSearchParams"),
+    ("encoding-streams", r"(Readable|Writable|Transform)Stream[A-Za-z]*|[A-Za-z]+QueuingStrategy|TextEncoder[A-Za-z]*|"
+                         r"TextDecoder[A-Za-z]*|CompressionStream|DecompressionStream"),
+    ("storage", r"Storage|StorageManager|IDB[A-Za-z]+"),
+    ("media", r"MediaError|MediaMetadata|MediaSource|SourceBuffer[A-Za-z]*|TextTrack[A-Za-z]*|VTTCue|TimeRanges"),
+    ("canvas-webgl", r"Canvas[A-Za-z0-9]*|OffscreenCanvas|Path2D|ImageData|TextMetrics|WebGL[A-Za-z0-9]*"),
+    ("crypto", r"Crypto|CryptoKey|SubtleCrypto"),
+    ("scheduler", r"Scheduler|TaskController|TaskSignal"),
+    ("locks", r"Lock|LockManager"),
+    ("permissions", r"Permissions|PermissionStatus"),
+    ("geolocation", r"Geolocation[A-Za-z]*"),
+    ("notification", r"Notification"),
+    ("workers-messaging", r"Worker|SharedWorker|MessagePort|MessageChannel|BroadcastChannel|WorkerGlobalScope|"
+                          r"DedicatedWorkerGlobalScope|WorkerLocation|WorkerNavigator"),
+    ("files", r"Blob|File|FileReader|FileReaderSync"),
+    ("observers", r"ResizeObserver[A-Za-z]*|IntersectionObserver[A-Za-z]*|PerformanceObserver"),
+    ("performance", r"Performance[A-Za-z]*"),
+    ("geometry", r"DOM(Rect|Point|Quad|Matrix)[A-Za-z]*"),
+    ("cssom", r"CSS|CSSNestedDeclarations|CSS[A-Za-z]*Rule|CSSRuleList|CSSStyleSheet|StyleSheet|StyleSheetList|MediaList"),
+    ("animations", r"Animation|CSSAnimation|CSSTransition|KeyframeEffect"),
+    ("trusted-types", r"Trusted[A-Za-z]+"),
+    ("window", r"Window|Navigator|Location|History|Screen|MimeType|MimeTypeArray|Plugin|PluginArray"),
+]
+
+# Sections of the assembled files: the group of the code written there. A group in CORE is binding
+# code a stage replaces; any other group is a JS service. Matched against the section's header text.
+SECTIONS = [
+    # prelude.js
+    ("receiver checks (Web IDL", "bootstrap"), ("realms (Web IDL", "bootstrap"),
+    ("event handler content attributes", "events"), ("---- events ----", "events"),
+    ("function names (Web IDL", "bootstrap"), ("interface objects (Web IDL", "bootstrap"),
+    ("the event path across shadow trees", "events"), ("timers, on the real clock", "timers"),
+    ("CSSStyleDeclaration, CSSStyleProperties", "style"), ("classList, and the ChildNode", "dom"),
+    ("URLs: one resolved", "url"), ("module scripts", "scripts"), ("windows and frames", "window"),
+    ("Trusted Types (Gecko", "trusted-types"), ("what the driver calls", "driver"),
+    # bridge.js
+    ("the bridge ----", "driver"), ("URL and URLSearchParams", "url"), ("the page's address", "window"),
+    ("the load event", "document-load"), ("base64 and text encoding", "encoding-streams"),
+    ("fetch and XMLHttpRequest", "network"), ("the encodings XMLHttpRequest", "network"), ("WebSocket", "network"),
+    ("---- storage ----", "storage"), ("script loading", "scripts"), ("reflected attributes", "reflection"),
+    ("DOM APIs written in JS", "dom"), ("document.all", "collections"), ("window.external", "window"),
+    ("screenX, screenY", "window"), ("reportError", "window"), ("tables:", "reflection"),
+    ("editing commands", "editing"), ("MessagePort and MessageChannel", "workers-messaging"),
+    ("form constraint validation", "forms"), ("text tracks", "media"), ("ranges and traversal", "ranges"),
+    ("DOMRectReadOnly", "geometry"), ("DOMPointReadOnly", "geometry"), ("ResizeObserver", "observers"),
+    ("IntersectionObserver", "observers"), ("Media Source Extensions", "media"),
+    ("navigation of the top-level document", "navigation"), ("hyperlinks and form submission", "forms"),
+    ("activation target", "events"), ("Web Crypto", "crypto"), ("AbortSignal, AbortController", "abort"),
+    ("Prioritized task scheduling", "scheduler"), ("Web Locks", "locks"), ("navigator.permissions", "permissions"),
+    ("navigator.geolocation", "geolocation"), ("---- Notification", "notification"), ("Blob and File", "files"),
+    ("FileReader and FileReaderSync", "files"), ("Images (Gecko", "images"), ("IndexedDB", "storage"),
+    ("Trusted Types at the sinks", "reflection"), ("the missing-API log", "driver"),
+    ("The bridge tab as the page's screen", "interactive"), ("Media in the bridge tab", "interactive"),
+    ("WebDriver input", "webdriver"), ("cross-origin frames", "frames"), ("top-level windows of other runtimes", "frames"),
+    ("frames by name", "window"), ("dedicated workers", "workers-messaging"),
+    ("function names (GAPS B148) and receiver checks", "bootstrap"), ("the window's own members", "window"),
+]
+# Parts of the broad sections, by the comment that starts them (a top-level "  // " line): a part runs
+# to the next part or section. The sections above are coarse where one header covers several interfaces.
+SUBSECTIONS = [
+    ("prelude.js", "DOMException, as Web IDL defines it", "DOMException, QuotaExceededError", "exception"),
+    ("prelude.js", "Gecko: dom/base/nsDOMTokenList.cpp", "DOMTokenList", "collections"),
+    ("prelude.js", "DOMParser (dom/base/DOMParser.cpp)", "DOMParser", "dom"),
+    ("prelude.js", "Interfaces made on first use, as a Firefox window", "lazy globals (streams, encoders, ...)", "lazy-globals"),
+    ("prelude.js", "The runtime's own KeyframeEffect and Animation", "Web Animations", "animations"),
+    ("prelude.js", "DOM's \"list of elements with qualified name\"", "getElementsBy* lists", "collections"),
+    ("prelude.js", "CSSOM #serialize-an-identifier", "CSS.escape", "cssom"),
+    ("prelude.js", "CharacterData's editing methods", "CharacterData editing", "dom"),
+    ("bridge.js", "XMLSerializer (nsDOMSerializer", "serialization, innerHTML, insertAdjacent", "dom"),
+    ("bridge.js", "Attr (Attr.webidl)", "Attr", "collections"),
+    ("bridge.js", "DOM #concept-element-attributes-set", "attribute setting", "dom"),
+    ("bridge.js", "Element.attributes: Gecko's nsDOMAttributeMap", "NamedNodeMap", "collections"),
+    ("bridge.js", "DOM #dom-element-toggleattribute", "toggleAttribute", "dom"),
+    ("bridge.js", "The CSSOM of style sheets", "CSSOM of sheets", "cssom"),
+    ("bridge.js", "DOM \"convert nodes into a node\"", "ChildNode/ParentNode, tree checks, comparisons", "dom"),
+    ("bridge.js", "Document::CreateEvent over", "createEvent", "events"),
+    ("bridge.js", "NodeList, HTMLCollection and DOMRectList as Gecko's bindings", "lists and collections", "collections"),
+]
+
+# Pseudo-sections for the files put into bridge.js and prelude.js at their markers
+INCLUDES = {"html_interfaces.js": "reflection", "clone_codec.js": "clone", "worker_names.js": "workers-messaging",
+            "webgl.js": "canvas-webgl", "canvas2d.js": "canvas-webgl", "css_properties.js": "style",
+            "event_attribute_names.js": "trusted-types", "dom_arity.js": "bootstrap"}
+CORE = {"exception": "2", "bootstrap": "8", "events": "3", "abort": "3", "dom": "4", "document-load": "4", "editing": "4",
+        "collections": "5", "reflection": "6", "style": "6", "forms": "6", "images": "6", "ranges": "7"}
+
+# The generated inputs: what reads each now, and where its data goes
+GENERATED = {
+    "dom_arity.js": ("tools/gen_dom_arity.py from WPT's pinned dom.idl; prelude.js shapeInterface",
+                     "C++ required-argument tables in the registry (stage 2 8cf71); the JS file stays while a JS member reads it, removed in c395e"),
+    "html_interfaces.js": ("tools/gen_html_interfaces.py; bridge.js, the HTML element interfaces' members and reflection",
+                           "registry entries and reflected-attribute tables (stage 6 bd9f6)"),
+    "event_attribute_names.js": ("tools/gen_event_attribute_names.py; prelude.js Trusted Types' event handler attributes",
+                                 "native event handler attribute table (stage 3 c925a), Trusted Types sink check (stage 6 bd9f6)"),
+    "css_properties.js": ("tools/gen_css_properties.py; prelude.js CSSStyleProperties' named properties",
+                          "native CSSStyleProperties property table (stage 6 bd9f6)"),
+    "worker_names.js": ("tools/gen_worker_names.py; bridge.js worker globals' key order", "stays JS, worker piece (c395e)"),
+    "webgl_idl.js": ("tools/gen_webgl_idl.py; the WebGL piece", "stays JS (WebGL piece)"),
+    "clone_codec.js": ("hand-written, shared with bench/idb_bridge.js; structured clone", "stays JS (IndexedDB/messaging adapter)"),
+    "webgl.js": ("hand-written; the WebGL piece", "stays JS (WebGL piece)"),
+    "canvas2d.js": ("hand-written; the 2d context", "stays JS (canvas piece, c395e)"),
+}
+
+
+def assemble():
+    """prelude.js and bridge.js as lib.rs assembles them, each line tagged with its include file."""
+    def put(text, marker, insert, name, tags):
+        at = text.find(marker)
+        assert at >= 0, marker
+        line = text.count("\n", 0, at)
+        n_old = marker.count("\n")
+        n_new = insert.count("\n")
+        tags[line:line + n_old + 1] = [name] * (n_new + 1)
+        return text.replace(marker, insert, 1)
+
+    pre = (GLUE / "prelude.js").read_text()
+    ptags = [None] * (pre.count("\n") + 1)
+    for marker, f in [("// @CSS_PROPERTIES@", "css_properties.js"), ("  // @EVENT_ATTRIBUTE_NAMES@", "event_attribute_names.js"),
+                      ("  // @DOM_ARITY@", "dom_arity.js")]:
+        pre = put(pre, marker, (GLUE / f).read_text(), f, ptags)
+    idl = (GLUE / "webgl_idl.js").read_text()
+    start = idl.find("const WEBGL_GLOBALS = ")
+    end = start + idl[start:].find("\n") + 1
+    line = idl[start:end]
+    prefs = []
+    for name in line.split('"')[1::2]:
+        at = idl.find(f'\n  "{name}": ')
+        if at < 0:
+            continue
+        entry = idl[at + 1:at + 1 + idl[at + 1:].find("\n")]
+        p = entry.rfind('"pref":"')
+        if p >= 0:
+            v = entry[p + 8:]
+            prefs.append(f'"{name}": "{v[:v.find(chr(34))]}"')
+    globals_ = f"  {line}  const WEBGL_GLOBAL_PREFS = {{ {', '.join(prefs)} }};\n"
+    webgl = (GLUE / "webgl.js").read_text().replace("  // @WEBGL_GLOBALS@\n", globals_, 1).replace("  // @WEBGL_IDL@\n", idl[end:], 1)
+    br = (GLUE / "bridge.js").read_text()
+    btags = [None] * (br.count("\n") + 1)
+    for marker, insert, f in [("// @HTML_INTERFACES@", (GLUE / "html_interfaces.js").read_text(), "html_interfaces.js"),
+                              ("// @CLONE_CODEC@", (GLUE / "clone_codec.js").read_text(), "clone_codec.js"),
+                              ("// @WORKER_NAMES@", (GLUE / "worker_names.js").read_text(), "worker_names.js"),
+                              ("  // @WEBGL@\n", webgl, "webgl.js"), ("  // @CANVAS2D@\n", (GLUE / "canvas2d.js").read_text(), "canvas2d.js")]:
+        br = put(br, marker, insert, f, btags)
+    return {"prelude.js": (pre, ptags), "bridge.js": (br, btags)}
+
+
+def section_map(files):
+    """For each assembled file, a list giving each line (1-based) its (section header, group)."""
+    out = {}
+    for name, (text, tags) in files.items():
+        lines = text.split("\n")
+        cur = ("(top of file)", "bootstrap")
+        per = [None]
+        pieces, piece = {}, None
+        for i, l in enumerate(lines):
+            s = l.strip()
+            tag = tags[i] if i < len(tags) else None
+            if not tag and s.startswith("// ---- ") and l.startswith("  // ----"):
+                group = next((g for key, g in SECTIONS if key in s), None)
+                if group is None:
+                    raise SystemExit(f"{name}:{i + 1}: section with no group in SECTIONS: {s}")
+                cur = (s[8:].rstrip("- ").strip(), group)
+            elif not tag and l.startswith("  // "):
+                sub = next((x for x in SUBSECTIONS if x[0] == name and l[5:].startswith(x[1])), None)
+                if sub:
+                    cur = (cur[0].split(" / ")[0] + " / " + sub[2], sub[3])
+            m = re.match(r"\s*// @PIECE (\S+)", l)
+            if m:
+                piece = m.group(1)
+            if tag:
+                per.append((f"[{tag}]", INCLUDES[tag], piece))
+            else:
+                per.append((cur[0], cur[1], piece))
+            if re.match(r"\s*// @END (\S+)", l):
+                piece = None
+        out[name] = per
+    return out
+
+
+def impl_of(kind):
+    """'native' (C++ or engine), 'guard+js', 'js' or 'bound' for a probe kind string."""
+    if kind in ("native", "trampoline"):
+        return "native"
+    if kind.startswith("guard:"):
+        inner = impl_of(kind[6:])
+        return "guard+" + inner if inner != "native" else "guard+native"
+    if kind.startswith("bound:"):
+        return "bound+" + impl_of(kind[6:])
+    if kind.startswith("script:"):
+        return "js"
+    return kind or "none"
+
+
+def where_of(kind, sections):
+    """(file, line, section, group, piece) of a JS function's source, else None."""
+    m = re.search(r"script:([^:]+):(\d+)$", kind)
+    if not m:
+        return None
+    f, line = m.group(1), int(m.group(2))
+    if f not in sections:
+        return (f, line, f"[{f}]", "page" if f != "self-hosted" else "engine", None)
+    sec = sections[f][line] if line < len(sections[f]) else ("?", None, None)
+    return (f, line, sec[0], sec[1], sec[2])
+
+
+def comment_above(text, line):
+    """The comment lines just above `line` (1-based), joined: what a side table holds."""
+    lines = text.split("\n")
+    out = []
+    i = line - 2
+    while i >= 0 and lines[i].strip().startswith("//"):
+        out.insert(0, lines[i].strip()[2:].strip())
+        i -= 1
+    tail = lines[line - 1].split("//", 1)
+    if len(tail) > 1:
+        out.append(tail[1].strip())
+    return " ".join(out)[:300]
+
+
+def match(table, name):
+    return next((dest for dest, pat in table if re.fullmatch(pat, name)), None)
+
+
+def main():
+    probe_log, lcov, out_dir = Path(sys.argv[1]), Path(sys.argv[2]), Path(sys.argv[3])
+    out_dir.mkdir(parents=True, exist_ok=True)
+    files = assemble()
+    sections = section_map(files)
+    recs = []
+    for line in probe_log.read_text().splitlines():
+        i = line.find("NBPROBE {")
+        if i >= 0:
+            recs.append(json.loads(line[i + 8:]))
+
+    def iface_dest(name, members):
+        """The destination of an interface: its stage, or the JS piece it stays in."""
+        groups = set()
+        for m in members:
+            for w in m.get("where", []):
+                if w and w[3] is not None:
+                    groups.add(w[3])
+        js_groups = {g for g in groups if g not in ("engine",)}
+        stage = match(IFACE_STAGE, name)
+        group = match(IFACE_GROUP, name)
+        if stage and js_groups and all(g not in CORE for g in js_groups) and not group:
+            # an Event subclass written entirely inside one service (IDBVersionChangeEvent in IndexedDB)
+            only = sorted(js_groups)
+            if stage == "3" and len(only) == 1:
+                return f"piece:{only[0]}"
+        if stage:
+            return "stage" + stage
+        if group:
+            return "piece:" + group
+        if js_groups and all(g not in CORE for g in js_groups) and len(js_groups) == 1:
+            return "piece:" + next(iter(js_groups))
+        return None
+
+    ledger = {"interfaces": {}, "objects": {}, "globals": {}, "unclassified": []}
+    keyorder = {}
+    for r in recs:
+        w = r.get("where")
+        if r["t"] == "keys":
+            keyorder.setdefault(w, {}).setdefault("global", {})[r["phase"]] = r["keys"]
+        elif r["t"] in ("iface", "object"):
+            items = (r["statics"] + (r["proto"] or [])) if r["t"] == "iface" else r["own"]
+            ko = keyorder.setdefault(w, {}).setdefault(r["t"] + "s", {})
+            key = r["name"] if r["name"] not in ko else r["name"] + "#2"
+            ko[key] = ({"statics": [m[0] for m in r["statics"]], "proto": [m[0] for m in (r["proto"] or [])]}
+                       if r["t"] == "iface" else [m[0] for m in r["own"]])
+            members = []
+            for part, lst in ((("static", r["statics"]), ("proto", r["proto"] or [])) if r["t"] == "iface" else (("own", r["own"]),)):
+                for m in lst:
+                    fns = [x for x in m[3:] if isinstance(x, list)]
+                    kinds = [x[0] for x in fns]
+                    mem = {"part": part, "key": m[0], "kind": m[1], "attrs": m[2],
+                           "impl": sorted({impl_of(k) for k in kinds}) or ["data"],
+                           "fn": [[x[1], x[2]] for x in fns],
+                           "where": [where_of(k, sections) for k in kinds]}
+                    members.append(mem)
+            entry = {"where": w, "parent": r.get("parent"), "protoParent": r.get("protoParent"), "members": members}
+            if r["t"] == "iface":
+                entry["ctor"] = r["ctor"]
+                entry["ctor_impl"] = impl_of(r["ctor"][0]) if r["ctor"] else None
+                entry["ctor_where"] = where_of(r["ctor"][0], sections) if r["ctor"] else None
+                dest = iface_dest(r["name"], members + ([{"where": [entry["ctor_where"]]}] if entry["ctor_where"] else []))
+            else:
+                n = r["name"]
+                inner = re.sub(r"^\[global proto |\]$|^\[", "", n).split(".")[0].rstrip("]")
+                dest = (iface_dest(inner[:1].upper() + inner[1:], members) or iface_dest(r.get("parent") or "", members)
+                        or ("stage8" if n.startswith("[global") or n == "console" else None))
+            entry["dest"] = dest
+            for mem in members:
+                gs = [x[3] for x in mem["where"] if x]
+                svc = sorted({g for g in gs if g not in CORE and g not in ("engine", "page")})
+                if mem["impl"] == ["native"]:
+                    mem["dest"] = "native-now"
+                elif dest and dest.startswith("stage"):
+                    mem["dest"] = dest
+                    if svc:
+                        mem["adapter"] = svc
+                elif dest:
+                    mem["dest"] = dest
+                else:
+                    mem["dest"] = None
+                if mem["dest"] is None:
+                    ledger["unclassified"].append([w, r["name"], mem["key"]])
+            if dest is None:
+                ledger["unclassified"].append([w, r["name"], "(interface)"])
+            bucket = ledger["interfaces" if r["t"] == "iface" else "objects"].setdefault(w, {})
+            bucket[r["name"] if r["name"] not in bucket else r["name"] + "#2"] = entry
+        elif r["t"] == "global":
+            m = r["d"]
+            fns = [x for x in m[3:] if isinstance(x, list)]
+            kinds = [x[0] for x in fns]
+            ledger["globals"].setdefault(w, {})[r["name"]] = {"kind": m[1], "attrs": m[2],
+                                                             "impl": sorted({impl_of(k) for k in kinds}) or ["data"],
+                                                             "where": [where_of(k, sections) for k in kinds]}
+        elif r["t"] == "error":
+            ledger.setdefault("probe_errors", []).append(r)
+
+    # a global's destination: an interface object follows its interface; a lazy accessor its piece;
+    # any other member by where its JS is written
+    for w, gl in ledger["globals"].items():
+        ifaces = ledger["interfaces"].get(w, {})
+        for name, g in gl.items():
+            if name in ifaces:
+                g["dest"] = ifaces[name]["dest"]
+                g["role"] = "interface object" + (" (lazy accessor now)" if g["kind"] == "accessor" else "")
+                continue
+            groups = sorted({x[3] for x in g["where"] if x})
+            if g["impl"] == ["native"]:
+                g["dest"] = "native-now"
+            elif g["impl"] == ["data"]:
+                g["dest"] = "stage8"
+                g["role"] = "the window's own data property (constants, [Replaceable] values)"
+            elif groups and all(x in CORE for x in groups):
+                g["dest"] = "stage" + CORE[groups[0]]
+            elif groups:
+                g["dest"] = "piece:" + groups[0] if len(groups) == 1 else "stage8"
+            else:
+                g["dest"] = None
+                ledger["unclassified"].append([w, "[global]", name])
+
+    # the bare frame's instantiated JS functions, by section (LCOV of the frame realm)
+    fns, cur = [], None
+    run_at = {}
+    for line in lcov.read_text().splitlines():
+        if line.startswith("SF:"):
+            cur = line[3:]
+        elif line.startswith("FN:"):
+            ln, name = line[3:].split(",", 1)
+            fns.append([cur, int(ln), name])
+        elif line.startswith("FNDA:"):
+            cnt, name = line[5:].split(",", 1)
+            run_at[(cur, name)] = run_at.get((cur, name), 0) + int(cnt)
+    by_section = collections.OrderedDict()
+    functions = []
+    for f, ln, name in fns:
+        if f not in sections:
+            continue
+        sec = sections[f][ln] if ln < len(sections[f]) else ("?", "bootstrap", None)
+        ran = run_at.get((f, name), 0)
+        group = sec[1]
+        dest = ("stage" + CORE[group]) if group in CORE else "piece:" + group
+        key = (f, sec[0])
+        e = by_section.setdefault(key, {"file": f, "section": sec[0], "group": group, "dest": dest,
+                                        "first_line": ln, "instantiated": 0, "ran_at_load": 0, "pieces_inside": set()})
+        e["first_line"] = min(e["first_line"], ln)
+        e["instantiated"] += 1
+        e["ran_at_load"] += 1 if ran else 0
+        if sec[2]:
+            e["pieces_inside"].add(sec[2])
+        functions.append([f, ln, name, sec[0], group, ran])
+    sec_rows = []
+    for e in sorted(by_section.values(), key=lambda e: (e["file"] != "prelude.js", e["first_line"])):
+        e["pieces_inside"] = sorted(e["pieces_inside"])
+        e["why"] = ("in the file's eager stencil; part runs during the window's setup" if e["ran_at_load"]
+                    else "in the file's eager stencil; none runs in a bare frame")
+        sec_rows.append(e)
+
+    # what a bare frame window instantiates and is not in any piece: the eager code
+    eager = sum(e["instantiated"] for e in sec_rows)
+
+    # per-window JS side tables (top-level Maps and Sets): the state a stage must give one owner
+    side = []
+    for f, (text, _) in files.items():
+        for i, l in enumerate(text.split("\n"), 1):
+            m = re.match(r"^  (?:const|let|var) (\w+) = new (WeakMap|Map|WeakSet|Set)\b", l)
+            if m:
+                sec = sections[f][i]
+                group = sec[1]
+                side.append({"file": f, "line": i, "name": m.group(1), "type": m.group(2), "section": sec[0], "group": group,
+                             "owner": ("stage" + CORE[group]) if group in CORE else "piece:" + group,
+                             "comment": comment_above(text, i)})
+
+    counts = collections.Counter()
+    for kind in ("interfaces", "objects"):
+        for w, ifs in ledger[kind].items():
+            for name, e in ifs.items():
+                for m in e["members"]:
+                    counts[(w, m["dest"], "+".join(m["impl"]))] += 1
+    summary = collections.defaultdict(lambda: collections.defaultdict(dict))
+    for (w, dest, impl), n in sorted(counts.items(), key=lambda kv: (kv[0][0], str(kv[0][1]), kv[0][2])):
+        summary[w][str(dest)][impl] = n
+
+    sources = {f: hashlib.sha256((GLUE / f).read_bytes()).hexdigest() for f in
+               ["prelude.js", "bridge.js", "mrt_js.cpp", "pieces.txt"] + list(GENERATED)}
+    result = {
+        "stages": STAGES, "core_groups": CORE, "generated_inputs": GENERATED, "source_sha256": sources,
+        "assembled_lines": {f: t.count("\n") + 1 for f, (t, _) in files.items()},
+        "member_summary": summary, "sections": sec_rows, "side_tables": side, "bare_frame_functions": eager,
+        "interfaces": ledger["interfaces"], "objects": ledger["objects"], "globals": ledger["globals"],
+        "probe_errors": ledger.get("probe_errors", []), "unclassified": ledger["unclassified"],
+    }
+    def compact(o):
+        """The ledger as written: a JS source place as [file, line, group, piece] (the section is in
+        functions.json and LEDGER.md), one interface per line."""
+        if isinstance(o, dict):
+            return {k: compact(v) for k, v in o.items()}
+        if isinstance(o, list):
+            if len(o) == 5 and isinstance(o[0], str) and isinstance(o[1], int) and o[0].endswith(".js"):
+                return [o[0], o[1], o[3], o[4]]
+            return [compact(x) for x in o]
+        return o
+    out = compact(result)
+    cols = ["part", "key", "kind", "attrs", "impl", "fn", "where", "dest", "adapter"]
+    out["member_columns"] = cols
+    for kind in ("interfaces", "objects"):
+        for w in out[kind].values():
+            for e in w.values():
+                e["members"] = [[m.get(c) for c in cols] for m in e["members"]]
+    with open(out_dir / "ledger.json", "w") as f:
+        f.write("{\n")
+        keys = list(out)
+        for i, k in enumerate(keys):
+            v = out[k]
+            if k in ("interfaces", "objects", "globals"):
+                f.write(json.dumps(k) + ": {\n")
+                wheres = list(v)
+                for j, w in enumerate(wheres):
+                    f.write(" " + json.dumps(w) + ": {\n")
+                    names = list(v[w])
+                    for n, name in enumerate(names):
+                        f.write("  " + json.dumps(name) + ": " + json.dumps(v[w][name], separators=(",", ":"))
+                                + ("," if n < len(names) - 1 else "") + "\n")
+                    f.write(" }" + ("," if j < len(wheres) - 1 else "") + "\n")
+                f.write("}")
+            else:
+                f.write(json.dumps(k) + ": " + json.dumps(v, separators=(",", ":")))
+            f.write(",\n" if i < len(keys) - 1 else "\n")
+        f.write("}\n")
+    (out_dir / "key-order.json").write_text(json.dumps(keyorder, indent=0) + "\n")
+    (out_dir / "functions.json").write_text(json.dumps({"columns": ["file", "line", "name", "section", "group", "ran_at_load"],
+                                                         "rows": functions}, indent=0) + "\n")
+    write_md(out_dir / "LEDGER.md", result)
+    print(f"interfaces: " + ", ".join(f"{w} {len(v)}" for w, v in ledger["interfaces"].items()))
+    print(f"bare frame: {eager} JS functions instantiated in {len(sec_rows)} sections")
+    print(f"unclassified: {len(ledger['unclassified'])}")
+    if ledger["unclassified"]:
+        for u in ledger["unclassified"][:40]:
+            print("  ", u)
+        sys.exit(1)
+
+
+def write_md(path, r):
+    L = ["# Native-binding migration ledger (generated)", "",
+         "Generated by `ledger.py` from the probe run and the bare frame's coverage; do not edit by hand. "
+         "See `README.md` beside it for how it is made and NATIVE-DOM-BINDINGS.md (project docs) for the stages.", ""]
+    L += ["## Members by destination and current implementation", "",
+          "Own properties of every interface object and prototype, and of the instances and namespaces with own members "
+          "(the global, document, location, CSS, console, ...).", "",
+          "`native` = C++ (MemberTrampoline, spec arrays) or engine; `guard+js` = JS member behind a native receiver guard; "
+          "`js` = JS function; `data` = a data property. `piece:<group>` stays JS, made on first use.", ""]
+    for w, dests in r["member_summary"].items():
+        L += [f"### {w}", "", "| destination | " + " | ".join(["native", "guard+js", "js", "data", "other"]) + " | total |",
+              "|---|---:|---:|---:|---:|---:|---:|"]
+        for dest, impls in sorted(dests.items()):
+            row = [impls.get(k, 0) for k in ("native", "guard+js", "js", "data")]
+            other = sum(v for k, v in impls.items() if k not in ("native", "guard+js", "js", "data"))
+            L.append(f"| {dest} | " + " | ".join(str(x) for x in row + [other]) + f" | {sum(row) + other} |")
+        L.append("")
+    L += ["## Interfaces (window)", "", "| interface | parent | destination | members | native | JS |", "|---|---|---|---:|---:|---:|"]
+    for name, e in sorted(r["interfaces"].get("window", {}).items()):
+        n = len(e["members"])
+        nat = sum(1 for m in e["members"] if m["dest"] == "native-now")
+        L.append(f"| {name} | {e['parent'] or ''} | {e['dest']} | {n} | {nat} | {n - nat} |")
+    L += ["", "## What a bare frame window instantiates, by section", "",
+          f"{r['bare_frame_functions']} JS functions of prelude.js and bridge.js, from the frame realm's coverage on the baseline build. "
+          "Every one is a JSFunction and a (lazy) BaseScript per window; `ran` ran during the window's setup.", "",
+          "| file | section | group | destination | functions | ran | why |", "|---|---|---|---|---:|---:|---|"]
+    for e in r["sections"]:
+        L.append(f"| {e['file']} | {e['section'][:70]} | {e['group']} | {e['dest']} | {e['instantiated']} | {e['ran_at_load']} | {e['why']} |")
+    L += ["", "## Per-window JS side tables", "",
+          "Top-level Maps and Sets of the assembled files: state with one owner per window. A stage that moves the "
+          "interfaces reading one moves the table, or records an adapter. The C++ tables (wrapper cache, custom elements, "
+          "mutation observers, live boundaries, frame windows) are DESIGN's \"Page state outside the arena\".", "",
+          "| file:line | name | type | section | owner | holds |", "|---|---|---|---|---|---|"]
+    for t in r["side_tables"]:
+        L.append(f"| {t['file']}:{t['line']} | `{t['name']}` | {t['type']} | {t['section'][:50]} | {t['owner']} | {t['comment'][:160].replace('|', '/')} |")
+    L += ["", "## Generated inputs", "", "| file | made by, read by | destination |", "|---|---|---|"]
+    for f, (by, dest) in r["generated_inputs"].items():
+        L.append(f"| {f} | {by} | {dest} |")
+    L += ["", f"Unclassified members: {len(r['unclassified'])}.", ""]
+    path.write_text("\n".join(L))
+
+
+if __name__ == "__main__":
+    main()

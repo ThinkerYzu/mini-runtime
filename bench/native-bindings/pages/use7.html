@@ -1,0 +1,26 @@
+<!DOCTYPE html>
+<!-- A27 acbdb realm-use fixture: 7 same-origin blank frames, each using one deterministic group of
+     interfaces once after load, run in the frame's own realm (frame.eval). Group "none" stays bare. -->
+<html><head><meta charset="utf-8"><title>use7</title></head><body>
+<iframe></iframe><iframe></iframe><iframe></iframe><iframe></iframe><iframe></iframe><iframe></iframe><iframe></iframe>
+<script>
+"use strict";
+const GROUPS = {
+  none: "",
+  dom: "for (let i = 0; i < 50; i++) { const d = document.createElement('div'); d.id = 'd' + i; d.textContent = 'x' + i; document.body.appendChild(d); }" +
+       " document.querySelectorAll('div').length; document.getElementById('d7').remove(); document.body.cloneNode(true);",
+  events: "const c = new AbortController(); let n = 0; document.addEventListener('x', () => n++, { signal: c.signal });" +
+          " document.dispatchEvent(new CustomEvent('x', { detail: 1 })); c.abort(); document.dispatchEvent(new Event('x'));",
+  collections: "document.body.innerHTML = '<p class=a data-k=v>1</p><p>2</p>'; const p = document.getElementsByTagName('p');" +
+               " p.length; document.body.children.item(0); p[0].classList.add('b'); p[0].attributes.length; p[0].dataset.k;",
+  ranges: "document.body.innerHTML = '<p>one <b>two</b> three</p>'; const r = document.createRange(); r.selectNodeContents(document.body);" +
+          " r.toString(); const w = document.createTreeWalker(document.body); while (w.nextNode()); const it = document.createNodeIterator(document.body); it.nextNode();",
+  style: "document.body.style.color = 'red'; getComputedStyle(document.body).color; document.body.style.cssText;",
+  html: "document.body.innerHTML = '<form><input name=q value=a><select><option>1</select></form><a href=\"/x\">a</a><img src=\"data:,\">';" +
+        " const f = document.forms[0]; f.elements.q.value = 'b'; f.querySelector('select').selectedIndex; document.links[0].href; document.images[0].src;",
+};
+addEventListener("load", () => {
+  Object.values(GROUPS).forEach((code, i) => { if (code) frames[i].eval(code); });
+  console.log("use7 done " + Object.keys(GROUPS).join(","));
+});
+</script></body></html>

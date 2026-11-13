@@ -1,0 +1,86 @@
+# Native core DOM bindings: ledger and baselines (A27 stage 1)
+
+The starting point of the conversion of the core DOM bindings from JS to C++ (project docs:
+NATIVE-DOM-BINDINGS.md; tracker task `acbdb`, parent A27 `4c904`). Every later stage (`8cf71` to
+`52a65`) checks itself against what is here and updates the ledger with what it moved.
+
+Everything here is public: the fixture pages, the tools, the generated ledger and derived numbers.
+The Docs and Gmail recordings, their URLs and the runs' own logs stay local.
+
+## What is here
+
+| File | What it is |
+|---|---|
+| `pages/f0.html`, `f1.html`, `f4.html`, `f13.html` | 0, 1, 4 and 13 blank same-origin frames: the per-window cost |
+| `pages/use7.html` | 7 frames, each using one group of interfaces once in its own realm (none, DOM building, events and abort, collections, ranges and traversal, style, HTML forms and reflection) |
+| `pages/cycles.html` | five rounds of 13 frames made, used, removed: retention after frame removal |
+| `pages/probe-shapes.html`, `probe-worker.js`, `probe.js` | the binding probe: every member of a window, a frame window and a dedicated worker, with what implements it |
+| `ledger.py` | builds the ledger from the probe's console log and a bare frame's coverage; exits 1 if any member has no destination |
+| `run_memory.py` | the memory samples (local fixtures, Docs/Gmail replays) |
+| `compare_wpt.py` | two WPT result files compared subtest by subtest; exits 1 on a loss |
+| `check_keys.py` | two key-order dumps compared; exits 1 on a difference |
+| `ledger/ledger.json`, `ledger/LEDGER.md` | the migration ledger (machine-readable; readable summary) |
+| `ledger/key-order.json` | the key-order fixture: global keys before and after everything is made, and every interface's and object's own keys in order |
+| `ledger/functions.json` | every JS function a bare frame window instantiates: file, line, name, section, group, whether it ran |
+| `baseline.json` | the pins and the baseline numbers (below) |
+| `wpt-normal.json.gz`, `wpt-hibernate.json.gz` | full WPT `dom webidl` results on the baseline build, normal and hibernate/wake |
+
+## The ledger
+
+Each own property of each interface object, prototype, namespace and instance with own members gets:
+
+- **impl**: what implements it now, from `__mrtBindingProbe` (a diagnostic native defined only with
+  `MRT_BINDINGS_PROBE=1`): `native` (a C++ `MemberTrampoline` member, a spec-array native or an engine
+  function), `guard+js` (a JS function behind a native receiver guard), `js`, `data`.
+- **where**: for JS, the file and line of its source in the assembled `prelude.js` or `bridge.js`
+  (generated files put in at their markers, as `lib.rs` does), the section and the group of the code.
+- **dest**: `native-now`; `stage2` to `stage7` (the stage whose interfaces include it); or
+  `piece:<group>`, JS that stays JS and is (or by stage 8 `c395e` becomes) a piece made on first use.
+  A core member written in a service's section also gets `adapter`: the service it will call.
+
+Interfaces go to stages by name (`IFACE_STAGE`), services by name (`IFACE_GROUP`), and an interface
+whose JS is all in one service's code goes to that service (an `IDBVersionChangeEvent` stays with
+IndexedDB). The window's own members follow the section that writes them. Sections and their parts
+(`SECTIONS`, `SUBSECTIONS`) give each line of the two files a group; `CORE` lists the groups a stage
+replaces. The tables are in `ledger.py`; a new section or interface with no rule fails the build of
+the ledger.
+
+The bare frame's functions come from SpiderMonkey's per-realm coverage: every function of the
+eager stencils is listed, run or not, and each is a `JSFunction` and a lazy `BaseScript` in every
+window. `LEDGER.md` sums them by section and part; `functions.json` lists each.
+
+The per-window JS side tables (top-level `Map`/`Set`/`WeakMap`/`WeakSet`) are listed with their
+owners. The C++ tables (wrapper cache, custom elements, mutation observers, live boundaries, frame
+windows) and what save, restore and compaction do with them are DESIGN's "Page state outside the
+arena"; `mrt_js_memory_detail` now reports their allocated sizes as `native_bindings`.
+
+## Regenerating
+
+From the runtime checkout, with a build of `realsite` (the probe and the reporting fields need a
+build after the baseline commit; the baseline numbers were taken with the baseline binary):
+
+```sh
+# a static server for the pages
+(cd bench/native-bindings && python3 -m http.server 8931 --bind 127.0.0.1) &
+# 1. the probe: three NBPROBE "done" records and NBPROBE-END in the console log
+MRT_BINDINGS_PROBE=1 NO_FIREFOX=1 MISSING_LOG=0 ONLY=probe REALSITE_ARGS=--console MINI_DIR=/tmp/nb-probe \
+  MINI_OUT=/tmp/nb-probe.json EXTRA_SITES='{"probe":"http://127.0.0.1:8931/pages/probe-shapes.html"}' \
+  python3 -S bench/mini_realsites.py
+# 2. a bare frame's coverage: the frame realm's file is the one without SF:driver
+JS_CODE_COVERAGE_OUTPUT_DIR=/tmp/nb-lcov NO_FIREFOX=1 MISSING_LOG=0 ONLY=f1 MINI_DIR=/tmp/nb-lcov-run \
+  MINI_OUT=/tmp/nb-lcov.json EXTRA_SITES='{"f1":"http://127.0.0.1:8931/pages/f1.html"}' python3 -S bench/mini_realsites.py
+# 3. the ledger (to a new directory; compare key orders with the committed one)
+python3 -S bench/native-bindings/ledger.py /tmp/nb-probe/probe.log "$(grep -L SF:driver /tmp/nb-lcov/*.info)" /tmp/nb-ledger
+python3 -S bench/native-bindings/check_keys.py bench/native-bindings/ledger/key-order.json /tmp/nb-ledger/key-order.json
+# 4. memory: three local samples per page, two replays per site (GDOC_URL: the recorded document)
+python3 -S bench/native-bindings/run_memory.py /tmp/nb-local.json local
+GDOC_URL=... python3 -S bench/native-bindings/run_memory.py /tmp/nb-replay.json replay
+# 5. WPT, then by subtest against the baseline
+WPT_JOBS=16 WPT_OUT=/tmp/wpt.json python3 -S bench/wpt_run.py dom webidl
+WPT_JOBS=16 WPT_HIBERNATE=1 WPT_OUT=/tmp/wpt-h.json python3 -S bench/wpt_run.py dom webidl
+python3 -S bench/native-bindings/compare_wpt.py bench/native-bindings/wpt-normal.json.gz /tmp/wpt.json
+python3 -S bench/native-bindings/compare_wpt.py bench/native-bindings/wpt-hibernate.json.gz /tmp/wpt-h.json
+```
+
+Run one measurement at a time, and no Firefox harness beside them. The coverage run's memory is not
+a measurement (coverage counters), nor is the probe run's (the probe compiles lazy functions).

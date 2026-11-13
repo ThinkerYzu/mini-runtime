@@ -1,0 +1,19 @@
+<!DOCTYPE html>
+<!-- A27 acbdb lifetime fixture: five rounds of 13 same-origin frames made, used (DOM, a listener, a
+     range), removed, with a GC opportunity (a timer turn) between rounds; ends with no frame. -->
+<html><head><meta charset="utf-8"><title>cycles</title></head><body>
+<script>
+"use strict";
+let round = 0;
+function cycle() {
+  const made = [];
+  for (let i = 0; i < 13; i++) { const f = document.createElement("iframe"); document.body.appendChild(f); made.push(f); }
+  for (const f of made) {
+    f.contentWindow.eval("document.body.appendChild(document.createElement('p')).textContent = 'x';" +
+      " addEventListener('x', () => {}); document.createRange().selectNodeContents(document.body);");
+  }
+  for (const f of made) f.remove();
+  if (++round < 5) setTimeout(cycle, 50); else console.log("cycles done " + round);
+}
+addEventListener("load", () => setTimeout(cycle, 0));
+</script></body></html>

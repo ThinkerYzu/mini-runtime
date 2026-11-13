@@ -1,0 +1,18 @@
+<!DOCTYPE html>
+<!-- The binding surface of a window, a same-origin frame window and a dedicated worker (A27 acbdb).
+     Run with MRT_BINDINGS_PROBE=1 (see ../README.md); every record is a console line "NBPROBE ...". -->
+<html><head><meta charset="utf-8"><title>binding probe</title><script src="../probe.js"></script></head>
+<body><iframe></iframe>
+<script>
+"use strict";
+const log = (rec) => console.log("NBPROBE " + JSON.stringify(rec));
+addEventListener("load", () => setTimeout(() => {
+  nbProbe(window, "window", log);
+  const f = frames[0];
+  // the frame's own probe and the probe function are the page's; the frame's members are probed in the frame's realm
+  nbProbe(f, "frame", log);
+  const w = new Worker("probe-worker.js");
+  w.onmessage = (e) => { log(e.data); if (e.data.t === "done") console.log("NBPROBE-END"); };
+  w.onerror = (e) => { console.log("NBPROBE-END worker error " + e.message); };
+}, 0));
+</script></body></html>

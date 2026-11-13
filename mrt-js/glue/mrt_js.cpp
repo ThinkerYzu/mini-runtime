@@ -1295,6 +1295,7 @@ static bool ThrowDOMException(JSContext* cx, int32_t code) {
 static bool ThrowNotImplementing(JSContext* cx, const JS::CallArgs& args);
 static bool Global_mrtGuard(JSContext* cx, unsigned argc, JS::Value* vp);
 static bool Global_mrtIsGuard(JSContext* cx, unsigned argc, JS::Value* vp);
+static bool DefineBindingProbe(JSContext* cx, JS::HandleObject global);
 
 // The node `this` stands for; throws a TypeError when `this` is not a node (a brand check).
 static bool ThisNode(JSContext* cx, const JS::CallArgs& args, uint32_t* id) {
@@ -8201,6 +8202,7 @@ static bool InitGlobal(JSContext* cx, JS::HandleObject global, uint32_t doc = 1)
       !JS_DefineFunction(cx, global, "__mrtInterfaceObject", Global_mrtInterfaceObject, 3, 0)) {
     return false;
   }
+  if (!DefineBindingProbe(cx, global)) return false;
   // window.postMessage, which bridge.js puts in place: named "postMessage", the name its native form
   // shows (Function.prototype.toString, GAPS B148)
   JSFunction* postMessage = JS_NewFunction(cx, Global_mrtPostMessage, 1, 0, "postMessage");
@@ -9353,6 +9355,7 @@ static bool InitWorkerGlobal(JSContext* cx, JS::HandleObject global, const char*
       !JS_DefineFunction(cx, global, "__mrtInterfaceObject", Global_mrtInterfaceObject, 3, 0)) {
     return false;
   }
+  if (!DefineBindingProbe(cx, global)) return false;
   JS::RootedObject scope(cx, JS_NewPlainObject(cx));
   if (!scope || !JS_DefineFunctions(cx, scope, kWorkerScopeFns) ||
       !JS_DefineProperty(cx, global, "__mrtWorkerScope", scope, 0)) {
@@ -10133,6 +10136,48 @@ static bool Global_mrtIsGuard(JSContext* cx, unsigned argc, JS::Value* vp) {
   return true;
 }
 
+// What implements a function the bindings expose, for the native-binding migration ledger (A27
+// stage 1, task acbdb; bench/native-bindings/). Only with MRT_BINDINGS_PROBE=1: never in a normal run.
+//
+// __mrtBindingProbe(f) gives "trampoline" (a C++ member made by MemberTrampoline), "guard:<inner>"
+// (a receiver guard __mrtGuard made, with the kind of the member it wraps), "bound:<target>",
+// "native" (any other C++ or engine native), "script:<file>:<line>" (a JS function and where its
+// source starts; this compiles a lazy function, so the probe run's memory is not a measurement), or
+// "" for what is not a function.
+static std::string BindingProbeKind(JSContext* cx, JS::HandleValue v, int depth) {
+  if (!v.isObject() || depth > 4) return "";
+  JS::RootedObject obj(cx, &v.toObject());
+  if (JS_ObjectIsBoundFunction(obj)) {
+    JS::RootedValue target(cx, JS::ObjectOrNullValue(JS_GetBoundFunctionTarget(obj)));
+    return "bound:" + BindingProbeKind(cx, target, depth + 1);
+  }
+  if (!JS_ObjectIsFunction(obj)) return "";
+  if (JS_IsNativeFunction(obj, MemberTrampoline)) return "trampoline";
+  if (JS_IsNativeFunction(obj, GuardTrampoline)) {
+    JS::RootedValue member(cx, js::GetFunctionNativeReserved(obj, GUARD_MEMBER));
+    return "guard:" + BindingProbeKind(cx, member, depth + 1);
+  }
+  JS::RootedFunction fun(cx, JS_GetObjectFunction(obj));
+  JSScript* script = JS_GetFunctionScript(cx, fun);
+  if (!script) return "native";
+  const char* file = JS_GetScriptFilename(script);
+  return std::string("script:") + (file ? file : "?") + ":" + std::to_string(JS_GetScriptBaseLineNumber(cx, script));
+}
+
+static bool Global_mrtBindingProbe(JSContext* cx, unsigned argc, JS::Value* vp) {
+  JS::CallArgs args = JS::CallArgsFromVp(argc, vp);
+  std::string kind = BindingProbeKind(cx, args.get(0), 0);
+  JSString* str = JS_NewStringCopyN(cx, kind.data(), kind.size());
+  if (!str) return false;
+  args.rval().setString(str);
+  return true;
+}
+
+static bool DefineBindingProbe(JSContext* cx, JS::HandleObject global) {
+  static const bool on = getenv("MRT_BINDINGS_PROBE") != nullptr;
+  return !on || JS_DefineFunction(cx, global, "__mrtBindingProbe", Global_mrtBindingProbe, 1, 0);
+}
+
 // document.all's object (Gecko's HTMLAllCollection binding): a proxy whose class emulates undefined,
 // as Codegen.py gives HTMLAllCollection's DOM proxy class JSCLASS_EMULATES_UNDEFINED. typeof gives
 // "undefined", it converts to false and equals null and undefined loosely; every other operation goes
@@ -10694,6 +10739,21 @@ size_t mrt_js_memory_detail(MrtJs* js, char* out, size_t cap) {
       field("unique_id_map", pz->uniqueIdMap);
       field("buffers_free_admin", pz->gcBuffers.freeBytes + pz->gcBuffers.adminBytes);
     }
+    j += "}";
+
+    // The C++ side of the bindings, so that a native binding's state is never memory no report shows
+    // (NATIVE-DOM-BINDINGS.md, "Lifetime, hibernation and memory accounting"). Allocated capacity, not
+    // only live entries. Each A27 stage that adds native state adds its tables here.
+    j += ",\"native_bindings\":{";
+    field("wrapper_cache", js->cache.capacity() * sizeof(JS::Heap<JSObject*>) + js->preserved.capacity());
+    field("wrapper_cache_entries", js->cache.size());
+    field("windows", js->windows.capacity() * sizeof(MrtJs::FrameWindow));
+    field("window_records", js->windows.size());
+    field("live_boundaries", js->ranges.capacity() * sizeof(void*));
+    field("live_boundary_records", js->ranges.size());
+    field("xpath_results", js->xpathResults.capacity() * sizeof(void*));
+    field("signal_slots", js->signalSlots.capacity() * sizeof(uint32_t));
+    field("piece_stencils", js->pieceStencils.size());
     j += "}}";
   }
   if (cap) {
@@ -10723,6 +10783,9 @@ void mrt_js_memory(MrtJs* js, MrtJsMemory* out) {
       r.addToServoSizes(&rs);
       // the classes big enough to be "notable" were moved out of classInfo
       for (auto& c : r.notableClasses) c.addToServoSizes(&rs);
+    }
+    // every realm's notable classes (a frame window's too: bench/native-bindings/run_memory.py)
+    {
       if (getenv("MRT_JS_STATS")) {
         JS::ServoSizes other, all;
         r.classInfo.addToServoSizes(&other);

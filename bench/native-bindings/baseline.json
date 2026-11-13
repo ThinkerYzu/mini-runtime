@@ -1,0 +1,1510 @@
+{
+ "task": "acbdb (A27 native bindings 1)",
+ "date": "2026-11-12",
+ "runtime": {
+  "commit": "2c09638",
+  "realsite_sha256": "a1c63bdbe605b1f63e720512a188ffb1e122ddf90690f15001c4e673a5ff107d",
+  "jscount_sha256": "4308e7b854911783bab195c0dd150867e7796549e6571cd1faac855cc32a2841",
+  "build": "MRT_ENGINE_SOURCE=1 cargo build --release --offline --bins (mrt-js); a rebuild of 2c09638 gives the same bytes",
+  "engine": "firefox-hibernate obj-js libmozjs-154a1.so sha256 6c8cc7ffcf34e3ade2f7923e66da7092e5ae316a4a45be0d84398f50b8580701 (firefox-hibernate 3dff54be66a1)",
+  "reporting_build": "2c09638 plus this task's diagnostics (MRT_BINDINGS_PROBE, native_bindings, every realm's classes): the probe, the ledger and the realm/native detail; realsite sha256 b796f66c580887ca2817e87b686178fe3c4de2b800137d936cb83c8f325a329f"
+ },
+ "standards": {
+  "dom": "0300825b",
+  "webidl": "cca1103c",
+  "wpt": "fb83e524cf722ecfbf87c0ea1af5a79e963f271f (firefox-hibernate testing/web-platform, mozilla-sync)",
+  "applicability_json_sha256": "e86036641b1f7694b02c5d3ed789a0a2f9cd8765b0fcba12276d44cfe8eb1211",
+  "firefox_diagnostic": "bench/wpt/firefox-160.json, Firefox 160.0a1 build 20261020072648 (/home/thinker/tmp/ff), sha256 69703d68d219905a1ccff112b7fd08eda1118f6a9d52008647e639be08e46290",
+  "reference_3ac91": {
+   "results.json": "37359e1ab70db43e702332c5180ec204378b6bc387beab51c8f1d761b6489970",
+   "results-hibernate.json": "1a84c7c8426eac2826b76517ade35b48a3aa07fdea540a507fa2ea8ed17b0390",
+   "revision": "43a1dbb + b2a906f's diff"
+  }
+ },
+ "wpt": {
+  "normal": {
+   "file": "wpt-normal.json.gz",
+   "files": 743,
+   "harness_ok": 726,
+   "subtests": 66101,
+   "pass": 65277,
+   "acceptance": "582 files, 582 harness OK, 65170 of 65170 counted subtests (wpt_classify.py)"
+  },
+  "hibernate": {
+   "file": "wpt-hibernate.json.gz",
+   "files": 743,
+   "harness_ok": 726,
+   "subtests": 66101,
+   "pass": 65277,
+   "acceptance": "582 files, 582 harness OK, 65170 of 65170"
+  },
+  "against_3ac91": "compare_wpt.py: 0 lost, 0 gained, 0 other status changes, normal and hibernate; normal against hibernate also identical",
+  "denominators": "65,277 is every passing subtest of the 743 files run; 65,170 is the acceptance set's counted subtests (3ac91's report). Different denominators, both kept."
+ },
+ "memory": {
+  "metric": "uss_pressure_mb: private USS after style/layout removal and a shrinking GC (desktop, NO_FIREFOX=1, mini_realsites.py)",
+  "local_binary": "2c09638",
+  "local": {
+   "f0": {
+    "summary": {
+     "uss_pressure_mb": {
+      "median": 33.797,
+      "min": 33.793,
+      "max": 33.895,
+      "n": 3
+     },
+     "js_mb": {
+      "median": 2.395,
+      "min": 2.394,
+      "max": 2.395,
+      "n": 3
+     },
+     "js_realm_mb": {
+      "median": 1.503,
+      "min": 1.502,
+      "max": 1.503,
+      "n": 3
+     },
+     "js_zone_mb": {
+      "median": 0.892,
+      "min": 0.892,
+      "max": 0.892,
+      "n": 3
+     },
+     "elements": {
+      "median": 5,
+      "min": 5,
+      "max": 5,
+      "n": 3
+     },
+     "js_errors": {
+      "median": 0,
+      "min": 0,
+      "max": 0,
+      "n": 3
+     },
+     "timers_run": {
+      "median": 0,
+      "min": 0,
+      "max": 0,
+      "n": 3
+     },
+     "layout_flushes": {
+      "median": 0,
+      "min": 0,
+      "max": 0,
+      "n": 3
+     }
+    },
+    "samples": [
+     {
+      "uss_pressure_mb": 33.797,
+      "uss_trimmed_mb": 33.73,
+      "js_mb": 2.395,
+      "js_realm_mb": 1.503,
+      "js_zone_mb": 0.892,
+      "heap_mb": 5.71,
+      "wrapper_cache": 90,
+      "elements": 5,
+      "elements_all": 5,
+      "js_errors": 0,
+      "scripts_failed": 0,
+      "timers_run": 0,
+      "layout_flushes": 0,
+      "console_lines": 0,
+      "error": null,
+      "frame_runtimes": 0,
+      "realms": null
+     },
+     {
+      "uss_pressure_mb": 33.895,
+      "uss_trimmed_mb": 33.828,
+      "js_mb": 2.395,
+      "js_realm_mb": 1.503,
+      "js_zone_mb": 0.892,
+      "heap_mb": 5.713,
+      "wrapper_cache": 90,
+      "elements": 5,
+      "elements_all": 5,
+      "js_errors": 0,
+      "scripts_failed": 0,
+      "timers_run": 0,
+      "layout_flushes": 0,
+      "console_lines": 0,
+      "error": null,
+      "frame_runtimes": 0,
+      "realms": null
+     },
+     {
+      "uss_pressure_mb": 33.793,
+      "uss_trimmed_mb": 33.734,
+      "js_mb": 2.394,
+      "js_realm_mb": 1.502,
+      "js_zone_mb": 0.892,
+      "heap_mb": 5.715,
+      "wrapper_cache": 90,
+      "elements": 5,
+      "elements_all": 5,
+      "js_errors": 0,
+      "scripts_failed": 0,
+      "timers_run": 0,
+      "layout_flushes": 0,
+      "console_lines": 0,
+      "error": null,
+      "frame_runtimes": 0,
+      "realms": null
+     }
+    ]
+   },
+   "f1": {
+    "summary": {
+     "uss_pressure_mb": {
+      "median": 37.82,
+      "min": 37.781,
+      "max": 37.887,
+      "n": 3
+     },
+     "js_mb": {
+      "median": 2.972,
+      "min": 2.971,
+      "max": 2.975,
+      "n": 3
+     },
+     "js_realm_mb": {
+      "median": 1.513,
+      "min": 1.512,
+      "max": 1.517,
+      "n": 3
+     },
+     "js_zone_mb": {
+      "median": 1.458,
+      "min": 1.458,
+      "max": 1.459,
+      "n": 3
+     },
+     "elements": {
+      "median": 6,
+      "min": 6,
+      "max": 6,
+      "n": 3
+     },
+     "js_errors": {
+      "median": 0,
+      "min": 0,
+      "max": 0,
+      "n": 3
+     },
+     "timers_run": {
+      "median": 0,
+      "min": 0,
+      "max": 0,
+      "n": 3
+     },
+     "layout_flushes": {
+      "median": 0,
+      "min": 0,
+      "max": 0,
+      "n": 3
+     }
+    },
+    "samples": [
+     {
+      "uss_pressure_mb": 37.781,
+      "uss_trimmed_mb": 37.707,
+      "js_mb": 2.971,
+      "js_realm_mb": 1.512,
+      "js_zone_mb": 1.459,
+      "heap_mb": 7.523,
+      "wrapper_cache": 108,
+      "elements": 6,
+      "elements_all": 6,
+      "js_errors": 0,
+      "scripts_failed": 0,
+      "timers_run": 0,
+      "layout_flushes": 0,
+      "console_lines": 0,
+      "error": null,
+      "frame_runtimes": 0,
+      "realms": null
+     },
+     {
+      "uss_pressure_mb": 37.82,
+      "uss_trimmed_mb": 37.738,
+      "js_mb": 2.975,
+      "js_realm_mb": 1.517,
+      "js_zone_mb": 1.458,
+      "heap_mb": 7.522,
+      "wrapper_cache": 108,
+      "elements": 6,
+      "elements_all": 6,
+      "js_errors": 0,
+      "scripts_failed": 0,
+      "timers_run": 0,
+      "layout_flushes": 0,
+      "console_lines": 0,
+      "error": null,
+      "frame_runtimes": 0,
+      "realms": null
+     },
+     {
+      "uss_pressure_mb": 37.887,
+      "uss_trimmed_mb": 37.809,
+      "js_mb": 2.972,
+      "js_realm_mb": 1.513,
+      "js_zone_mb": 1.458,
+      "heap_mb": 7.528,
+      "wrapper_cache": 108,
+      "elements": 6,
+      "elements_all": 6,
+      "js_errors": 0,
+      "scripts_failed": 0,
+      "timers_run": 0,
+      "layout_flushes": 0,
+      "console_lines": 0,
+      "error": null,
+      "frame_runtimes": 0,
+      "realms": null
+     }
+    ]
+   },
+   "f4": {
+    "summary": {
+     "uss_pressure_mb": {
+      "median": 44.996,
+      "min": 44.812,
+      "max": 45.047,
+      "n": 3
+     },
+     "js_mb": {
+      "median": 4.721,
+      "min": 4.721,
+      "max": 4.726,
+      "n": 3
+     },
+     "js_realm_mb": {
+      "median": 1.536,
+      "min": 1.536,
+      "max": 1.54,
+      "n": 3
+     },
+     "js_zone_mb": {
+      "median": 3.185,
+      "min": 3.185,
+      "max": 3.185,
+      "n": 3
+     },
+     "elements": {
+      "median": 9,
+      "min": 9,
+      "max": 9,
+      "n": 3
+     },
+     "js_errors": {
+      "median": 0,
+      "min": 0,
+      "max": 0,
+      "n": 3
+     },
+     "timers_run": {
+      "median": 0,
+      "min": 0,
+      "max": 0,
+      "n": 3
+     },
+     "layout_flushes": {
+      "median": 0,
+      "min": 0,
+      "max": 0,
+      "n": 3
+     }
+    },
+    "samples": [
+     {
+      "uss_pressure_mb": 44.996,
+      "uss_trimmed_mb": 44.922,
+      "js_mb": 4.721,
+      "js_realm_mb": 1.536,
+      "js_zone_mb": 3.185,
+      "heap_mb": 7.954,
+      "wrapper_cache": 216,
+      "elements": 9,
+      "elements_all": 9,
+      "js_errors": 0,
+      "scripts_failed": 0,
+      "timers_run": 0,
+      "layout_flushes": 0,
+      "console_lines": 0,
+      "error": null,
+      "frame_runtimes": 0,
+      "realms": null
+     },
+     {
+      "uss_pressure_mb": 44.812,
+      "uss_trimmed_mb": 44.727,
+      "js_mb": 4.726,
+      "js_realm_mb": 1.54,
+      "js_zone_mb": 3.185,
+      "heap_mb": 7.966,
+      "wrapper_cache": 216,
+      "elements": 9,
+      "elements_all": 9,
+      "js_errors": 0,
+      "scripts_failed": 0,
+      "timers_run": 0,
+      "layout_flushes": 0,
+      "console_lines": 0,
+      "error": null,
+      "frame_runtimes": 0,
+      "realms": null
+     },
+     {
+      "uss_pressure_mb": 45.047,
+      "uss_trimmed_mb": 44.969,
+      "js_mb": 4.721,
+      "js_realm_mb": 1.536,
+      "js_zone_mb": 3.185,
+      "heap_mb": 7.962,
+      "wrapper_cache": 216,
+      "elements": 9,
+      "elements_all": 9,
+      "js_errors": 0,
+      "scripts_failed": 0,
+      "timers_run": 0,
+      "layout_flushes": 0,
+      "console_lines": 0,
+      "error": null,
+      "frame_runtimes": 0,
+      "realms": null
+     }
+    ]
+   },
+   "f13": {
+    "summary": {
+     "uss_pressure_mb": {
+      "median": 65.84,
+      "min": 65.574,
+      "max": 65.883,
+      "n": 3
+     },
+     "js_mb": {
+      "median": 9.748,
+      "min": 9.736,
+      "max": 9.748,
+      "n": 3
+     },
+     "js_realm_mb": {
+      "median": 1.641,
+      "min": 1.641,
+      "max": 1.641,
+      "n": 3
+     },
+     "js_zone_mb": {
+      "median": 8.107,
+      "min": 8.096,
+      "max": 8.108,
+      "n": 3
+     },
+     "elements": {
+      "median": 18,
+      "min": 18,
+      "max": 18,
+      "n": 3
+     },
+     "js_errors": {
+      "median": 0,
+      "min": 0,
+      "max": 0,
+      "n": 3
+     },
+     "timers_run": {
+      "median": 0,
+      "min": 0,
+      "max": 0,
+      "n": 3
+     },
+     "layout_flushes": {
+      "median": 0,
+      "min": 0,
+      "max": 0,
+      "n": 3
+     }
+    },
+    "samples": [
+     {
+      "uss_pressure_mb": 65.84,
+      "uss_trimmed_mb": 65.676,
+      "js_mb": 9.748,
+      "js_realm_mb": 1.641,
+      "js_zone_mb": 8.108,
+      "heap_mb": 8.791,
+      "wrapper_cache": 432,
+      "elements": 18,
+      "elements_all": 18,
+      "js_errors": 0,
+      "scripts_failed": 0,
+      "timers_run": 0,
+      "layout_flushes": 0,
+      "console_lines": 0,
+      "error": null,
+      "frame_runtimes": 0,
+      "realms": null
+     },
+     {
+      "uss_pressure_mb": 65.574,
+      "uss_trimmed_mb": 65.414,
+      "js_mb": 9.736,
+      "js_realm_mb": 1.641,
+      "js_zone_mb": 8.096,
+      "heap_mb": 8.787,
+      "wrapper_cache": 432,
+      "elements": 18,
+      "elements_all": 18,
+      "js_errors": 0,
+      "scripts_failed": 0,
+      "timers_run": 0,
+      "layout_flushes": 0,
+      "console_lines": 0,
+      "error": null,
+      "frame_runtimes": 0,
+      "realms": null
+     },
+     {
+      "uss_pressure_mb": 65.883,
+      "uss_trimmed_mb": 65.695,
+      "js_mb": 9.748,
+      "js_realm_mb": 1.641,
+      "js_zone_mb": 8.107,
+      "heap_mb": 8.8,
+      "wrapper_cache": 432,
+      "elements": 18,
+      "elements_all": 18,
+      "js_errors": 0,
+      "scripts_failed": 0,
+      "timers_run": 0,
+      "layout_flushes": 0,
+      "console_lines": 0,
+      "error": null,
+      "frame_runtimes": 0,
+      "realms": null
+     }
+    ]
+   },
+   "use7": {
+    "summary": {
+     "uss_pressure_mb": {
+      "median": 59.945,
+      "min": 59.816,
+      "max": 60.312,
+      "n": 3
+     },
+     "js_mb": {
+      "median": 6.497,
+      "min": 6.496,
+      "max": 6.505,
+      "n": 3
+     },
+     "js_realm_mb": {
+      "median": 1.592,
+      "min": 1.59,
+      "max": 1.593,
+      "n": 3
+     },
+     "js_zone_mb": {
+      "median": 4.904,
+      "min": 4.904,
+      "max": 4.916,
+      "n": 3
+     },
+     "elements": {
+      "median": 13,
+      "min": 13,
+      "max": 13,
+      "n": 3
+     },
+     "js_errors": {
+      "median": 0,
+      "min": 0,
+      "max": 0,
+      "n": 3
+     },
+     "timers_run": {
+      "median": 2,
+      "min": 2,
+      "max": 2,
+      "n": 3
+     },
+     "layout_flushes": {
+      "median": 2,
+      "min": 2,
+      "max": 2,
+      "n": 3
+     }
+    },
+    "samples": [
+     {
+      "uss_pressure_mb": 59.816,
+      "uss_trimmed_mb": 60.082,
+      "js_mb": 6.497,
+      "js_realm_mb": 1.593,
+      "js_zone_mb": 4.904,
+      "heap_mb": 9.693,
+      "wrapper_cache": 3456,
+      "elements": 13,
+      "elements_all": 13,
+      "js_errors": 0,
+      "scripts_failed": 0,
+      "timers_run": 2,
+      "layout_flushes": 2,
+      "console_lines": 1,
+      "error": null,
+      "frame_runtimes": 0,
+      "realms": null
+     },
+     {
+      "uss_pressure_mb": 60.312,
+      "uss_trimmed_mb": 60.605,
+      "js_mb": 6.505,
+      "js_realm_mb": 1.59,
+      "js_zone_mb": 4.916,
+      "heap_mb": 9.695,
+      "wrapper_cache": 3456,
+      "elements": 13,
+      "elements_all": 13,
+      "js_errors": 0,
+      "scripts_failed": 0,
+      "timers_run": 2,
+      "layout_flushes": 2,
+      "console_lines": 1,
+      "error": null,
+      "frame_runtimes": 0,
+      "realms": null
+     },
+     {
+      "uss_pressure_mb": 59.945,
+      "uss_trimmed_mb": 60.246,
+      "js_mb": 6.496,
+      "js_realm_mb": 1.592,
+      "js_zone_mb": 4.904,
+      "heap_mb": 9.662,
+      "wrapper_cache": 3456,
+      "elements": 13,
+      "elements_all": 13,
+      "js_errors": 0,
+      "scripts_failed": 0,
+      "timers_run": 2,
+      "layout_flushes": 2,
+      "console_lines": 1,
+      "error": null,
+      "frame_runtimes": 0,
+      "realms": null
+     }
+    ]
+   },
+   "cycles": {
+    "summary": {
+     "uss_pressure_mb": {
+      "median": 193.215,
+      "min": 192.406,
+      "max": 193.246,
+      "n": 3
+     },
+     "js_mb": {
+      "median": 40.558,
+      "min": 40.52,
+      "max": 40.559,
+      "n": 3
+     },
+     "js_realm_mb": {
+      "median": 2.246,
+      "min": 2.246,
+      "max": 2.246,
+      "n": 3
+     },
+     "js_zone_mb": {
+      "median": 38.312,
+      "min": 38.274,
+      "max": 38.313,
+      "n": 3
+     },
+     "elements": {
+      "median": 6,
+      "min": 6,
+      "max": 6,
+      "n": 3
+     },
+     "js_errors": {
+      "median": 0,
+      "min": 0,
+      "max": 0,
+      "n": 3
+     },
+     "timers_run": {
+      "median": 5,
+      "min": 5,
+      "max": 5,
+      "n": 3
+     },
+     "layout_flushes": {
+      "median": 0,
+      "min": 0,
+      "max": 0,
+      "n": 3
+     }
+    },
+    "samples": [
+     {
+      "uss_pressure_mb": 193.215,
+      "uss_trimmed_mb": 193.164,
+      "js_mb": 40.52,
+      "js_realm_mb": 2.246,
+      "js_zone_mb": 38.274,
+      "heap_mb": 13.222,
+      "wrapper_cache": 6912,
+      "elements": 6,
+      "elements_all": 6,
+      "js_errors": 0,
+      "scripts_failed": 0,
+      "timers_run": 5,
+      "layout_flushes": 0,
+      "console_lines": 1,
+      "error": null,
+      "frame_runtimes": 0,
+      "realms": null
+     },
+     {
+      "uss_pressure_mb": 192.406,
+      "uss_trimmed_mb": 192.371,
+      "js_mb": 40.558,
+      "js_realm_mb": 2.246,
+      "js_zone_mb": 38.312,
+      "heap_mb": 13.224,
+      "wrapper_cache": 6912,
+      "elements": 6,
+      "elements_all": 6,
+      "js_errors": 0,
+      "scripts_failed": 0,
+      "timers_run": 5,
+      "layout_flushes": 0,
+      "console_lines": 1,
+      "error": null,
+      "frame_runtimes": 0,
+      "realms": null
+     },
+     {
+      "uss_pressure_mb": 193.246,
+      "uss_trimmed_mb": 193.203,
+      "js_mb": 40.559,
+      "js_realm_mb": 2.246,
+      "js_zone_mb": 38.313,
+      "heap_mb": 13.227,
+      "wrapper_cache": 6912,
+      "elements": 6,
+      "elements_all": 6,
+      "js_errors": 0,
+      "scripts_failed": 0,
+      "timers_run": 5,
+      "layout_flushes": 0,
+      "console_lines": 1,
+      "error": null,
+      "frame_runtimes": 0,
+      "realms": null
+     }
+    ]
+   }
+  },
+  "per_frame_mb": {
+   "median": 2.465,
+   "min": 2.437,
+   "max": 2.468
+  },
+  "first_frame_mb": 4.023,
+  "replay_binary": "2c09638",
+  "replay": {
+   "gdocs": {
+    "summary": {
+     "uss_pressure_mb": {
+      "median": 254.804,
+      "min": 254.355,
+      "max": 255.254,
+      "n": 2
+     },
+     "js_mb": {
+      "median": 95.181,
+      "min": 95.163,
+      "max": 95.199,
+      "n": 2
+     },
+     "js_realm_mb": {
+      "median": 72.269,
+      "min": 72.264,
+      "max": 72.275,
+      "n": 2
+     },
+     "js_zone_mb": {
+      "median": 22.912,
+      "min": 22.899,
+      "max": 22.924,
+      "n": 2
+     },
+     "elements": {
+      "median": 3310.0,
+      "min": 3310,
+      "max": 3310,
+      "n": 2
+     },
+     "js_errors": {
+      "median": 0.0,
+      "min": 0,
+      "max": 0,
+      "n": 2
+     },
+     "timers_run": {
+      "median": 2454.5,
+      "min": 2422,
+      "max": 2487,
+      "n": 2
+     },
+     "layout_flushes": {
+      "median": 394.0,
+      "min": 392,
+      "max": 396,
+      "n": 2
+     }
+    },
+    "samples": [
+     {
+      "uss_pressure_mb": 254.355,
+      "uss_trimmed_mb": 262.289,
+      "js_mb": 95.163,
+      "js_realm_mb": 72.264,
+      "js_zone_mb": 22.899,
+      "heap_mb": 85.518,
+      "wrapper_cache": 96624,
+      "elements": 3310,
+      "elements_all": 3310,
+      "js_errors": 0,
+      "scripts_failed": 0,
+      "timers_run": 2422,
+      "layout_flushes": 392,
+      "console_lines": 2,
+      "error": null,
+      "frame_runtimes": 0,
+      "realms": {
+       "count": 14,
+       "page_total": 75774560
+      }
+     },
+     {
+      "uss_pressure_mb": 255.254,
+      "uss_trimmed_mb": 263.016,
+      "js_mb": 95.199,
+      "js_realm_mb": 72.275,
+      "js_zone_mb": 22.924,
+      "heap_mb": 85.511,
+      "wrapper_cache": 96624,
+      "elements": 3310,
+      "elements_all": 3310,
+      "js_errors": 0,
+      "scripts_failed": 0,
+      "timers_run": 2487,
+      "layout_flushes": 396,
+      "console_lines": 2,
+      "error": null,
+      "frame_runtimes": 0,
+      "realms": {
+       "count": 14,
+       "page_total": 75785488
+      }
+     }
+    ]
+   },
+   "gmail": {
+    "summary": {
+     "uss_pressure_mb": {
+      "median": 252.882,
+      "min": 252.691,
+      "max": 253.074,
+      "n": 2
+     },
+     "js_mb": {
+      "median": 68.091,
+      "min": 68.091,
+      "max": 68.091,
+      "n": 2
+     },
+     "js_realm_mb": {
+      "median": 40.63,
+      "min": 40.628,
+      "max": 40.631,
+      "n": 2
+     },
+     "js_zone_mb": {
+      "median": 27.462,
+      "min": 27.46,
+      "max": 27.463,
+      "n": 2
+     },
+     "elements": {
+      "median": 1014.0,
+      "min": 1014,
+      "max": 1014,
+      "n": 2
+     },
+     "js_errors": {
+      "median": 0.0,
+      "min": 0,
+      "max": 0,
+      "n": 2
+     },
+     "timers_run": {
+      "median": 1016.0,
+      "min": 1011,
+      "max": 1021,
+      "n": 2
+     },
+     "layout_flushes": {
+      "median": 242.0,
+      "min": 242,
+      "max": 242,
+      "n": 2
+     }
+    },
+    "samples": [
+     {
+      "uss_pressure_mb": 253.074,
+      "uss_trimmed_mb": 256.484,
+      "js_mb": 68.091,
+      "js_realm_mb": 40.628,
+      "js_zone_mb": 27.463,
+      "heap_mb": 107.481,
+      "wrapper_cache": 55296,
+      "elements": 1014,
+      "elements_all": 1014,
+      "js_errors": 0,
+      "scripts_failed": 0,
+      "timers_run": 1011,
+      "layout_flushes": 242,
+      "console_lines": 0,
+      "error": null,
+      "frame_runtimes": 0,
+      "realms": {
+       "count": 11,
+       "page_total": 42601624
+      }
+     },
+     {
+      "uss_pressure_mb": 252.691,
+      "uss_trimmed_mb": 255.863,
+      "js_mb": 68.091,
+      "js_realm_mb": 40.631,
+      "js_zone_mb": 27.46,
+      "heap_mb": 107.508,
+      "wrapper_cache": 55296,
+      "elements": 1014,
+      "elements_all": 1014,
+      "js_errors": 0,
+      "scripts_failed": 0,
+      "timers_run": 1021,
+      "layout_flushes": 242,
+      "console_lines": 0,
+      "error": null,
+      "frame_runtimes": 0,
+      "realms": {
+       "count": 11,
+       "page_total": 42604608
+      }
+     }
+    ]
+   }
+  },
+  "replay_note": "Docs (13 frame windows) and Gmail (10) from their private recordings, REPLAY=replay; only derived numbers here",
+  "detail_reporting_build": {
+   "f0": {
+    "uss_pressure_mb": 33.43,
+    "elements": 5,
+    "native_bindings": {
+     "wrapper_cache": 90,
+     "wrapper_cache_entries": 10,
+     "windows": 0,
+     "window_records": 0,
+     "live_boundaries": 0,
+     "live_boundary_records": 0,
+     "xpath_results": 0,
+     "signal_slots": 0,
+     "piece_stencils": 0
+    },
+    "realms": 1,
+    "page_realm": {
+     "page": true,
+     "gc_used": 286704,
+     "malloc": 3896,
+     "classes": {
+      "Set": 20016,
+      "Array": 63160,
+      "Call": 22384,
+      "WeakMap": 25744,
+      "Function": 700648,
+      "Object": 67176,
+      "LexicalEnvironment": 107448
+     },
+     "other_classes": 55552,
+     "non_class": 513688,
+     "total": 1575816
+    },
+    "frame_realm_total_median": null,
+    "frame_realms": []
+   },
+   "f1": {
+    "uss_pressure_mb": 37.156,
+    "elements": 6,
+    "native_bindings": {
+     "wrapper_cache": 108,
+     "wrapper_cache_entries": 12,
+     "windows": 32,
+     "window_records": 1,
+     "live_boundaries": 0,
+     "live_boundary_records": 0,
+     "xpath_results": 0,
+     "signal_slots": 0,
+     "piece_stencils": 0
+    },
+    "realms": 2,
+    "page_realm": {
+     "page": true,
+     "gc_used": 286704,
+     "malloc": 3896,
+     "classes": {
+      "Set": 20016,
+      "Array": 63160,
+      "Call": 22384,
+      "WeakMap": 36496,
+      "Function": 700712,
+      "Object": 67264,
+      "LexicalEnvironment": 107448
+     },
+     "other_classes": 55552,
+     "non_class": 513752,
+     "total": 1586784
+    },
+    "frame_realm_total_median": 1530504,
+    "frame_realms": [
+     {
+      "total": 1530504,
+      "gc_used": 286032,
+      "malloc": 3896,
+      "other_classes": 55776,
+      "non_class": 507752,
+      "classes": {
+       "Set": 18936,
+       "Array": 61608,
+       "Call": 22328,
+       "Object": 63920,
+       "Function": 694208,
+       "LexicalEnvironment": 105976
+      }
+     }
+    ]
+   },
+   "f4": {
+    "uss_pressure_mb": 44.715,
+    "elements": 9,
+    "native_bindings": {
+     "wrapper_cache": 216,
+     "wrapper_cache_entries": 24,
+     "windows": 128,
+     "window_records": 4,
+     "live_boundaries": 0,
+     "live_boundary_records": 0,
+     "xpath_results": 0,
+     "signal_slots": 0,
+     "piece_stencils": 0
+    },
+    "realms": 5,
+    "page_realm": {
+     "page": true,
+     "gc_used": 286704,
+     "malloc": 3896,
+     "classes": {
+      "Set": 20016,
+      "Array": 63160,
+      "Call": 22384,
+      "WeakMap": 60400,
+      "Function": 700712,
+      "Object": 67264,
+      "LexicalEnvironment": 107448
+     },
+     "other_classes": 55072,
+     "non_class": 513752,
+     "total": 1610208
+    },
+    "frame_realm_total_median": 1530448.0,
+    "frame_realms": [
+     {
+      "total": 1530448,
+      "gc_used": 286032,
+      "malloc": 3896,
+      "other_classes": 55776,
+      "non_class": 507752,
+      "classes": {
+       "Set": 18936,
+       "Array": 61608,
+       "Call": 22328,
+       "Object": 63920,
+       "Function": 694152,
+       "LexicalEnvironment": 105976
+      }
+     },
+     {
+      "total": 1530448,
+      "gc_used": 286032,
+      "malloc": 3896,
+      "other_classes": 55776,
+      "non_class": 507752,
+      "classes": {
+       "Set": 18936,
+       "Array": 61608,
+       "Call": 22328,
+       "Function": 694152,
+       "Object": 63920,
+       "LexicalEnvironment": 105976
+      }
+     },
+     {
+      "total": 1529808,
+      "gc_used": 286032,
+      "malloc": 3896,
+      "other_classes": 55136,
+      "non_class": 507752,
+      "classes": {
+       "Set": 18936,
+       "Array": 61608,
+       "Call": 22328,
+       "Function": 694152,
+       "Object": 63920,
+       "LexicalEnvironment": 105976
+      }
+     }
+    ]
+   },
+   "f13": {
+    "uss_pressure_mb": 65.535,
+    "elements": 18,
+    "native_bindings": {
+     "wrapper_cache": 432,
+     "wrapper_cache_entries": 48,
+     "windows": 512,
+     "window_records": 13,
+     "live_boundaries": 0,
+     "live_boundary_records": 0,
+     "xpath_results": 0,
+     "signal_slots": 0,
+     "piece_stencils": 0
+    },
+    "realms": 14,
+    "page_realm": {
+     "page": true,
+     "gc_used": 286704,
+     "malloc": 3896,
+     "classes": {
+      "Set": 20016,
+      "Array": 63288,
+      "Call": 22384,
+      "WeakMap": 168832,
+      "Function": 700712,
+      "Object": 67264,
+      "LexicalEnvironment": 107448
+     },
+     "other_classes": 56672,
+     "non_class": 513752,
+     "total": 1720368
+    },
+    "frame_realm_total_median": 1530448,
+    "frame_realms": [
+     {
+      "total": 1529808,
+      "gc_used": 286032,
+      "malloc": 3896,
+      "other_classes": 55136,
+      "non_class": 507752,
+      "classes": {
+       "Set": 18936,
+       "Array": 61608,
+       "Call": 22328,
+       "Object": 63920,
+       "Function": 694152,
+       "LexicalEnvironment": 105976
+      }
+     },
+     {
+      "total": 1529808,
+      "gc_used": 286032,
+      "malloc": 3896,
+      "other_classes": 55136,
+      "non_class": 507752,
+      "classes": {
+       "Set": 18936,
+       "Array": 61608,
+       "Call": 22328,
+       "Function": 694152,
+       "Object": 63920,
+       "LexicalEnvironment": 105976
+      }
+     },
+     {
+      "total": 1530448,
+      "gc_used": 286032,
+      "malloc": 3896,
+      "other_classes": 55776,
+      "non_class": 507752,
+      "classes": {
+       "Set": 18936,
+       "Array": 61608,
+       "Call": 22328,
+       "Function": 694152,
+       "Object": 63920,
+       "LexicalEnvironment": 105976
+      }
+     }
+    ]
+   },
+   "use7": {
+    "uss_pressure_mb": 60.078,
+    "elements": 13,
+    "native_bindings": {
+     "wrapper_cache": 3456,
+     "wrapper_cache_entries": 384,
+     "windows": 256,
+     "window_records": 7,
+     "live_boundaries": 16,
+     "live_boundary_records": 0,
+     "xpath_results": 0,
+     "signal_slots": 0,
+     "piece_stencils": 1
+    },
+    "realms": 8,
+    "page_realm": {
+     "page": true,
+     "gc_used": 287048,
+     "malloc": 4736,
+     "classes": {
+      "Set": 20016,
+      "Array": 63376,
+      "Call": 22384,
+      "WeakMap": 113824,
+      "Function": 701792,
+      "Object": 67440,
+      "LexicalEnvironment": 107512
+     },
+     "other_classes": 56376,
+     "non_class": 517024,
+     "total": 1669744
+    },
+    "frame_realm_total_median": 1543264,
+    "frame_realms": [
+     {
+      "total": 1529808,
+      "gc_used": 286032,
+      "malloc": 3896,
+      "other_classes": 55136,
+      "non_class": 507752,
+      "classes": {
+       "Set": 18936,
+       "Array": 61608,
+       "Call": 22328,
+       "Object": 63920,
+       "Function": 694152,
+       "LexicalEnvironment": 105976
+      }
+     },
+     {
+      "total": 1538240,
+      "gc_used": 286112,
+      "malloc": 3896,
+      "other_classes": 55344,
+      "non_class": 508600,
+      "classes": {
+       "Set": 18936,
+       "Array": 61608,
+       "Call": 22384,
+       "Function": 699720,
+       "Object": 64288,
+       "LexicalEnvironment": 107360
+      }
+     },
+     {
+      "total": 1532872,
+      "gc_used": 286208,
+      "malloc": 3896,
+      "other_classes": 55872,
+      "non_class": 509992,
+      "classes": {
+       "Set": 18936,
+       "Array": 61696,
+       "Call": 22328,
+       "Function": 694152,
+       "Object": 63920,
+       "LexicalEnvironment": 105976
+      }
+     }
+    ]
+   },
+   "cycles": {
+    "uss_pressure_mb": 192.586,
+    "elements": 6,
+    "native_bindings": {
+     "wrapper_cache": 6912,
+     "wrapper_cache_entries": 768,
+     "windows": 4096,
+     "window_records": 65,
+     "live_boundaries": 512,
+     "live_boundary_records": 0,
+     "xpath_results": 0,
+     "signal_slots": 0,
+     "piece_stencils": 1
+    },
+    "realms": 66,
+    "page_realm": {
+     "page": true,
+     "gc_used": 286992,
+     "malloc": 3896,
+     "classes": {
+      "Set": 20016,
+      "Array": 64272,
+      "Call": 22384,
+      "WeakMap": 795744,
+      "Function": 700936,
+      "Object": 67304,
+      "LexicalEnvironment": 107512
+     },
+     "other_classes": 60160,
+     "non_class": 516584,
+     "total": 2354912
+    },
+    "frame_realm_total_median": 1620544,
+    "frame_realms": [
+     {
+      "total": 1620576,
+      "gc_used": 302248,
+      "malloc": 3896,
+      "other_classes": 56248,
+      "non_class": 533208,
+      "classes": {
+       "Set": 18936,
+       "Array": 61040,
+       "Call": 18992,
+       "Object": 73528,
+       "Function": 749176,
+       "LexicalEnvironment": 109448
+      }
+     },
+     {
+      "total": 1619904,
+      "gc_used": 302008,
+      "malloc": 3896,
+      "other_classes": 55768,
+      "non_class": 533016,
+      "classes": {
+       "Set": 18936,
+       "Array": 61040,
+       "Call": 18992,
+       "Object": 73528,
+       "Function": 749176,
+       "LexicalEnvironment": 109448
+      }
+     },
+     {
+      "total": 1620560,
+      "gc_used": 302008,
+      "malloc": 3912,
+      "other_classes": 56424,
+      "non_class": 533016,
+      "classes": {
+       "Set": 18936,
+       "Array": 61040,
+       "Call": 18992,
+       "Function": 749176,
+       "Object": 73528,
+       "LexicalEnvironment": 109448
+      }
+     }
+    ]
+   },
+   "gdocs": {
+    "uss_pressure_mb": 254.004,
+    "elements": 3310,
+    "native_bindings": {
+     "wrapper_cache": 96624,
+     "wrapper_cache_entries": 10736,
+     "windows": 512,
+     "window_records": 13,
+     "live_boundaries": 0,
+     "live_boundary_records": 0,
+     "xpath_results": 0,
+     "signal_slots": 0,
+     "piece_stencils": 4
+    },
+    "realms": 14,
+    "page_realm": {
+     "page": true,
+     "gc_used": 9587904,
+     "malloc": 122904,
+     "classes": {
+      "Map": 1194736,
+      "Proxy": 313280,
+      "Set": 536792,
+      "RegExp": 66136,
+      "Node": 124840,
+      "Array": 15169880,
+      "BoundFunctionObject": 109200,
+      "WeakMap": 709272,
+      "Call": 3144232,
+      "Function": 18221696,
+      "SavedFrame": 59848,
+      "Object": 22081752,
+      "LexicalEnvironment": 628176
+     },
+     "other_classes": 65536,
+     "non_class": 13401064,
+     "total": 75826440
+    },
+    "frame_realm_total_median": 1602408,
+    "frame_realms": [
+     {
+      "total": 1920328,
+      "gc_used": 302496,
+      "malloc": 3896,
+      "other_classes": 57472,
+      "non_class": 536552,
+      "classes": {
+       "Set": 18936,
+       "Array": 63376,
+       "Call": 23608,
+       "Object": 83864,
+       "Function": 860184,
+       "LexicalEnvironment": 276336
+      }
+     },
+     {
+      "total": 2821088,
+      "gc_used": 343008,
+      "malloc": 5568,
+      "other_classes": 71280,
+      "non_class": 588688,
+      "classes": {
+       "Set": 18936,
+       "Array": 650240,
+       "Call": 97448,
+       "Object": 128128,
+       "Function": 988384,
+       "LexicalEnvironment": 277984
+      }
+     },
+     {
+      "total": 1599848,
+      "gc_used": 302080,
+      "malloc": 3896,
+      "other_classes": 56912,
+      "non_class": 533784,
+      "classes": {
+       "Set": 18936,
+       "Array": 62120,
+       "Call": 23496,
+       "Function": 728400,
+       "Object": 66936,
+       "LexicalEnvironment": 109264
+      }
+     }
+    ]
+   },
+   "gmail": {
+    "uss_pressure_mb": 251.16,
+    "elements": 1014,
+    "native_bindings": {
+     "wrapper_cache": 55296,
+     "wrapper_cache_entries": 6144,
+     "windows": 512,
+     "window_records": 10,
+     "live_boundaries": 0,
+     "live_boundary_records": 0,
+     "xpath_results": 0,
+     "signal_slots": 0,
+     "piece_stencils": 3
+    },
+    "realms": 11,
+    "page_realm": {
+     "page": true,
+     "gc_used": 8716936,
+     "malloc": 229400,
+     "classes": {
+      "Proxy": 162016,
+      "Map": 981040,
+      "Set": 769552,
+      "RegExp": 71072,
+      "Node": 50016,
+      "Array": 3799312,
+      "BoundFunctionObject": 27104,
+      "WeakSet": 23768,
+      "WeakMap": 299096,
+      "Call": 1438264,
+      "SavedFrame": 76536,
+      "Function": 13826088,
+      "Object": 7796608,
+      "LexicalEnvironment": 347672
+     },
+     "other_classes": 62824,
+     "non_class": 12859352,
+     "total": 42590320
+    },
+    "frame_realm_total_median": 1780468.0,
+    "frame_realms": [
+     {
+      "total": 1599584,
+      "gc_used": 302016,
+      "malloc": 3912,
+      "other_classes": 56240,
+      "non_class": 534104,
+      "classes": {
+       "Set": 18936,
+       "Array": 62208,
+       "Call": 23496,
+       "Function": 728400,
+       "Object": 66936,
+       "LexicalEnvironment": 109264
+      }
+     },
+     {
+      "total": 2143464,
+      "gc_used": 309024,
+      "malloc": 4112,
+      "other_classes": 57856,
+      "non_class": 552096,
+      "classes": {
+       "Set": 19592,
+       "Array": 90280,
+       "Call": 49392,
+       "Function": 940912,
+       "Object": 109496,
+       "LexicalEnvironment": 323840
+      }
+     },
+     {
+      "total": 1589072,
+      "gc_used": 301640,
+      "malloc": 3896,
+      "other_classes": 56280,
+      "non_class": 531048,
+      "classes": {
+       "Set": 18936,
+       "Array": 62032,
+       "Call": 23440,
+       "Function": 722800,
+       "Object": 66656,
+       "LexicalEnvironment": 107880
+      }
+     }
+    ]
+   }
+  },
+  "noise": "f0..f13: run-to-run range 0.1-0.5 MiB; Docs 0.9 MiB between two runs, Gmail 0.4 (earlier sessions saw Gmail vary 244-252 and build 1,013 or 1,014 elements); the reporting build's single samples fall inside the pinned build's ranges or within 1.5 MiB (Gmail)"
+ }
+}
