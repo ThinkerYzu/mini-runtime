@@ -2580,155 +2580,19 @@
   // custom element reactions of all its changes run once, at its end (glue/mrt_js.cpp)
   const ceReactions = fn => function (...a) { return __mrtCEReactions(fn, this, ...a); };
 
-  const VOID = new Set(["area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "source", "track", "wbr"]);
-  const RAW = new Set(["script", "style", "xmp", "iframe", "noembed", "noframes", "plaintext"]);
-  // nsContentUtils' nonEscapingElements: a <noscript>'s text is written raw when its document runs
-  // scripts (the page), escaped otherwise (a DOMParser or createHTMLDocument document, B23)
-  const isRaw = el => RAW.has(el.localName) || (el.localName === "noscript" && el.ownerDocument === document);
-  const escText = t => t.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/ /g, "&nbsp;");
-  const escAttr = t => t.replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/ /g, "&nbsp;");
-  let skipNoscript = false;
-  // An element's tag is its local name, case kept (an SVG clipPath), for an HTML, SVG or MathML
-  // element, its qualified name for any other (HTML #serialising-html-fragments); the void, raw
-  // text and template rules are for HTML elements only
-  const isHTML = node => node.namespaceURI === "http://www.w3.org/1999/xhtml";
-  const LOCAL_NAME_NS = new Set(["http://www.w3.org/1999/xhtml", "http://www.w3.org/2000/svg", "http://www.w3.org/1998/Math/MathML"]);
-  function serialize(node, out) {
-    if (node.nodeType === 1) {
-      const tag = node.localName, html = isHTML(node);
-      if (skipNoscript && html && tag === "noscript") return;
-      const name = LOCAL_NAME_NS.has(node.namespaceURI) ? tag : node.prefix === null ? tag : node.prefix + ":" + tag;
-      out.push("<" + name);
-      for (const name of node.getAttributeNames()) out.push(" " + name + '="' + escAttr(node.getAttribute(name) ?? "") + '"');
-      out.push(">");
-      if (html && VOID.has(tag)) return;
-      if (html && isRaw(node)) out.push(node.textContent);
-      else for (const c of (html && tag === "template" ? node.content : node).childNodes) serialize(c, out);
-      out.push("</" + name + ">");
-    } else if (node.nodeType === 3 || node.nodeType === 4) {
-      // (a CDATASection is a Text node to the HTML serializer)
-      const p = node.parentNode;
-      out.push(p && p.nodeType === 1 && isHTML(p) && isRaw(p) ? node.data : escText(node.data));
-    } else if (node.nodeType === 8) {
-      out.push("<!--" + node.data + "-->");
-    } else if (node.nodeType === 7) {
-      out.push("<?" + node.target + " " + node.data + ">");
-    } else if (node.nodeType === 10) {
-      out.push("<!DOCTYPE " + node.name + ">");
-    } else {
-      for (const c of node.childNodes) serialize(c, out);
-    }
+  // HTML's fragment serialization, XMLSerializer, innerHTML, outerHTML and insertAdjacentHTML,
+  // insertAdjacentElement and insertAdjacentText are the C++ layer's (native_nodes.h, task 13f40); the
+  // names here are put where the JS ones were
+  const XHTML_NS = "http://www.w3.org/1999/xhtml", HTML_NS = XHTML_NS;
+  // (the page's markup for the bridge tab's render: native, the noscript elements left out)
+  const nativeSerialize = global.__mrtSerialize;
+  delete global.__mrtSerialize;
+  if (!isWorker) global.__mrt.nativeInterface("XMLSerializer");
+  if (!isWorker) {
+    for (const iface of ["Element", "DocumentFragment"]) nativeNodeMember(iface, "innerHTML");
+    nativeNodeMember("Element", "outerHTML");
+    for (const name of ["insertAdjacentHTML", "insertAdjacentElement", "insertAdjacentText"]) nativeNodeMember("Element", name);
   }
-  // a <template>'s markup is its contents' (HTMLTemplateElement in Gecko)
-  const contentOf = el => (el.nodeType === 1 && el.tagName === "TEMPLATE" ? el.content : el);
-  // XMLSerializer (nsDOMSerializer with nsXMLContentSerializer), for nodes of an HTML document: an
-  // element gets an xmlns attribute where its namespace differs from its parent's (the XHTML one at
-  // the top); an HTML void element closes as "<br />", any other childless element as
-  // "<div></div>" in HTML and "<path/>" elsewhere; a template's contents stand for its children;
-  // text escapes & < >, attribute values also " and tab, newline and carriage return.
-  const XHTML_NS = "http://www.w3.org/1999/xhtml";
-  const xmlText = s => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
-  const xmlAttr = s => s.replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
-    .replace(/\t/g, "&#9;").replace(/\n/g, "&#10;").replace(/\r/g, "&#13;");
-  function serializeXML(node, out, parentNS) {
-    if (node.nodeType === 1) {
-      const ns = node.namespaceURI;
-      const name = ns === XHTML_NS ? node.localName : node.tagName;
-      out.push("<" + name);
-      const attrs = node.getAttributeNames();
-      // (a prefixed element declares its prefix: "<svg:svg xmlns:svg=...>")
-      const prefix = ns === XHTML_NS ? null : node.prefix, xmlnsName = prefix ? "xmlns:" + prefix : "xmlns";
-      if (ns !== parentNS && !attrs.includes(xmlnsName)) out.push(" " + xmlnsName + '="' + xmlAttr(ns || "") + '"');
-      for (const a of attrs) out.push(" " + a + '="' + xmlAttr(node.getAttribute(a) ?? "") + '"');
-      const children = ns === XHTML_NS && node.localName === "template" ? node.content.childNodes : node.childNodes;
-      if (children.length === 0) {
-        out.push(ns === XHTML_NS ? (VOID.has(node.localName) ? " />" : "></" + name + ">") : "/>");
-        return;
-      }
-      out.push(">");
-      for (const c of children) serializeXML(c, out, ns);
-      out.push("</" + name + ">");
-    } else if (node.nodeType === 3) {
-      out.push(xmlText(node.data));
-    } else if (node.nodeType === 4) {
-      out.push("<![CDATA[" + node.data + "]]>");
-    } else if (node.nodeType === 8) {
-      out.push("<!--" + node.data + "-->");
-    } else if (node.nodeType === 7) {
-      out.push("<?" + node.target + (node.data === "" ? "" : " " + node.data) + "?>");
-    } else if (node.nodeType === 10) {
-      const { publicId, systemId } = node;
-      out.push("<!DOCTYPE " + node.name + (publicId ? ' PUBLIC "' + publicId + '"' : "")
-        + (systemId ? (publicId ? "" : " SYSTEM") + ' "' + systemId + '"' : "") + ">");
-    } else {
-      for (const c of node.childNodes) serializeXML(c, out, parentNS);
-    }
-  }
-  class XMLSerializer {
-    constructor() { brand(this, XMLSerializer); }
-    serializeToString(node) {
-      if (!(node instanceof Node)) throw new TypeError("XMLSerializer.serializeToString: Argument 1 does not implement interface Node.");
-      const out = [];
-      serializeXML(node, out, node.nodeType === 9 ? null : null);
-      return out.join("");
-    }
-  }
-  define(global, "XMLSerializer", XMLSerializer);
-  // markup parsed for innerHTML, outerHTML and insertAdjacentHTML in the context of an element
-  // (nsContentUtils::ParseFragmentHTML; a <body> when there is none): its scripts never run
-  const HTML_NS = "http://www.w3.org/1999/xhtml";
-  const parsedFragment = (html, context) => { const f = __mrtParseFragment(html, context || undefined); global.__mrt.preventExecution(f); return f; };
-  // HTMLStyleElement and HTMLScriptElement override innerHTML: their text as it is, never parsed
-  // (GetInnerHTML is the text of their Text children; SetInnerHTMLTrusted sets the text content)
-  const isRawTextHTML = el => el.nodeType === 1 && el.namespaceURI === HTML_NS && (el.localName === "style" || el.localName === "script");
-  const innerOf = el => {
-    if (isRawTextHTML(el)) return [...el.childNodes].filter(c => c.nodeType === 3).map(c => c.data).join("");
-    const out = [];
-    for (const c of contentOf(el).childNodes) serialize(c, out);
-    return out.join("");
-  };
-  if (!isWorker) for (const proto of [Element.prototype, DocumentFragment.prototype]) {
-    // the children replaced in one mutation batch (glue/mrt_js.cpp, FragmentOrElement::SetInnerHTMLInternal);
-    // a shadow root's markup is parsed in its host's context, a <template>'s in its own
-    getter(proto, "innerHTML", function () { return innerOf(this); }, ceReactions(function (html) {
-      html = html === null ? "" : String(html);
-      if (isRawTextHTML(this)) { this.textContent = html; return; }
-      const context = this.nodeType === 11 ? __mrtLink(this, 5) : this;
-      __mrtSetInnerHTML(contentOf(this), html !== "" ? parsedFragment(html, context) : null);
-    }));
-  }
-  // Element::SetOuterHTML: parsed in its parent's context (a <body> for a fragment's child); a child of
-  // the document cannot be replaced
-  if (!isWorker) getter(Element.prototype, "outerHTML", function () { const out = []; serialize(this, out); return out.join(""); }, ceReactions(function (html) {
-    const parent = this.parentNode;
-    if (!parent) return;
-    if (parent.nodeType === 9) throw new DOMException("Modifications are not allowed for this document", "NoModificationAllowedError");
-    // replace this element with the fragment within its parent (DOM #concept-node-replace): one
-    // childList record with the element removed and the fragment's nodes added
-    reflectApply(protoReplaceChild, parent, [parsedFragment(String(html), parent.nodeType === 1 ? parent : null), this]);
-  }));
-  // DOM #insert-adjacent: null when the element has no parent for beforebegin or afterend, a
-  // SyntaxError for any other position (ASCII case-insensitive)
-  function insertAdjacent(el, where, node) {
-    switch (String(where).replace(/[A-Z]/g, c => c.toLowerCase())) {
-      case "beforebegin": return el.parentNode ? el.parentNode.insertBefore(node, el) : null;
-      case "afterbegin": return el.insertBefore(node, el.firstChild);
-      case "beforeend": return el.appendChild(node);
-      case "afterend": return el.parentNode ? el.parentNode.insertBefore(node, el.nextSibling) : null;
-    }
-    throw new DOMException(`Element.insertAdjacent: '${where}' is not a valid position`, "SyntaxError");
-  }
-  // Element::InsertAdjacentHTML: the context is the parent for beforebegin and afterend, else the
-  // element; an <html> element of an HTML document parses as a <body>
-  if (!isWorker) define(Element.prototype, "insertAdjacentHTML", ceReactions(function (where, html) {
-    const position = String(where).toLowerCase();
-    let context = position === "beforebegin" || position === "afterend" ? this.parentNode : this;
-    if (context && context.nodeType === 9) throw new DOMException("Modifications are not allowed for this document", "NoModificationAllowedError");
-    if (!context || context.nodeType !== 1 || (context.localName === "html" && context.namespaceURI === HTML_NS)) context = null;
-    insertAdjacent(this, where, parsedFragment(String(html), context));
-  }));
-  if (!isWorker) define(Element.prototype, "insertAdjacentElement", ceReactions(function (where, el) { return insertAdjacent(this, where, el); }));
-  if (!isWorker) define(Element.prototype, "insertAdjacentText", ceReactions(function (where, t) { insertAdjacent(this, where, this.ownerDocument.createTextNode(String(t))); }));
   // Attr (Attr.webidl): the node an element's nsDOMAttributeMap keeps for each attribute name, the
   // same object every time it is asked for (`attributes[i]`, getAttributeNode). As Gecko's Attr, it
   // is a wrapper over the element's attribute, not a node of the arena: its state is here, and the
@@ -3773,10 +3637,8 @@
     for (const name of names) unscopables[name] = true;
     objectDefineProperty(proto, Symbol.unscopables, { value: unscopables, writable: false, enumerable: false, configurable: true });
   }
-  // replaceChild is the C++ layer's (native_nodes.h), with the insertion steps (the outerHTML
-  // setter above calls it as it was here, not a page's)
+  // replaceChild is the C++ layer's (native_nodes.h), with the insertion steps
   if (!isWorker) nativeNodeMember("Node", "replaceChild");
-  const protoReplaceChild = !isWorker ? Node.prototype.replaceChild : null;
   // isSameNode, isEqualNode and compareDocumentPosition are the C++ layer's (native_nodes.h)
   if (!isWorker) for (const name of ["isSameNode", "isEqualNode", "compareDocumentPosition"]) nativeNodeMember("Node", name);
   // Node.webidl's constants, each on the interface object and on Node.prototype, read-only and
@@ -13930,11 +13792,9 @@
         base.setAttribute("href", pageURL.href);
         document.head.insertBefore(base, document.head.firstChild);
       }
-      const out = ["<!DOCTYPE html>"];
-      skipNoscript = true;
-      try { serialize(de, out); } finally { skipNoscript = false; }
+      const html = "<!DOCTYPE html>" + nativeSerialize(de, true);
       if (base) base.remove();
-      bridge("render", { html: out.join("") });
+      bridge("render", { html });
     },
     report(measured) {
       const log = [...missing].sort((a, b) => b[1] - a[1]);
@@ -15324,7 +15184,7 @@
     "PerformanceObserver", "PermissionStatus", "Plugin", "PluginArray", "Request", "Response", "Selection",
     "SharedWorker", "SourceBuffer", "SourceBufferList", "TextTrack", "TextTrackCue", "VTTCue", "TextTrackCueList",
     "TextTrackList", "TimeRanges", "URL", "URLSearchParams", "ValidityState", "WebSocket", "Worker",
-    "XMLHttpRequestEventTarget", "XMLHttpRequest", "XMLHttpRequestUpload", "XMLSerializer",
+    "XMLHttpRequestEventTarget", "XMLHttpRequest", "XMLHttpRequestUpload",
   ];
   // The operations whose objects belong to their receiver's window (Web IDL's [NewObject] results
   // and the cached lists, made from this file's closures): called on another window's object, each

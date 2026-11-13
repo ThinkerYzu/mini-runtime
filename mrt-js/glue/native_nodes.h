@@ -16,7 +16,9 @@
 // insertBefore, replaceChild, removeChild, contains, the textContent setter, ChildNode's and
 // ParentNode's methods. 4c: DOMImplementation (a registry interface) and document.implementation,
 // Document's createAttribute(NS), and importNode/adoptNode given an Attr (the Attr made or moved by
-// bridge.js's adapters __mrt.newAttr, attrImport, attrAdopt until stage 5).
+// bridge.js's adapters __mrt.newAttr, attrImport, attrAdopt until stage 5). 4d: HTML's fragment
+// serialization and XMLSerializer's, innerHTML, outerHTML, insertAdjacentHTML/Element/Text and
+// XMLSerializer (a registry interface).
 
 // ---- the Attr adapter (until stage 5) ----
 
@@ -1401,6 +1403,436 @@ NATIVE(Document_createAttributeNS) {
   return CallAttrAdapter(cx, "newAttr", a, args.rval());
 }
 
+// ---- serialization and the fragment parser (checkpoint 4d) ----
+//
+// HTML's fragment serialization (HTML #serialising-html-fragments, Gecko's nsHTMLContentSerializer as
+// bridge.js wrote it) and nsDOMSerializer's XML serialization, over the arena's UTF-8 (in the private
+// form, which NewString turns back into the string the page stored: none of the escaped characters
+// is part of an escape).
+
+static void AppendEscaped(std::string& out, const std::string& s, bool attr) {
+  for (size_t i = 0; i < s.size(); i++) {
+    char c = s[i];
+    if (c == '&') out += "&amp;";
+    else if (!attr && c == '<') out += "&lt;";
+    else if (!attr && c == '>') out += "&gt;";
+    else if (attr && c == '"') out += "&quot;";
+    else if (c == '\xC2' && i + 1 < s.size() && s[i + 1] == '\xA0') {
+      out += "&nbsp;";
+      i++;
+    } else out += c;
+  }
+}
+static void AppendXMLEscaped(std::string& out, const std::string& s, bool attr) {
+  for (char c : s) {
+    if (c == '&') out += "&amp;";
+    else if (c == '<') out += "&lt;";
+    else if (c == '>') out += "&gt;";
+    else if (attr && c == '"') out += "&quot;";
+    else if (attr && c == '\t') out += "&#9;";
+    else if (attr && c == '\n') out += "&#10;";
+    else if (attr && c == '\r') out += "&#13;";
+    else out += c;
+  }
+}
+static bool IsHTMLElementNode(uint32_t n) {
+  int32_t ns;
+  const char* s;
+  size_t len;
+  if (!n || mrt_dom_kind(tJs->host, n) != KIND_ELEMENT) return false;
+  ns = mrt_dom_name(tJs->host, n, &s, &len);
+  return ns == NS_HTML;
+}
+static bool IsVoidHTML(const std::string& tag) {
+  static const char* const kVoid[] = {"area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "source", "track", "wbr"};
+  for (const char* v : kVoid) {
+    if (tag == v) return true;
+  }
+  return false;
+}
+// Whether `doc` is a window's document (its scripts run): the page's or a frame window's.
+static bool IsScriptingDocument(uint32_t doc) {
+  if (doc == 1) return true;
+  for (auto& w : tJs->windows) {
+    if (w.doc == doc) return true;
+  }
+  return false;
+}
+// The raw text elements whose text is written as it is (HTML's serialization; nsContentUtils'
+// nonEscapingElements: a <noscript>'s only in a document that runs scripts).
+static bool IsRawTextElement(uint32_t el) {
+  if (!IsHTMLElementNode(el)) return false;
+  std::string tag = LocalName(el);
+  static const char* const kRaw[] = {"script", "style", "xmp", "iframe", "noembed", "noframes", "plaintext"};
+  for (const char* r : kRaw) {
+    if (tag == r) return true;
+  }
+  return tag == "noscript" && IsScriptingDocument(mrt_dom_node_document(tJs->host, el));
+}
+// An element's qualified name ("p:local", or its local name).
+static std::string QualifiedName(uint32_t el) {
+  std::optional<std::string> prefix = ElementPart(el, 1);
+  std::string local = LocalName(el);
+  return prefix ? *prefix + ":" + local : local;
+}
+// An HTML <template>'s contents stand for its children (bridge.js's contentOf: in an HTML document).
+static uint32_t ContentOf(uint32_t node) {
+  if (IsHTMLNamed(node, "template") && IsHTMLDocument(mrt_dom_node_document(tJs->host, node))) {
+    return mrt_dom_template_contents(tJs->host, node);
+  }
+  return node;
+}
+
+static void SerializeHTML(uint32_t node, std::string& out, bool skipNoscript) {
+  switch (NodeTypeOf(node)) {
+    case 1: {
+      std::string tag = LocalName(node);
+      bool html = IsHTMLElementNode(node);
+      if (skipNoscript && html && tag == "noscript") return;
+      std::optional<std::string> ns = ElementPart(node, 0);
+      bool localNamed = ns == "http://www.w3.org/1999/xhtml" || ns == "http://www.w3.org/2000/svg" || ns == "http://www.w3.org/1998/Math/MathML";
+      std::string name = localNamed ? tag : QualifiedName(node);
+      out += '<';
+      out += name;
+      for (uint32_t i = 0;; i++) {
+        std::optional<std::string> local = AttrPart(node, i, 2);
+        if (!local) break;
+        std::optional<std::string> prefix = AttrPart(node, i, 1);
+        out += ' ';
+        if (prefix) out += *prefix + ":";
+        out += *local;
+        out += "=\"";
+        AppendEscaped(out, AttrPart(node, i, 3).value_or(""), true);
+        out += '"';
+      }
+      out += '>';
+      if (html && IsVoidHTML(tag)) return;
+      if (html && IsRawTextElement(node)) {
+        out += TextData(node);
+      } else {
+        uint32_t parent = html && tag == "template" ? mrt_dom_template_contents(tJs->host, node) : node;
+        for (uint32_t c = FirstChild(parent); c; c = NextSibling(c)) SerializeHTML(c, out, skipNoscript);
+      }
+      out += "</" + name + ">";
+      return;
+    }
+    case 3:
+    case 4: {
+      // (a CDATASection is a Text node to the HTML serializer)
+      uint32_t p = ParentNode(node);
+      if (p && IsRawTextElement(p)) out += TextData(node);
+      else AppendEscaped(out, TextData(node), false);
+      return;
+    }
+    case 8: out += "<!--" + TextData(node) + "-->"; return;
+    case 7: out += "<?" + NameOf(node) + " " + TextData(node) + ">"; return;
+    case 10: out += "<!DOCTYPE " + NameOf(node) + ">"; return;
+    default:
+      for (uint32_t c = FirstChild(node); c; c = NextSibling(c)) SerializeHTML(c, out, skipNoscript);
+  }
+}
+
+static const char kXHTML[] = "http://www.w3.org/1999/xhtml";
+// XMLSerializer (nsDOMSerializer with nsXMLContentSerializer): an element gets an xmlns attribute
+// where its namespace differs from its parent's (the XHTML one at the top); an HTML void element
+// closes as "<br />", any other childless element as "<div></div>" in HTML and "<path/>" elsewhere; a
+// template's contents stand for its children; text escapes & < >, attribute values also " and tab,
+// newline and carriage return.
+static void SerializeXML(uint32_t node, std::string& out, const std::optional<std::string>& parentNS) {
+  switch (NodeTypeOf(node)) {
+    case 1: {
+      std::optional<std::string> ns = ElementPart(node, 0);
+      bool xhtml = ns == kXHTML;
+      std::string name = xhtml ? LocalName(node) : QualifiedName(node);
+      out += '<';
+      out += name;
+      std::optional<std::string> prefix = xhtml ? std::nullopt : ElementPart(node, 1);
+      std::string xmlnsName = prefix ? "xmlns:" + *prefix : "xmlns";
+      std::vector<std::pair<std::string, std::string>> attrs;
+      bool declared = false;
+      for (uint32_t i = 0;; i++) {
+        std::optional<std::string> local = AttrPart(node, i, 2);
+        if (!local) break;
+        std::optional<std::string> attrPrefix = AttrPart(node, i, 1);
+        std::string qname = attrPrefix ? *attrPrefix + ":" + *local : *local;
+        declared = declared || qname == xmlnsName;
+        attrs.emplace_back(qname, AttrPart(node, i, 3).value_or(""));
+      }
+      if (ns != parentNS && !declared) {
+        out += " " + xmlnsName + "=\"";
+        AppendXMLEscaped(out, ns.value_or(""), true);
+        out += '"';
+      }
+      for (auto& [qname, value] : attrs) {
+        out += " " + qname + "=\"";
+        AppendXMLEscaped(out, value, true);
+        out += '"';
+      }
+      uint32_t parent = xhtml && LocalName(node) == "template" ? mrt_dom_template_contents(tJs->host, node) : node;
+      if (!FirstChild(parent)) {
+        out += xhtml ? (IsVoidHTML(LocalName(node)) ? std::string(" />") : "></" + name + ">") : std::string("/>");
+        return;
+      }
+      out += '>';
+      for (uint32_t c = FirstChild(parent); c; c = NextSibling(c)) SerializeXML(c, out, ns);
+      out += "</" + name + ">";
+      return;
+    }
+    case 3: AppendXMLEscaped(out, TextData(node), false); return;
+    case 4: out += "<![CDATA[" + TextData(node) + "]]>"; return;
+    case 8: out += "<!--" + TextData(node) + "-->"; return;
+    case 7: {
+      std::string data = TextData(node);
+      out += "<?" + NameOf(node) + (data.empty() ? "" : " " + data) + "?>";
+      return;
+    }
+    case 10: {
+      std::string publicId = DoctypeIdOf(node, 0), systemId = DoctypeIdOf(node, 1);
+      out += "<!DOCTYPE " + NameOf(node);
+      if (!publicId.empty()) out += " PUBLIC \"" + publicId + "\"";
+      if (!systemId.empty()) out += std::string(publicId.empty() ? " SYSTEM" : "") + " \"" + systemId + "\"";
+      out += '>';
+      return;
+    }
+    default:
+      for (uint32_t c = FirstChild(node); c; c = NextSibling(c)) SerializeXML(c, out, parentNS);
+  }
+}
+
+// HTML's style and script elements: their innerHTML is their Text children's data, as it is, and
+// setting it sets their text content (HTMLStyleElement, HTMLScriptElement)
+static bool IsRawTextHTML(uint32_t el) { return IsHTMLNamed(el, "style") || IsHTMLNamed(el, "script"); }
+
+// The fragment `html` parses into in the context of element `context` (0: a <body>), its scripts
+// marked never to run (nsHtml5TreeOperation's PreventExecution, prelude.js's __mrt.preventExecution,
+// the scripts service's).
+static bool ParseFragment(JSContext* cx, const std::string& html, uint32_t context, uint32_t* fragment) {
+  *fragment = mrt_dom_parse_fragment(tJs->host, html.data(), html.size(), context);
+  EnqueueUpgradesForNewSubtree(*fragment);
+  JS::RootedValueArray<1> a(cx);
+  JS::RootedValue rval(cx);
+  if (!Wrap(cx, *fragment, a[0])) return false;
+  if (!CallMrtHook(cx, "preventExecution", a, &rval)) return !JS_IsExceptionPending(cx);
+  return true;
+}
+
+// Element.innerHTML and DocumentFragment.innerHTML (a shadow root's): the children's markup
+NATIVE(InnerHTML_get) {
+  THIS_NODE;
+  std::string out;
+  if (IsRawTextHTML(self)) {
+    for (uint32_t c = FirstChild(self); c; c = NextSibling(c)) {
+      if (NodeTypeOf(c) == 3) out += TextData(c);
+    }
+  } else {
+    uint32_t parent = ContentOf(self);
+    for (uint32_t c = FirstChild(parent); c; c = NextSibling(c)) SerializeHTML(c, out, false);
+  }
+  return NewString(cx, out.data(), out.size(), args.rval());
+}
+// The innerHTML setter ([LegacyNullToEmptyString]): the children replaced in one mutation batch
+// (FragmentOrElement::SetInnerHTMLInternal); a shadow root's markup is parsed in its host's context,
+// a <template>'s in its own; a style or script element gets the text.
+NATIVE(InnerHTML_set) {
+  THIS_NODE;
+  AutoCEReaction ceReaction(cx);
+  JS::RootedObject global(cx, MemberGlobal(args));
+  std::string html;
+  if (!args.get(0).isNull() && !ArgDOMString(cx, args.get(0), html)) return false;
+  args.rval().setUndefined();
+  if (IsRawTextHTML(self)) {
+    SetTextContent(cx, self, html);
+    ScriptChildrenChanged(cx, global, self);
+    return true;
+  }
+  uint32_t context = NodeTypeOf(self) == 11 ? mrt_dom_link(tJs->host, self, LINK_HOST) : self;
+  uint32_t fragment = 0;
+  if (!html.empty() && !ParseFragment(cx, html, context, &fragment)) return false;
+  uint32_t target = ContentOf(self);
+  nsAutoMutationBatch mb(target, true, false);
+  while (uint32_t first = FirstChild(target)) RemoveChildInternal(cx, target, first);
+  mb.RemovalDone();
+  if (fragment) {
+    if (int32_t r = InsertInternal(cx, target, fragment, 0)) return ThrowDOMException(cx, r);
+  }
+  mb.NodesAdded();
+  return true;
+}
+// Element.outerHTML: the element's own markup
+NATIVE(Element_outerHTML) {
+  THIS_NODE;
+  std::string out;
+  SerializeHTML(self, out, false);
+  return NewString(cx, out.data(), out.size(), args.rval());
+}
+// Element::SetOuterHTML: parsed in its parent's context (a <body> for a fragment's child), the element
+// replaced by the fragment in one replaceChild (one childList record); a child of the document cannot
+// be replaced.
+NATIVE(Element_set_outerHTML) {
+  THIS_NODE;
+  AutoCEReaction ceReaction(cx);
+  JS::RootedObject global(cx, MemberGlobal(args));
+  std::string html;
+  if (!args.get(0).isNull() && !ArgDOMString(cx, args.get(0), html)) return false;
+  args.rval().setUndefined();
+  uint32_t parent = ParentNode(self);
+  if (!parent) return true;
+  if (NodeTypeOf(parent) == 9) return ThrowNamedDOMException(cx, "NoModificationAllowedError", "Modifications are not allowed for this document");
+  uint32_t fragment;
+  if (!ParseFragment(cx, html, NodeTypeOf(parent) == 1 ? parent : 0, &fragment)) return false;
+  return WithInsertionSteps(cx, global, parent, fragment, [&] {
+    if (int32_t r = ReplaceInternal(cx, parent, fragment, self)) return ThrowDOMException(cx, r);
+    return true;
+  });
+}
+
+// DOM #insert-adjacent: null when the element has no parent for beforebegin or afterend, a SyntaxError
+// for any other position (ASCII case-insensitive). *inserted: whether it was inserted.
+static bool InsertAdjacent(JSContext* cx, JS::HandleObject global, uint32_t el, JS::HandleValue whereValue, const std::string& where,
+                           uint32_t node, bool* inserted) {
+  *inserted = false;
+  std::string w = where;
+  for (char& c : w) c = c >= 'A' && c <= 'Z' ? char(c + 32) : c;
+  uint32_t parent, before;
+  if (w == "beforebegin") {
+    if (!(parent = ParentNode(el))) return true;
+    before = el;
+  } else if (w == "afterbegin") {
+    parent = el;
+    before = FirstChild(el);
+  } else if (w == "beforeend") {
+    parent = el;
+    before = 0;
+  } else if (w == "afterend") {
+    if (!(parent = ParentNode(el))) return true;
+    before = NextSibling(el);
+  } else {
+    JS::RootedString str(cx, JS::ToString(cx, whereValue));
+    JS::UniqueChars chars = str ? JS_EncodeStringToUTF8(cx, str) : nullptr;
+    return ThrowNamedDOMException(cx, "SyntaxError", "Element.insertAdjacent: '%s' is not a valid position", chars ? chars.get() : "");
+  }
+  *inserted = true;
+  return WithInsertionSteps(cx, global, parent, node, [&] {
+    if (int32_t r = InsertInternal(cx, parent, node, before)) return ThrowDOMException(cx, r);
+    return true;
+  });
+}
+// Element::InsertAdjacentHTML: the context is the parent for beforebegin and afterend, else the
+// element; an <html> element of an HTML document parses as a <body>
+NATIVE(Element_insertAdjacentHTML) {
+  THIS_NODE;
+  AutoCEReaction ceReaction(cx);
+  JS::RootedObject global(cx, MemberGlobal(args));
+  std::string where, html;
+  if (!ArgUTF8(cx, args.get(0), where) || !ArgDOMString(cx, args.get(1), html)) return false;
+  std::string position = where;
+  for (char& c : position) c = c >= 'A' && c <= 'Z' ? char(c + 32) : c;
+  uint32_t context = position == "beforebegin" || position == "afterend" ? ParentNode(self) : self;
+  if (context && NodeTypeOf(context) == 9) {
+    return ThrowNamedDOMException(cx, "NoModificationAllowedError", "Modifications are not allowed for this document");
+  }
+  if (!context || NodeTypeOf(context) != 1 || IsHTMLNamed(context, "html")) context = 0;
+  uint32_t fragment;
+  if (!ParseFragment(cx, html, context, &fragment)) return false;
+  JS::RootedValue whereValue(cx, args.get(0));
+  bool inserted;
+  if (!InsertAdjacent(cx, global, self, whereValue, where, fragment, &inserted)) return false;
+  args.rval().setUndefined();
+  return true;
+}
+NATIVE(Element_insertAdjacentElement) {
+  THIS_NODE;
+  AutoCEReaction ceReaction(cx);
+  JS::RootedObject global(cx, MemberGlobal(args));
+  std::string where;
+  if (!ArgUTF8(cx, args.get(0), where)) return false;
+  JS::HandleValue elValue = args.get(1);
+  uint32_t el = NodeOf(elValue);
+  if (!el || NodeTypeOf(el) != 1) {
+    return ThrowTypeError(cx, elValue.isObject() ? "Element.insertAdjacentElement: Argument 2 does not implement interface Element."
+                                                 : "Element.insertAdjacentElement: Argument 2 is not an object.");
+  }
+  JS::RootedValue whereValue(cx, args.get(0)), result(cx, elValue);
+  bool inserted;
+  if (!InsertAdjacent(cx, global, self, whereValue, where, el, &inserted)) return false;
+  if (inserted) args.rval().set(result);
+  else args.rval().setNull();
+  return true;
+}
+NATIVE(Element_insertAdjacentText) {
+  THIS_NODE;
+  AutoCEReaction ceReaction(cx);
+  JS::RootedObject global(cx, MemberGlobal(args));
+  std::string where, text;
+  if (!ArgUTF8(cx, args.get(0), where) || !ArgDOMString(cx, args.get(1), text)) return false;
+  uint32_t node = OwnedBy(mrt_dom_node_document(tJs->host, self), mrt_dom_create_text(tJs->host, text.data(), text.size()));
+  JS::RootedValue whereValue(cx, args.get(0));
+  bool inserted;
+  if (!InsertAdjacent(cx, global, self, whereValue, where, node, &inserted)) return false;
+  args.rval().setUndefined();
+  return true;
+}
+
+// XMLSerializer, a registry interface (its object has no state)
+static const JSClass kXMLSerializerClass = {"XMLSerializer", 0};
+static bool XMLSerializer_implements(JSContext* cx, JS::HandleObject obj, bool* yes) {
+  *yes = JS::GetClass(obj) == &kXMLSerializerClass;
+  return true;
+}
+// new XMLSerializer(): new.target's prototype (a subclass's), its realm's
+static bool XMLSerializer_constructor(JSContext* cx, unsigned argc, JS::Value* vp) {
+  JS::CallArgs args = JS::CallArgsFromVp(argc, vp);
+  JSAutoRealm ar(cx, &args.callee());
+  if (!args.isConstructing()) return ThrowTypeError(cx, "XMLSerializer constructor: 'new' is required");
+  JS::RootedObject newTarget(cx, &args.newTarget().toObject()), proto(cx);
+  JS::RootedValue p(cx);
+  if (!JS_GetProperty(cx, newTarget, "prototype", &p)) return false;
+  if (p.isObject()) {
+    proto = &p.toObject();
+  } else {
+    // (Web IDL's fallback: the realm's own interface prototype)
+    JS::RootedObject global(cx, JS::CurrentGlobalOrNull(cx)), ctor(cx);
+    if (!EnsureInterface(cx, global, IFACE_XML_SERIALIZER, &proto, &ctor)) return false;
+  }
+  if (!JS_WrapObject(cx, &proto)) return false;
+  JSObject* obj = JS_NewObjectWithGivenProto(cx, &kXMLSerializerClass, proto);
+  if (!obj) return false;
+  args.rval().setObject(*obj);
+  return true;
+}
+// serializeToString(root): an Attr has no children, so its markup is ""
+static bool XMLSerializer_serializeToString(JSContext* cx, unsigned argc, JS::Value* vp) {
+  JS::CallArgs args = JS::CallArgsFromVp(argc, vp);
+  JS::HandleValue v = args.get(0);
+  uint32_t node = NodeOf(v);
+  if (!node) {
+    bool isAttr = false;
+    if (!IsAttrValue(cx, v, &isAttr)) return false;
+    if (!isAttr) {
+      return ThrowTypeError(cx, v.isObject() ? "XMLSerializer.serializeToString: Argument 1 does not implement interface Node."
+                                             : "XMLSerializer.serializeToString: Argument 1 is not an object.");
+    }
+    args.rval().setString(JS_GetEmptyString(cx));
+    return true;
+  }
+  std::string out;
+  SerializeXML(node, out, std::nullopt);
+  return NewString(cx, out.data(), out.size(), args.rval());
+}
+static const JSFunctionSpec kXMLSerializerFns[] = {
+    JS_FN("serializeToString", XMLSerializer_serializeToString, 1, JSPROP_ENUMERATE), JS_FS_END};
+
+// __mrtSerialize(node, skipNoscript): the node's HTML markup (bridge.js's render; deleted from the
+// window once bridge.js has it).
+static bool Global_mrtSerialize(JSContext* cx, unsigned argc, JS::Value* vp) {
+  JS::CallArgs args = JS::CallArgsFromVp(argc, vp);
+  uint32_t node;
+  if (!ArgNode(cx, args, 0, &node)) return false;
+  std::string out;
+  SerializeHTML(node, out, JS::ToBoolean(args.get(1)));
+  return NewString(cx, out.data(), out.size(), args.rval());
+}
+
 // ---- where the JS glue defined them ----
 
 // The members above, by interface and name: what __mrtNodeMember puts on the interface's prototype.
@@ -1411,6 +1843,7 @@ struct NodeMember {
   JSNative setter;  // (an attribute's)
   uint16_t nargs;
   bool attribute;
+  int8_t required = -1;  // the required argument count when it is not nargs (insertAdjacentHTML: none, as the JS had)
 };
 static const NodeMember kNodeMembers[] = {
     {SLOT_NODE, "normalize", Node_normalize, nullptr, 0, false},
@@ -1436,6 +1869,12 @@ static const NodeMember kNodeMembers[] = {
     {SLOT_DOCUMENT, "implementation", Document_implementation, nullptr, 0, true},
     {SLOT_DOCUMENT, "createAttribute", Document_createAttribute, nullptr, 1, false},
     {SLOT_DOCUMENT, "createAttributeNS", Document_createAttributeNS, nullptr, 2, false},
+    {SLOT_ELEMENT, "innerHTML", InnerHTML_get, InnerHTML_set, 0, true},
+    {SLOT_DOCUMENT_FRAGMENT, "innerHTML", InnerHTML_get, InnerHTML_set, 0, true},
+    {SLOT_ELEMENT, "outerHTML", Element_outerHTML, Element_set_outerHTML, 0, true},
+    {SLOT_ELEMENT, "insertAdjacentHTML", Element_insertAdjacentHTML, nullptr, 2, false, 0},
+    {SLOT_ELEMENT, "insertAdjacentElement", Element_insertAdjacentElement, nullptr, 2, false},
+    {SLOT_ELEMENT, "insertAdjacentText", Element_insertAdjacentText, nullptr, 2, false},
 #define MRT_CHILD_NODE(slot)                                       {slot, "before", ChildNode_before, nullptr, 0, false},               {slot, "after", ChildNode_after, nullptr, 0, false},             {slot, "replaceWith", ChildNode_replaceWith, nullptr, 0, false}
     MRT_CHILD_NODE(SLOT_ELEMENT), MRT_CHILD_NODE(SLOT_CHARACTER_DATA), MRT_CHILD_NODE(SLOT_DOCUMENT_TYPE),
 #undef MRT_CHILD_NODE
@@ -1460,7 +1899,7 @@ static bool Global_mrtNodeMember(JSContext* cx, unsigned argc, JS::Value* vp) {
     JS::RootedObject arr(cx, JS::NewArrayObject(cx, 0));
     if (!arr) return false;
     if (!m.attribute) {
-      JS::RootedObject fun(cx, NewTrampoline(cx, m.fn, m.nargs, m.name, m.slot, m.nargs));
+      JS::RootedObject fun(cx, NewTrampoline(cx, m.fn, m.nargs, m.name, m.slot, m.required >= 0 ? m.required : m.nargs));
       if (!fun || !JS_DefineProperty(cx, proto, m.name, fun, JSPROP_ENUMERATE) || !JS_SetElement(cx, arr, 0, fun)) return false;
     } else {
       std::string label = std::string("get ") + m.name;

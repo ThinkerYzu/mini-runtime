@@ -27,7 +27,9 @@ enum class ProtoParent : uint8_t { Object, Error, EventTarget };
 // NI_MEMBERS_FIRST: the operations, attributes, constants, then the constructor and @@toStringTag,
 // the order the JS glue gave the interfaces it wrote that way (AbortSignal, AbortController).
 // NI_NO_INTERFACE_OBJECT: [LegacyNoInterfaceObject], the prototype has no constructor (DeviceAcceleration).
-enum NativeInterfaceFlags : uint8_t { NI_MEMBERS_FIRST = 1, NI_NO_INTERFACE_OBJECT = 2 };
+// NI_NO_TO_STRING_TAG: no @@toStringTag on the prototype, as the JS glue's class had none (XMLSerializer;
+// Firefox has one: the key-order fixture pins the JS glue's shape until stage 8 decides).
+enum NativeInterfaceFlags : uint8_t { NI_MEMBERS_FIRST = 1, NI_NO_INTERFACE_OBJECT = 2, NI_NO_TO_STRING_TAG = 4 };
 
 // Where an interface is exposed (Web IDL [Exposed]). EXPOSED_BY_SCRIPT: named only where the JS glue
 // names it (__mrtNativeInterface), never by the resolve hook (the event interfaces, whose names the
@@ -135,6 +137,7 @@ enum {
   IFACE_DEVICE_ACCELERATION,
   IFACE_DEVICE_ROTATION_RATE,
   IFACE_DOM_IMPLEMENTATION,
+  IFACE_XML_SERIALIZER,
 };
 
 // The WeakMap of the exceptions' states, made in the current realm on first use (the page's
@@ -343,6 +346,8 @@ static const NativeInterface kNativeInterfaces[] = {
     // (named where prelude.js named its JS one, native_nodes.h)
     {"DOMImplementation", -1, ProtoParent::Object, EXPOSED_BY_SCRIPT, nullptr, kDOMImplementationFns, nullptr,
      Illegal_constructor, 0, DOMImplementation_implements},
+    {"XMLSerializer", -1, ProtoParent::Object, EXPOSED_BY_SCRIPT, nullptr, kXMLSerializerFns, nullptr,
+     XMLSerializer_constructor, 0, XMLSerializer_implements, nullptr, NI_NO_TO_STRING_TAG},
 };
 static const int kNativeInterfaceCount = int(sizeof(kNativeInterfaces) / sizeof(kNativeInterfaces[0]));
 
@@ -469,7 +474,8 @@ static bool EnsureInterface(JSContext* cx, JS::HandleObject global, int i, JS::M
     }
     JS::RootedId tag(cx, JS::PropertyKey::Symbol(JS::GetWellKnownSymbol(cx, JS::SymbolCode::toStringTag)));
     JS::RootedValue tagValue(cx);
-    if (!NewString(cx, e.name, strlen(e.name), &tagValue) || !JS_DefinePropertyById(cx, proto, tag, tagValue, JSPROP_READONLY)) {
+    if (!(e.flags & NI_NO_TO_STRING_TAG) &&
+        (!NewString(cx, e.name, strlen(e.name), &tagValue) || !JS_DefinePropertyById(cx, proto, tag, tagValue, JSPROP_READONLY))) {
       return false;
     }
     r->protos[i] = proto;
