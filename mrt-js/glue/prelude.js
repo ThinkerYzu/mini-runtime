@@ -3328,91 +3328,11 @@
     else if (src !== null) el.dispatchEvent(trustEvent(new Event("load")));
     return result;
   }
-  // HTML's insertion steps after a script's insertion, as DOM's insert orders them
-  // (#concept-node-insert, steps 7 to 11), for appendChild, insertBefore, replaceChild and
-  // replaceChildren (and so for ParentNode's and ChildNode's methods, which insert one node):
-  // 1. A <link> or <?xml-stylesheet?> PI inserted by script starts its sheet's load
-  //    (LinkStyle::BindToTree): __mrt.insertedLink does nothing here, bridge.js fetches the sheet,
-  //    which is complete at once.
-  //    These are the links' insertion steps, so every inserted link has its sheet before any
-  //    inserted script runs. The links inside a subtree that was already in the document (a move)
-  //    are left alone.
-  // 2. The parent's children changed steps: a connected script element that has not started
-  //    (an empty one inserted before) is prepared when it gets children (HTML
-  //    #script-processing-model).
-  // 3. The post-connection steps of each inserted node and its descendants, in tree order, each
-  //    only while it is still connected: a script is prepared (__mrt.insertedScript decides how
-  //    it runs; one already started does not run again), and a frame gets its window
-  //    (__mrtFrameInserted; the C++ layer defers them for the insertion, and __mrtFlushFrames makes
-  //    the rest). So a script sees the nodes inserted with it, but not the windows of the frames
-  //    after it, and a script removed by an earlier one does not run.
-  // A script runs only in this window's document: one without a browsing context
-  // (createHTMLDocument's, new Document()'s) has its script loader disabled, as in Gecko.
+  // HTML's insertion steps (a link's sheet, a script's preparation, a frame's window), a script's
+  // children changed steps, and appendChild, insertBefore and the textContent setter around them are
+  // the C++ layer's (native_nodes.h's WithInsertionSteps); they call __mrt.insertedLink and
+  // __mrt.insertedScript below.
   const isModuleScript = el => (el.getAttribute("type") || "").trim().toLowerCase() === "module";
-  const isHTMLNamed = (el, name) => el.localName === name && el.namespaceURI === "http://www.w3.org/1999/xhtml";
-  const deferFrames = !isWorker ? __mrtDeferFrames : null, frameWindowMade = !isWorker ? __mrtFrameInserted : null;
-  const flushFrames = !isWorker ? __mrtFlushFrames : null;
-  const scriptChildrenChanged = el => {
-    if (el && el.nodeType === 1 && isHTMLNamed(el, "script") && el.isConnected && el.ownerDocument === global.document) global.__mrt.insertedScript(el);
-  };
-  const insertionSteps = (parent, node, insert) => {
-    const inserted = node && node.nodeType === 11 ? arrayFrom(node.childNodes) : [node];
-    const moved = inserted.map(n => !!n && n.isConnected);
-    deferFrames(true);
-    let r;
-    try {
-      r = insert();
-    } finally {
-      deferFrames(false);
-    }
-    try {
-      const elements = inserted.filter(n => n && n.nodeType === 1 && n.isConnected);
-      // (an <?xml-stylesheet?> PI as a link: XMLStylesheetProcessingInstruction::BindToTree)
-      for (const n of inserted) if (n && n.nodeType === 7 && n.isConnected && !moved[inserted.indexOf(n)]) global.__mrt.insertedLink(n);
-      for (const n of elements) {
-        if (isHTMLNamed(n, "link")) global.__mrt.insertedLink(n);
-        else if (!moved[inserted.indexOf(n)] && n.firstElementChild) {
-          for (const el of n.querySelectorAll("link")) if (isHTMLNamed(el, "link")) global.__mrt.insertedLink(el);
-        }
-      }
-      scriptChildrenChanged(parent);
-      for (const n of elements) {
-        const scripting = n.ownerDocument === global.document;
-        for (const el of n.firstElementChild ? [n, ...n.querySelectorAll("script, iframe")] : [n]) {
-          if (!el.isConnected || el.namespaceURI !== "http://www.w3.org/1999/xhtml") continue;
-          if (el.localName === "script") { if (scripting) global.__mrt.insertedScript(el); }
-          else if (el.localName === "iframe") frameWindowMade(el);
-        }
-      }
-    } finally {
-      flushFrames();
-    }
-    return r;
-  };
-  // textContent (and so a script's text) replaces the children: the script's children changed
-  // steps follow
-  if (!isWorker) {
-    const desc = objectGetOwnPropertyDescriptor(Node.prototype, "textContent");
-    const set = desc.set;
-    // (a setter named "set textContent" with length 1, as the native one)
-    const wrapped = objectGetOwnPropertyDescriptor({ set textContent(v) {
-      reflectApply(set, this, [v]);
-      if (this.localName === "script") scriptChildrenChanged(this);
-    } }, "textContent").set;
-    objectDefineProperty(Node.prototype, "textContent", { ...desc, set: wrapped });
-  }
-  if (!isWorker) for (const m of ["appendChild", "insertBefore"]) {
-    const orig = Node.prototype[m];
-    define(Node.prototype, m, function (node, ...rest) {
-      const type = node && node.nodeType;
-      // an Attr (as the node, or as insertBefore's child) is not a node of the arena: bridge.js
-      // throws DOM's error for it
-      if ((type === 2 || (m === "insertBefore" && rest[0] && rest[0].nodeType === 2)) && (m === "appendChild" || rest.length) && global.__mrt.insertingAttr) {
-        global.__mrt.insertingAttr(this, node, rest[0]);
-      }
-      return insertionSteps(this, node, () => orig.call(this, node, ...rest));
-    });
-  }
 
   // ---- windows and frames (DESIGN, "Same-origin frames: the build plan") ----
   //
@@ -3996,10 +3916,6 @@
       if (isModuleScript(el) && !alreadyStarted.has(el)) addTimer(() => runModuleScript(el), 0, [], false);
     },
     insertedLink(el) {},
-    // (the insertion steps above, for bridge.js's replaceChild, replaceChildren and the script
-    // text setters)
-    insertionSteps,
-    scriptChildrenChanged,
     runTimers,
     // for the driver's loops (and one that merges runtimes' event loops, DESIGN "Cross-origin frames
     // in runtimes of their own"): the time of the next task, -1 when none is left; the clock set to

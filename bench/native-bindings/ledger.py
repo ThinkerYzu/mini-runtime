@@ -59,8 +59,10 @@ DONE_IFACES |= {  # stage 3b: the event interfaces (native_events.h)
     "TrackEvent", "AnimationPlaybackEvent", "ToggleEvent", "SecurityPolicyViolationEvent", "TextEvent", "BeforeUnloadEvent",
     "DeviceOrientationEvent", "DeviceMotionEvent"}
 
-# stage 4 (13f40), by checkpoint: 4a, Text (splitText, wholeText; native_nodes.h)
+# stage 4 (13f40), by checkpoint (native_nodes.h): 4a, Text (splitText, wholeText)
 DONE_IFACES |= {"Text"}
+# 4b, CharacterData and DocumentType (ChildNode's before, after and replaceWith)
+DONE_IFACES |= {"CharacterData", "DocumentType"}
 
 # The temporary adapters: JS a native member still calls (or C++ that JS calls) until the stage that
 # owns the code on the other side moves it. (hook, where, used by, owner: the stage that removes it)
@@ -73,6 +75,10 @@ ADAPTERS = [
     ("__mrt.events.setFields, trust", "prelude.js (event record)", "bridge.js's event readers", "stage8 c395e"),
     ("__mrtAbort, __mrtEvents", "C++ natives", "the scheduler's TaskSignal, Web Locks, IDBVersionChangeEvent", "their pieces"),
     ("__mrtSetDataRanged, __mrtRangesSplitText, __mrtRangesMergeText", "C++ natives, unused since 4a",
+     "nothing (the window's key order pins its own keys)", "stage8 c395e"),
+    ("__mrt.insertedScript, insertedLink", "prelude.js, bridge.js (scripts, link sheets)",
+     "native_nodes.h's insertion steps (WithInsertionSteps), the textContent setter", "the scripts and sheets services' pieces (stay JS)"),
+    ("__mrtMoveBefore, __mrtReplaceChild, __mrtDeferFrames, __mrtFrameInserted, __mrtFlushFrames", "C++ natives, unused since 4b",
      "nothing (the window's key order pins its own keys)", "stage8 c395e"),
 ]
 

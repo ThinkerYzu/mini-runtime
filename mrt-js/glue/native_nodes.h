@@ -9,6 +9,12 @@
 //
 // An Attr is still bridge.js's JS object until stage 5 (e9dce). A Node member that takes an Attr as
 // its receiver or an argument reads it through one adapter, __mrt.attrInfo (AttrOf below).
+//
+// Checkpoint 4a: Node's, CharacterData's and Text's members that need no insertion steps. 4b: HTML's
+// insertion steps (WithInsertionSteps, which calls the scripts and link sheets services through
+// __mrt.insertedScript and __mrt.insertedLink) and the members around them: appendChild,
+// insertBefore, replaceChild, removeChild, contains, the textContent setter, ChildNode's and
+// ParentNode's methods.
 
 // ---- the Attr adapter (until stage 5) ----
 
@@ -80,15 +86,6 @@ static bool ThisNodeOrAttr(JSContext* cx, const JS::CallArgs& args, uint32_t* id
   if (*id) return true;
   if (!AttrOf(cx, args.thisv(), attr, isAttr)) return false;
   return *isAttr || ThrowNotImplementing(cx, args);
-}
-
-// Node's own members check their argument count after `this` (Web IDL #dfn-create-operation-function
-// steps 2 and 5): the trampoline does not check a Node member's receiver (an Attr is one), so it
-// leaves the count to them (Global_mrtNodeMember gives their trampolines no required count).
-static bool NodeArgCount(JSContext* cx, const JS::CallArgs& args, const char* member, unsigned required) {
-  if (args.length() >= required) return true;
-  return ThrowTypeError(cx, "Node.%s: At least %u argument%s required, but only %u passed", member, required, required == 1 ? "" : "s",
-                        args.length());
 }
 
 // A Node argument (Web IDL's interface conversion with Gecko's messages): a node in *id or an Attr in
@@ -193,7 +190,7 @@ NATIVE(Node_isSameNode) {
   uint32_t self, other;
   AttrInfo selfAttr, otherAttr;
   bool selfIsAttr, otherIsAttr;
-  if (!ThisNodeOrAttr(cx, args, &self, &selfAttr, &selfIsAttr) || !NodeArgCount(cx, args, "isSameNode", 1) ||
+  if (!ThisNodeOrAttr(cx, args, &self, &selfAttr, &selfIsAttr) ||
       !ArgNodeOrAttr(cx, args, "isSameNode", 0, &other, &otherAttr, &otherIsAttr, true)) {
     return false;
   }
@@ -240,7 +237,7 @@ NATIVE(Node_isEqualNode) {
   uint32_t self, other;
   AttrInfo selfAttr, otherAttr;
   bool selfIsAttr, otherIsAttr;
-  if (!ThisNodeOrAttr(cx, args, &self, &selfAttr, &selfIsAttr) || !NodeArgCount(cx, args, "isEqualNode", 1) ||
+  if (!ThisNodeOrAttr(cx, args, &self, &selfAttr, &selfIsAttr) ||
       !ArgNodeOrAttr(cx, args, "isEqualNode", 0, &other, &otherAttr, &otherIsAttr, true)) {
     return false;
   }
@@ -296,7 +293,7 @@ NATIVE(Node_compareDocumentPosition) {
   uint32_t self, other;
   AttrInfo attr2, attr1;
   bool isAttr2, isAttr1;
-  if (!ThisNodeOrAttr(cx, args, &self, &attr2, &isAttr2) || !NodeArgCount(cx, args, "compareDocumentPosition", 1) ||
+  if (!ThisNodeOrAttr(cx, args, &self, &attr2, &isAttr2) ||
       !ArgNodeOrAttr(cx, args, "compareDocumentPosition", 0, &other, &attr1, &isAttr1, false)) {
     return false;
   }
@@ -413,7 +410,7 @@ NATIVE(Node_lookupNamespaceURI) {
   AttrInfo attr;
   bool isAttr;
   std::optional<std::string> prefix;
-  if (!ThisNodeOrAttr(cx, args, &self, &attr, &isAttr) || !NodeArgCount(cx, args, "lookupNamespaceURI", 1) ||
+  if (!ThisNodeOrAttr(cx, args, &self, &attr, &isAttr) ||
       !ArgOptionalName(cx, args.get(0), &prefix)) {
     return false;
   }
@@ -427,7 +424,7 @@ NATIVE(Node_lookupPrefix) {
   AttrInfo attr;
   bool isAttr;
   std::optional<std::string> ns;
-  if (!ThisNodeOrAttr(cx, args, &self, &attr, &isAttr) || !NodeArgCount(cx, args, "lookupPrefix", 1) ||
+  if (!ThisNodeOrAttr(cx, args, &self, &attr, &isAttr) ||
       !ArgOptionalName(cx, args.get(0), &ns)) {
     return false;
   }
@@ -451,7 +448,7 @@ NATIVE(Node_isDefaultNamespace) {
   AttrInfo attr;
   bool isAttr;
   std::optional<std::string> ns;
-  if (!ThisNodeOrAttr(cx, args, &self, &attr, &isAttr) || !NodeArgCount(cx, args, "isDefaultNamespace", 1) ||
+  if (!ThisNodeOrAttr(cx, args, &self, &attr, &isAttr) ||
       !ArgOptionalName(cx, args.get(0), &ns)) {
     return false;
   }
@@ -680,6 +677,536 @@ NATIVE(DocumentFragment_getElementById) {
   return Wrap(cx, mrt_dom_get_element_by_id(tJs->host, self, id.data(), id.size()), args.rval());
 }
 
+// ---- insertion: the insertion steps, an Attr in an insertion, ChildNode and ParentNode (checkpoint 4b) ----
+
+static bool IsAttrValue(JSContext* cx, JS::HandleValue v, bool* isAttr) {
+  AttrInfo attr;
+  return AttrOf(cx, v, &attr, isAttr);
+}
+
+// The window a member belongs to (the global of its function's realm): prelude.js's `global` when the
+// member was its JS function.
+static JSObject* MemberGlobal(const JS::CallArgs& args) { return JS::GetNonCCWObjectGlobal(&args.callee()); }
+// The document of window `global` (its `document`), 0 for none.
+static uint32_t DocumentOfWindowGlobal(JSObject* global) {
+  if (global == *tJs->global) return 1;
+  for (auto& w : tJs->windows) {
+    if (*w.global == global) return w.doc;
+  }
+  return 0;
+}
+// Node.isConnected: the shadow-including root is a document.
+static bool IsNodeConnected(uint32_t node) {
+  while (uint32_t parent = mrt_dom_link(tJs->host, node, LINK_SHADOW_INCLUDING_PARENT)) node = parent;
+  return mrt_dom_kind(tJs->host, node) == KIND_DOCUMENT;
+}
+static bool IsElementNamed(uint32_t node, std::string_view name, int32_t* ns = nullptr) {
+  if (!node || mrt_dom_kind(tJs->host, node) != KIND_ELEMENT) return false;
+  const char* s;
+  size_t len;
+  int32_t n = mrt_dom_name(tJs->host, node, &s, &len);
+  if (ns) *ns = n;
+  return std::string_view(s, len) == name;
+}
+static bool IsHTMLNamed(uint32_t node, std::string_view name) {
+  int32_t ns;
+  return IsElementNamed(node, name, &ns) && ns == NS_HTML;
+}
+static uint32_t FirstElementChild(uint32_t node) {
+  for (uint32_t c = FirstChild(node); c; c = NextSibling(c)) {
+    if (mrt_dom_kind(tJs->host, c) == KIND_ELEMENT) return c;
+  }
+  return 0;
+}
+// The next node after `node` in `root`'s tree, in tree order, not into shadow trees (a selector's walk).
+static uint32_t NextInLightTree(uint32_t node, uint32_t root) {
+  if (uint32_t first = FirstChild(node)) return first;
+  for (uint32_t n = node; n && n != root; n = ParentNode(n)) {
+    if (uint32_t next = NextSibling(n)) return next;
+  }
+  return 0;
+}
+static void CallNodeHook(JSContext* cx, JS::HandleObject global, const char* hook, uint32_t node) {
+  JS::RootedValue v(cx);
+  if (!Wrap(cx, node, &v)) {
+    JS_ClearPendingException(cx);
+    return;
+  }
+  CallWindowHook(cx, global, hook, JS::HandleValueArray(v));
+}
+// HTML's children changed steps of a script element (HTML #script-processing-model): a connected
+// script of the window's document that has not started is prepared when its children change
+// (__mrt.insertedScript decides; one already started does not run again).
+static void ScriptChildrenChanged(JSContext* cx, JS::HandleObject global, uint32_t el) {
+  if (IsHTMLNamed(el, "script") && IsNodeConnected(el) && mrt_dom_node_document(tJs->host, el) == DocumentOfWindowGlobal(global)) {
+    CallNodeHook(cx, global, "insertedScript", el);
+  }
+}
+
+// HTML's insertion steps around one insertion, as DOM's insert orders them (#concept-node-insert,
+// steps 7 to 11), for appendChild, insertBefore, replaceChild and replaceChildren (and so ParentNode's
+// and ChildNode's methods, which insert one node). `insert` does the insertion; false when it threw.
+// 1. A <link> or <?xml-stylesheet?> PI inserted by script starts its sheet's load
+//    (LinkStyle::BindToTree): __mrt.insertedLink, bridge.js's service, fetches the sheet, complete at
+//    once. These are the links' insertion steps, so every inserted link has its sheet before any
+//    inserted script runs. The links inside a subtree that was already in the document (a move) are
+//    left alone.
+// 2. The parent's children changed steps (ScriptChildrenChanged).
+// 3. The post-connection steps of each inserted node and its descendants, in tree order, each only
+//    while it is still connected: a script of the window's document is prepared
+//    (__mrt.insertedScript), a frame gets its window (FrameInserted; the insertion defers them, and
+//    FlushDeferredFrames makes the rest). So a script sees the nodes inserted with it, but not the
+//    windows of the frames after it, and a script removed by an earlier one does not run.
+// A script runs only in the window's own document: one without a browsing context
+// (createHTMLDocument's, new Document()'s) has its script loader disabled, as in Gecko.
+template <typename Insert>
+static bool WithInsertionSteps(JSContext* cx, JS::HandleObject global, uint32_t parent, uint32_t node, Insert insert) {
+  std::vector<uint32_t> inserted;
+  if (node && mrt_dom_kind(tJs->host, node) == KIND_FRAGMENT) {
+    for (uint32_t c = FirstChild(node); c; c = NextSibling(c)) inserted.push_back(c);
+  } else {
+    inserted.push_back(node);
+  }
+  std::vector<bool> moved;
+  for (uint32_t n : inserted) moved.push_back(n && IsNodeConnected(n));
+  tJs->deferNextFrames = true;
+  bool ok = insert();
+  tJs->deferNextFrames = false;
+  if (!ok) return false;
+  std::vector<size_t> elements;  // (indexes into inserted)
+  for (size_t i = 0; i < inserted.size(); i++) {
+    if (inserted[i] && mrt_dom_kind(tJs->host, inserted[i]) == KIND_ELEMENT && IsNodeConnected(inserted[i])) elements.push_back(i);
+  }
+  // (an <?xml-stylesheet?> PI as a link: XMLStylesheetProcessingInstruction::BindToTree)
+  for (size_t i = 0; i < inserted.size(); i++) {
+    uint32_t n = inserted[i];
+    if (n && NodeTypeOf(n) == 7 && IsNodeConnected(n) && !moved[i]) CallNodeHook(cx, global, "insertedLink", n);
+  }
+  for (size_t i : elements) {
+    uint32_t n = inserted[i];
+    if (IsHTMLNamed(n, "link")) {
+      CallNodeHook(cx, global, "insertedLink", n);
+    } else if (!moved[i] && FirstElementChild(n)) {
+      std::vector<uint32_t> links;
+      for (uint32_t d = NextInLightTree(n, n); d; d = NextInLightTree(d, n)) {
+        if (IsHTMLNamed(d, "link")) links.push_back(d);
+      }
+      for (uint32_t link : links) CallNodeHook(cx, global, "insertedLink", link);
+    }
+  }
+  ScriptChildrenChanged(cx, global, parent);
+  uint32_t windowDoc = DocumentOfWindowGlobal(global);
+  for (size_t i : elements) {
+    uint32_t n = inserted[i];
+    bool scripting = mrt_dom_node_document(tJs->host, n) == windowDoc;
+    std::vector<uint32_t> candidates{n};
+    if (FirstElementChild(n)) {
+      for (uint32_t d = NextInLightTree(n, n); d; d = NextInLightTree(d, n)) {
+        if (IsElementNamed(d, "script") || IsElementNamed(d, "iframe")) candidates.push_back(d);
+      }
+    }
+    for (uint32_t el : candidates) {
+      if (!IsNodeConnected(el)) continue;
+      if (IsHTMLNamed(el, "script")) {
+        if (scripting) CallNodeHook(cx, global, "insertedScript", el);
+      } else if (IsHTMLNamed(el, "iframe")) {
+        FrameInserted(cx, el);
+      }
+    }
+  }
+  FlushDeferredFrames(cx);
+  return true;
+}
+
+static bool ThrowHierarchyRequestError(JSContext* cx) {
+  return ThrowNamedDOMException(cx, "HierarchyRequestError", "Node cannot be inserted at the specified point in the hierarchy");
+}
+static bool ThrowChildNotFound(JSContext* cx) {
+  return ThrowNamedDOMException(cx, "NotFoundError", "Child to insert before is not a child of this node");
+}
+
+// DOM #concept-node-ensure-pre-insertion-validity where the node or the child is an Attr, which
+// is not a node of the arena (bridge.js's insertingAttr, as it was): the parent's checks (steps 1 and
+// 2), then a NotFoundError for a child that is not the parent's (step 3; an Attr never is), then a
+// HierarchyRequestError for an Attr node (step 4). Always throws (returns false).
+static bool PreInsertAttr(JSContext* cx, uint32_t parent, JS::HandleValue nodeValue, JS::HandleValue childValue) {
+  uint32_t node = NodeOf(nodeValue), child = NodeOf(childValue);
+  bool nodeIsAttr = false, childIsAttr = false;
+  if (!IsAttrValue(cx, nodeValue, &nodeIsAttr) || !IsAttrValue(cx, childValue, &childIsAttr)) return false;
+  if (!node && !nodeIsAttr) return ThrowTypeError(cx, "Node.insertBefore: Argument 1 is not an object.");
+  int type = NodeTypeOf(parent);
+  if (type != 1 && type != 9 && type != 11) return ThrowHierarchyRequestError(cx);
+  if (!nodeIsAttr) {
+    for (uint32_t a = parent; a; a = ParentNode(a)) {
+      if (a == node) return ThrowHierarchyRequestError(cx);
+    }
+  }
+  if (!childValue.isNullOrUndefined() && (childIsAttr || ParentNode(child) != parent)) return ThrowChildNotFound(cx);
+  return ThrowHierarchyRequestError(cx);
+}
+
+// Node.prototype's appendChild, insertBefore, removeChild, contains and replaceChild called on an Attr
+// (not Attr.prototype's own, bridge.js's, which answer the same): an Attr is never a parent, and has
+// no child. The arguments are checked first, as bridge.js's nodeArg checks them.
+enum class AttrAsParent { AppendChild, InsertBefore, RemoveChild, Contains, ReplaceChild };
+static bool NodeArgOrAttr(JSContext* cx, JS::HandleValue v, const char* member, unsigned n) {
+  if (NodeOf(v)) return true;
+  bool isAttr;
+  if (!IsAttrValue(cx, v, &isAttr)) return false;
+  return isAttr || ThrowTypeError(cx, "Node.%s: Argument %u is not an object.", member, n);
+}
+// `this` of one of those members: a node (*self), or an Attr, which this answers for (*handled).
+static bool ThisParent(JSContext* cx, JS::CallArgs& args, AttrAsParent member, uint32_t* self, bool* handled) {
+  *handled = false;
+  if ((*self = NodeOf(args.thisv()))) return true;
+  bool isAttr;
+  if (!IsAttrValue(cx, args.thisv(), &isAttr)) return false;
+  if (!isAttr) return ThrowNotImplementing(cx, args);
+  *handled = true;
+  switch (member) {
+    case AttrAsParent::AppendChild:
+      return NodeArgOrAttr(cx, args.get(0), "appendChild", 1) && ThrowHierarchyRequestError(cx);
+    case AttrAsParent::InsertBefore:
+      return NodeArgOrAttr(cx, args.get(0), "insertBefore", 1) &&
+             (args.get(1).isNull() || NodeArgOrAttr(cx, args.get(1), "insertBefore", 2)) && ThrowHierarchyRequestError(cx);
+    case AttrAsParent::RemoveChild:
+      return NodeArgOrAttr(cx, args.get(0), "removeChild", 1) && ThrowDOMException(cx, 2);
+    case AttrAsParent::ReplaceChild:
+      return NodeArgOrAttr(cx, args.get(0), "replaceChild", 1) && NodeArgOrAttr(cx, args.get(1), "replaceChild", 2) &&
+             ThrowHierarchyRequestError(cx);
+    case AttrAsParent::Contains: {
+      if (args.get(0).isNull()) {
+        args.rval().setBoolean(false);
+        return true;
+      }
+      if (!NodeArgOrAttr(cx, args.get(0), "contains", 1)) return false;
+      JSObject* other = args.get(0).isObject() ? js::CheckedUnwrapStatic(&args.get(0).toObject()) : nullptr;
+      JSObject* me = js::CheckedUnwrapStatic(&args.thisv().toObject());
+      args.rval().setBoolean(other && other == me);
+      return true;
+    }
+  }
+  return true;
+}
+
+// Node.appendChild(node) and insertBefore(node, child) (nsINode::ReplaceOrInsertBefore), with the
+// insertion steps; an Attr as the node or the child fails DOM's checks (PreInsertAttr).
+static bool PreInsertMember(JSContext* cx, JS::CallArgs& args, uint32_t self, JS::HandleValue nodeValue, JS::HandleValue childValue,
+                            bool hasChild) {
+  bool nodeIsAttr = false, childIsAttr = false;
+  if (!IsAttrValue(cx, nodeValue, &nodeIsAttr) || (hasChild && !IsAttrValue(cx, childValue, &childIsAttr))) return false;
+  if (nodeIsAttr || childIsAttr) return PreInsertAttr(cx, self, nodeValue, childValue);
+  uint32_t node, child = 0;
+  if (!ArgNode(cx, args, 0, &node) || (hasChild && !ArgNode(cx, args, 1, &child, true))) return false;
+  JS::RootedObject global(cx, MemberGlobal(args));
+  if (!WithInsertionSteps(cx, global, self, node, [&] {
+        if (int32_t r = InsertInternal(cx, self, node, child)) return ThrowDOMException(cx, r);
+        return true;
+      })) {
+    return false;
+  }
+  args.rval().set(nodeValue);
+  return true;
+}
+NATIVE(Node_appendChild) {
+  JS::CallArgs args = JS::CallArgsFromVp(argc, vp);
+  uint32_t self;
+  bool handled;
+  if (!ThisParent(cx, args, AttrAsParent::AppendChild, &self, &handled)) return false;
+  if (handled) return true;
+  return PreInsertMember(cx, args, self, args.get(0), JS::UndefinedHandleValue, false);
+}
+NATIVE(Node_insertBefore) {
+  JS::CallArgs args = JS::CallArgsFromVp(argc, vp);
+  uint32_t self;
+  bool handled;
+  if (!ThisParent(cx, args, AttrAsParent::InsertBefore, &self, &handled)) return false;
+  if (handled) return true;
+  return PreInsertMember(cx, args, self, args.get(0), args.get(1), true);
+}
+// Node.removeChild(child): an Attr is no node's child (DOM #concept-node-pre-remove)
+NATIVE(Node_removeChild) {
+  JS::CallArgs args = JS::CallArgsFromVp(argc, vp);
+  uint32_t self;
+  bool handled;
+  if (!ThisParent(cx, args, AttrAsParent::RemoveChild, &self, &handled)) return false;
+  if (handled) return true;
+  AutoCEReaction ceReaction(cx);
+  bool isAttr;
+  if (!IsAttrValue(cx, args.get(0), &isAttr)) return false;
+  if (isAttr) return ThrowDOMException(cx, 2);
+  uint32_t child;
+  if (!ArgNode(cx, args, 0, &child)) return false;
+  if (ParentNode(child) != self) return ThrowDOMException(cx, 2);
+  RemoveChildInternal(cx, self, child);
+  args.rval().set(args.get(0));
+  return true;
+}
+// Node.contains(other): an inclusive descendant; an Attr is no node's descendant
+NATIVE(Node_contains) {
+  JS::CallArgs args = JS::CallArgsFromVp(argc, vp);
+  uint32_t self;
+  bool handled;
+  if (!ThisParent(cx, args, AttrAsParent::Contains, &self, &handled)) return false;
+  if (handled) return true;
+  bool isAttr;
+  if (!IsAttrValue(cx, args.get(0), &isAttr)) return false;
+  if (isAttr) {
+    args.rval().setBoolean(false);
+    return true;
+  }
+  uint32_t other;
+  if (!ArgNode(cx, args, 0, &other, true)) return false;
+  while (other && other != self) other = ParentNode(other);
+  args.rval().setBoolean(other != 0);
+  return true;
+}
+// Node.textContent's setter, then a script's children changed steps
+NATIVE(Node_set_textContent) {
+  THIS_NODE;
+  AutoCEReaction ceReaction(cx);
+  std::string text;
+  // (DOMString?: undefined is null too)
+  if (!args.get(0).isNullOrUndefined() && !ArgDOMString(cx, args.get(0), text)) return false;
+  SetTextContent(cx, self, text);
+  JS::RootedObject global(cx, MemberGlobal(args));
+  ScriptChildrenChanged(cx, global, self);
+  args.rval().setUndefined();
+  return true;
+}
+
+// Node.replaceChild(node, child) (DOM #concept-node-replace, as Gecko's ReplaceOrInsertBefore orders
+// it), with the insertion steps; an Attr argument fails the checks that match replace's steps 1 to 4.
+NATIVE(Node_replaceChild) {
+  JS::CallArgs args = JS::CallArgsFromVp(argc, vp);
+  uint32_t self;
+  bool handled;
+  if (!ThisParent(cx, args, AttrAsParent::ReplaceChild, &self, &handled)) return false;
+  if (handled) return true;
+  AutoCEReaction ceReaction(cx);
+  bool nodeIsAttr, childIsAttr;
+  if (!IsAttrValue(cx, args.get(0), &nodeIsAttr) || !IsAttrValue(cx, args.get(1), &childIsAttr)) return false;
+  if (nodeIsAttr || childIsAttr) return PreInsertAttr(cx, self, args.get(0), args.get(1));
+  uint32_t node, child;
+  if (!ArgNode(cx, args, 0, &node) || !ArgNode(cx, args, 1, &child)) return false;
+  JS::RootedObject global(cx, MemberGlobal(args));
+  if (!WithInsertionSteps(cx, global, self, node, [&] {
+        if (int32_t r = ReplaceInternal(cx, self, node, child)) return ThrowDOMException(cx, r);
+        return true;
+      })) {
+    return false;
+  }
+  args.rval().set(args.get(1));
+  return true;
+}
+
+// The interface of the trampoline that is running (its slot field): ParentNode's members are on three
+// interfaces, whose names their messages give.
+static const char* RunningInterface(const JS::CallArgs& args) {
+  return TrampolineInterface(js::GetFunctionNativeReserved(&args.callee(), TRAMPOLINE_CHECK).toInt32() & 0xffff);
+}
+
+// One argument of the variadic (Node or DOMString)... of ChildNode's and ParentNode's methods: a node,
+// an Attr, or a string (Web IDL's union conversion: any other value is converted to a string).
+struct NodeOrString {
+  uint32_t node = 0;
+  bool attr = false;
+};
+// DOM "convert nodes into a node" (nsINode::ConvertNodesOrStringsIntoNode): each string a Text node of
+// `self`'s node document, then the one node, or a new fragment holding them all (0 for none). An Attr
+// among them makes it fail as the insertion would (*attr: the one Attr, to fail later; several make
+// the fragment's insertion fail now).
+static bool ConvertNodes(JSContext* cx, uint32_t self, const JS::CallArgs& args, uint32_t* out, bool* attrOut) {
+  *out = 0;
+  *attrOut = false;
+  uint32_t doc = NodeTypeOf(self) == 9 ? self : mrt_dom_node_document(tJs->host, self);
+  std::vector<NodeOrString> items;
+  for (unsigned i = 0; i < args.length(); i++) {
+    NodeOrString item;
+    if ((item.node = NodeOf(args[i]))) {
+      items.push_back(item);
+      continue;
+    }
+    if (!IsAttrValue(cx, args[i], &item.attr)) return false;
+    if (!item.attr) {
+      std::string text;
+      if (!ArgDOMString(cx, args[i], text)) return false;
+      item.node = OwnedBy(doc, mrt_dom_create_text(tJs->host, text.data(), text.size()));
+    }
+    items.push_back(item);
+  }
+  if (items.empty()) return true;
+  if (items.size() == 1) {
+    *out = items[0].node;
+    *attrOut = items[0].attr;
+    return true;
+  }
+  uint32_t fragment = OwnedBy(doc, mrt_dom_create_node(tJs->host, 5, nullptr, 0));
+  for (const NodeOrString& item : items) {
+    if (item.attr) return ThrowHierarchyRequestError(cx);
+    if (int32_t r = InsertInternal(cx, fragment, item.node, 0)) return ThrowDOMException(cx, r);
+  }
+  *out = fragment;
+  return true;
+}
+// Whether node `n` is one of the arguments (the viable sibling's test).
+static bool AmongArgs(const JS::CallArgs& args, uint32_t n) {
+  for (unsigned i = 0; i < args.length(); i++) {
+    if (NodeOf(args[i]) == n) return true;
+  }
+  return false;
+}
+// The pre-insertion of the converted node with the insertion steps (an Attr fails its checks)
+static bool PreInsertConverted(JSContext* cx, JS::HandleObject global, uint32_t parent, uint32_t node, bool attr, uint32_t before) {
+  // (an Attr: DOM #concept-node-ensure-pre-insertion-validity step 4; the parent and the reference
+  // child pass steps 1 to 3)
+  if (attr) return ThrowHierarchyRequestError(cx);
+  if (!node) return true;
+  return WithInsertionSteps(cx, global, parent, node, [&] {
+    if (int32_t r = InsertInternal(cx, parent, node, before)) return ThrowDOMException(cx, r);
+    return true;
+  });
+}
+
+// ChildNode (DOM #interface-childnode): Element, CharacterData and DocumentType. before and after
+// insert at the viable sibling, the nearest one that is not among the arguments (they may be this
+// node's own siblings, moved by the insertion); replaceWith replaces this node, unless the
+// conversion took it out of its parent (it was in a fragment argument's subtree).
+NATIVE(ChildNode_before) {
+  THIS_NODE;
+  AutoCEReaction ceReaction(cx);
+  // (the window before rval is written: rval shares the callee's slot)
+  JS::RootedObject global(cx, MemberGlobal(args));
+  args.rval().setUndefined();
+  uint32_t parent = ParentNode(self);
+  if (!parent) return true;
+  uint32_t viable = PreviousSibling(self);
+  while (viable && AmongArgs(args, viable)) viable = PreviousSibling(viable);
+  uint32_t node;
+  bool attr;
+  if (!ConvertNodes(cx, self, args, &node, &attr)) return false;
+  return PreInsertConverted(cx, global, parent, node, attr, viable ? NextSibling(viable) : FirstChild(parent));
+}
+NATIVE(ChildNode_after) {
+  THIS_NODE;
+  AutoCEReaction ceReaction(cx);
+  // (the window before rval is written: rval shares the callee's slot)
+  JS::RootedObject global(cx, MemberGlobal(args));
+  args.rval().setUndefined();
+  uint32_t parent = ParentNode(self);
+  if (!parent) return true;
+  uint32_t viable = NextSibling(self);
+  while (viable && AmongArgs(args, viable)) viable = NextSibling(viable);
+  uint32_t node;
+  bool attr;
+  if (!ConvertNodes(cx, self, args, &node, &attr)) return false;
+  return PreInsertConverted(cx, global, parent, node, attr, viable);
+}
+NATIVE(ChildNode_replaceWith) {
+  THIS_NODE;
+  AutoCEReaction ceReaction(cx);
+  // (the window before rval is written: rval shares the callee's slot)
+  JS::RootedObject global(cx, MemberGlobal(args));
+  args.rval().setUndefined();
+  uint32_t parent = ParentNode(self);
+  if (!parent) return true;
+  uint32_t viable = NextSibling(self);
+  while (viable && AmongArgs(args, viable)) viable = NextSibling(viable);
+  uint32_t node;
+  bool attr;
+  if (!ConvertNodes(cx, self, args, &node, &attr)) return false;
+  if (ParentNode(self) != parent) return PreInsertConverted(cx, global, parent, node, attr, viable);
+  if (attr) return ThrowHierarchyRequestError(cx);
+  if (!node) {
+    RemoveChildInternal(cx, parent, self);
+    return true;
+  }
+  return WithInsertionSteps(cx, global, parent, node, [&] {
+    if (int32_t r = ReplaceInternal(cx, parent, node, self)) return ThrowDOMException(cx, r);
+    return true;
+  });
+}
+
+// ParentNode (DOM #interface-parentnode): Element, Document and DocumentFragment; one converted node,
+// pre-inserted once.
+NATIVE(ParentNode_prepend) {
+  THIS_NODE;
+  AutoCEReaction ceReaction(cx);
+  // (the window before rval is written: rval shares the callee's slot)
+  JS::RootedObject global(cx, MemberGlobal(args));
+  args.rval().setUndefined();
+  uint32_t node;
+  bool attr;
+  if (!ConvertNodes(cx, self, args, &node, &attr)) return false;
+  return PreInsertConverted(cx, global, self, node, attr, FirstChild(self));
+}
+NATIVE(ParentNode_append) {
+  THIS_NODE;
+  AutoCEReaction ceReaction(cx);
+  // (the window before rval is written: rval shares the callee's slot)
+  JS::RootedObject global(cx, MemberGlobal(args));
+  args.rval().setUndefined();
+  uint32_t node;
+  bool attr;
+  if (!ConvertNodes(cx, self, args, &node, &attr)) return false;
+  return PreInsertConverted(cx, global, self, node, attr, 0);
+}
+// nsINode::ReplaceChildren: the nodes made into one, then the children removed and it appended in
+// one batch that allows nested ones
+NATIVE(ParentNode_replaceChildren) {
+  THIS_NODE;
+  AutoCEReaction ceReaction(cx);
+  // (the window before rval is written: rval shares the callee's slot)
+  JS::RootedObject global(cx, MemberGlobal(args));
+  args.rval().setUndefined();
+  uint32_t node;
+  bool attr;
+  if (!ConvertNodes(cx, self, args, &node, &attr)) return false;
+  if (attr) return ThrowHierarchyRequestError(cx);
+  return WithInsertionSteps(cx, global, self, node, [&] {
+    if (node) {
+      if (int32_t r = mrt_dom_check_insert(tJs->host, self, node, 0)) return ThrowDOMException(cx, r);
+    }
+    nsAutoMutationBatch mb(self, true, true);
+    while (uint32_t first = FirstChild(self)) RemoveChildInternal(cx, self, first);
+    mb.RemovalDone();
+    if (node) {
+      if (int32_t r = InsertInternal(cx, self, node, 0)) return ThrowDOMException(cx, r);
+      mb.NodesAdded();
+    }
+    return true;
+  });
+}
+// ParentNode.moveBefore(node, child) (DOM #dom-parentnode-movebefore): MoveInternal, which runs its
+// custom element reactions itself. An Attr has its own shadow-including root, so moving one fails the
+// move's first check.
+NATIVE(ParentNode_moveBefore) {
+  THIS_NODE;
+  const char* iface = RunningInterface(args);
+  uint32_t node = NodeOf(args.get(0)), child = 0;
+  bool nodeIsAttr = false, childIsAttr = false;
+  if (!node) {
+    if (!IsAttrValue(cx, args.get(0), &nodeIsAttr)) return false;
+    if (!nodeIsAttr) {
+      return ThrowTypeError(cx, args.get(0).isObject() ? "%s.moveBefore: Argument 1 does not implement interface Node." : "%s.moveBefore: Argument 1 is not an object.", iface);
+    }
+  }
+  if (!args.get(1).isNullOrUndefined() && !(child = NodeOf(args.get(1)))) {
+    if (!IsAttrValue(cx, args.get(1), &childIsAttr)) return false;
+    if (!childIsAttr) {
+      return ThrowTypeError(cx, args.get(1).isObject() ? "%s.moveBefore: Argument 2 does not implement interface Node." : "%s.moveBefore: Argument 2 is not an object.", iface);
+    }
+  }
+  if (nodeIsAttr) return ThrowHierarchyRequestError(cx);
+  if (childIsAttr) return ThrowChildNotFound(cx);
+  // (the move's checks see the reference child: node's next sibling when child is node)
+  uint32_t referenceChild = child == node ? NextSibling(node) : child;
+  if (int32_t r = mrt_dom_check_move(tJs->host, self, node, referenceChild)) return ThrowDOMException(cx, r);
+  MoveInternal(cx, self, node, referenceChild);
+  args.rval().setUndefined();
+  return true;
+}
+
 // ---- where the JS glue defined them ----
 
 // The members above, by interface and name: what __mrtNodeMember puts on the interface's prototype.
@@ -711,6 +1238,13 @@ static const NodeMember kNodeMembers[] = {
     {SLOT_TEXT, "splitText", Text_splitText, nullptr, 1, false},
     {SLOT_TEXT, "wholeText", Text_wholeText, nullptr, 0, true},
     {SLOT_DOCUMENT_FRAGMENT, "getElementById", DocumentFragment_getElementById, nullptr, 1, false},
+    {SLOT_NODE, "replaceChild", Node_replaceChild, nullptr, 2, false},
+#define MRT_CHILD_NODE(slot)                                       {slot, "before", ChildNode_before, nullptr, 0, false},               {slot, "after", ChildNode_after, nullptr, 0, false},             {slot, "replaceWith", ChildNode_replaceWith, nullptr, 0, false}
+    MRT_CHILD_NODE(SLOT_ELEMENT), MRT_CHILD_NODE(SLOT_CHARACTER_DATA), MRT_CHILD_NODE(SLOT_DOCUMENT_TYPE),
+#undef MRT_CHILD_NODE
+#define MRT_PARENT_NODE(slot)                                                  {slot, "prepend", ParentNode_prepend, nullptr, 0, false},                       {slot, "append", ParentNode_append, nullptr, 0, false},                     {slot, "replaceChildren", ParentNode_replaceChildren, nullptr, 0, false},       {slot, "moveBefore", ParentNode_moveBefore, nullptr, 2, false}
+    MRT_PARENT_NODE(SLOT_ELEMENT), MRT_PARENT_NODE(SLOT_DOCUMENT), MRT_PARENT_NODE(SLOT_DOCUMENT_FRAGMENT),
+#undef MRT_PARENT_NODE
 };
 
 // __mrtNodeMember(interface, name): puts member `name` of node interface `interface` on this window's
@@ -729,8 +1263,7 @@ static bool Global_mrtNodeMember(JSContext* cx, unsigned argc, JS::Value* vp) {
     JS::RootedObject arr(cx, JS::NewArrayObject(cx, 0));
     if (!arr) return false;
     if (!m.attribute) {
-      // (Node's own check their count themselves, after `this`: NodeArgCount)
-      JS::RootedObject fun(cx, NewTrampoline(cx, m.fn, m.nargs, m.name, m.slot, m.slot == SLOT_NODE ? 0 : m.nargs));
+      JS::RootedObject fun(cx, NewTrampoline(cx, m.fn, m.nargs, m.name, m.slot, m.nargs));
       if (!fun || !JS_DefineProperty(cx, proto, m.name, fun, JSPROP_ENUMERATE) || !JS_SetElement(cx, arr, 0, fun)) return false;
     } else {
       std::string label = std::string("get ") + m.name;

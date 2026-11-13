@@ -2028,16 +2028,8 @@ NATIVE(CharacterData_set_data) {
   args.rval().setUndefined();
   return true;
 }
-NATIVE(Node_set_textContent) {
-  THIS_NODE;
-  AutoCEReaction ceReaction(cx);
-  std::string text;
-  // (DOMString?: undefined is null too)
-  if (!args.get(0).isNullOrUndefined() && !ArgDOMString(cx, args.get(0), text)) return false;
-  SetTextContent(cx, self, text);
-  args.rval().setUndefined();
-  return true;
-}
+// (native_nodes.h: the script children changed steps follow)
+static bool Node_set_textContent(JSContext* cx, unsigned argc, JS::Value* vp);
 
 // childNodes and children: a new array each time (Firefox returns a live NodeList).
 static bool ChildArray(JSContext* cx, unsigned argc, JS::Value* vp, bool elements_only) {
@@ -3097,13 +3089,16 @@ static bool Global_mrtFrameInserted(JSContext* cx, unsigned argc, JS::Value* vp)
 
 // __mrtFlushFrames(): the deferred frames that the post-connection steps did not reach (in a
 // shadow tree, or removed and inserted again by a script) get their windows if still connected.
-static bool Global_mrtFlushFrames(JSContext* cx, unsigned argc, JS::Value* vp) {
-  JS::CallArgs args = JS::CallArgsFromVp(argc, vp);
+static void FlushDeferredFrames(JSContext* cx) {
   std::vector<uint32_t> roots = std::move(tJs->deferredFrameRoots);
   tJs->deferredFrameRoots.clear();
   for (uint32_t root : roots) {
     for (uint32_t n = root; n; n = NextInSubtree(n, root)) FrameInserted(cx, n);
   }
+}
+static bool Global_mrtFlushFrames(JSContext* cx, unsigned argc, JS::Value* vp) {
+  JS::CallArgs args = JS::CallArgsFromVp(argc, vp);
+  FlushDeferredFrames(cx);
   args.rval().setUndefined();
   return true;
 }
@@ -3796,41 +3791,17 @@ static const JSPropertySpec kMutationRecordProps[] = {
     JS_PSG("attributeNamespace", MutationRecord_get<MR_ATTR_NS>, JSPROP_ENUMERATE),
     JS_PSG("oldValue", MutationRecord_get<MR_OLD_VALUE>, JSPROP_ENUMERATE), JS_PS_END};
 
-NATIVE(Node_appendChild) {
-  THIS_NODE;
-  uint32_t child;
-  if (!ArgNode(cx, args, 0, &child)) return false;
-  return Insert(cx, args, self, child, 0);
-}
-NATIVE(Node_insertBefore) {
-  THIS_NODE;
-  uint32_t child, before;
-  if (!ArgNode(cx, args, 0, &child) || !ArgNode(cx, args, 1, &before, true)) return false;
-  return Insert(cx, args, self, child, before);
-}
-NATIVE(Node_removeChild) {
-  THIS_NODE;
-  AutoCEReaction ceReaction(cx);
-  uint32_t child;
-  if (!ArgNode(cx, args, 0, &child)) return false;
-  if (ParentNode(child) != self) return ThrowDOMException(cx, 2);
-  RemoveChildInternal(cx, self, child);
-  args.rval().set(args.get(0));
-  return true;
-}
+// appendChild, insertBefore and removeChild are native_nodes.h's (the insertion steps, an Attr)
+static bool Node_appendChild(JSContext* cx, unsigned argc, JS::Value* vp);
+static bool Node_insertBefore(JSContext* cx, unsigned argc, JS::Value* vp);
+static bool Node_removeChild(JSContext* cx, unsigned argc, JS::Value* vp);
 NATIVE(Node_hasChildNodes) {
   THIS_NODE;
   args.rval().setBoolean(mrt_dom_link(tJs->host, self, 1) != 0);
   return true;
 }
-NATIVE(Node_contains) {
-  THIS_NODE;
-  uint32_t other;
-  if (!ArgNode(cx, args, 0, &other, true)) return false;
-  while (other && other != self) other = mrt_dom_link(tJs->host, other, 0);
-  args.rval().setBoolean(other != 0);
-  return true;
-}
+// (native_nodes.h: an Attr is no node's descendant)
+static bool Node_contains(JSContext* cx, unsigned argc, JS::Value* vp);
 
 // ---- Element ----
 
@@ -7098,6 +7069,9 @@ static bool NodeImplementsSlot(uint32_t id, int slot) {
   return false;
 }
 
+// (native_nodes.h: whether a value is bridge.js's Attr)
+static bool IsAttrValue(JSContext* cx, JS::HandleValue v, bool* isAttr);
+
 static bool MemberTrampoline(JSContext* cx, unsigned argc, JS::Value* vp) {
   JS::CallArgs args = JS::CallArgsFromVp(argc, vp);
   JSObject* callee = &args.callee();
@@ -7120,6 +7094,12 @@ static bool MemberTrampoline(JSContext* cx, unsigned argc, JS::Value* vp) {
     if (!id || !NodeImplementsSlot(id, slot)) return ThrowNotImplementing(cx, args);
   }
   if (args.length() < unsigned(required)) {
+    // (a Node member's receiver, unchecked above, comes first: Web IDL's step 2 before step 5)
+    if (slot == SLOT_NODE && !NodeOf(args.thisv())) {
+      bool isAttr;
+      if (!IsAttrValue(cx, args.thisv(), &isAttr)) return false;
+      if (!isAttr) return ThrowNotImplementing(cx, args);
+    }
     JS::RootedString fid(cx, JS_GetMaybePartialFunctionId(JS_GetObjectFunction(callee)));
     JS::UniqueChars member = fid ? JS_EncodeStringToUTF8(cx, fid) : nullptr;
     return ThrowTypeError(cx, "%s.%s: At least %d argument%s required, but only %u passed", TrampolineInterface(slot),

@@ -418,6 +418,26 @@ const f = document.createDocumentFragment(); add(f, document.createElement("p"))
         ],
     ),
     (
+        // task 13f40 checkpoint 4b: appendChild, insertBefore, removeChild, contains and the textContent
+        // setter native with the insertion steps (native_nodes.h's WithInsertionSteps); a Node member's
+        // receiver checked before its argument count
+        "native insertions",
+        r##"<div id=box></div><script>
+const box = document.getElementById("box"), kind = f => { try { const v = f(); return "ok:" + (v && v.nodeName || v); } catch (e) { return e.name + ":" + e.message; } };
+const names = n => Array.prototype.map.call(n.childNodes, c => c.nodeName).join("|");
+const a = box.appendChild(document.createElement("a")), b = box.insertBefore(document.createElement("b"), a);
+console.log(names(box), box.contains(a), box.contains(null), box.contains(document.body), kind(() => box.removeChild(document.body)), box.removeChild(a) === a, names(box));
+console.log(kind(() => Node.prototype.appendChild.call({})), kind(() => Node.prototype.insertBefore.call({}, b)), kind(() => box.insertBefore(b)), kind(() => box.appendChild(box)), kind(() => box.appendChild(5)));
+const f = document.createDocumentFragment(); f.appendChild(document.createElement("i")); f.appendChild(document.createElement("u")); box.appendChild(f);
+const before = names(box); box.textContent = "t"; console.log(before, names(box), f.childNodes.length, /\[native code\]/.test(String(Node.prototype.appendChild)));
+</script>"##,
+        &[
+            "B|A true false false NotFoundError:The node to be removed is not a child of this node true B",
+            "TypeError:'appendChild' called on an object that does not implement interface Node. TypeError:'insertBefore' called on an object that does not implement interface Node. TypeError:Node.insertBefore: At least 2 arguments required, but only 1 passed HierarchyRequestError:Node cannot be inserted at the specified point in the hierarchy TypeError:argument 1 is not a Node",
+            "B|I|U #text 0 true",
+        ],
+    ),
+    (
         // task 299d9: attributes have a namespace and prefix (DOM #concept-attribute), setAttribute and
         // removeAttribute take the first by qualified name, the names are validated; selector
         // matching for :empty, :lang, :enabled/:disabled and :target; required arguments; a NUL in

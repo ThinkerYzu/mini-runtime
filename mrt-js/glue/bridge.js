@@ -2919,36 +2919,7 @@
   defineOwn(Attr, "prototype", { writable: false, enumerable: false, configurable: false });
   define(global, "Attr", Attr);
   if (!isWorker) {
-    // an Attr as the node to insert or as the child to insert before
-    // (DOM #concept-node-ensure-pre-insertion-validity): the parent's checks (steps 1 and 2), then a
-    // NotFoundError for a child that is not the parent's (step 3; an Attr never is), then a
-    // HierarchyRequestError for an Attr node (step 4). prelude.js's appendChild and insertBefore
-    // call this when the node or the child has node type 2.
-    const nativeContains = Node.prototype.contains;
-    global.__mrt.insertingAttr = (parent, node, child) => {
-      const attrNode = isAttr(node), attrChild = isAttr(child);
-      if (!attrNode && !attrChild) return;
-      nodeArg(node, "insertBefore", 1);
-      const type = nodeTypeOf(parent);
-      if (type !== 1 && type !== 9 && type !== 11) throw attrParentError();
-      if (!attrNode && reflectApply(nativeContains, node, [parent])) throw attrParentError();
-      if (child !== null && child !== undefined && (attrChild || child.parentNode !== parent)) {
-        throw new DOMException("Child to insert before is not a child of this node", "NotFoundError");
-      }
-      throw attrParentError();
-    };
-    // removeChild(attr): an Attr is no node's child (DOM #concept-node-pre-remove)
-    const nativeRemoveChild = Node.prototype.removeChild;
-    defineOwn(Node.prototype, "removeChild", { value: { removeChild(child) {
-      if (isAttr(child) && nodeTypeOf(this)) throw new DOMException("The node to be removed is not a child of this node", "NotFoundError");
-      return reflectApply(nativeRemoveChild, this, arguments);
-    } }.removeChild, writable: true, enumerable: true, configurable: true });
-
-    // contains(attr): an Attr is no node's descendant (it has no parent)
-    defineOwn(Node.prototype, "contains", { value: { contains(other) {
-      if (isAttr(other) && this instanceof Node) return false;
-      return reflectApply(nativeContains, this, arguments);
-    } }.contains, writable: true, enumerable: true, configurable: true });
+    // removeChild(attr) and contains(attr) are the C++ layer's: an Attr is no node's child or descendant
     // importNode(attr) is a copy in this document, adoptNode(attr) takes it from its element
     // (DOM #concept-node-adopt step 2: "remove an attribute") into this document
     const { importNode: nativeImportNode, adoptNode: nativeAdoptNode } = Document.prototype;
@@ -3800,100 +3771,11 @@
   });
   // matches, webkitMatchesSelector, closest, getRootNode, attachShadow and shadowRoot are native
   // (glue/mrt_js.cpp)
-  // DOM "convert nodes into a node" (nsINode::ConvertNodesOrStringsIntoNode): each string a Text
-  // node of `self`'s node document, then the one node, or a new fragment holding them all (null
-  // for none). The pre-insertion that follows checks that one node once, so ParentNode.append of
-  // two elements to a document throws before inserting either, and a script among the nodes runs
-  // after all of them are in the tree.
-  const protoInsertBefore = !isWorker ? Node.prototype.insertBefore : null, protoAppendChild = !isWorker ? Node.prototype.appendChild : null;
-  const nodeDocumentOf = self => (nodeTypeOf(self) === 9 ? self : self.ownerDocument);
-  // (replaceChild is defined below)
-  let protoReplaceChild = null;
-  const convertNodes = (self, args) => {
-    const doc = nodeDocumentOf(self);
-    const nodes = args.map(n => (typeof n === "object" && n !== null ? n : doc.createTextNode(String(n))));
-    if (nodes.length === 0) return null;
-    if (nodes.length === 1) return nodes[0];
-    const fragment = doc.createDocumentFragment();
-    for (const x of nodes) reflectApply(protoAppendChild, fragment, [x]);
-    return fragment;
-  };
-  // ChildNode (DOM #interface-childnode): Element, CharacterData and DocumentType. before and after
-  // insert at the viable sibling, the nearest one that is not among the arguments (they may be
-  // this node's own siblings, moved by the insertion); replaceWith replaces this node, unless the
-  // conversion took it out of its parent (it was in a fragment argument's subtree).
-  const viableSibling = (self, nodes, next) => {
-    const set = new Set(nodes.filter(n => typeof n === "object" && n !== null));
-    let s = next ? self.nextSibling : self.previousSibling;
-    while (s !== null && set.has(s)) s = next ? s.nextSibling : s.previousSibling;
-    return s;
-  };
-  if (!isWorker) for (const proto of [Element.prototype, CharacterData.prototype, DocumentType.prototype]) {
-    define(proto, "before", ceReactions(function (...n) {
-      const parent = this.parentNode;
-      if (!parent) return;
-      let viable = viableSibling(this, n, false);
-      const node = convertNodes(this, n);
-      viable = viable === null ? parent.firstChild : viable.nextSibling;
-      if (node !== null) reflectApply(protoInsertBefore, parent, [node, viable]);
-    }));
-    define(proto, "after", ceReactions(function (...n) {
-      const parent = this.parentNode;
-      if (!parent) return;
-      const viable = viableSibling(this, n, true);
-      const node = convertNodes(this, n);
-      if (node !== null) reflectApply(protoInsertBefore, parent, [node, viable]);
-    }));
-    define(proto, "replaceWith", ceReactions(function (...n) {
-      const parent = this.parentNode;
-      if (!parent) return;
-      const viable = viableSibling(this, n, true);
-      const node = convertNodes(this, n);
-      if (this.parentNode === parent) {
-        if (node !== null) reflectApply(protoReplaceChild, parent, [node, this]);
-        else parent.removeChild(this);
-      } else if (node !== null) reflectApply(protoInsertBefore, parent, [node, viable]);
-    }));
-  }
-  if (!isWorker) for (const proto of [Element.prototype, Document.prototype, DocumentFragment.prototype]) {
-    // ParentNode (DOM #interface-parentnode): one converted node, pre-inserted once
-    define(proto, "prepend", ceReactions(function (...n) {
-      const node = convertNodes(this, n);
-      if (node !== null) reflectApply(protoInsertBefore, this, [node, this.firstChild]);
-    }));
-    define(proto, "append", ceReactions(function (...n) {
-      const node = convertNodes(this, n);
-      if (node !== null) reflectApply(protoInsertBefore, this, [node, null]);
-    }));
-    // nsINode::ReplaceChildren: the nodes made into one (ConvertNodesOrStringsIntoNode), then one batch
-    define(proto, "replaceChildren", ceReactions(function (...n) {
-      const node = convertNodes(this, n);
-      global.__mrt.insertionSteps(this, node, () => __mrtReplaceChildren(this, node));
-    }));
-    // DOM #dom-parentnode-movebefore: native (mrt_js.cpp's MoveInternal). An Attr has its own
-    // shadow-including root, so moving one fails the move's first check.
-    const nativeMoveBefore = __mrtMoveBefore;
-    // (the move runs its custom element reactions itself; a node of another window is a Node)
-    const iface = proto === Document.prototype ? "Document" : proto === Element.prototype ? "Element" : "DocumentFragment";
-    define(proto, "moveBefore", { moveBefore(node, child) {
-      if (arguments.length < 2) throw new TypeError(`${iface}.moveBefore: At least 2 arguments required, but only ${arguments.length} passed`);
-      if (!isAttr(node) && !nodeTypeOf(node)) throw new TypeError(`${iface}.moveBefore: Argument 1 is not an object.`);
-      if (child === undefined) child = null;
-      if (child !== null && !isAttr(child) && !nodeTypeOf(child)) throw new TypeError(`${iface}.moveBefore: Argument 2 is not an object.`);
-      if (isAttr(node)) throw new DOMException("Node cannot be inserted at the specified point in the hierarchy", "HierarchyRequestError");
-      if (isAttr(child)) throw new DOMException("Child to insert before is not a child of this node", "NotFoundError");
-      nativeMoveBefore(this, node, child);
-    } }.moveBefore);
-  }
-  // (Web IDL operations are enumerable: #define-the-operations)
-  if (!isWorker) for (const [proto, names] of [
-    [Element.prototype, ["before", "after", "replaceWith", "remove", "prepend", "append", "replaceChildren", "moveBefore"]],
-    [CharacterData.prototype, ["before", "after", "replaceWith", "remove"]],
-    [DocumentType.prototype, ["before", "after", "replaceWith", "remove"]],
-    [Document.prototype, ["prepend", "append", "replaceChildren", "moveBefore"]],
-    [DocumentFragment.prototype, ["prepend", "append", "replaceChildren", "moveBefore"]],
-  ]) {
-    for (const name of names) objectDefineProperty(proto, name, { enumerable: true });
+  // ChildNode's before, after and replaceWith, and ParentNode's prepend, append, replaceChildren and
+  // moveBefore are the C++ layer's (native_nodes.h), with the insertion steps
+  if (!isWorker) {
+    for (const iface of ["Element", "CharacterData", "DocumentType"]) for (const name of ["before", "after", "replaceWith"]) nativeNodeMember(iface, name);
+    for (const iface of ["Element", "Document", "DocumentFragment"]) for (const name of ["prepend", "append", "replaceChildren", "moveBefore"]) nativeNodeMember(iface, name);
   }
   // [Unscopable] members (Web IDL #create-an-interface-prototype-object, step 8): each prototype's
   // @@unscopables, a null-prototype object naming them, in Gecko's member order
@@ -3908,17 +3790,10 @@
     for (const name of names) unscopables[name] = true;
     objectDefineProperty(proto, Symbol.unscopables, { value: unscopables, writable: false, enumerable: false, configurable: true });
   }
-  // replaceChild (DOM #concept-node-replace, as Gecko's ReplaceOrInsertBefore orders it): native; an
-  // Attr argument fails insertBefore's checks, which match replace's steps 1 to 4 for it
-  if (!isWorker) {
-    const nativeReplaceChild = __mrtReplaceChild;
-    define(Node.prototype, "replaceChild", ceReactions({ replaceChild(node, child) {
-      if (arguments.length < 2) throw new TypeError(`Node.replaceChild: At least 2 arguments required, but only ${arguments.length} passed`);
-      if (isAttr(node) || isAttr(child)) global.__mrt.insertingAttr(this, node, child);
-      return global.__mrt.insertionSteps(this, node, () => nativeReplaceChild(this, node, child));
-    } }.replaceChild));
-  }
-  if (!isWorker) protoReplaceChild = Node.prototype.replaceChild;
+  // replaceChild is the C++ layer's (native_nodes.h), with the insertion steps (the outerHTML
+  // setter above calls it as it was here, not a page's)
+  if (!isWorker) nativeNodeMember("Node", "replaceChild");
+  const protoReplaceChild = !isWorker ? Node.prototype.replaceChild : null;
   // isSameNode, isEqualNode and compareDocumentPosition are the C++ layer's (native_nodes.h)
   if (!isWorker) for (const name of ["isSameNode", "isEqualNode", "compareDocumentPosition"]) nativeNodeMember("Node", name);
   // Node.webidl's constants, each on the interface object and on Node.prototype, read-only and
