@@ -10,6 +10,7 @@ pub mod procmem;
 mod worker;
 
 use std::ffi::{c_char, c_void, CString};
+use std::collections::HashMap;
 
 pub use host::{linked_sheets_bytes, replay_flushes, take_task_times, Host, TaskTimes};
 pub use mrt_layout;
@@ -171,12 +172,103 @@ const WEBGL_IDL: &str = include_str!("../glue/webgl_idl.js");
 /// The 2d canvas context, drawn by the HTTP viewer (B242, task 99413); put into bridge.js at its
 /// `@CANVAS2D@` line.
 const CANVAS2D: &str = include_str!("../glue/canvas2d.js");
-/// bridge.js with its generated and separate parts in place.
-static BRIDGE_FULL: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| {
-    BRIDGE.replacen("// @HTML_INTERFACES@", HTML_INTERFACES, 1).replacen("// @CLONE_CODEC@", CLONE_CODEC, 1).replacen("// @WORKER_NAMES@", WORKER_NAMES, 1)
-        .replacen("  // @WEBGL@\n", &WEBGL.replacen("  // @WEBGL_IDL@\n", WEBGL_IDL, 1), 1)
-        .replacen("  // @CANVAS2D@\n", CANVAS2D, 1)
+/// bridge.js with its generated and separate parts in place, and its pieces (task 4c904) taken out
+/// (`split_pieces`).
+static BRIDGE_PARTS: std::sync::LazyLock<(String, HashMap<String, (String, u32)>)> = std::sync::LazyLock::new(|| {
+    let (globals, idl) = split_webgl_idl(WEBGL_IDL);
+    let full = BRIDGE.replacen("// @HTML_INTERFACES@", HTML_INTERFACES, 1).replacen("// @CLONE_CODEC@", CLONE_CODEC, 1).replacen("// @WORKER_NAMES@", WORKER_NAMES, 1)
+        .replacen("  // @WEBGL@\n", &WEBGL.replacen("  // @WEBGL_GLOBALS@\n", &globals, 1).replacen("  // @WEBGL_IDL@\n", idl, 1), 1)
+        .replacen("  // @CANVAS2D@\n", CANVAS2D, 1);
+    split_pieces(&full, PIECES)
 });
+/// What tools/gen_pieces.py found each piece of bridge.js to need: "name hash param..." per line.
+const PIECES: &str = include_str!("../glue/pieces.txt");
+
+/// webgl_idl.js in two: the main part's WEBGL_GLOBALS line with WEBGL_GLOBAL_PREFS (each global's pref,
+/// read from its table) after it, and the rest (the tables), which only the WebGL piece needs.
+fn split_webgl_idl(idl: &str) -> (String, &str) {
+    let start = idl.find("const WEBGL_GLOBALS = ").expect("webgl_idl.js has WEBGL_GLOBALS");
+    let end = start + idl[start..].find('\n').unwrap() + 1;
+    let line = &idl[start..end];
+    let mut prefs = Vec::new();
+    for name in line.split('"').skip(1).step_by(2) {
+        let key = format!("\n  \"{name}\": ");
+        let Some(at) = idl.find(&key) else { continue };
+        let entry = &idl[at + 1..at + 1 + idl[at + 1..].find('\n').unwrap()];
+        if let Some(p) = entry.rfind("\"pref\":\"") {
+            let v = &entry[p + 8..];
+            prefs.push(format!("\"{name}\": \"{}\"", &v[..v.find('"').unwrap()]));
+        }
+    }
+    (format!("  {}  const WEBGL_GLOBAL_PREFS = {{ {} }};\n", line, prefs.join(", ")), &idl[end..])
+}
+
+/// FNV-1a, 64 bits: what tools/gen_pieces.py records of a piece and its surroundings.
+fn fnv64(parts: &[&str]) -> u64 {
+    let mut h: u64 = 0xcbf29ce484222325;
+    for part in parts {
+        for b in part.bytes() {
+            h ^= b as u64;
+            h = h.wrapping_mul(0x100000001b3);
+        }
+    }
+    h
+}
+
+/// Takes bridge.js's pieces out of `src` (DESIGN "Bindings made on first use"): the lines between a
+/// "// @PIECE name" line and its "// @END name" line. Each becomes a script whose value is a strict
+/// function of the names `table` lists for it, its body the piece's lines, at their line numbers in
+/// bridge.js; in the main script the marker line calls it (`loadPiece`) and the rest are left blank,
+/// so that every line keeps its number. Panics when the table does not match the source (a piece, or
+/// a line of the file's top level, changed since tools/gen_pieces.py ran): the parameters would be
+/// stale.
+fn split_pieces(src: &str, table: &str) -> (String, HashMap<String, (String, u32)>) {
+    let mut lines: Vec<String> = src.split('\n').map(str::to_string).collect();
+    let mut found = Vec::new();
+    let mut i = 0;
+    while i < lines.len() {
+        if let Some(name) = lines[i].trim_start().strip_prefix("// @PIECE ") {
+            let name = name.trim().to_string();
+            let end_marker = format!("// @END {name}");
+            let end = (i + 1..lines.len()).find(|&j| lines[j].trim() == end_marker).unwrap_or_else(|| panic!("bridge.js: piece {name} has no end"));
+            let body = lines[i + 1..end].join("\n");
+            let indent = lines[i].len() - lines[i].trim_start().len();
+            found.push((name, i, indent, body));
+            for line in &mut lines[i..=end] {
+                line.clear();
+            }
+            i = end;
+        }
+        i += 1;
+    }
+    // the file's top level, whose names the pieces read: a line that starts a statement of it
+    let top: String = lines.iter().filter(|l| l.starts_with("  ") && !l[2..].starts_with([' ', '/'])).map(|l| format!("{l}\n")).collect();
+    let mut pieces = HashMap::new();
+    for (name, at, indent, body) in found {
+        let entry = table.lines().find(|l| l.split(' ').next() == Some(name.as_str()));
+        let hash = format!("{:016x}", fnv64(&[&body, "\n", &top]));
+        let params = match entry.map(|l| l.split(' ').collect::<Vec<_>>()) {
+            Some(fields) if fields.len() >= 2 && fields[1] == hash => fields[2..].join(", "),
+            _ => panic!("bridge.js's piece {name} or the file's top level changed: run tools/gen_pieces.py"),
+        };
+        lines[at] = format!("{}loadPiece({:?})({params});", " ".repeat(indent), name);
+        pieces.insert(name, (format!("\"use strict\";(function ({params}) {{\n{body}\n}})"), at as u32 + 1));
+    }
+    (lines.join("\n"), pieces)
+}
+
+/// The source of bridge.js's piece `name` for the C++ layer (mrt_js.h): its script, and the line of
+/// bridge.js its first line is. Null for a name the build lacks.
+#[unsafe(no_mangle)]
+extern "C" fn mrt_js_piece_source(name: *const c_char, name_len: usize, len: *mut usize, line: *mut u32) -> *const c_char {
+    let name = unsafe { std::slice::from_raw_parts(name as *const u8, name_len) };
+    let Some((src, at)) = std::str::from_utf8(name).ok().and_then(|n| BRIDGE_PARTS.1.get(n)) else { return std::ptr::null() };
+    unsafe {
+        *len = src.len();
+        *line = *at;
+    }
+    src.as_ptr() as *const c_char
+}
 
 /// Shut SpiderMonkey down. Call once, after every `Page` is dropped, before the process exits.
 /// The page's natives timed since the last call (MRT_LOOP_TRACE, task 9caa0): a "natives calls ms"
@@ -241,7 +333,7 @@ impl Page {
     /// A worker's JS half: prelude.js and bridge.js, which leave out what is [Exposed=Window] only.
     pub(crate) fn load_worker_bridge(&mut self) {
         assert!(self.eval(&PRELUDE, "prelude.js"), "the prelude threw in a worker");
-        let bridge: &str = &BRIDGE_FULL;
+        let bridge: &str = &BRIDGE_PARTS.0;
         assert!(self.eval(bridge, "bridge.js"), "bridge.js threw in a worker");
     }
 
@@ -316,7 +408,7 @@ impl Page {
     /// Load the bridge's JS side (glue/bridge.js) and point the page at `url`. Needs `enable_bridge`:
     /// it asks Firefox for the browser's identity and API names at once.
     pub fn load_bridge(&mut self, url: &str) -> bool {
-        let bridge: &str = &BRIDGE_FULL;
+        let bridge: &str = &BRIDGE_PARTS.0;
         unsafe { mrt_js_set_window_script(self.js, 1, bridge.as_ptr() as *const c_char, bridge.len()) };
         self.eval(bridge, "bridge.js") && self.eval(&format!("__mrt.setURL({})", js_string(url)), "driver")
     }

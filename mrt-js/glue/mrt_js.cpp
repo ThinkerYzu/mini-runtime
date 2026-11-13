@@ -468,6 +468,9 @@ struct MrtJs {
   // ~50 ms, and Google Images inserts one around its clicks), as Gecko shares its own scripts'
   // stencils between globals; dropped by mrt_js_shrink_gc, as memory pressure would.
   RefPtr<JS::Stencil> preludeStencil, bridgeStencil;
+  // bridge.js's pieces (Global_mrtPiece), each compiled at its first use in any window, dropped with
+  // the two above
+  std::unordered_map<std::string, RefPtr<JS::Stencil>> pieceStencils;
   // a dedicated worker's context (mrt_js_new_worker), not a page's
   bool worker = false;
   // The nodes the document's parser put into the tree since its last stop (mrt_js_parser_inserted),
@@ -7900,6 +7903,38 @@ static bool Global_mrtImmutablePrototype(JSContext* cx, unsigned argc, JS::Value
   return JS_SetImmutablePrototype(cx, obj, &succeeded);
 }
 
+// __mrtPiece(name): this window's instance of bridge.js's piece `name` (task 4c904; DESIGN "Bindings
+// made on first use"): the function lib.rs made of the piece's text, compiled once per runtime as the
+// window scripts are (their stencils are shared between globals) and instantiated in the caller's
+// realm. Its functions are bridge.js's (the filename and line numbers are the piece's place in it),
+// so they stringify as native (IsRuntimeFunction). Throws for a name the build does not know.
+static bool Global_mrtPiece(JSContext* cx, unsigned argc, JS::Value* vp) {
+  JS::CallArgs args = JS::CallArgsFromVp(argc, vp);
+  JS::RootedString nameStr(cx, JS::ToString(cx, args.get(0)));
+  if (!nameStr) return false;
+  JS::UniqueChars name = JS_EncodeStringToUTF8(cx, nameStr);
+  if (!name) return false;
+  size_t len = 0;
+  uint32_t line = 1;
+  const char* src = mrt_js_piece_source(name.get(), strlen(name.get()), &len, &line);
+  if (!src) {
+    JS_ReportErrorUTF8(cx, "bridge.js has no piece %s", name.get());
+    return false;
+  }
+  JS::CompileOptions options(cx);
+  options.setFileAndLine("bridge.js", line);
+  RefPtr<JS::Stencil>& stencil = tJs->pieceStencils[name.get()];
+  if (!stencil) {
+    JS::SourceText<mozilla::Utf8Unit> text;
+    if (!text.init(cx, src, len, JS::SourceOwnership::Borrowed)) return false;
+    stencil = JS::CompileGlobalScriptToStencil(cx, options, text);
+    if (!stencil) return false;
+  }
+  JS::InstantiateOptions instantiate(options);
+  JS::RootedScript script(cx, JS::InstantiateGlobalStencil(cx, instantiate, stencil, nullptr));
+  return script && JS_ExecuteScript(cx, script, args.rval());
+}
+
 // ---- window.window and window.document, [LegacyUnforgeable] (Window.webidl; GAPS B287) ----
 //
 // Both are non-configurable accessors of the window itself, as Gecko's bindings make them. A getter
@@ -8081,6 +8116,7 @@ static bool InitGlobal(JSContext* cx, JS::HandleObject global, uint32_t doc = 1)
       !JS_DefineFunction(cx, global, "__mrtGuard", Global_mrtGuard, 4, 0) ||
       !JS_DefineFunction(cx, global, "__mrtIsGuard", Global_mrtIsGuard, 1, 0) ||
       !JS_DefineFunction(cx, global, "__mrtImmutablePrototype", Global_mrtImmutablePrototype, 1, 0) ||
+      !JS_DefineFunction(cx, global, "__mrtPiece", Global_mrtPiece, 1, 0) ||
       !JS_DefineFunction(cx, global, "__mrtInterfaceObject", Global_mrtInterfaceObject, 3, 0)) {
     return false;
   }
@@ -9232,6 +9268,7 @@ static bool InitWorkerGlobal(JSContext* cx, JS::HandleObject global, const char*
       !JS_DefineFunction(cx, global, "__mrtGuard", Global_mrtGuard, 4, 0) ||
       !JS_DefineFunction(cx, global, "__mrtIsGuard", Global_mrtIsGuard, 1, 0) ||
       !JS_DefineFunction(cx, global, "__mrtImmutablePrototype", Global_mrtImmutablePrototype, 1, 0) ||
+      !JS_DefineFunction(cx, global, "__mrtPiece", Global_mrtPiece, 1, 0) ||
       !JS_DefineFunction(cx, global, "__mrtInterfaceObject", Global_mrtInterfaceObject, 3, 0)) {
     return false;
   }
@@ -10416,6 +10453,7 @@ size_t mrt_js_idle_gc(MrtJs* js) {
 void mrt_js_shrink_gc(MrtJs* js) {
   js->preludeStencil = nullptr;
   js->bridgeStencil = nullptr;
+  js->pieceStencils.clear();
   JS::PrepareForFullGC(js->cx);
   JS::NonIncrementalGC(js->cx, JS::GCOptions::Shrink, JS::GCReason::API);
 }

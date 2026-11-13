@@ -2457,7 +2457,9 @@
     TextEncoder: true, TransformStreamDefaultController: true, WritableStream: true, WritableStreamDefaultController: true,
     WritableStreamDefaultWriter: true,
   };
-  const lazyGlobals = (names, make) => {
+  // `guarded`: more names whose members are guarded once made (bridge.js's GUARDED_INTERFACES).
+  // Returns the maker, which a caller runs itself when something other than a name needs the group.
+  const lazyGlobals = (names, make, guarded = []) => {
     let made = false;
     // the members of those whose objects are registered (GUARDED_LAZY_INTERFACES) are guarded once made
     const ensure = () => {
@@ -2465,7 +2467,7 @@
       made = true;
       make();
       for (const name of names) {
-        const C = GUARDED_LAZY_INTERFACES[name] === true ? global[name] : undefined;
+        const C = GUARDED_LAZY_INTERFACES[name] === true || guarded.includes(name) ? global[name] : undefined;
         if (typeof C === "function" && C.prototype) guardInterface(C.prototype, name);
         const d = objectGetOwnPropertyDescriptor(global, name);
         if (d !== undefined && typeof d.value === "function" && nameInterface(d.value) !== d.value) replaceInterfaceObjects(global);
@@ -4660,8 +4662,10 @@
     scriptNesting(doc, delta) { writeState(doc).nesting += delta; },
     ignoreWrites(doc, delta) { writeState(doc).ignore += delta; },
     elementsByTagName: (root, name, html) => elementsByTagName(root, name, html),
-    // the receiver checks (bridge.js registers its objects and guards its interfaces)
-    brands: { brand, implementsInterface, guardInterface, nameMembers, nameGlobal, forwardToReceiverRealm, realmMember, supersedeInterface },
+    // the receiver checks (bridge.js registers its objects and guards its interfaces), and the
+    // interfaces made on first use (bridge.js's pieces, task 4c904)
+    brands: { brand, implementsInterface, guardInterface, nameMembers, nameGlobal, forwardToReceiverRealm, realmMember, supersedeInterface,
+              lazyGlobals },
     makeDeclaration,
     // Web IDL's buffer source conversion checks ([AllowResizable], [AllowShared])
     bufferChecks,

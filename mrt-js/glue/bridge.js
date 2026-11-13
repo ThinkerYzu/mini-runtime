@@ -36,7 +36,13 @@
   const trustEvent = global.__mrt.events.trust;
   // Registers a platform object this file makes with the interfaces of its prototype, for the members'
   // receiver checks (prelude.js, "receiver checks"; guarded at the end of this file)
-  const { brand, implementsInterface, guardInterface, nameMembers, nameGlobal, forwardToReceiverRealm, realmMember, supersedeInterface } = global.__mrt.brands;
+  const { brand, implementsInterface, guardInterface, nameMembers, nameGlobal, forwardToReceiverRealm, realmMember, supersedeInterface, lazyGlobals } = global.__mrt.brands;
+  // A piece of this file made on first use (task 4c904; DESIGN "Bindings made on first use"): the
+  // text between a "// @PIECE name" line and its "// @END name" line is compiled once as a function
+  // of the names of this scope it uses (glue/pieces.txt, tools/gen_pieces.py), and
+  // loadPiece(name) gives this window's instance of it; the build puts the call in its place.
+  const loadPiece = global.__mrtPiece;
+  delete global.__mrtPiece;
   const mathAbs = Math.abs, mathCeil = Math.ceil, mathCos = Math.cos, mathExp = Math.exp,
     mathFloor = Math.floor, mathFround = Math.fround, mathMax = Math.max, mathMin = Math.min,
     mathRandom = Math.random, mathRound = Math.round, mathSin = Math.sin, mathSqrt = Math.sqrt,
@@ -111,6 +117,8 @@
   // window of another origin than the runtime's first window has one of its own (its cookies and
   // storage partition; SPEC decision 19), a frame window of its parent's origin uses its parent's.
   let bridgeContext = null;
+  // (for the pieces, which take this scope's bindings as parameters: the context as it is now)
+  const currentBridgeContext = () => bridgeContext;
   // Whether another site's frame is above this window although its own site is the top-level
   // site's (an A frame in a B frame in an A page): a root window of the page's runtime and the
   // windows under it. Its requests say so (`ancestor`), and the API process gives it the partition
@@ -432,6 +440,8 @@
   // ---- the page's address, the browser's identity ----
 
   let pageURL = new URL("about:blank");
+  // (the pieces' view of it as it is now)
+  const currentPageURL = () => pageURL;
   // the document's principal URL, which document.cookie reads (its host and path): the URL it was
   // loaded at, not where pushState moved it; an about:blank or about:srcdoc frame's is its parent's
   let principalURL = null;
@@ -1457,6 +1467,10 @@
       return e;
     };
   })();
+  // the rest is a piece (task 4c904), made when the page first names WebSocket: until then no
+  // socket is open, so nothing polls or is lost with the bridge tab
+  lazyGlobals(["WebSocket"], () => {
+  // @PIECE websocket
   const WS_POLL_MS = 250;
   const CONNECTING = 0, OPEN = 1, CLOSING = 2, CLOSED = 3;
   const wsStates = new WeakMap();
@@ -1499,7 +1513,7 @@
       let data = e.data;
       if (e.binary) {
         const bytes = fromBase64(e.data);
-        data = st.binaryType === "arraybuffer" ? freshBuffer(bytes) : createBlob(new MemoryBlobImpl(bytes, ""));
+        data = st.binaryType === "arraybuffer" ? freshBuffer(bytes) : newBlob(new MemoryBlobImpl(bytes, ""));
       }
       ws.dispatchEvent(trustEvent(new MessageEvent("message", { data, origin: st.origin })));
     } else if (e.type === "error") {
@@ -1553,7 +1567,7 @@
       super();
       url = String(url);
       // a relative URL against the document's (WebSocketImpl::ParseURL); the rest is Firefox's to check
-      if (!/^[a-z][a-z0-9+.-]*:/i.test(url)) { try { url = resolve(url, pageURL.href); } catch (e) {} }
+      if (!/^[a-z][a-z0-9+.-]*:/i.test(url)) { try { url = resolve(url, currentPageURL().href); } catch (e) {} }
       const list = protocols === undefined ? undefined : typeof protocols === "string" ? [protocols] : arrayFrom(protocols, String);
       const r = wsBridge("open", list === undefined ? { url } : { url, protocols: list });
       const st = { id: r.id, url: r.url, readyState: CONNECTING, protocol: "", extensions: "", binaryType: "blob",
@@ -1641,6 +1655,8 @@
   }
   defineOwn(WebSocket.prototype, Symbol.toStringTag, { value: "WebSocket", configurable: true });
   define(global, "WebSocket", WebSocket);
+  // @END websocket
+  }, ["WebSocket"]);
 
   // ---- storage ----
 
@@ -8126,6 +8142,9 @@
   // which a change to a point moves. toJSON is Web IDL's [Default] one: a new object of the
   // function's realm with the attributes' values, so a quad's toJSON gives its own points. Not done:
   // DOMMatrix, and with it DOMPointReadOnly's matrixTransform (GAPS B320).
+  // a piece (task 4c904), made when the page first names one of the three interfaces
+  lazyGlobals(["DOMPointReadOnly", "DOMPoint", "DOMQuad"], () => {
+  // @PIECE dompoint
   const pointStates = share("domPoints", () => new WeakMap());
   const quadStates = share("domQuads", () => new WeakMap());
   const pointOf = (self, iface, member) => {
@@ -8231,6 +8250,8 @@
   define(global, "DOMPointReadOnly", DOMPointReadOnly);
   define(global, "DOMPoint", DOMPoint);
   define(global, "DOMQuad", DOMQuad);
+  // @END dompoint
+  });
 
   // ---- ResizeObserver (Gecko's dom/base/ResizeObserver.cpp) ----
   //
@@ -8249,6 +8270,9 @@
   // Not done: content-visibility (layout ignores it, GAPS B77); SVG elements' bounding boxes (no SVG
   // layout, C10); an exception in the callback goes to the console (GAPS B31).
   if (!isWorker) {
+    // a piece (task 4c904), made when the page first names one of the three interfaces
+    lazyGlobals(["ResizeObserverEntry", "ResizeObserverSize", "ResizeObserver"], () => {
+    // @PIECE resizeobserver
     const BOXES = ["content-box", "border-box", "device-pixel-content-box"];
     const BOX_OFFSET = { "border-box": 1, "content-box": 3, "device-pixel-content-box": 5 };
     const BOX_LENGTH = 11;
@@ -8452,6 +8476,8 @@
         scheduleNotification();
       }
     }
+    // @END resizeobserver
+    });
   }
 
   // ---- IntersectionObserver (Gecko's dom/base/DOMIntersectionObserver.cpp) ----
@@ -11087,7 +11113,9 @@
   // not granted, and the notification gets `error` after that round trip.
   // Not built: showing one with the permission granted (GAPS B101); `show`, `click` and `close`
   // never fire.
-  {
+  // Notification is a piece (task 4c904), made when the page first names it
+  lazyGlobals(["Notification"], () => {
+  // @PIECE notification
     const notificationData = new WeakMap();
     const actionsMax = 2; // NotificationUtils.h kMaxActions
     let permission = null;
@@ -11257,7 +11285,8 @@
     }
     defineOwn(Notification.prototype, Symbol.toStringTag, { value: "Notification", configurable: true });
     define(global, "Notification", Notification);
-  }
+  // @END notification
+  });
   // ---- Blob and File (dom/file), their bytes kept in the runtime (GAPS B69) ----
   //
   // As Gecko's: a Blob is a handle on a BlobImpl, which holds the bytes. The constructor builds a
@@ -11376,6 +11405,8 @@
     return { native, type: makeValidBlobType(type) };
   };
   let blobImplOf, createBlob;
+  // (the pieces' way to it, set below)
+  const newBlob = impl => createBlob(impl);
   // MultipartBlobImpl::InitializeBlob over BlobSet
   const blobImplsOf = (parts, nativeEOL) => {
     const list = [];
@@ -11919,8 +11950,6 @@
   const CLONE_FAIL = {};
   const queueTask = fn => global.__mrt.queueTask(fn);
   const idbClient = String(Date.now()) + ":" + String(mathRandom());
-  let idbNative = false, idbPollQueued = false;
-  const idbDatabases = new Map(); // Firefox's id -> IDBDatabase, while open
   const isPlatform = v => (!isWorker && v instanceof Node) || v instanceof EventTarget || isPort(v) || keyStates.has(v);
   // a Blob's bytes for the codec; an object that only claims to be a Blob is cloned as an object
   const readBlob = (v, set) => {
@@ -11929,6 +11958,15 @@
     return !!impl;
   };
   const cloneOptions = { isPlatform, readBlob, fail: CLONE_FAIL };
+  // IndexedDB itself is a piece (task 4c904), made when the page first names one of its interfaces
+  // or reads indexedDB. Until then the hooks stand in: with no database open there is nothing to
+  // clean up after the microtasks, to report or to lose.
+  const idbFactory = { value: null };
+  define(global, "__mrtAfterMicrotasks", () => {});
+  const ensureIndexedDB = lazyGlobals(["IDBVersionChangeEvent", "IDBFactory", "IDBDatabase", "IDBTransaction", "IDBObjectStore", "IDBIndex", "IDBCursor", "IDBCursorWithValue", "IDBKeyRange", "IDBRequest", "IDBOpenDBRequest", "DOMStringList"], () => {
+  // @PIECE indexeddb
+  let idbNative = false, idbPollQueued = false;
+  const idbDatabases = new Map(); // Firefox's id -> IDBDatabase, while open
   const encodeArg = a => {
     if (a instanceof IDBKeyRange) return { range: [encodeKey(a._lower), encodeKey(a._upper), a._lowerOpen, a._upperOpen] };
     try {
@@ -12678,14 +12716,20 @@
   for (const C of [IDBFactory, IDBDatabase, IDBTransaction, IDBObjectStore, IDBIndex, IDBCursor, IDBCursorWithValue, IDBKeyRange,
                    IDBRequest, IDBOpenDBRequest, IDBVersionChangeEvent, DOMStringList]) {
     defineOwn(C.prototype, Symbol.toStringTag, { value: C.name, configurable: true });
-    if (!Object.prototype.hasOwnProperty.call(global, C.name)) define(global, C.name, C);
+    define(global, C.name, C);
   }
-  define(global, "indexedDB", new IDBFactory(INTERNAL));
+  idbFactory.value = new IDBFactory(INTERNAL);
   // the registry hibernation must look at: open databases and their live transactions
   global.__mrt.indexedDB = () => arrayFrom(idbDatabases.values(), db => ({ name: db.name, version: db.version, transactions: db._transactions.size }));
   // what a drop of the bridge tab would lose: the transactions not finished, of open or closed
   // databases, and the answers Firefox has not given yet (realsite's MRT_BRIDGE_DROP waits for none)
   global.__mrt.indexedDBLive = () => idbLiveTx.size + idbAwaited.size;
+  // @END indexeddb
+  }, ["IDBFactory", "IDBDatabase", "IDBTransaction", "IDBObjectStore", "IDBIndex", "IDBCursor", "IDBCursorWithValue", "IDBKeyRange", "IDBRequest", "IDBOpenDBRequest", "DOMStringList"]);
+  // (an accessor from the start, as the window's and a worker's guards make the attribute anyway)
+  getter(global, "indexedDB", () => { ensureIndexedDB(); return idbFactory.value; });
+  global.__mrt.indexedDB = () => [];
+  global.__mrt.indexedDBLive = () => 0;
 
   // ---- Trusted Types at the sinks (GAPS B91; Gecko's TrustedTypeUtils.cpp) ----
   //
@@ -15497,6 +15541,9 @@
   const workerOrigin = url => (/^data:/i.test(url) ? "null" : global.origin);
 
   if (!isWorker) {
+    // Worker and SharedWorker: a piece (task 4c904), made when the page first names one
+    lazyGlobals(["Worker", "SharedWorker"], () => {
+    // @PIECE workers
     // ---- the page's side: Worker ----
     // per Worker: its id in worker.rs, and whether terminate() was called
     const workerStates = new WeakMap();
@@ -15571,7 +15618,7 @@
       if (!new.target) throw new TypeError("Worker constructor: 'new' is required");
       const { resolved, name, type, credentials } = workerArgs(arguments, document.baseURI);
       const portTag = workerPortTag();
-      const config = jsonStringify(objectAssign({ name, type, credentials, ctx: bridgeContext, owner: global.origin, portTag }, workerScript(resolved)));
+      const config = jsonStringify(objectAssign({ name, type, credentials, ctx: currentBridgeContext(), owner: global.origin, portTag }, workerScript(resolved)));
       const id = __mrtWorker(0, config, workerOrigin(resolved), global.isSecureContext, global.crossOriginIsolated, clockNow());
       workerOfTag.set(portTag, id);
       const st = { id, terminated: false, portTag };
@@ -15711,7 +15758,7 @@
         });
         return;
       }
-      const sw = found || startSharedWorker(key, objectAssign({ name, type, credentials, ctx: bridgeContext, owner: global.origin, kind: "shared", portTag: workerPortTag() }, workerScript(resolved)));
+      const sw = found || startSharedWorker(key, objectAssign({ name, type, credentials, ctx: currentBridgeContext(), owner: global.origin, kind: "shared", portTag: workerPortTag() }, workerScript(resolved)));
       sw.clients.set(portId, this);
       // the worker's connect event for its end of the port (WorkerPrivate::ConnectMessagePort)
       const env = { d: "", t: [{ id: workerPortId, other: portId, held: [] }] };
@@ -15731,6 +15778,8 @@
     global.__mrt.defineEventHandlers(SharedWorker.prototype, ["onerror"]);
     defineOwn(SharedWorker.prototype, Symbol.toStringTag, { value: "SharedWorker", configurable: true });
     define(global, "SharedWorker", SharedWorker);
+    // @END workers
+    }, ["Worker", "SharedWorker"]);
   } else {
     // ---- a worker's side: DedicatedWorkerGlobalScope or SharedWorkerGlobalScope, and WorkerGlobalScope ----
     // @WORKER_NAMES@

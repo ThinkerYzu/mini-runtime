@@ -24,8 +24,19 @@
   // the viewer only draws; bounded replay preserves logical contexts across
   // attachment. Only native GPU loss/overflow (or the API process ending) loses
   // them. The original privileged bridge lifecycle above is unchanged.
-  // @WEBGL_IDL@
+  //
+  // The interfaces and the contexts are a piece of their own (task 4c904): compiled once, made in a
+  // window when the page first names one of the interfaces or asks a canvas for a WebGL context, as
+  // Firefox makes a window's interface objects on first use. Until then the hooks below stand in:
+  // with no context made there is nothing to answer for or to lose.
+  // @WEBGL_GLOBALS@
   if (!isWorker) {
+    // the release-Firefox prefs and [Func]s of the WebGL members: what it exposes
+    const PREF_ON = { "webgl.enable-webgl2": true, "webgl.drawing_buffer_color_space": true };
+    const prefOn = p => !p || PREF_ON[p] === true;
+    const ensureWebGL = lazyGlobals([...WEBGL_GLOBALS.filter(name => prefOn(WEBGL_GLOBAL_PREFS[name])), "WebGLContextEvent"], () => {
+    // @PIECE webgl
+  // @WEBGL_IDL@
     const GL_CONTEXT_LOST_WEBGL = 0x9242, GL_INVALID_ENUM = 0x0500, GL_INVALID_OPERATION = 0x0502;
     const GL_VERTEX_SHADER = 0x8B31, GL_FRAGMENT_SHADER = 0x8B30;
     // webgl.out-of-process.shmem-size: the pending buffer's size, a flush when a command passes it
@@ -416,9 +427,6 @@
       }[name];
     }
 
-    // the release-Firefox prefs and [Func]s of the WebGL members: what it exposes
-    const PREF_ON = { "webgl.enable-webgl2": true, "webgl.drawing_buffer_color_space": true };
-    const prefOn = p => !p || PREF_ON[p] === true;
     const defineConsts = (target, consts) => {
       for (const [k, v] of objectEntries(consts)) defineOwn(target, k, { value: v, enumerable: true });
     };
@@ -570,4 +578,10 @@
       syncSize(st);
       return call(st, 0, "$dataURL", args.map(a => enc(a, st))).result;
     };
+    // @END webgl
+    });
+    global.__mrt.webglContext = (canvas, type, init) => { ensureWebGL(); return global.__mrt.webglContext(canvas, type, init); };
+    global.__mrt.webglKind = () => 0;
+    global.__mrt.webglDataURL = () => "data:,";
+    global.__mrt.webglViewer = () => {};
   }

@@ -77,6 +77,9 @@ int32_t mrt_dom_kind(void* host, uint32_t id);
 // mode), 7 the shadow-including parent (a shadow root's host), 8 the assigned slot (named slots)
 uint32_t mrt_dom_link(void* host, uint32_t id, int32_t which);
 int32_t mrt_dom_name(void* host, uint32_t id, const char** out, size_t* len);
+// The source of bridge.js's piece `name` (task 4c904), as lib.rs builds it: a script whose value is the
+// piece's function, whose first line is line `*line` of bridge.js. Null for a name the build lacks.
+const char* mrt_js_piece_source(const char* name, size_t name_len, size_t* len, uint32_t* line);
 // The document's mode: 0 no quirks, 1 limited quirks, 2 quirks.
 int32_t mrt_dom_quirks_mode(void* host);
 void mrt_dom_text_content(void* host, uint32_t id, const char** out, size_t* len);
