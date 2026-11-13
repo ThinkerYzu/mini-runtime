@@ -48,7 +48,7 @@ IFACE_STAGE = [
 # Stages done: an interface of one whose constructor and members are all native now is "native-now",
 # with its data members (constants, length, name); one with JS left keeps its stage, which then fails
 # the stage's own check.
-DONE_STAGES = {"2"}
+DONE_STAGES = {"2", "4"}  # stage 4 13f40: its members native, or with another destination (MEMBER_DEST)
 # The interfaces a stage still in progress has moved, by checkpoint (stage 3 c925a runs as ordered
 # checkpoints): each is native-now on the same terms as a done stage's.
 DONE_IFACES = {"AbortSignal", "AbortController"}  # stage 3a
@@ -95,6 +95,31 @@ ADAPTERS = [
      "native_nodes.h's document.write (a written script) and close (the written document's end)", "the scripts and window services (stay JS)"),
     ("__mrt.scriptNesting, ignoreWrites", "prelude.js (two lines over __mrtWriteParser ops 6 and 7)",
      "bridge.js's script runner, moving the C++ write state", "the scripts service (stays JS)"),
+]
+
+# Members of a stage's interfaces whose JS belongs to code another stage or a service owns (stage 4
+# 13f40, checkpoint 4f): (interface regex, member regex, destination, why). The member gets that
+# destination instead of its interface's stage, with the service as its adapter; an interface whose
+# JS members all have one counts as done for its own stage (with its data members).
+MEMBER_DEST = [
+    (r"Document|Element|ShadowRoot", r"on[a-z]+", "stage6", "event handler IDL attributes: the handler table stage 3 kept as JS (HTML's)"),
+    (r"Element|Document|ShadowRoot", r"role|aria[A-Za-z]+|slot|requestFullscreen|mozRequestFullScreen|requestPointerLock|setCapture|"
+     r"releaseCapture|hasPointerCapture|checkVisibility|mozMatchesSelector|getHTML|setHTMLUnsafe|setHTML|ariaNotify|scrollTopMax|"
+     r"scrollLeftMax|currentCSSZoom|customElementRegistry|focus|blur|body|title", "stage6", "HTML's reflection and element and document members"),
+    (r"Node|Element|Document|DocumentFragment|MutationRecord", r"childNodes|children|classList|part|attributes|getAttributeNode(NS)?|"
+     r"setAttributeNode(NS)?|removeAttributeNode|removeAttribute(NS)?|toggleAttribute|querySelectorAll|getElementsByTagName(NS)?|"
+     r"getElementsByClassName|getElementsByName|styleSheets|forms|images|links|scripts|embeds|plugins|anchors|all|addedNodes|removedNodes",
+     "stage5", "collections, Attr and NamedNodeMap (their objects)"),
+    (r"Document", r"createRange|createNodeIterator|createTreeWalker|createExpression|createNSResolver|evaluate", "stage7",
+     "ranges, traversal and XPath (their objects)"),
+    (r"Document", r"createEvent", "stage8", "the event factory over the native events (stage 3 left it to the bootstrap)"),
+    (r"Element|Document|ShadowRoot|ProcessingInstruction", r"getClientRects|client(Width|Height|Top|Left)|scroll(Width|Height|Top|Left)?|"
+     r"scrollTo|scrollBy|scrollIntoView|setPointerCapture|releasePointerCapture|elementFromPoint|elementsFromPoint|sheet|adoptedStyleSheets",
+     "piece:cssom", "CSSOM View and style sheets: layout and the sheets service"),
+    (r"Element|Document", r"animate|getAnimations", "piece:animations", "Web Animations"),
+    (r"Document|Node", r"location|URL|documentURI|domain|referrer|readyState|cookie|currentScript|hasFocus|hidden|visibilityState|"
+     r"baseURI|activeElement|defaultView|scrollingElement|fonts|hasStorageAccess|getSelection|queryCommand[A-Za-z]+|"
+     r"execCommand|designMode", "piece:window", "the window's and the load's state, focus, editing (bridge.js's window code)"),
 ]
 
 # What stays in JS, as a piece made on first use (stage 8 c395e isolates any not yet a piece). An
@@ -391,14 +416,28 @@ def main():
                 inner = re.sub(r"^\[global proto |\]$|^\[", "", n).split(".")[0].rstrip("]")
                 dest = (iface_dest(inner[:1].upper() + inner[1:], members) or iface_dest(r.get("parent") or "", members)
                         or ("stage8" if n.startswith("[global") or n == "console" else None))
+            # (a member another stage's or a service's code owns: MEMBER_DEST)
+            for mem in members:
+                ov = None
+                if r["t"] == "iface" and dest and mem["impl"] not in (["native"], ["data"]):
+                    for iface_re, key_re, d, _ in MEMBER_DEST:
+                        if re.fullmatch(iface_re, r["name"]) and re.fullmatch(key_re, mem["key"]):
+                            ov = d
+                            break
+                mem["_override"] = ov
             if (r["t"] == "iface" and dest and (dest[5:] in DONE_STAGES or r["name"] in DONE_IFACES) and entry.get("ctor_impl") == "native"
-                    and all(m["impl"] in (["native"], ["data"]) for m in members)):
+                    and all(m["impl"] in (["native"], ["data"]) or m["_override"] for m in members)):
                 dest = "native-now"
             entry["dest"] = dest
             for mem in members:
                 gs = [x[3] for x in mem["where"] if x]
                 svc = sorted({g for g in gs if g not in CORE and g not in ("engine", "page")})
-                if mem["impl"] == ["native"] or dest == "native-now":
+                ov = mem.pop("_override")
+                if ov and mem["impl"] != ["native"]:
+                    mem["dest"] = ov
+                    if svc:
+                        mem["adapter"] = svc
+                elif mem["impl"] == ["native"] or dest == "native-now":
                     mem["dest"] = "native-now"
                 elif dest and dest.startswith("stage"):
                     mem["dest"] = dest

@@ -12,11 +12,11 @@ Own properties of every interface object and prototype, and of the instances and
 
 | destination | native | guard+js | js | data | other | total |
 |---|---:|---:|---:|---:|---:|---:|
-| native-now | 1109 | 0 | 0 | 207 | 0 | 1316 |
-| piece:animations | 0 | 29 | 12 | 8 | 0 | 49 |
+| native-now | 1109 | 0 | 0 | 285 | 0 | 1394 |
+| piece:animations | 0 | 32 | 12 | 8 | 0 | 52 |
 | piece:canvas-webgl | 0 | 0 | 475 | 1776 | 0 | 2251 |
 | piece:crypto | 0 | 3 | 16 | 9 | 0 | 28 |
-| piece:cssom | 0 | 40 | 7 | 83 | 0 | 130 |
+| piece:cssom | 0 | 62 | 7 | 83 | 0 | 152 |
 | piece:encoding-streams | 0 | 40 | 15 | 34 | 0 | 89 |
 | piece:files | 0 | 14 | 12 | 15 | 0 | 41 |
 | piece:geolocation | 0 | 0 | 14 | 18 | 0 | 32 |
@@ -32,24 +32,23 @@ Own properties of every interface object and prototype, and of the instances and
 | piece:storage | 0 | 71 | 36 | 36 | 0 | 143 |
 | piece:trusted-types | 0 | 0 | 19 | 15 | 0 | 34 |
 | piece:url | 0 | 24 | 5 | 4 | 0 | 33 |
-| piece:window | 0 | 45 | 227 | 49 | 0 | 321 |
+| piece:window | 0 | 70 | 227 | 49 | 0 | 346 |
 | piece:workers-messaging | 0 | 14 | 2 | 14 | 0 | 30 |
 | stage3 | 0 | 2 | 1 | 11 | 0 | 14 |
-| stage4 | 0 | 257 | 16 | 78 | 1 | 352 |
-| stage5 | 0 | 35 | 41 | 33 | 0 | 109 |
-| stage6 | 0 | 615 | 1177 | 239 | 0 | 2031 |
-| stage7 | 0 | 24 | 71 | 58 | 0 | 153 |
-| stage8 | 0 | 0 | 8 | 0 | 0 | 8 |
+| stage5 | 0 | 61 | 53 | 33 | 0 | 147 |
+| stage6 | 0 | 793 | 1177 | 239 | 1 | 2210 |
+| stage7 | 0 | 27 | 74 | 58 | 0 | 159 |
+| stage8 | 0 | 0 | 9 | 0 | 0 | 9 |
 
 ### window
 
 | destination | native | guard+js | js | data | other | total |
 |---|---:|---:|---:|---:|---:|---:|
-| native-now | 1109 | 0 | 0 | 207 | 0 | 1316 |
-| piece:animations | 0 | 29 | 12 | 8 | 0 | 49 |
+| native-now | 1109 | 0 | 0 | 285 | 0 | 1394 |
+| piece:animations | 0 | 32 | 12 | 8 | 0 | 52 |
 | piece:canvas-webgl | 0 | 0 | 475 | 1776 | 0 | 2251 |
 | piece:crypto | 0 | 3 | 16 | 9 | 0 | 28 |
-| piece:cssom | 0 | 40 | 7 | 83 | 0 | 130 |
+| piece:cssom | 0 | 62 | 7 | 83 | 0 | 152 |
 | piece:encoding-streams | 0 | 40 | 15 | 34 | 0 | 89 |
 | piece:files | 0 | 14 | 12 | 15 | 0 | 41 |
 | piece:geolocation | 0 | 0 | 14 | 18 | 0 | 32 |
@@ -65,14 +64,13 @@ Own properties of every interface object and prototype, and of the instances and
 | piece:storage | 0 | 71 | 36 | 36 | 0 | 143 |
 | piece:trusted-types | 0 | 0 | 19 | 15 | 0 | 34 |
 | piece:url | 0 | 24 | 5 | 4 | 0 | 33 |
-| piece:window | 0 | 45 | 228 | 49 | 0 | 322 |
+| piece:window | 0 | 70 | 228 | 49 | 0 | 347 |
 | piece:workers-messaging | 0 | 14 | 2 | 14 | 0 | 30 |
 | stage3 | 0 | 2 | 1 | 11 | 0 | 14 |
-| stage4 | 0 | 257 | 16 | 78 | 1 | 352 |
-| stage5 | 0 | 35 | 41 | 33 | 0 | 109 |
-| stage6 | 0 | 615 | 1177 | 239 | 0 | 2031 |
-| stage7 | 0 | 24 | 71 | 58 | 0 | 153 |
-| stage8 | 0 | 0 | 8 | 0 | 0 | 8 |
+| stage5 | 0 | 61 | 53 | 33 | 0 | 147 |
+| stage6 | 0 | 793 | 1177 | 239 | 1 | 2210 |
+| stage7 | 0 | 27 | 74 | 58 | 0 | 159 |
+| stage8 | 0 | 0 | 9 | 0 | 0 | 9 |
 
 ### worker
 
@@ -115,7 +113,7 @@ Own properties of every interface object and prototype, and of the instances and
 | Blob |  | piece:files | 11 | 0 | 11 |
 | BroadcastChannel | EventTarget | piece:workers-messaging | 5 | 1 | 4 |
 | ByteLengthQueuingStrategy |  | piece:encoding-streams | 4 | 1 | 3 |
-| CDATASection | Text | stage4 | 4 | 1 | 3 |
+| CDATASection | Text | native-now | 4 | 4 | 0 |
 | CSSAnimation | Animation | piece:animations | 9 | 1 | 8 |
 | CSSConditionRule | CSSGroupingRule | piece:cssom | 4 | 1 | 3 |
 | CSSContainerRule | CSSConditionRule | piece:cssom | 3 | 1 | 2 |
@@ -153,13 +151,13 @@ Own properties of every interface object and prototype, and of the instances and
 | CanvasRenderingContext2D |  | piece:canvas-webgl | 75 | 1 | 74 |
 | CharacterData | Node | native-now | 18 | 18 | 0 |
 | CloseEvent | Event | native-now | 7 | 7 | 0 |
-| Comment | CharacterData | stage4 | 4 | 1 | 3 |
+| Comment | CharacterData | native-now | 4 | 4 | 0 |
 | CompositionEvent | UIEvent | native-now | 6 | 6 | 0 |
 | CompressionStream |  | piece:encoding-streams | 6 | 1 | 5 |
 | CountQueuingStrategy |  | piece:encoding-streams | 4 | 1 | 3 |
 | Crypto |  | piece:crypto | 7 | 1 | 6 |
 | CryptoKey |  | piece:crypto | 8 | 1 | 7 |
-| CustomElementRegistry |  | stage4 | 9 | 6 | 3 |
+| CustomElementRegistry |  | native-now | 9 | 9 | 0 |
 | CustomEvent | Event | native-now | 6 | 6 | 0 |
 | DOMException |  | native-now | 57 | 57 | 0 |
 | DOMImplementation |  | native-now | 8 | 8 | 0 |
@@ -176,11 +174,11 @@ Own properties of every interface object and prototype, and of the instances and
 | DecompressionStream |  | piece:encoding-streams | 6 | 1 | 5 |
 | DeviceMotionEvent | Event | native-now | 9 | 9 | 0 |
 | DeviceOrientationEvent | Event | native-now | 9 | 9 | 0 |
-| Document | Node | stage4 | 192 | 34 | 158 |
-| DocumentFragment | Node | stage4 | 19 | 11 | 8 |
+| Document | Node | native-now | 192 | 38 | 154 |
+| DocumentFragment | Node | native-now | 19 | 15 | 4 |
 | DocumentType | Node | native-now | 12 | 12 | 0 |
 | DragEvent | MouseEvent | native-now | 6 | 6 | 0 |
-| Element | Node | stage4 | 151 | 41 | 110 |
+| Element | Node | native-now | 151 | 45 | 106 |
 | ErrorEvent | Event | native-now | 9 | 9 | 0 |
 | Event |  | native-now | 39 | 39 | 0 |
 | EventTarget |  | stage3 | 7 | 3 | 4 |
@@ -209,7 +207,7 @@ Own properties of every interface object and prototype, and of the instances and
 | HTMLDialogElement | HTMLElement | stage6 | 5 | 1 | 4 |
 | HTMLDirectoryElement | HTMLElement | stage6 | 4 | 1 | 3 |
 | HTMLDivElement | HTMLElement | stage6 | 5 | 1 | 4 |
-| HTMLDocument | Document | stage4 | 4 | 1 | 3 |
+| HTMLDocument | Document | native-now | 4 | 4 | 0 |
 | HTMLElement | Element | stage6 | 139 | 6 | 133 |
 | HTMLEmbedElement | HTMLElement | stage6 | 10 | 1 | 9 |
 | HTMLFieldSetElement | HTMLElement | stage6 | 13 | 1 | 12 |
@@ -302,11 +300,11 @@ Own properties of every interface object and prototype, and of the instances and
 | MimeType |  | piece:window | 8 | 1 | 7 |
 | MimeTypeArray |  | piece:window | 8 | 1 | 7 |
 | MouseEvent | UIEvent | native-now | 43 | 43 | 0 |
-| MutationObserver |  | stage4 | 7 | 4 | 3 |
-| MutationRecord |  | stage4 | 13 | 8 | 5 |
+| MutationObserver |  | native-now | 7 | 7 | 0 |
+| MutationRecord |  | native-now | 13 | 11 | 2 |
 | NamedNodeMap |  | stage5 | 13 | 1 | 12 |
 | Navigator |  | piece:window | 32 | 1 | 31 |
-| Node | EventTarget | stage4 | 69 | 28 | 41 |
+| Node | EventTarget | native-now | 69 | 67 | 2 |
 | NodeIterator |  | stage7 | 12 | 1 | 11 |
 | NodeList |  | stage5 | 11 | 1 | 10 |
 | Notification | EventTarget | piece:notification | 22 | 1 | 21 |
@@ -320,7 +318,7 @@ Own properties of every interface object and prototype, and of the instances and
 | PluginArray |  | piece:window | 9 | 1 | 8 |
 | PointerEvent | MouseEvent | native-now | 16 | 16 | 0 |
 | PopStateEvent | Event | native-now | 5 | 5 | 0 |
-| ProcessingInstruction | CharacterData | stage4 | 6 | 2 | 4 |
+| ProcessingInstruction | CharacterData | native-now | 6 | 5 | 1 |
 | ProgressEvent | Event | native-now | 7 | 7 | 0 |
 | PromiseRejectionEvent | Event | native-now | 6 | 6 | 0 |
 | QuotaExceededError | DOMException | native-now | 6 | 6 | 0 |
@@ -338,7 +336,7 @@ Own properties of every interface object and prototype, and of the instances and
 | Scheduler |  | piece:scheduler | 6 | 1 | 5 |
 | SecurityPolicyViolationEvent | Event | native-now | 16 | 16 | 0 |
 | Selection |  | stage7 | 29 | 1 | 28 |
-| ShadowRoot | DocumentFragment | stage4 | 17 | 9 | 8 |
+| ShadowRoot | DocumentFragment | native-now | 17 | 12 | 5 |
 | SharedWorker | EventTarget | piece:workers-messaging | 6 | 1 | 5 |
 | SourceBuffer | EventTarget | piece:media | 15 | 1 | 14 |
 | SourceBufferList | EventTarget | piece:media | 7 | 1 | 6 |
@@ -405,7 +403,7 @@ Own properties of every interface object and prototype, and of the instances and
 | WritableStream |  | piece:encoding-streams | 7 | 1 | 6 |
 | WritableStreamDefaultController |  | piece:encoding-streams | 7 | 1 | 6 |
 | WritableStreamDefaultWriter |  | piece:encoding-streams | 10 | 1 | 9 |
-| XMLDocument | Document | stage4 | 4 | 1 | 3 |
+| XMLDocument | Document | native-now | 4 | 4 | 0 |
 | XMLHttpRequest | XMLHttpRequestEventTarget | piece:network | 19 | 1 | 18 |
 | XMLHttpRequestEventTarget | EventTarget | piece:network | 11 | 1 | 10 |
 | XMLHttpRequestUpload | XMLHttpRequestEventTarget | piece:network | 4 | 1 | 3 |
