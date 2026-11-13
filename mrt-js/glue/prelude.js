@@ -1776,73 +1776,12 @@
   if (!isWorker) {
     tokenListAttribute(Element.prototype, "classList", "class");
   }
-  // document.implementation (DOMImplementation, DOM #interface-domimplementation): one per document
-  // ([SameObject]), whose associated document it is; the new documents are in the same arena. A
-  // document it makes has the URL about:blank (bridge.js's URL getter reads DOC_ABOUT_BLANK).
-  const DOMImplementation = { DOMImplementation: function () { throw new TypeError("Illegal constructor."); } }.DOMImplementation;
-  // (shared by the windows: one window's method works on another's DOMImplementation)
-  const implementationDocs = share("implementationDocs", () => new WeakMap()), implementations = share("implementations", () => new WeakMap());
-  const doctypeTypeOf = isWorker ? null : objectGetOwnPropertyDescriptor(Node.prototype, "nodeType").get;
-  const DOC_XML = 1, CT_XML = 2, CT_XHTML = 4, CT_SVG = 6, DOC_XML_INTERFACE = 16, DOC_ABOUT_BLANK = 32;
-  const implementationDoc = (self, what) => {
-    const doc = implementationDocs.get(self);
-    if (doc === undefined) throw new TypeError(`'${what}' called on an object that does not implement interface DOMImplementation.`);
-    return doc;
-  };
-  const requireImplArgs = (n, have, what) => {
-    if (have < n) throw new TypeError(`DOMImplementation.${what}: At least ${n} argument${n > 1 ? "s" : ""} required, but only ${have} passed`);
-  };
-  const implementationOps = {
-    createDocumentType(name, publicId, systemId) {
-      const doc = implementationDoc(this, "createDocumentType");
-      requireImplArgs(3, arguments.length, "createDocumentType");
-      return __mrtCreateDocumentType(doc, `${name}`, `${publicId}`, `${systemId}`);
-    },
-    createDocument(namespace, qualifiedName, doctype = null) {
-      implementationDoc(this, "createDocument");
-      requireImplArgs(2, arguments.length, "createDocument");
-      namespace = namespace === null || namespace === undefined ? null : `${namespace}`;
-      qualifiedName = qualifiedName === null ? "" : `${qualifiedName}`;
-      let isDoctype = false;
-      try { isDoctype = doctypeTypeOf.call(doctype) === 10; } catch (e) {}
-      if (doctype !== null && doctype !== undefined && !isDoctype) {
-        throw new TypeError("DOMImplementation.createDocument: Argument 3 is not an object.");
-      }
-      const type = namespace === "http://www.w3.org/1999/xhtml" ? CT_XHTML : namespace === "http://www.w3.org/2000/svg" ? CT_SVG : CT_XML;
-      const doc = __mrtNewDocument(DOC_XML | type | DOC_XML_INTERFACE | DOC_ABOUT_BLANK, implementationDocs.get(this));
-      // the internal createElementNS steps first: their errors leave the doctype where it was
-      const element = qualifiedName === "" ? null : xmlDom.createElementNS.call(doc, namespace, qualifiedName);
-      if (doctype !== null && doctype !== undefined) xmlDom.appendChild.call(doc, doctype);
-      if (element !== null) xmlDom.appendChild.call(doc, element);
-      return doc;
-    },
-    createHTMLDocument() {
-      return __mrtCreateHTMLDocument(arguments[0], implementationDoc(this, "createHTMLDocument"));
-    },
-    hasFeature() {
-      implementationDoc(this, "hasFeature");
-      return true;
-    },
-  };
-  for (const name of reflectOwnKeys(implementationOps)) {
-    defineOwn(DOMImplementation.prototype, name, { __proto__: null, value: implementationOps[name], writable: true, configurable: true, enumerable: true });
+  // DOMImplementation and document.implementation are the C++ layer's (native_nodes.h, task 13f40);
+  // the interface's name goes on the global here, where the global's key order has it
+  if (!isWorker) {
+    nativeInterface("DOMImplementation");
+    nativeNodeMember("Document", "implementation");
   }
-  defineOwn(DOMImplementation.prototype, Symbol.toStringTag, { value: "DOMImplementation", configurable: true });
-  if (!isWorker) defineOwn(Document.prototype, "implementation", {
-    configurable: true, enumerable: true,
-    get: { implementation() {
-      if (!(this instanceof Document)) throw new TypeError("'get implementation' called on an object that does not implement interface Document.");
-      let impl = implementations.get(this);
-      if (impl === undefined) {
-        impl = objectCreate(DOMImplementation.prototype);
-        implementations.set(this, impl);
-        implementationDocs.set(impl, this);
-      }
-      return impl;
-    } }.implementation,
-  });
-  defineOwn(DOMImplementation, "prototype", { writable: false, enumerable: false, configurable: false });
-  define(global, "DOMImplementation", DOMImplementation);
   // DOMParser (dom/base/DOMParser.cpp): text/html into a new document, scripts not run and no
   // declarative shadow roots; the XML types into an XMLDocument by mrt-dom's XML parser (its error
   // document when the string is not well-formed, with the page's URL as its location).
@@ -1859,11 +1798,6 @@
     }
   }
   define(global, "DOMParser", DOMParser);
-
-  // The DOM methods createDocument builds with, taken before the page can replace them.
-  const xmlDom = isWorker ? null : {
-    createElementNS: Document.prototype.createElementNS, appendChild: Node.prototype.appendChild,
-  };
 
   // Interfaces made on first use, as a Firefox window makes its interface objects (its resolve hook,
   // WebIDLGlobalNameHash): a page that never names them pays nothing for them (GAPS D9). The names

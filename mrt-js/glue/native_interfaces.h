@@ -134,6 +134,7 @@ enum {
 #undef MRT_EVENT_INDEX
   IFACE_DEVICE_ACCELERATION,
   IFACE_DEVICE_ROTATION_RATE,
+  IFACE_DOM_IMPLEMENTATION,
 };
 
 // The WeakMap of the exceptions' states, made in the current realm on first use (the page's
@@ -318,6 +319,7 @@ static const JSPropertySpec kQuotaExceededErrorProps[] = {
 #include "native_listeners.h"
 #include "native_events.h"
 #include "native_dispatch.h"
+#include "native_nodes.h"
 
 static const NativeInterface kNativeInterfaces[] = {
     {"DOMException", -1, ProtoParent::Error, EXPOSED_WINDOW | EXPOSED_WORKER, kDOMExceptionProps, nullptr,
@@ -338,6 +340,9 @@ static const NativeInterface kNativeInterfaces[] = {
      DevicePart_implements<IFACE_DEVICE_ACCELERATION>, nullptr, NI_NO_INTERFACE_OBJECT},
     {"DeviceRotationRate", -1, ProtoParent::Object, 0, kDeviceRotationRateProps, nullptr, nullptr, Illegal_constructor, 0,
      DevicePart_implements<IFACE_DEVICE_ROTATION_RATE>, nullptr, NI_NO_INTERFACE_OBJECT},
+    // (named where prelude.js named its JS one, native_nodes.h)
+    {"DOMImplementation", -1, ProtoParent::Object, EXPOSED_BY_SCRIPT, nullptr, kDOMImplementationFns, nullptr,
+     Illegal_constructor, 0, DOMImplementation_implements},
 };
 static const int kNativeInterfaceCount = int(sizeof(kNativeInterfaces) / sizeof(kNativeInterfaces[0]));
 

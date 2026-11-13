@@ -63,6 +63,8 @@ DONE_IFACES |= {  # stage 3b: the event interfaces (native_events.h)
 DONE_IFACES |= {"Text"}
 # 4b, CharacterData and DocumentType (ChildNode's before, after and replaceWith)
 DONE_IFACES |= {"CharacterData", "DocumentType"}
+# 4c, DOMImplementation (a registry interface)
+DONE_IFACES |= {"DOMImplementation"}
 
 # The temporary adapters: JS a native member still calls (or C++ that JS calls) until the stage that
 # owns the code on the other side moves it. (hook, where, used by, owner: the stage that removes it)
@@ -80,6 +82,9 @@ ADAPTERS = [
      "native_nodes.h's insertion steps (WithInsertionSteps), the textContent setter", "the scripts and sheets services' pieces (stay JS)"),
     ("__mrtMoveBefore, __mrtReplaceChild, __mrtDeferFrames, __mrtFrameInserted, __mrtFlushFrames", "C++ natives, unused since 4b",
      "nothing (the window's key order pins its own keys)", "stage8 c395e"),
+    ("__mrt.newAttr, attrImport, attrAdopt", "bridge.js (Attr)", "native_nodes.h's createAttribute(NS), Document.importNode and adoptNode given an Attr",
+     "stage5 e9dce (Attr)"),
+    ("__mrtCreateDocumentType, __mrtNewDocument, __mrtCreateHTMLDocument, __mrtValidateAttrName", "C++ natives, unused since 4c", "nothing (the window's key order pins its own keys)", "stage8 c395e"),
 ]
 
 # What stays in JS, as a piece made on first use (stage 8 c395e isolates any not yet a piece). An

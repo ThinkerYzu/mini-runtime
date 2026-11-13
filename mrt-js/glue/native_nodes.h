@@ -14,7 +14,9 @@
 // insertion steps (WithInsertionSteps, which calls the scripts and link sheets services through
 // __mrt.insertedScript and __mrt.insertedLink) and the members around them: appendChild,
 // insertBefore, replaceChild, removeChild, contains, the textContent setter, ChildNode's and
-// ParentNode's methods.
+// ParentNode's methods. 4c: DOMImplementation (a registry interface) and document.implementation,
+// Document's createAttribute(NS), and importNode/adoptNode given an Attr (the Attr made or moved by
+// bridge.js's adapters __mrt.newAttr, attrImport, attrAdopt until stage 5).
 
 // ---- the Attr adapter (until stage 5) ----
 
@@ -100,6 +102,13 @@ static bool ArgNodeOrAttr(JSContext* cx, const JS::CallArgs& args, const char* m
   if ((*id = NodeOf(v))) return true;
   if (!AttrOf(cx, v, attr, isAttr)) return false;
   return *isAttr || ThrowTypeError(cx, "Node.%s: Argument %u does not implement interface Node.", member, i + 1);
+}
+
+// An Attr adapter that answers (bridge.js's __mrt.<name>, in the current window): attrImport,
+// attrAdopt, newAttr.
+static bool CallAttrAdapter(JSContext* cx, const char* name, const JS::HandleValueArray& args, JS::MutableHandleValue rval) {
+  if (CallMrtHook(cx, name, args, rval)) return true;
+  return JS_IsExceptionPending(cx) ? false : ThrowTypeError(cx, "no Attr adapter %s", name);
 }
 
 // ---- small readers of the arena ----
@@ -1207,6 +1216,191 @@ NATIVE(ParentNode_moveBefore) {
   return true;
 }
 
+// ---- DOMImplementation (checkpoint 4c; DOM #interface-domimplementation) ----
+//
+// One per document ([SameObject]), made in the document's window on first use: a
+// kDOMImplementationClass object whose reserved slot holds its document's reflector (a JS reference,
+// so no node id is kept). The documents it makes are in the same arena; one made by createDocument
+// or createHTMLDocument has the URL about:blank (DOC_ABOUT_BLANK) and is wrapped in the window of the
+// DOMImplementation's document (WrapForImplementation).
+
+enum { DOMIMPL_DOCUMENT, DOMIMPL_SLOTS };
+static const JSClass kDOMImplementationClass = {"DOMImplementation", JSCLASS_HAS_RESERVED_SLOTS(DOMIMPL_SLOTS)};
+
+static bool DOMImplementation_implements(JSContext* cx, JS::HandleObject obj, bool* yes) {
+  *yes = JS::GetClass(obj) == &kDOMImplementationClass;
+  return true;
+}
+// The associated document of the receiver (which the trampoline checked).
+static uint32_t ImplementationDocument(const JS::CallArgs& args) {
+  JSObject* obj = &args.thisv().toObject();
+  if (js::IsCrossCompartmentWrapper(obj)) obj = js::CheckedUnwrapStatic(obj);
+  if (!obj) return 0;
+  JS::Value doc = JS::GetReservedSlot(obj, DOMIMPL_DOCUMENT);
+  return doc.isObject() ? ReflectorNode(&doc.toObject()) : 0;
+}
+
+// createDocumentType(name, publicId, systemId): after the valid doctype name check
+static bool DOMImplementation_createDocumentType(JSContext* cx, unsigned argc, JS::Value* vp) {
+  JS::CallArgs args = JS::CallArgsFromVp(argc, vp);
+  uint32_t doc = ImplementationDocument(args);
+  std::string name, publicId, systemId;
+  if (!ArgUTF8(cx, args.get(0), name) || !ArgUTF8(cx, args.get(1), publicId) || !ArgUTF8(cx, args.get(2), systemId)) return false;
+  for (char c : name) {
+    if (IsHTMLWhitespaceByte(c) || c == 0 || c == '>') return ThrowNamedDOMException(cx, "InvalidCharacterError", "String contains an invalid character");
+  }
+  uint32_t id = mrt_dom_create_doctype(tJs->host, name.data(), name.size(), publicId.data(), publicId.size(), systemId.data(), systemId.size());
+  return Wrap(cx, OwnedBy(doc ? doc : 1, id), args.rval());
+}
+// createDocument(namespace, qualifiedName, doctype = null) (DOM #dom-domimplementation-createdocument):
+// an XMLDocument of the namespace's content type, then the internal createElementNS steps (whose
+// errors leave the doctype where it was), the doctype appended, the element appended.
+static bool DOMImplementation_createDocument(JSContext* cx, unsigned argc, JS::Value* vp) {
+  JS::CallArgs args = JS::CallArgsFromVp(argc, vp);
+  uint32_t implDoc = ImplementationDocument(args);
+  JS::RootedValue ns(cx), qname(cx);
+  if (!args.get(0).isNullOrUndefined()) {
+    JSString* str = JS::ToString(cx, args.get(0));
+    if (!str) return false;
+    ns.setString(str);
+  }
+  // ([LegacyNullToEmptyString])
+  JSString* q = args.get(1).isNull() ? JS_GetEmptyString(cx) : JS::ToString(cx, args.get(1));
+  if (!q) return false;
+  qname.setString(q);
+  JS::HandleValue doctypeValue = args.get(2);
+  uint32_t doctype = 0;
+  if (!doctypeValue.isNullOrUndefined()) {
+    doctype = NodeOf(doctypeValue);
+    if (!doctype || NodeTypeOf(doctype) != 10) {
+      return ThrowTypeError(cx, doctypeValue.isObject() ? "DOMImplementation.createDocument: Argument 3 does not implement interface DocumentType."
+                                                        : "DOMImplementation.createDocument: Argument 3 is not an object.");
+    }
+  }
+  std::string nsURI;
+  if (ns.isString() && !ArgUTF8(cx, ns, nsURI)) return false;
+  int32_t type = nsURI == "http://www.w3.org/1999/xhtml" ? CT_XHTML : nsURI == "http://www.w3.org/2000/svg" ? CT_SVG : CT_XML;
+  uint32_t doc = mrt_dom_create_document(tJs->host, DOC_XML | type | DOC_XML_INTERFACE | DOC_ABOUT_BLANK);
+  JS::RootedValue element(cx);
+  if (JS_GetStringLength(q) && !CreateElementNS(cx, doc, ns, qname, &element)) return false;
+  if (doctype) {
+    if (int32_t r = InsertInternal(cx, doc, doctype, 0)) return ThrowDOMException(cx, r);
+  }
+  if (uint32_t el = NodeOf(element)) {
+    if (int32_t r = InsertInternal(cx, doc, el, 0)) return ThrowDOMException(cx, r);
+  }
+  return WrapForImplementation(cx, doc, implDoc, args.rval());
+}
+// createHTMLDocument(title): no title element when `title` is undefined
+static bool DOMImplementation_createHTMLDocument(JSContext* cx, unsigned argc, JS::Value* vp) {
+  JS::CallArgs args = JS::CallArgsFromVp(argc, vp);
+  uint32_t implDoc = ImplementationDocument(args);
+  std::string title;
+  bool hasTitle = !args.get(0).isUndefined();
+  if (hasTitle && !ArgUTF8(cx, args.get(0), title)) return false;
+  uint32_t id = mrt_dom_create_html_document(tJs->host, title.data(), title.size(), hasTitle);
+  return WrapForImplementation(cx, id, implDoc, args.rval());
+}
+static bool DOMImplementation_hasFeature(JSContext* cx, unsigned argc, JS::Value* vp) {
+  JS::CallArgs args = JS::CallArgsFromVp(argc, vp);
+  args.rval().setBoolean(true);
+  return true;
+}
+static const JSFunctionSpec kDOMImplementationFns[] = {
+    JS_FN("createDocumentType", DOMImplementation_createDocumentType, 3, JSPROP_ENUMERATE),
+    JS_FN("createDocument", DOMImplementation_createDocument, 2, JSPROP_ENUMERATE),
+    JS_FN("createHTMLDocument", DOMImplementation_createHTMLDocument, 0, JSPROP_ENUMERATE),
+    JS_FN("hasFeature", DOMImplementation_hasFeature, 0, JSPROP_ENUMERATE), JS_FS_END};
+
+// Document.implementation: the document's DOMImplementation, made the first time in the document's
+// window (the current one for a windowless document), kept in the context's WeakMap.
+NATIVE(Document_implementation) {
+  THIS_NODE;
+  MrtJs* js = tJs;
+  JS::RootedValue docValue(cx);
+  if (!Wrap(cx, self, &docValue)) return false;
+  JS::RootedObject docObj(cx, js::CheckedUnwrapStatic(&docValue.toObject()));
+  if (!docObj) return ThrowTypeError(cx, "'get implementation': no document");
+  if (!js->implementations) {
+    JSAutoRealm ar(cx, *js->global);
+    JSObject* map = JS::NewWeakMapObject(cx);
+    if (!map) return false;
+    js->implementations = std::make_unique<JS::PersistentRootedObject>(cx, map);
+  }
+  JS::RootedObject map(cx, *js->implementations);
+  JS::RootedValue key(cx, JS::ObjectValue(*docObj)), impl(cx);
+  {
+    JSAutoRealm ar(cx, map);
+    if (!JS_WrapValue(cx, &key) || !JS::GetWeakMapEntry(cx, map, key, &impl)) return false;
+  }
+  if (!impl.isObject()) {
+    JS::RootedObject global(cx, JS::GetNonCCWObjectGlobal(docObj)), proto(cx), obj(cx);
+    {
+      JSAutoRealm ar(cx, global);
+      JS::RootedObject ctor(cx);
+      if (!EnsureInterface(cx, global, IFACE_DOM_IMPLEMENTATION, &proto, &ctor)) return false;
+      obj = JS_NewObjectWithGivenProto(cx, &kDOMImplementationClass, proto);
+      if (!obj) return false;
+      JS::SetReservedSlot(obj, DOMIMPL_DOCUMENT, JS::ObjectValue(*docObj));
+    }
+    impl.setObject(*obj);
+    JSAutoRealm ar(cx, map);
+    if (!JS_WrapValue(cx, &key) || !JS_WrapValue(cx, &impl) || !JS::SetWeakMapEntry(cx, map, key, impl)) return false;
+  }
+  args.rval().set(impl);
+  return JS_WrapValue(cx, args.rval());
+}
+
+// ---- Document's Attr factories (checkpoint 4c): the names checked here, the Attr made by bridge.js's
+// adapter (__mrt.newAttr) until stage 5 ----
+
+// Document.createAttribute(localName) (Document::CreateAttribute): a detached Attr of no namespace, its
+// name checked (DOM #valid-attribute-local-name: not empty, none of NUL, tab, LF, FF, CR, space, >, /,
+// =) and ASCII-lowercased in an HTML document, its value "".
+NATIVE(Document_createAttribute) {
+  THIS_NODE;
+  JSString* str = JS::ToString(cx, args.get(0));
+  JSLinearString* name = str ? JS_EnsureLinearString(cx, str) : nullptr;
+  if (!name) return false;
+  size_t length = JS::GetLinearStringLength(name);
+  bool lower = IsHTMLDocument(self);
+  std::u16string chars;
+  chars.reserve(length);
+  for (size_t i = 0; i < length; i++) {
+    char16_t c = JS::GetLinearStringCharAt(name, i);
+    if (c == 0 || c == '\t' || c == '\n' || c == '\f' || c == '\r' || c == ' ' || c == '>' || c == '/' || c == '=') {
+      return ThrowNamedDOMException(cx, "InvalidCharacterError", "Invalid attribute name");
+    }
+    chars += lower && c >= 'A' && c <= 'Z' ? char16_t(c + 32) : c;
+  }
+  if (chars.empty()) return ThrowNamedDOMException(cx, "InvalidCharacterError", "Invalid attribute name");
+  JSString* local = JS_NewUCStringCopyN(cx, chars.data(), chars.size());
+  if (!local) return false;
+  JS::RootedValueArray<4> a(cx);
+  a[0].set(args.thisv());
+  a[1].setNull();
+  a[2].setNull();
+  a[3].setString(local);
+  return CallAttrAdapter(cx, "newAttr", a, args.rval());
+}
+// Document.createAttributeNS(namespace, qualifiedName) (Document::CreateAttributeNS): DOM
+// #validate-and-extract, as setAttributeNS checks, no case change.
+NATIVE(Document_createAttributeNS) {
+  THIS_NODE;
+  std::string ns, qname, local;
+  std::optional<std::string> prefix;
+  if (!NamespaceArg(cx, args.get(0), ns) || !ArgUTF8(cx, args.get(1), qname)) return false;
+  if (!ValidateAndExtractAttr(cx, ns, qname, prefix, local)) return false;
+  JS::RootedValueArray<4> a(cx);
+  a[0].set(args.thisv());
+  if (ns.empty()) a[1].setNull();
+  else if (!NewString(cx, ns.data(), ns.size(), a[1])) return false;
+  if (!prefix) a[2].setNull();
+  else if (!NewString(cx, prefix->data(), prefix->size(), a[2])) return false;
+  if (!NewString(cx, local.data(), local.size(), a[3])) return false;
+  return CallAttrAdapter(cx, "newAttr", a, args.rval());
+}
+
 // ---- where the JS glue defined them ----
 
 // The members above, by interface and name: what __mrtNodeMember puts on the interface's prototype.
@@ -1239,6 +1433,9 @@ static const NodeMember kNodeMembers[] = {
     {SLOT_TEXT, "wholeText", Text_wholeText, nullptr, 0, true},
     {SLOT_DOCUMENT_FRAGMENT, "getElementById", DocumentFragment_getElementById, nullptr, 1, false},
     {SLOT_NODE, "replaceChild", Node_replaceChild, nullptr, 2, false},
+    {SLOT_DOCUMENT, "implementation", Document_implementation, nullptr, 0, true},
+    {SLOT_DOCUMENT, "createAttribute", Document_createAttribute, nullptr, 1, false},
+    {SLOT_DOCUMENT, "createAttributeNS", Document_createAttributeNS, nullptr, 2, false},
 #define MRT_CHILD_NODE(slot)                                       {slot, "before", ChildNode_before, nullptr, 0, false},               {slot, "after", ChildNode_after, nullptr, 0, false},             {slot, "replaceWith", ChildNode_replaceWith, nullptr, 0, false}
     MRT_CHILD_NODE(SLOT_ELEMENT), MRT_CHILD_NODE(SLOT_CHARACTER_DATA), MRT_CHILD_NODE(SLOT_DOCUMENT_TYPE),
 #undef MRT_CHILD_NODE

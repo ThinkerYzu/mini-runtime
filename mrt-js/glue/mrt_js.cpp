@@ -489,6 +489,9 @@ struct MrtJs {
   std::unique_ptr<JS::PersistentRootedObject> exceptionStates;
   // the events' isTrusted getters by interface prototype (native_events.h)
   std::unique_ptr<JS::PersistentRootedObject> eventTrustedGetters;
+  // document reflector -> its DOMImplementation ([SameObject]; native_nodes.h), made on first use in
+  // the page's realm, shared by its windows
+  std::unique_ptr<JS::PersistentRootedObject> implementations;
   // the symbol the targets' listener lists are kept under (native_listeners.h)
   std::unique_ptr<JS::PersistentRooted<JS::Symbol*>> listenersKey;
   // prelude.js's INCUMBENTS, the incumbents of the listeners being called (native_dispatch.h)
@@ -1298,6 +1301,10 @@ static bool ThrowNotImplementing(JSContext* cx, const JS::CallArgs& args);
 static bool Global_mrtGuard(JSContext* cx, unsigned argc, JS::Value* vp);
 static bool Global_mrtIsGuard(JSContext* cx, unsigned argc, JS::Value* vp);
 static bool DefineBindingProbe(JSContext* cx, JS::HandleObject global);
+
+// (native_nodes.h: whether a value is bridge.js's Attr, and its Attr adapters until stage 5)
+static bool IsAttrValue(JSContext* cx, JS::HandleValue v, bool* isAttr);
+static bool CallAttrAdapter(JSContext* cx, const char* name, const JS::HandleValueArray& args, JS::MutableHandleValue rval);
 
 // The node `this` stands for; throws a TypeError when `this` is not a node (a brand check).
 static bool ThisNode(JSContext* cx, const JS::CallArgs& args, uint32_t* id) {
@@ -4781,12 +4788,14 @@ NATIVE(Document_createElement) {
 // (ParseQualifiedNameRelaxed, then IsValidNodeName), the case kept; the element keeps the namespace
 // (null for an empty one) and the prefix. An HTML element goes through the custom element steps as
 // createElement does, and gets its prefix after them (DOM #concept-create-element, step 6.1).
-NATIVE(Document_createElementNS) {
-  THIS_NODE;
+// The internal createElementNS steps (DOM #internal-createelementns-steps) for document `self`, its
+// arguments converted here: Document.createElementNS and DOMImplementation.createDocument
+// (native_nodes.h).
+static bool CreateElementNS(JSContext* cx, uint32_t self, JS::HandleValue nsValue, JS::HandleValue qnameValue, JS::MutableHandleValue rval) {
   AutoCEReaction ceReaction(cx);
   std::string nsURI, qname;
-  if (!args.get(0).isNullOrUndefined() && !ArgUTF8(cx, args.get(0), nsURI)) return false;
-  if (!ArgUTF8(cx, args.get(1), qname)) return false;
+  if (!nsValue.isNullOrUndefined() && !ArgUTF8(cx, nsValue, nsURI)) return false;
+  if (!ArgUTF8(cx, qnameValue, qname)) return false;
   std::string prefix, local = qname;
   bool hasPrefix = false;
   size_t colon = qname.find(':');
@@ -4810,13 +4819,17 @@ NATIVE(Document_createElementNS) {
     return ThrowNamedDOMException(cx, "NamespaceError", "An attempt was made to create or change an object in a way which is incorrect with regard to namespaces");
   }
   if (nsURI == "http://www.w3.org/1999/xhtml") {
-    if (!CreateHTMLElement(cx, local, args.rval(), self)) return false;
-    if (hasPrefix) mrt_dom_set_element_prefix(tJs->host, NodeOf(args.rval()), prefix.data(), prefix.size());
+    if (!CreateHTMLElement(cx, local, rval, self)) return false;
+    if (hasPrefix) mrt_dom_set_element_prefix(tJs->host, NodeOf(rval), prefix.data(), prefix.size());
     return true;
   }
   uint32_t id = mrt_dom_create_element_qualified(tJs->host, nsURI.data(), nsURI.size(), prefix.data(), hasPrefix ? prefix.size() : SIZE_MAX,
                                                  local.data(), local.size());
-  return Wrap(cx, OwnedBy(self, id), args.rval());
+  return Wrap(cx, OwnedBy(self, id), rval);
+}
+NATIVE(Document_createElementNS) {
+  THIS_NODE;
+  return CreateElementNS(cx, self, args.get(0), args.get(1), args.rval());
 }
 NATIVE(Document_createTextNode) {
   THIS_NODE;
@@ -4948,6 +4961,15 @@ NATIVE(Node_cloneNode) {
 NATIVE(Document_importNode) {
   JS::CallArgs args = JS::CallArgsFromVp(argc, vp);
   AutoCEReaction ceReaction(cx);
+  // an Attr: a detached copy in this document (bridge.js's Attr, through its adapter)
+  bool isAttr;
+  if (!IsAttrValue(cx, args.get(0), &isAttr)) return false;
+  if (isAttr) {
+    JS::RootedValueArray<2> a(cx);
+    a[0].set(args.thisv());
+    a[1].set(args.get(0));
+    return CallAttrAdapter(cx, "attrImport", a, args.rval());
+  }
   uint32_t node;
   if (!ArgNode(cx, args, 0, &node)) return false;
   int kind = mrt_dom_kind(tJs->host, node);
@@ -4969,6 +4991,16 @@ NATIVE(Document_importNode) {
 NATIVE(Document_adoptNode) {
   JS::CallArgs args = JS::CallArgsFromVp(argc, vp);
   AutoCEReaction ceReaction(cx);
+  // an Attr: taken from its element (DOM #concept-node-adopt step 2) into this document, through
+  // bridge.js's Attr adapter
+  bool isAttr;
+  if (!IsAttrValue(cx, args.get(0), &isAttr)) return false;
+  if (isAttr) {
+    JS::RootedValueArray<2> a(cx);
+    a[0].set(args.thisv());
+    a[1].set(args.get(0));
+    return CallAttrAdapter(cx, "attrAdopt", a, args.rval());
+  }
   uint32_t node;
   if (!ArgNode(cx, args, 0, &node)) return false;
   if (mrt_dom_kind(tJs->host, node) == KIND_DOCUMENT) {
@@ -7069,9 +7101,6 @@ static bool NodeImplementsSlot(uint32_t id, int slot) {
   return false;
 }
 
-// (native_nodes.h: whether a value is bridge.js's Attr)
-static bool IsAttrValue(JSContext* cx, JS::HandleValue v, bool* isAttr);
-
 static bool MemberTrampoline(JSContext* cx, unsigned argc, JS::Value* vp) {
   JS::CallArgs args = JS::CallArgsFromVp(argc, vp);
   JSObject* callee = &args.callee();
@@ -7258,7 +7287,6 @@ static bool Global_mrtBindingsLoaded(JSContext* cx, unsigned argc, JS::Value* vp
 }
 
 #include "native_interfaces.h"
-#include "native_nodes.h"
 static_assert(kNativeSlotBase == kRegistrySlotBase, "one registry slot base");
 static const char* NativeInterfaceName(int i) { return kNativeInterfaces[i].name; }
 
@@ -8626,6 +8654,7 @@ void mrt_js_free(MrtJs* js) {
   js->handledBatches.clear();
   js->exceptionStates.reset();
   js->eventTrustedGetters.reset();
+  js->implementations.reset();
   js->listenersKey.reset();
   js->incumbents.reset();
   js->global.reset();

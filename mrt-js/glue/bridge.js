@@ -2919,43 +2919,26 @@
   defineOwn(Attr, "prototype", { writable: false, enumerable: false, configurable: false });
   define(global, "Attr", Attr);
   if (!isWorker) {
-    // removeChild(attr) and contains(attr) are the C++ layer's: an Attr is no node's child or descendant
-    // importNode(attr) is a copy in this document, adoptNode(attr) takes it from its element
-    // (DOM #concept-node-adopt step 2: "remove an attribute") into this document
-    const { importNode: nativeImportNode, adoptNode: nativeAdoptNode } = Document.prototype;
-    for (const [key, desc] of objectEntries(objectGetOwnPropertyDescriptors({
-      importNode(node) {
-        if (!isAttr(node) || !(this instanceof Document)) return reflectApply(nativeImportNode, this, arguments);
-        const st = attrStates.get(node);
-        return newAttr(this, st.namespace, st.prefix, st.localName, attrValue(st));
-      },
-      adoptNode(node) {
-        if (!isAttr(node) || !(this instanceof Document)) return reflectApply(nativeAdoptNode, this, arguments);
-        const st = attrStates.get(node);
-        if (st.element) st.element.removeAttributeNode(node);
-        st.document = this;
-        return node;
-      },
-    }))) defineOwn(Document.prototype, key, { ...desc, enumerable: true });
+    // removeChild(attr) and contains(attr) are the C++ layer's: an Attr is no node's child or
+    // descendant. importNode, adoptNode, createAttribute and createAttributeNS are too; they make or
+    // move an Attr through these adapters (until Attr moves to C++, stage 5 e9dce): importNode(attr) is
+    // a copy in this document, adoptNode(attr) takes it from its element (DOM #concept-node-adopt
+    // step 2: "remove an attribute") into this document.
+    global.__mrt.attrImport = (doc, attr) => {
+      const st = attrStates.get(attr);
+      return newAttr(doc, st.namespace, st.prefix, st.localName, attrValue(st));
+    };
+    global.__mrt.attrAdopt = (doc, attr) => {
+      const st = attrStates.get(attr);
+      if (st.element) st.element.removeAttributeNode(attr);
+      st.document = doc;
+      return attr;
+    };
+    global.__mrt.newAttr = (doc, namespace, prefix, localName) => newAttr(doc, namespace, prefix, localName, "");
   }
-  // Document::CreateAttribute: a detached Attr of no namespace, its name checked
-  // (DOM #valid-attribute-local-name) and lowercased in an HTML document, its value ""
-  if (!isWorker) defineOwn(Document.prototype, "createAttribute", { value: function createAttribute(name) {
-    if (nodeTypeOf(this) !== 9) throw new TypeError("'createAttribute' called on an object that does not implement interface Document.");
-    if (arguments.length < 1) throw new TypeError("Document.createAttribute: At least 1 argument required, but only 0 passed");
-    name = String(name);
-    if (!name || /[\0\t\n\f\r >\/=]/.test(name)) throw new DOMException("Invalid attribute name", "InvalidCharacterError");
-    if (!(__mrtNodeFlags(this) & 1)) name = name.replace(/[A-Z]/g, c => c.toLowerCase());
-    return newAttr(this, null, null, name, "");
-  }, writable: true, enumerable: true, configurable: true });
-  // Document::CreateAttributeNS: DOM #validate-and-extract (__mrtValidateAttrName, setAttributeNS's
-  // checks), no case change
-  if (!isWorker) defineOwn(Document.prototype, "createAttributeNS", { value: function createAttributeNS(namespace, qualifiedName) {
-    if (nodeTypeOf(this) !== 9) throw new TypeError("'createAttributeNS' called on an object that does not implement interface Document.");
-    if (arguments.length < 2) throw new TypeError(`Document.createAttributeNS: At least 2 arguments required, but only ${arguments.length} passed`);
-    const names = __mrtValidateAttrName(namespace === null || namespace === undefined ? null : String(namespace), String(qualifiedName));
-    return newAttr(this, names[0], names[1], names[2], "");
-  }, writable: true, enumerable: true, configurable: true });
+  // createAttribute and createAttributeNS are the C++ layer's (native_nodes.h), the Attr made by
+  // __mrt.newAttr above
+  if (!isWorker) for (const name of ["createAttribute", "createAttributeNS"]) nativeNodeMember("Document", name);
   // an operation with its Web IDL name and length (ceReactions' wrapper has neither)
   const defineOp = (proto, name, length, fn) => {
     defineOwn(fn, "name", { value: name, writable: false, enumerable: false, configurable: true });

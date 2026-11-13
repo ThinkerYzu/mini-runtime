@@ -438,6 +438,23 @@ const before = names(box); box.textContent = "t"; console.log(before, names(box)
         ],
     ),
     (
+        // task 13f40 checkpoint 4c: DOMImplementation native (native_nodes.h): one per document, its
+        // factories, receiver checks and argument errors
+        "native DOMImplementation",
+        r##"<script>
+const kind = f => { try { const v = f(); return "ok:" + (v && v.nodeName || v); } catch (e) { return e.name + ":" + e.message; } };
+const i = document.implementation, x = i.createDocument("http://www.w3.org/2000/svg", "svg", i.createDocumentType("svg", "p", "s"));
+console.log(i === document.implementation, Object.prototype.toString.call(i), x.contentType, x.firstChild.nodeName, x.documentElement.namespaceURI, x.implementation !== i, x.implementation === x.implementation);
+const h = i.createHTMLDocument("T"); console.log(h.querySelector("title").textContent, h.doctype.name, i.hasFeature(), kind(() => new DOMImplementation()), kind(() => DOMImplementation.prototype.hasFeature.call({})), kind(() => i.createDocument("urn:x")), kind(() => i.createDocument("urn:x", "x", {})), kind(() => i.createDocumentType("a b", "", "")));
+console.log(Reflect.ownKeys(DOMImplementation.prototype).filter(k => typeof k === "string").join(), /\[native code\]/.test(String(i.createDocument)));
+</script>"##,
+        &[
+            "true [object DOMImplementation] image/svg+xml svg http://www.w3.org/2000/svg true true",
+            "T html true TypeError:Illegal constructor. TypeError:'hasFeature' called on an object that does not implement interface DOMImplementation. TypeError:DOMImplementation.createDocument: At least 2 arguments required, but only 1 passed TypeError:DOMImplementation.createDocument: Argument 3 does not implement interface DocumentType. InvalidCharacterError:String contains an invalid character",
+            "constructor,createDocumentType,createDocument,createHTMLDocument,hasFeature true",
+        ],
+    ),
+    (
         // task 299d9: attributes have a namespace and prefix (DOM #concept-attribute), setAttribute and
         // removeAttribute take the first by qualified name, the names are validated; selector
         // matching for :empty, :lang, :enabled/:disabled and :target; required arguments; a NUL in
