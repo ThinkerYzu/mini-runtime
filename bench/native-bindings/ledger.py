@@ -59,6 +59,23 @@ DONE_IFACES |= {  # stage 3b: the event interfaces (native_events.h)
     "TrackEvent", "AnimationPlaybackEvent", "ToggleEvent", "SecurityPolicyViolationEvent", "TextEvent", "BeforeUnloadEvent",
     "DeviceOrientationEvent", "DeviceMotionEvent"}
 
+# stage 4 (13f40), by checkpoint: 4a, Text (splitText, wholeText; native_nodes.h)
+DONE_IFACES |= {"Text"}
+
+# The temporary adapters: JS a native member still calls (or C++ that JS calls) until the stage that
+# owns the code on the other side moves it. (hook, where, used by, owner: the stage that removes it)
+ADAPTERS = [
+    ("__mrt.attrInfo", "bridge.js (Attr)", "native_nodes.h's Node members given an Attr (AttrOf)", "stage5 e9dce (Attr)"),
+    ("__mrt.clickDispatch", "bridge.js (activation)", "click activation around the native dispatchEvent", "stage6 bd9f6 (activation)"),
+    ("__mrt.runHandlerEntry, runHandler, placeUnseen", "prelude.js (event handlers)", "native_dispatch.h's invoke", "stage6 bd9f6 (handler attributes)"),
+    ("__mrt.now, warnPassive, isEventTarget, listenerAdding", "prelude.js", "native_events.h, native_listeners.h", "stage8 c395e"),
+    ("__mrt.fireAbort, handlerGet, handlerSet", "prelude.js", "native_abort.h (abort event, onabort)", "stage8 c395e"),
+    ("__mrt.events.setFields, trust", "prelude.js (event record)", "bridge.js's event readers", "stage8 c395e"),
+    ("__mrtAbort, __mrtEvents", "C++ natives", "the scheduler's TaskSignal, Web Locks, IDBVersionChangeEvent", "their pieces"),
+    ("__mrtSetDataRanged, __mrtRangesSplitText, __mrtRangesMergeText", "C++ natives, unused since 4a",
+     "nothing (the window's key order pins its own keys)", "stage8 c395e"),
+]
+
 # What stays in JS, as a piece made on first use (stage 8 c395e isolates any not yet a piece). An
 # interface goes here by name, or because every JS member of it is written in a section of that group.
 IFACE_GROUP = [
@@ -479,6 +496,7 @@ def main():
         "member_summary": summary, "sections": sec_rows, "side_tables": side, "bare_frame_functions": eager,
         "interfaces": ledger["interfaces"], "objects": ledger["objects"], "globals": ledger["globals"],
         "probe_errors": ledger.get("probe_errors", []), "unclassified": ledger["unclassified"],
+        "adapters": [dict(zip(("hook", "where", "used_by", "owner"), a)) for a in ADAPTERS],
     }
     def compact(o):
         """The ledger as written: a JS source place as [file, line, group, piece] (the section is in
@@ -565,6 +583,11 @@ def write_md(path, r):
           "| file:line | name | type | section | owner | holds |", "|---|---|---|---|---|---|"]
     for t in r["side_tables"]:
         L.append(f"| {t['file']}:{t['line']} | `{t['name']}` | {t['type']} | {t['section'][:50]} | {t['owner']} | {t['comment'][:160].replace('|', '/')} |")
+    L += ["", "## Temporary adapters", "",
+          "JS that a native member still calls, or natives kept for JS, until the stage that owns the other side moves it "
+          "(`ADAPTERS` in ledger.py).", "", "| hook | where | used by | removed by |", "|---|---|---|---|"]
+    for a in r["adapters"]:
+        L.append(f"| `{a['hook']}` | {a['where']} | {a['used_by']} | {a['owner']} |")
     L += ["", "## Generated inputs", "", "| file | made by, read by | destination |", "|---|---|---|"]
     for f, (by, dest) in r["generated_inputs"].items():
         L.append(f"| {f} | {by} | {dest} |")

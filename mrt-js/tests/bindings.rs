@@ -381,6 +381,43 @@ for (const [t, c] of [[deep, true], [deep, false], [lt, true]]) { trace = []; co
         ],
     ),
     (
+        // task 13f40 checkpoint 4a: Node, CharacterData and Text members native (native_nodes.h):
+        // their shapes, the receiver and argument checks, CharacterData edits with their records,
+        // splitText (a CDATASection's too), wholeText, normalize, remove (a page's
+        // removeChild not called, a custom element's disconnected reaction run) and a fragment's
+        // getElementById
+        "native nodes",
+        r##"<div id=box></div><script>
+const box = document.getElementById("box"), kind = f => { try { const v = f(); return "ok:" + v; } catch (e) { return e.name + ":" + e.message; } };
+const d = Object.getOwnPropertyDescriptor(CharacterData.prototype, "appendData"), w = Object.getOwnPropertyDescriptor(Text.prototype, "wholeText");
+console.log(d.enumerable, d.writable, d.configurable, d.value.length, d.value.name, /\[native code\]/.test(String(d.value)), w.get.name, w.set,
+  Reflect.ownKeys(CharacterData.prototype).filter(k => typeof k === "string").join(), kind(() => CharacterData.prototype.appendData.call(box, "x")), kind(() => box.firstChild));
+const t = box.appendChild(document.createTextNode("hello world")); const mo = new MutationObserver(() => {}); mo.observe(box, { characterData: true, characterDataOldValue: true, subtree: true, childList: true });
+t.appendData("!"); t.insertData(0, ">>"); t.deleteData(1, 3); t.replaceData(2, 4, "XYZW1");
+console.log(t.data, t.substringData(1, 3), kind(() => t.substringData(99, 1)), kind(() => t.insertData(1)), mo.takeRecords().map(x => x.oldValue).join("|"));
+t.data = "abcdef"; const t2 = t.splitText(2); box.appendChild(document.createComment("c"));
+console.log(t.data, t2.data, box.childNodes.length, t.wholeText, mo.takeRecords().map(x => x.type).join());
+const x = document.implementation.createDocument(null, "r").createCDATASection("abcd"); console.log(x.splitText(1).nodeName, x.data);
+const add = (p, ...xs) => xs.forEach(v => p.appendChild(typeof v === "string" ? document.createTextNode(v) : v));
+const n = document.createElement("div"); add(n, "a", "", "b", document.createElement("i"), "c", "d"); add(n.childNodes[3], "x", "", "y");
+n.normalize(); console.log(n.childNodes.length, n.textContent, n.childNodes[1].childNodes.length);
+let disc = 0; customElements.define("x-rm", class extends HTMLElement { disconnectedCallback() { disc++; } });
+const saved = Node.prototype.removeChild; let called = 0; Node.prototype.removeChild = function () { called++; return saved.apply(this, arguments); };
+const ce = document.body.appendChild(document.createElement("x-rm")); ce.remove(); t2.remove(); document.doctype.remove(); Node.prototype.removeChild = saved;
+console.log(disc, called, ce.parentNode, t2.parentNode, document.doctype);
+const f = document.createDocumentFragment(); add(f, document.createElement("p")); add(f.firstChild, document.createElement("b")); f.firstChild.firstChild.id = "q"; console.log(f.getElementById("q").nodeName, f.getElementById(""), kind(() => f.getElementById()));
+</script>"##,
+        &[
+            "true true true 1 appendData true get wholeText undefined data,length,nextElementSibling,previousElementSibling,constructor,remove,substringData,appendData,insertData,deleteData,replaceData TypeError:'appendData' called on an object that does not implement interface CharacterData. ok:null",
+            ">lXYZW1orld! lXY IndexSizeError:Index or size is negative or greater than the allowed amount TypeError:CharacterData.insertData: At least 2 arguments required, but only 1 passed hello world|hello world!|>>hello world!|>llo world!",
+            "ab cdef 3 abcdef characterData,childList,characterData,childList",
+            "#cdata-section a",
+            "3 abxycd 1",
+            "1 0 null null null",
+            "B null TypeError:DocumentFragment.getElementById: At least 1 argument required, but only 0 passed",
+        ],
+    ),
+    (
         // task 299d9: attributes have a namespace and prefix (DOM #concept-attribute), setAttribute and
         // removeAttribute take the first by qualified name, the names are validated; selector
         // matching for :empty, :lang, :enabled/:disabled and :target; required arguments; a NUL in

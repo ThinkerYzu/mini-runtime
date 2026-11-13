@@ -29,6 +29,7 @@ fn main() {
     println!("cargo:rerun-if-changed=glue/native_events.h");
     println!("cargo:rerun-if-changed=glue/native_listeners.h");
     println!("cargo:rerun-if-changed=glue/native_dispatch.h");
+    println!("cargo:rerun-if-changed=glue/native_nodes.h");
     println!("cargo:rerun-if-env-changed=MRT_JS_OBJDIR");
     println!("cargo:rerun-if-env-changed=CXX");
 

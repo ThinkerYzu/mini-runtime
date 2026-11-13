@@ -3451,35 +3451,12 @@ static bool Global_mrtInvoke(JSContext* cx, unsigned argc, JS::Value* vp) {
   return true;
 }
 
-// __mrtSetDataRanged(node, data, offset, count, length): CharacterData's replace data
-// (DOM #concept-cd-replace) after prelude.js made the new data: the data set as the `data` setter
-// sets it, one record with the old value, and the live ranges moved for count units at offset
-// replaced by `length` units (UTF-16 units, all three).
-static bool Global_mrtSetDataRanged(JSContext* cx, unsigned argc, JS::Value* vp) {
-  JS::CallArgs args = JS::CallArgsFromVp(argc, vp);
-  AutoCEReaction ceReaction(cx);
-  uint32_t node;
-  std::string text;
-  if (!ArgNode(cx, args, 0, &node) || !ArgDOMString(cx, args.get(1), text)) return false;
-  int kind = mrt_dom_kind(tJs->host, node);
-  if (kind == KIND_TEXT || kind == KIND_COMMENT) {
-    NotifyCharacterDataWillChange(node);
-    mrt_dom_set_text_content(tJs->host, node, text.data(), text.size());
-    LiveRangesReplaceData(node, ArgUint32(args, 2), ArgUint32(args, 3), ArgUint32(args, 4));
-  }
-  args.rval().setUndefined();
-  return true;
-}
-
-// __mrtRangesSplitText(node, newNode, offset): split a Text node's live range steps
-// (DOM #concept-text-split, steps 7.2 to 7.5), after newNode was inserted after node and before
-// node's data is cut: a boundary in node past offset moves into newNode, and one in the parent
-// right after node moves past newNode.
-static bool Global_mrtRangesSplitText(JSContext* cx, unsigned argc, JS::Value* vp) {
-  JS::CallArgs args = JS::CallArgsFromVp(argc, vp);
-  uint32_t node, newNode;
-  if (!ArgNode(cx, args, 0, &node) || !ArgNode(cx, args, 1, &newNode)) return false;
-  uint32_t offset = ArgUint32(args, 2), parent = ParentNode(node);
+// DOM #concept-text-split steps 7.2 to 7.5, the live ranges' part of splitting a Text node
+// (Text.splitText, native_nodes.h), after newNode was inserted after node and before node's data is
+// cut: a boundary in node past offset moves into newNode, and one in the parent right after node
+// moves past newNode.
+static void LiveRangesSplitText(uint32_t node, uint32_t newNode, uint32_t offset) {
+  uint32_t parent = ParentNode(node);
   uint32_t after = parent ? NodeIndex(node) + 1 : 0;
   for (LiveBoundary* r : tJs->ranges) {
     if (r->kind != LIVE_RANGE) continue;
@@ -3494,19 +3471,13 @@ static bool Global_mrtRangesSplitText(JSContext* cx, unsigned argc, JS::Value* v
     move(r->node1, r->offset1);
     move(r->node2, r->offset2);
   }
-  args.rval().setUndefined();
-  return true;
 }
 
-// __mrtRangesMergeText(node, current, length): normalize's live range steps for one Text node
-// merged into node (DOM #dom-node-normalize, steps 6.1 and 6.2), before it is removed: a
-// boundary in current moves into node past `length`, one in the parent at current's index to
-// (node, length).
-static bool Global_mrtRangesMergeText(JSContext* cx, unsigned argc, JS::Value* vp) {
-  JS::CallArgs args = JS::CallArgsFromVp(argc, vp);
-  uint32_t node, current;
-  if (!ArgNode(cx, args, 0, &node) || !ArgNode(cx, args, 1, &current)) return false;
-  uint32_t length = ArgUint32(args, 2), parent = ParentNode(current);
+// DOM #dom-node-normalize steps 6.1 and 6.2, normalize's live range steps for one Text node
+// (`current`) merged into node (native_nodes.h), before it is removed: a boundary in current moves
+// into node past `length`, one in the parent at current's index to (node, length).
+static void LiveRangesMergeText(uint32_t node, uint32_t current, uint32_t length) {
+  uint32_t parent = ParentNode(current);
   uint32_t index = parent ? NodeIndex(current) : 0;
   for (LiveBoundary* r : tJs->ranges) {
     if (r->kind != LIVE_RANGE) continue;
@@ -3522,6 +3493,40 @@ static bool Global_mrtRangesMergeText(JSContext* cx, unsigned argc, JS::Value* v
     move(r->node1, r->offset1);
     move(r->node2, r->offset2);
   }
+}
+
+// The natives prelude.js used for these before stage 4 (task 13f40), still on the window until stage
+// 8 (c395e) removes the bootstrap names: the key-order fixture pins the window's own keys.
+// __mrtSetDataRanged(node, data, offset, count, length): `data` set as replace data sets it.
+static bool Global_mrtSetDataRanged(JSContext* cx, unsigned argc, JS::Value* vp) {
+  JS::CallArgs args = JS::CallArgsFromVp(argc, vp);
+  AutoCEReaction ceReaction(cx);
+  uint32_t node;
+  std::string text;
+  if (!ArgNode(cx, args, 0, &node) || !ArgDOMString(cx, args.get(1), text)) return false;
+  int kind = mrt_dom_kind(tJs->host, node);
+  if (kind == KIND_TEXT || kind == KIND_COMMENT) {
+    NotifyCharacterDataWillChange(node);
+    mrt_dom_set_text_content(tJs->host, node, text.data(), text.size());
+    LiveRangesReplaceData(node, ArgUint32(args, 2), ArgUint32(args, 3), ArgUint32(args, 4));
+  }
+  args.rval().setUndefined();
+  return true;
+}
+// __mrtRangesSplitText(node, newNode, offset) and __mrtRangesMergeText(node, current, length)
+static bool Global_mrtRangesSplitText(JSContext* cx, unsigned argc, JS::Value* vp) {
+  JS::CallArgs args = JS::CallArgsFromVp(argc, vp);
+  uint32_t node, newNode;
+  if (!ArgNode(cx, args, 0, &node) || !ArgNode(cx, args, 1, &newNode)) return false;
+  LiveRangesSplitText(node, newNode, ArgUint32(args, 2));
+  args.rval().setUndefined();
+  return true;
+}
+static bool Global_mrtRangesMergeText(JSContext* cx, unsigned argc, JS::Value* vp) {
+  JS::CallArgs args = JS::CallArgsFromVp(argc, vp);
+  uint32_t node, current;
+  if (!ArgNode(cx, args, 0, &node) || !ArgNode(cx, args, 1, &current)) return false;
+  LiveRangesMergeText(node, current, ArgUint32(args, 2));
   args.rval().setUndefined();
   return true;
 }
@@ -7273,6 +7278,7 @@ static bool Global_mrtBindingsLoaded(JSContext* cx, unsigned argc, JS::Value* vp
 }
 
 #include "native_interfaces.h"
+#include "native_nodes.h"
 static_assert(kNativeSlotBase == kRegistrySlotBase, "one registry slot base");
 static const char* NativeInterfaceName(int i) { return kNativeInterfaces[i].name; }
 
@@ -8241,6 +8247,7 @@ static bool InitGlobal(JSContext* cx, JS::HandleObject global, uint32_t doc = 1)
       !JS_DefineFunction(cx, global, "__mrtBindingsLoaded", Global_mrtBindingsLoaded, 0, 0) ||
       !JS_DefineFunction(cx, global, "__mrtInterfaceObject", Global_mrtInterfaceObject, 3, 0) ||
       !JS_DefineFunction(cx, global, "__mrtNativeInterface", Global_mrtNativeInterface, 1, 0) ||
+      !JS_DefineFunction(cx, global, "__mrtNodeMember", Global_mrtNodeMember, 2, 0) ||
       !DefineAbortAdapters(cx, global) || !DefineEventAdapters(cx, global)) {
     return false;
   }

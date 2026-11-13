@@ -36,7 +36,7 @@
   const trustEvent = global.__mrt.events.trust;
   // Registers a platform object this file makes with the interfaces of its prototype, for the members'
   // receiver checks (prelude.js, "receiver checks"; guarded at the end of this file)
-  const { brand, implementsInterface, guardInterface, nameMembers, nameGlobal, forwardToReceiverRealm, realmMember, supersedeInterface, lazyGlobals, onHTMLInterface } = global.__mrt.brands;
+  const { brand, implementsInterface, guardInterface, nameMembers, nameGlobal, forwardToReceiverRealm, realmMember, supersedeInterface, lazyGlobals, onHTMLInterface, nativeNodeMember } = global.__mrt.brands;
   // A piece of this file made on first use (task 4c904; DESIGN "Bindings made on first use"): the
   // text between a "// @PIECE name" line and its "// @END name" line is compiled once as a function
   // of the names of this scope it uses (glue/pieces.txt, tools/gen_pieces.py), and
@@ -2771,6 +2771,16 @@
   const qualifiedName = st => st.prefix === null ? st.localName : `${st.prefix}:${st.localName}`;
   const attrValue = st => st.element ? st.element.getAttributeNS(st.namespace, st.localName) ?? st.value : st.value;
   const attrDocument = st => st.element ? st.element.ownerDocument : st.document;
+  // The C++ layer's Node members read an Attr through this adapter until Attr moves to C++ (stage 5,
+  // e9dce): [owner element or null, namespace, prefix, local name, the value it keeps while detached,
+  // its place among disconnected trees (native_nodes.h's AttrOf)], or null for anything else
+  const attrOrder = share("attrOrder", () => ({ next: 0 }));
+  if (!isWorker) global.__mrt.attrInfo = o => {
+    const st = attrStates.get(o);
+    if (st === undefined) return null;
+    if (st.order === undefined) st.order = ++attrOrder.next;
+    return [st.element, st.namespace, st.prefix, st.localName, st.value, st.order];
+  };
   // a new detached Attr of `document`
   const newAttr = (document, namespace, prefix, localName, value) =>
     attrMakerOf(document)({ element: null, document, namespace, prefix, localName, value });
@@ -3233,11 +3243,8 @@
       try { const u = new URL(this.getAttribute("href") || "", pageURL.href); u[part] = v; this.setAttribute("href", u.href); } catch (e) {}
     });
   }
-  // nodeValue: a CharacterData node's data (Text, CDATASection, ProcessingInstruction, Comment), set
-  // with null as the empty string ([LegacyNullToEmptyString]); null and ignored for the others
-  const isCharacterDataType = t => t === 3 || t === 4 || t === 7 || t === 8;
-  if (!isWorker) getter(Node.prototype, "nodeValue", function () { return isCharacterDataType(this.nodeType) ? this.data : null; },
-    function (v) { if (isCharacterDataType(this.nodeType)) this.data = v === null ? "" : `${v}`; });
+  // nodeValue is the C++ layer's (native_nodes.h)
+  if (!isWorker) nativeNodeMember("Node", "nodeValue");
   // The CSSOM of style sheets (Gecko's StyleSheet, ServoCSSRuleList and css::Rule): a sheet's rules
   // are Stylo's, parsed, changed and serialized in the runtime (__mrtCssom, mrt_style::cssom), so the
   // rules a sheet starts with are parsed into cssRules, and a rule a script inserts is parsed at the
@@ -3912,91 +3919,8 @@
     } }.replaceChild));
   }
   if (!isWorker) protoReplaceChild = Node.prototype.replaceChild;
-  if (!isWorker) define(Node.prototype, "isSameNode", function (o) { return this === o; });
-  // Gecko: nsINode::IsEqualNode. Two nodes are equal when their types, names and namespaces, their
-  // attributes as a set (the same count, each name with the same value), their character data or
-  // doctype ids, and their children in order are equal; elements by namespace, prefix and local
-  // name, and attributes by namespace and local name (nsINode::IsEqualNode). X's react-helmet-async keeps its head tags by
-  // this test (GAPS B112).
-  if (!isWorker) define(Node.prototype, "isEqualNode", function (other) {
-    if (other === null || other === undefined) return false;
-    if (typeof other !== "object" || typeof other.nodeType !== "number") throw new TypeError("Node.isEqualNode: Argument 1 is not an object.");
-    const equal = (a, b) => {
-      if (a === b) return true;
-      if (a.nodeType !== b.nodeType) return false;
-      // an Attr: its namespace, local name and value (DOM #concept-node-equals; not its prefix)
-      if (a.nodeType === 2) return a.namespaceURI === b.namespaceURI && a.localName === b.localName && a.value === b.value;
-      // (an element by its namespace, prefix and local name, not its nodeName: an HTML element's is
-      // uppercased in an HTML document only)
-      if (a.nodeType === 7 && a.target !== b.target) return false;
-      switch (a.nodeType) {
-        case 1: {
-          if (a.namespaceURI !== b.namespaceURI || a.prefix !== b.prefix || a.localName !== b.localName) return false;
-          const attrs = a.attributes;
-          if (attrs.length !== b.attributes.length) return false;
-          for (let i = 0; i < attrs.length; i++) {
-            const at = attrs[i];
-            if (b.getAttributeNS(at.namespaceURI, at.localName) !== at.value) return false;
-          }
-          break;
-        }
-        case 3: case 4: case 7: case 8:
-          if (a.data !== b.data) return false;
-          break;
-        case 10:
-          if (a.name !== b.name || a.publicId !== b.publicId || a.systemId !== b.systemId) return false;
-          break;
-      }
-      let x = a.firstChild, y = b.firstChild;
-      for (; x && y; x = x.nextSibling, y = y.nextSibling) if (!equal(x, y)) return false;
-      return !x && !y;
-    };
-    return equal(this, other);
-  });
-  // Gecko's nsINode::CompareDocumentPosition: the two parent chains compared from their roots, then
-  // the order of the two siblings where they part. (It took every element of the document and two
-  // indexOf scans, ~0.4 ms on Google Images, which calls it hundreds of times per click: task 9caa0.)
-  // Nodes of different trees are disconnected, in an order kept per pair of roots.
-  const treeOrder = new WeakMap();
-  let treeOrderNext = 0;
-  // An Attr is placed by its owner element, after it and before its children, and two Attrs of one
-  // element in the order of its attributes (DOM #dom-node-comparedocumentposition steps 3 to 5); a
-  // detached Attr is a tree of its own.
-  if (!isWorker) define(Node.prototype, "compareDocumentPosition", function (other) {
-    // (a node of any window: nodes adopted from another window keep that window's prototypes)
-    if (!nodeTypeOf(other) && !isAttr(other)) throw new TypeError("Node.compareDocumentPosition: Argument 1 is not an object.");
-    if (other === this) return 0;
-    let node1 = other, node2 = this;
-    const attr1 = node1.nodeType === 2 ? node1 : null, attr2 = node2.nodeType === 2 ? node2 : null;
-    if (attr1) node1 = attr1.ownerElement ?? attr1;
-    if (attr2) {
-      node2 = attr2.ownerElement ?? attr2;
-      if (attr1 && node1 === node2 && node1 !== attr1) {
-        for (const at of node2.attributes) {
-          if (at === attr1) return Node.DOCUMENT_POSITION_IMPLEMENTATION_SPECIFIC | Node.DOCUMENT_POSITION_PRECEDING;
-          if (at === attr2) return Node.DOCUMENT_POSITION_IMPLEMENTATION_SPECIFIC | Node.DOCUMENT_POSITION_FOLLOWING;
-        }
-      }
-    }
-    const chain = n => { const c = []; for (; n; n = n.parentNode) c.push(n); return c; };
-    const mine = chain(node2), theirs = chain(node1);
-    let i = mine.length - 1, j = theirs.length - 1;
-    if (mine[i] !== theirs[j]) {
-      for (const root of [mine[i], theirs[j]]) if (!treeOrder.has(root)) treeOrder.set(root, treeOrderNext++);
-      return Node.DOCUMENT_POSITION_DISCONNECTED | Node.DOCUMENT_POSITION_IMPLEMENTATION_SPECIFIC |
-        (treeOrder.get(theirs[j]) < treeOrder.get(mine[i]) ? Node.DOCUMENT_POSITION_PRECEDING : Node.DOCUMENT_POSITION_FOLLOWING);
-    }
-    // one Attr's owner element is the other node (step 6 and 7's second halves)
-    if (node1 === node2) return attr2 ? Node.DOCUMENT_POSITION_CONTAINS | Node.DOCUMENT_POSITION_PRECEDING
-                                      : Node.DOCUMENT_POSITION_CONTAINED_BY | Node.DOCUMENT_POSITION_FOLLOWING;
-    while (i >= 0 && j >= 0 && mine[i] === theirs[j]) { i--; j--; }
-    // one chain ended: that node is an ancestor of the other (an Attr's ancestors are its owner's,
-    // so its owner's ancestor only precedes it)
-    if (i < 0) return attr2 ? Node.DOCUMENT_POSITION_FOLLOWING : Node.DOCUMENT_POSITION_CONTAINED_BY | Node.DOCUMENT_POSITION_FOLLOWING;
-    if (j < 0) return attr1 ? Node.DOCUMENT_POSITION_PRECEDING : Node.DOCUMENT_POSITION_CONTAINS | Node.DOCUMENT_POSITION_PRECEDING;
-    for (let s = mine[i].nextSibling; s; s = s.nextSibling) if (s === theirs[j]) return Node.DOCUMENT_POSITION_FOLLOWING;
-    return Node.DOCUMENT_POSITION_PRECEDING;
-  });
+  // isSameNode, isEqualNode and compareDocumentPosition are the C++ layer's (native_nodes.h)
+  if (!isWorker) for (const name of ["isSameNode", "isEqualNode", "compareDocumentPosition"]) nativeNodeMember("Node", name);
   // Node.webidl's constants, each on the interface object and on Node.prototype, read-only and
   // non-configurable as WebIDL constants are (the prototype had none: BotGuard, B237, reads members
   // of elements by name)
@@ -4007,74 +3931,8 @@
     DOCUMENT_POSITION_IMPLEMENTATION_SPECIFIC: 32 })) {
     for (const o of [Node, Node.prototype]) defineOwn(o, name, { value, writable: false, enumerable: true, configurable: false });
   }
-  // DOM #locate-a-namespace and #locate-a-namespace-prefix, for lookupNamespaceURI, lookupPrefix and
-  // isDefaultNamespace. The search starts at the node's element (Gecko's GetNameSpaceElement): an
-  // element itself, a document's root element, an attribute's owner, character data's parent
-  // element, nothing for a fragment or a doctype. From it the inclusive ancestor elements are
-  // searched, each for its own namespace and prefix first, then for its declarations (attributes in
-  // the XMLNS namespace). Gecko looks at the declarations only (nsIContent::
-  // LookupNamespaceURIInternal, the WPT expectations of Node-lookupNamespaceURI.html); the DOM
-  // Standard decides here (task 3ac91). BotGuard (B237) mixes typeof element.lookupNamespaceURI into
-  // its key.
-  const XMLNS_NS = "http://www.w3.org/2000/xmlns/";
-  const namespaceElement = node => {
-    switch (node.nodeType) {
-      case 1: return node;
-      case 9: return node.documentElement;
-      case 2: return node.ownerElement;
-      case 10: case 11: return null;
-      default: { const p = node.parentNode; return p && p.nodeType === 1 ? p : null; }
-    }
-  };
-  const ancestorElements = function* (el) { for (; el; el = el.parentNode && el.parentNode.nodeType === 1 ? el.parentNode : null) yield el; };
-  // the namespace `prefix` (null for the default namespace) stands for at element `el`, or null
-  const locateNamespace = (el, prefix) => {
-    if (prefix === "xml") return "http://www.w3.org/XML/1998/namespace";
-    if (prefix === "xmlns") return XMLNS_NS;
-    for (const e of ancestorElements(el)) {
-      if (e.namespaceURI !== null && e.prefix === prefix) return e.namespaceURI;
-      const attrs = e.attributes;
-      for (let i = 0; i < attrs.length; i++) {
-        const at = attrs[i];
-        if (at.namespaceURI === XMLNS_NS && (prefix === null ? at.prefix === null && at.localName === "xmlns" : at.prefix === "xmlns" && at.localName === prefix)) {
-          return at.value === "" ? null : at.value;
-        }
-      }
-    }
-    return null;
-  };
-  const lookupNamespaceURI = function (prefix) {
-    if (arguments.length < 1) throw new TypeError("Node.lookupNamespaceURI: At least 1 argument required, but only 0 passed");
-    prefix = prefix == null || prefix === "" ? null : String(prefix);
-    const el = namespaceElement(this);
-    return el ? locateNamespace(el, prefix) : null;
-  };
-  const lookupPrefix = function (namespace) {
-    if (arguments.length < 1) throw new TypeError("Node.lookupPrefix: At least 1 argument required, but only 0 passed");
-    if (namespace == null || namespace === "") return null;
-    namespace = String(namespace);
-    const el = namespaceElement(this);
-    for (const e of ancestorElements(el)) {
-      if (e.namespaceURI === namespace && e.prefix !== null) return e.prefix;
-      const attrs = e.attributes;
-      for (let i = 0; i < attrs.length; i++) {
-        const at = attrs[i];
-        if (at.prefix === "xmlns" && at.value === namespace) return at.localName;
-      }
-    }
-    return null;
-  };
-  const isDefaultNamespace = function (namespace) {
-    if (arguments.length < 1) throw new TypeError("Node.isDefaultNamespace: At least 1 argument required, but only 0 passed");
-    namespace = namespace == null || namespace === "" ? null : String(namespace);
-    const el = namespaceElement(this);
-    return (el ? locateNamespace(el, null) : null) === namespace;
-  };
-  if (!isWorker) {
-    defineOwn(Node.prototype, "lookupPrefix", { value: { lookupPrefix(namespace) { return lookupPrefix.apply(this, arguments); } }.lookupPrefix, writable: true, enumerable: true, configurable: true });
-    defineOwn(Node.prototype, "lookupNamespaceURI", { value: { lookupNamespaceURI(prefix) { return lookupNamespaceURI.apply(this, arguments); } }.lookupNamespaceURI, writable: true, enumerable: true, configurable: true });
-    defineOwn(Node.prototype, "isDefaultNamespace", { value: { isDefaultNamespace(namespace) { return isDefaultNamespace.apply(this, arguments); } }.isDefaultNamespace, writable: true, enumerable: true, configurable: true });
-  }
+  // lookupPrefix, lookupNamespaceURI and isDefaultNamespace are the C++ layer's (native_nodes.h)
+  if (!isWorker) for (const name of ["lookupPrefix", "lookupNamespaceURI", "isDefaultNamespace"]) nativeNodeMember("Node", name);
   if (!isWorker) for (const m of ["setPointerCapture", "releasePointerCapture"]) {
     define(Element.prototype, m, function () {});
   }

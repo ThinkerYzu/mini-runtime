@@ -209,6 +209,13 @@
     }
     for (const name of ["HTMLTemplateElement", "HTMLSlotElement"]) onHTMLInterface(name, C => addNativeMembers(C.prototype));
   }
+  // A node member the C++ layer writes (native_nodes.h, task 13f40), put on its interface's prototype
+  // here, at the place the JS member it replaced was defined, so the prototype's key order stays, and
+  // recorded as native.
+  const nodeMember = global.__mrtNodeMember;
+  // (not one of the window's names)
+  delete global.__mrtNodeMember;
+  const nativeNodeMember = (iface, name) => { for (const f of nodeMember(iface, name)) nativeMembers.add(f); };
 
   // CSS animations and transitions (B81, ca52c) run in the style engine on the documents' animation
   // timeline, which moves at each refresh tick (refreshTick); their events come back from the
@@ -3206,175 +3213,15 @@
       return selector === "" ? [] : reflectApply(qsa, this, [selector]);
     });
   }
-  if (!isWorker) for (const proto of [Element.prototype, CharacterData.prototype, DocumentType.prototype]) {
-    define(proto, "remove", function () { if (this.parentNode) this.parentNode.removeChild(this); });
-  }
-  // CharacterData's editing methods (CharacterData.webidl; Gecko: CharacterData::SubstringData and
-  // SetTextInternal). Offsets and counts are UTF-16 units, as JS strings are; an offset past the
-  // length throws IndexSizeError and a count past the end is clamped.
-  //
-  // Each edit sets the data once (__mrtSetDataRanged, as the native `data` setter sets it), so it
-  // makes one characterData mutation record with the whole old value, as SetTextInternal does, and
-  // moves the live ranges by its offset and count (DOM #concept-cd-replace). Not done: a surrogate
-  // pair split by an edit becomes U+FFFD because the arena holds UTF-8 (GAPS B280).
+  // ChildNode.remove, CharacterData's editing methods, Text.splitText and wholeText, Node.normalize and
+  // DocumentFragment.getElementById are the C++ layer's (native_nodes.h)
   if (!isWorker) {
-    const dataDesc = objectGetOwnPropertyDescriptor(CharacterData.prototype, "data");
-    const getData = dataDesc.get;
-    const checkThis = (self, what) => {
-      if (!(self instanceof CharacterData)) throw new TypeError(`'${what}' called on an object that does not implement interface CharacterData.`);
-    };
-    const requireArgs = (n, have, what) => {
-      if (have < n) throw new TypeError(`${what}: At least ${n} argument${n > 1 ? "s" : ""} required, but only ${have} passed`);
-    };
-    const indexSizeError = () => new DOMException("Index or size is negative or greater than the allowed amount", "IndexSizeError");
-    // DOM "replace data": the checked, clamped replacement of count units at offset
-    const setDataRanged = __mrtSetDataRanged;
-    const replaceData = (node, offset, count, data) => {
-      const old = getData.call(node);
-      if (offset > old.length) throw indexSizeError();
-      if (count > old.length - offset) count = old.length - offset;
-      setDataRanged(node, old.slice(0, offset) + data + old.slice(offset + count), offset, count, data.length);
-    };
-    const ops = {
-      substringData(offset, count) {
-        checkThis(this, "substringData");
-        requireArgs(2, arguments.length, "CharacterData.substringData");
-        offset >>>= 0; count >>>= 0;
-        const data = getData.call(this);
-        if (offset > data.length) throw indexSizeError();
-        return data.slice(offset, count < data.length - offset ? offset + count : data.length);
-      },
-      appendData(data) {
-        checkThis(this, "appendData");
-        requireArgs(1, arguments.length, "CharacterData.appendData");
-        data = `${data}`;
-        replaceData(this, getData.call(this).length, 0, data);
-      },
-      insertData(offset, data) {
-        checkThis(this, "insertData");
-        requireArgs(2, arguments.length, "CharacterData.insertData");
-        offset >>>= 0; data = `${data}`;
-        replaceData(this, offset, 0, data);
-      },
-      deleteData(offset, count) {
-        checkThis(this, "deleteData");
-        requireArgs(2, arguments.length, "CharacterData.deleteData");
-        offset >>>= 0; count >>>= 0;
-        replaceData(this, offset, count, "");
-      },
-      replaceData(offset, count, data) {
-        checkThis(this, "replaceData");
-        requireArgs(3, arguments.length, "CharacterData.replaceData");
-        offset >>>= 0; count >>>= 0; data = `${data}`;
-        replaceData(this, offset, count, data);
-      },
-    };
-    for (const name of reflectOwnKeys(ops)) {
-      defineOwn(CharacterData.prototype, name, { __proto__: null, value: ops[name], writable: true, configurable: true, enumerable: true });
-    }
-
-    // Text.splitText and wholeText, Node.normalize (DOM #interface-text, #dom-node-normalize), over
-    // the native tree accessors taken here, with their live range steps (__mrtRangesSplitText,
-    // __mrtRangesMergeText) where the DOM puts them.
-    const rangesSplitText = __mrtRangesSplitText, rangesMergeText = __mrtRangesMergeText;
-    const nodeGetter = name => objectGetOwnPropertyDescriptor(Node.prototype, name).get;
-    const parentOf = nodeGetter("parentNode"), nextOf = nodeGetter("nextSibling"), prevOf = nodeGetter("previousSibling");
-    const firstOf = nodeGetter("firstChild"), typeOf = nodeGetter("nodeType"), docOf = nodeGetter("ownerDocument");
-    const { insertBefore, removeChild } = Node.prototype;
-    const { createTextNode } = Document.prototype;
-    const isText = n => n !== null && (typeOf.call(n) === 3 || typeOf.call(n) === 4);
-    // a node's type, or 0 for a value that is not a node (a node of any window: no instanceof)
-    const typeOrZero = n => { try { return typeOf.call(n); } catch (e) { return 0; } };
-    const textOps = {
-      splitText(offset) {
-        const type = typeOrZero(this);
-        if (type !== 3 && type !== 4) throw new TypeError("'splitText' called on an object that does not implement interface Text.");
-        requireArgs(1, arguments.length, "Text.splitText");
-        offset >>>= 0;
-        const data = getData.call(this);
-        if (offset > data.length) throw indexSizeError();
-        // a new Text node (a CDATASection's too), inserted after this one before the data changes
-        const newNode = createTextNode.call(docOf.call(this), data.slice(offset));
-        const parent = parentOf.call(this);
-        if (parent !== null) {
-          insertBefore.call(parent, newNode, nextOf.call(this));
-          rangesSplitText(this, newNode, offset);
-        }
-        replaceData(this, offset, data.length - offset, "");
-        return newNode;
-      },
-    };
-    defineOwn(Text.prototype, "splitText", { __proto__: null, value: textOps.splitText, writable: true, configurable: true, enumerable: true });
-    defineOwn(Text.prototype, "wholeText", {
-      __proto__: null, configurable: true, enumerable: true,
-      get: { wholeText() {
-        const type = typeOrZero(this);
-        if (type !== 3 && type !== 4) throw new TypeError("'get wholeText' called on an object that does not implement interface Text.");
-        // the contiguous Text nodes (CDATASections included), in tree order
-        let first = this;
-        for (let p = prevOf.call(first); isText(p); p = prevOf.call(p)) first = p;
-        let out = "";
-        for (let n = first; isText(n); n = nextOf.call(n)) out += getData.call(n);
-        return out;
-      } }.wholeText,
-    });
-    const normalize = { normalize() {
-      if (typeOrZero(this) === 0) throw new TypeError("'normalize' called on an object that does not implement interface Node.");
-      // each descendant exclusive Text node in tree order: an empty one removed, the next ones merged in
-      const visit = parent => {
-        for (let node = firstOf.call(parent); node !== null;) {
-          if (typeOf.call(node) !== 3) {
-            visit(node);
-            node = nextOf.call(node);
-            continue;
-          }
-          const length = getData.call(node).length;
-          if (length === 0) {
-            const next = nextOf.call(node);
-            removeChild.call(parent, node);
-            node = next;
-            continue;
-          }
-          let data = "";
-          for (let c = nextOf.call(node); c !== null && typeOf.call(c) === 3; c = nextOf.call(c)) data += getData.call(c);
-          if (data !== "") replaceData(node, length, 0, data);
-          // the live ranges in or around the merged nodes move into node
-          let merged = length;
-          for (let c = nextOf.call(node); c !== null && typeOf.call(c) === 3; c = nextOf.call(c)) {
-            rangesMergeText(node, c, merged);
-            merged += getData.call(c).length;
-          }
-          for (let c = nextOf.call(node); c !== null && typeOf.call(c) === 3;) {
-            const next = nextOf.call(c);
-            removeChild.call(parent, c);
-            c = next;
-          }
-          node = nextOf.call(node);
-        }
-      };
-      visit(this);
-    } }.normalize;
-    defineOwn(Node.prototype, "normalize", { __proto__: null, value: normalize, writable: true, configurable: true, enumerable: true });
-    // NonElementParentNode's getElementById on DocumentFragment (Document's is native): the first
-    // element in tree order whose id is elementId
-    defineOwn(DocumentFragment.prototype, "getElementById", {
-      __proto__: null, writable: true, configurable: true, enumerable: true,
-      value: { getElementById(elementId) {
-        if (typeOrZero(this) !== 11) throw new TypeError("'getElementById' called on an object that does not implement interface DocumentFragment.");
-        requireArgs(1, arguments.length, "DocumentFragment.getElementById");
-        elementId = `${elementId}`;
-        const find = parent => {
-          for (let n = firstOf.call(parent); n !== null; n = nextOf.call(n)) {
-            if (typeOf.call(n) !== 1) continue;
-            if (elementId !== "" && n.getAttribute("id") === elementId) return n;
-            const found = find(n);
-            if (found !== null) return found;
-          }
-          return null;
-        };
-        return find(this);
-      } }.getElementById,
-    });
+    for (const iface of ["Element", "CharacterData", "DocumentType"]) nativeNodeMember(iface, "remove");
+    for (const name of ["substringData", "appendData", "insertData", "deleteData", "replaceData"]) nativeNodeMember("CharacterData", name);
+    nativeNodeMember("Text", "splitText");
+    nativeNodeMember("Text", "wholeText");
+    nativeNodeMember("Node", "normalize");
+    nativeNodeMember("DocumentFragment", "getElementById");
   }
   define(global, "CSS", { escape: s => String(s).replace(/[^a-zA-Z0-9_ -￿-]/g, c => "\\" + c) });
 
@@ -4076,7 +3923,7 @@
     // the receiver checks (bridge.js registers its objects and guards its interfaces), and the
     // interfaces made on first use (bridge.js's pieces, task 4c904)
     brands: { brand, implementsInterface, guardInterface, nameMembers, nameGlobal, forwardToReceiverRealm, realmMember, supersedeInterface,
-              lazyGlobals, onHTMLInterface },
+              lazyGlobals, onHTMLInterface, nativeNodeMember },
     // the C++ layer's call once it has made an HTML element interface, and bridge.js's finish for one
     // made after it has loaded
     htmlInterfaceMade,
