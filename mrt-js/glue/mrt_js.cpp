@@ -106,6 +106,9 @@ enum ProtoSlot {
   SLOT_BINDINGS_LOADED,
   // not a prototype: the holder of the realm's RealmBindings record (native_interfaces.h)
   SLOT_NATIVE_BINDINGS,
+  // not a prototype: window.event, the event a listener of this window's realm is handling
+  // (native_dispatch.h)
+  SLOT_CURRENT_EVENT,
   SLOT_COUNT
 };
 
@@ -488,6 +491,8 @@ struct MrtJs {
   std::unique_ptr<JS::PersistentRootedObject> eventTrustedGetters;
   // the symbol the targets' listener lists are kept under (native_listeners.h)
   std::unique_ptr<JS::PersistentRooted<JS::Symbol*>> listenersKey;
+  // prelude.js's INCUMBENTS, the incumbents of the listeners being called (native_dispatch.h)
+  std::unique_ptr<JS::PersistentRootedObject> incumbents;
 };
 
 // One context per thread, so the hooks that get no closure find it here.
@@ -3372,19 +3377,20 @@ static bool Global_mrtCallFilter(JSContext* cx, unsigned argc, JS::Value* vp) {
 // not used. What it throws is reported at the listener's realm's window, led by `what` on the console
 // (ReportPendingException, with the place of a thrown value that is not an Error), and `reported` is
 // returned; otherwise undefined.
-static bool Global_mrtCallListener(JSContext* cx, unsigned argc, JS::Value* vp) {
-  JS::CallArgs args = JS::CallArgsFromVp(argc, vp);
-  if (!args.get(0).isObject()) return ThrowTypeError(cx, "EventListener: not an object");
-  JS::RootedObject listener(cx, &args[0].toObject());
+// The call itself, for __mrtCallListener and native dispatch (native_dispatch.h): *reported when the
+// listener threw and it was reported.
+static bool CallListenerReporting(JSContext* cx, JS::HandleValue listenerValue, JS::HandleValue thisArg, JS::HandleValue eventArg,
+                                  const std::string& what, bool* reported) {
+  *reported = false;
+  if (!listenerValue.isObject()) return ThrowTypeError(cx, "EventListener: not an object");
+  JS::RootedObject listener(cx, &listenerValue.toObject());
   JSObject* target = js::IsCrossCompartmentWrapper(listener) ? js::UncheckedUnwrap(listener) : listener.get();
   JS::RootedObject global(cx, JS::GetNonCCWObjectGlobal(target));
-  std::string what;
-  if (!ArgUTF8(cx, args.get(3), what)) return false;
   JS::RootedValue rval(cx);
   bool ok;
   {
     JSAutoRealm ar(cx, global);
-    JS::RootedValue f(cx, JS::ObjectValue(*listener)), thisv(cx, args.get(1)), event(cx, args.get(2));
+    JS::RootedValue f(cx, JS::ObjectValue(*listener)), thisv(cx, thisArg), event(cx, eventArg);
     if (!JS_WrapValue(cx, &f) || !JS_WrapValue(cx, &thisv) || !JS_WrapValue(cx, &event)) return false;
     if (JS::IsCallable(&f.toObject())) {
       ok = JS::Call(cx, thisv, f, JS::HandleValueArray(event), &rval);
@@ -3398,13 +3404,20 @@ static bool Global_mrtCallListener(JSContext* cx, unsigned argc, JS::Value* vp) 
       if (ok) ok = JS::Call(cx, f, handleEvent, JS::HandleValueArray(event), &rval);
     }
   }
-  if (ok) {
-    args.rval().setUndefined();
-    return true;
-  }
+  if (ok) return true;
   if (!JS_IsExceptionPending(cx)) return false;  // (uncatchable)
   ReportPendingException(cx, what, listener);
-  args.rval().set(args.get(4));
+  *reported = true;
+  return true;
+}
+static bool Global_mrtCallListener(JSContext* cx, unsigned argc, JS::Value* vp) {
+  JS::CallArgs args = JS::CallArgsFromVp(argc, vp);
+  std::string what;
+  if (!ArgUTF8(cx, args.get(3), what)) return false;
+  bool reported;
+  if (!CallListenerReporting(cx, args.get(0), args.get(1), args.get(2), what, &reported)) return false;
+  if (reported) args.rval().set(args.get(4));
+  else args.rval().setUndefined();
   return true;
 }
 
@@ -8627,6 +8640,7 @@ void mrt_js_free(MrtJs* js) {
   js->exceptionStates.reset();
   js->eventTrustedGetters.reset();
   js->listenersKey.reset();
+  js->incumbents.reset();
   js->global.reset();
   js->cache.clear();
   js->ce = CustomElements();  // its JS::Heap pointers, while the context is alive

@@ -12,9 +12,9 @@
 // listeners is an entry with HANDLER and no callback (GAPS B71); its value stays in prelude.js's
 // handler table.
 //
-// Until dispatch is native (stage 3d), prelude.js's invoke takes the listeners of one type at a target
-// as a JS array (listenersFor), which this file keeps on its dispatch stack so that a listener removed
-// meanwhile is marked REMOVED there (DOM's listener "removed" flag), and gives it back when done.
+// Dispatch (native_dispatch.h) takes the listeners of one type at a target as an array
+// (SnapshotListeners), which this file keeps on its dispatch stack so that a listener removed
+// meanwhile is marked REMOVED there (DOM's listener "removed" flag), until DoneListeners.
 
 enum : uint32_t { LF_CAPTURE = 1, LF_ONCE = 2, LF_HANDLER = 4, LF_PASSIVE = 8, LF_REMOVED = 16 };
 
@@ -124,9 +124,9 @@ static bool ListObjectOf(JSContext* cx, JS::HandleObject target, bool create, JS
   return true;
 }
 
-// ---- the dispatch stack (until 3d) ----
+// ---- the dispatch stack ----
 
-// A dispatch's copy of a list's listeners of one type (prelude.js's invoke): [callback, flags,
+// A dispatch's copy of a list's listeners of one type (invoke): [callback, flags,
 // incumbent] per listener, in the caller's compartment.
 struct ListenerDispatch {
   JS::PersistentRootedObject list, now;
@@ -384,55 +384,46 @@ static bool EventTarget_removeEventListener(JSContext* cx, unsigned argc, JS::Va
   return i < 0 || RemoveListenerEntry(cx, listObj, size_t(i));
 }
 
-// ---- the adapters for prelude.js (__mrtEvents) ----
+// ---- the natives prelude.js calls (__mrtEvents) ----
 
-// listenersFor(target, type): the listeners of `type` at `target` as dispatch reaches it, as a new
-// array [callback, flags, incumbent, ...], kept on the dispatch stack until listenersDone(array)
-static bool Listeners_listenersFor(JSContext* cx, unsigned argc, JS::Value* vp) {
-  JS::CallArgs args = JS::CallArgsFromVp(argc, vp);
-  JS::RootedObject now(cx, JS::NewArrayObject(cx, 0));
+// The listeners of `typeString` at `target` (unwrapped) as dispatch reaches it: a new array of the
+// current compartment, [callback, flags, incumbent] per listener, kept on the dispatch stack (a
+// listener removed meanwhile is marked REMOVED in it) until DoneListeners.
+static bool SnapshotListeners(JSContext* cx, JS::HandleObject target, JS::HandleString typeString, JS::MutableHandleObject now) {
+  now.set(JS::NewArrayObject(cx, 0));
   if (!now) return false;
-  args.rval().setObject(*now);
-  JS::RootedObject target(cx, ListenerTargetOf(args.get(0)));
-  JS::RootedString typeString(cx, args.get(1).isString() ? args[1].toString() : nullptr);
-  if (!target || !typeString) return true;
   JS::RootedObject listObj(cx);
   JS::RootedId type(cx);
   {
     JSAutoRealm tr(cx, target);
     if (!ListObjectOf(cx, target, false, &listObj)) return false;
   }
+  if (!listObj) return true;
   if (!JS_StringToId(cx, typeString, &type)) return false;
-  if (listObj) {
-    ListenerList* l = ListOf(listObj);
-    JS::RootedValueVector items(cx);
-    for (const auto& e : l->entries) {
-      if (e.type.get() != type) continue;
-      if (!items.append(e.callback) || !items.append(JS::Int32Value(int32_t(e.flags))) ||
-          !items.append(e.incumbent ? JS::ObjectValue(*e.incumbent) : JS::UndefinedValue())) {
-        return false;
-      }
+  ListenerList* l = ListOf(listObj);
+  JS::RootedValueVector items(cx);
+  for (const auto& e : l->entries) {
+    if (e.type.get() != type) continue;
+    if (!items.append(e.callback) || !items.append(JS::Int32Value(int32_t(e.flags))) ||
+        !items.append(e.incumbent ? JS::ObjectValue(*e.incumbent) : JS::UndefinedValue())) {
+      return false;
     }
-    for (size_t k = 0; k < items.length(); k++) {
-      if (!JS_WrapValue(cx, items[k]) || !JS_SetElement(cx, now, uint32_t(k), items[k])) return false;
-    }
-    tListenerDispatches.push_back(std::make_unique<ListenerDispatch>(cx, listObj, now, type));
   }
+  for (size_t k = 0; k < items.length(); k++) {
+    if (!JS_WrapValue(cx, items[k]) || !JS_SetElement(cx, now, uint32_t(k), items[k])) return false;
+  }
+  tListenerDispatches.push_back(std::make_unique<ListenerDispatch>(cx, listObj, now, type));
   return true;
 }
-static bool Listeners_listenersDone(JSContext* cx, unsigned argc, JS::Value* vp) {
-  JS::CallArgs args = JS::CallArgsFromVp(argc, vp);
-  args.rval().setUndefined();
-  if (!args.get(0).isObject()) return true;
-  JSObject* now = &args[0].toObject();
+static void DoneListeners(JSObject* now) {
   for (size_t i = tListenerDispatches.size(); i > 0; i--) {
     if (tListenerDispatches[i - 1]->now == now) {
       tListenerDispatches.erase(tListenerDispatches.begin() + (i - 1));
       break;
     }
   }
-  return true;
 }
+
 // placeHandler(target, type, active, passive): an event handler's place (Gecko's SetEventHandler):
 // the first non-null value adds it at the end of the list, a new value keeps its place, null removes it
 static bool Listeners_placeHandler(JSContext* cx, unsigned argc, JS::Value* vp) {
@@ -497,8 +488,6 @@ static bool Listeners_key(JSContext* cx, unsigned argc, JS::Value* vp) {
 }
 
 static const JSFunctionSpec kListenerAdapters[] = {
-    JS_FN("listenersFor", Listeners_listenersFor, 2, 0),
-    JS_FN("listenersDone", Listeners_listenersDone, 1, 0),
     JS_FN("placeHandler", Listeners_placeHandler, 4, 0),
     JS_FN("hasActiveListener", Listeners_hasActiveListener, 2, 0),
     JS_FN("listenersKey", Listeners_key, 0, 0),

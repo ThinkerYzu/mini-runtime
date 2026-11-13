@@ -871,20 +871,10 @@
     if (raw !== undefined) setEventHandlerOf(target, name, raw);
   }
   // window.event (nsGlobalWindowInner::GetEvent): the event a listener of this window's realm is
-  // handling, set around each call (DOM #concept-event-listener-inner-invoke). Another window of the
-  // runtime sets it through this realm's record (eventSwapOf), as the listener's realm need not be
-  // the target's.
-  let currentEvent;
-  if (!isWorker) {
-    ownRealm.swapEvent = event => { const old = currentEvent; currentEvent = event; return old; };
-    // [Replaceable]: an assignment makes an own data property
-    defineOwn(global, "event", {
-      get() { return currentEvent; },
-      set(value) { define(global, "event", value); defineOwn(global, "event", { enumerable: true }); },
-      enumerable: true,
-      configurable: true,
-    });
-  }
+  // handling, set around each call (DOM #concept-event-listener-inner-invoke) by the C++ layer's
+  // dispatch, which keeps it in the window (native_dispatch.h); [Replaceable]: an assignment makes an
+  // own data property
+  if (!isWorker) defineOwn(global, "event", { get: eventsNative.eventGetter, set: eventsNative.eventSetter, enumerable: true, configurable: true });
   // Gecko's MaybeMarkPassive (IsDefaultPassiveWhenOnRoot, IsRootEventTarget; DOM's "default
   // passive value"): a listener of these types without the passive option, and an event handler,
   // is passive on a window, a document, its root element or its body, as they are when it is added.
@@ -985,87 +975,16 @@
       leaveCallback();
     }
   }
-  // A node in a shadow tree, not the shadow root itself (nsIContent::GetEventTargetParent's
-  // mItemInShadowTree, taken as the path is built: a node moved during dispatch keeps it): its
-  // listeners set no window.event (WindowFromListener).
-  const inShadowTree = target => isNode(target) && target.nodeType !== 11 && !!shadowHost(rootOf(target));
-  // The window.event setter of a listener's window: the window of `callback`'s realm (DOM inner
-  // invoke's "listener's callback's associated realm's global"; a function's own realm, seen through
-  // wrappers: a bound function is the realm that called bind, not its target's), or none for a
-  // listener in a shadow tree (`shadow`), in a worker, or of a realm with no window. Gecko takes the
-  // listener's incumbent global instead (WindowFromListener), the window whose script added it.
-  function eventSwapOf(callback, shadow) {
-    if (isWorker || shadow) return undefined;
-    const r = realmOf(callback);
-    return (r !== null ? r : ownRealm).swapEvent;
-  }
-  // (`s` is the event's record, recordOf; `shadow`: the target's inShadowTree in the path)
-  function invoke(target, event, s, capturePhase, shadow) {
-    // (a content attribute's handler no read or listener found yet goes last)
-    if (!capturePhase) placeUnseenHandler(target, s.type);
-    // the listeners of this type when dispatch reaches the target, [callback, flags, incumbent] each
-    // (a copy: listeners may change the list; one removed meanwhile is marked REMOVED in it until
-    // listenersDone)
-    const now = eventsNative.listenersFor(target, s.type);
-    // (no listener of the type at all, in either phase: the legacy type's, under that type)
-    const legacy = !now.length && s.isTrusted ? LEGACY_EVENT_TYPES[s.type] : undefined;
-    if (legacy !== undefined) {
-      eventsNative.listenersDone(now);
-      const type = s.type;
-      s.type = legacy;
-      try { invoke(target, event, s, capturePhase, shadow); } finally { s.type = type; }
-      return;
-    }
-    s.currentTarget = target;
-    try {
-      for (let i = 0; i < now.length; i += 3) {
-        if (s._stopNow) break;
-        const callback = now[i], flags = now[i + 1];
-        if (flags & REMOVED) continue;
-        if (flags & HANDLER) {
-          // (a handler runs in the bubbling and target phases only)
-          if (!capturePhase) runHandler(target, event, s, eventHandlerOf(target, "on" + handlerSuffix(s.type)), !!(flags & PASSIVE), shadow);
-          continue;
-        }
-        if (!!(flags & CAPTURE) !== capturePhase) continue;
-        if (flags & ONCE) reflectApply(removeEventListener, target, [s.type, callback, !!(flags & CAPTURE)]);
-        // the listener's realm's window's event while it runs
-        const swap = eventSwapOf(callback, shadow);
-        const old = swap && swap(event);
-        enterCallback();
-        // (HandleEventSingleListener sets mInPassiveListener around the call)
-        s._inPassiveListener = !!(flags & PASSIVE);
-        // WidgetEvent::mFlags.mExceptionWasRaised: IndexedDB aborts a transaction on it
-        INCUMBENTS.push(now[i + 2]);
-        try {
-          if (callListener(callback, target, event, "uncaught exception in a listener:", REPORTED) === REPORTED) s._exceptionWasRaised = true;
-        } finally { INCUMBENTS.pop(); }
-        s._inPassiveListener = false;
-        // the checkpoint with window.event still this event (nsAutoMicroTask's scope ends before
-        // HandleEventSingleListener puts the old one back)
-        leaveCallback();
-        if (swap) swap(old);
-      }
-    } finally {
-      eventsNative.listenersDone(now);
-    }
-    // A handler the runtime's own objects keep as an own data property (TextTrack's oncuechange),
-    // which has no place in the list: after the listeners. Only an own property is read, so that the
-    // missing-API log does not count the lookup.
-    if (capturePhase === true || s._stopNow) return;
-    const d = objectGetOwnPropertyDescriptor(target, "on" + s.type);
-    if (d && "value" in d) runHandler(target, event, s, d.value, false, shadow);
-  }
   // Calls `handler`, the current value of `target`'s handler for event `event` (record `s`), if it
   // is a function (an object is not called: JSEventHandler needs a callable); `passive`: its entry's
-  // flag, under which its returning false cancels nothing either; `shadow`: as invoke's
+  // flag, under which its returning false cancels nothing either; `shadow`: the target is an item in
+  // a shadow tree (no window.event). The C++ layer's dispatch calls it (native_dispatch.h).
   function runHandler(target, event, s, handler, passive, shadow) {
     if (typeof handler !== "function") return;
     s.currentTarget = target;
     // the window of the handler function's realm (a content attribute's handler: the target's;
     // a function of another window assigned to it: that window's)
-    const swap = eventSwapOf(handler, shadow);
-    const old = swap && swap(event);
+    const old = eventsNative.swapEventFor(handler, shadow, event);
     enterCallback();
     // an ErrorEvent at a global calls its onerror with the error's parts, and true cancels it
     // (OnErrorEventHandlerNonNull, JSEventHandler::HandleEvent); every other handler gets the event,
@@ -1087,172 +1006,13 @@
     } else if (onError ? result === true : result === false) event.preventDefault();
     s._inPassiveListener = false;
     leaveCallback();
-    if (swap) swap(old);
+    eventsNative.swapEventFor(handler, shadow, old);
   }
-  // ---- the event path across shadow trees (the DOM's dispatch; Gecko's GetEventTargetParent) ----
-  const LINK_HOST = 5, LINK_ASSIGNED_SLOT = 8;
+  // ---- dispatch (the C++ layer's, native_dispatch.h) ----
   // a worker has no nodes
   const isNode = isWorker ? () => false : n => n instanceof Node;
-  const shadowHost = n => __mrtLink(n, LINK_HOST);
-  const rootOf = n => n.getRootNode();
-  // A is a shadow-including inclusive ancestor of B
-  function shadowIncludingContains(a, b) {
-    for (let n = b; n; n = n.parentNode || shadowHost(n)) if (n === a) return true;
-    return false;
-  }
-  // retarget(A, B): A, or the host of the shadow tree that hides it from B
-  function retarget(a, b) {
-    for (;;) {
-      if (!isNode(a)) return a;
-      const root = rootOf(a);
-      const host = shadowHost(root);
-      if (!host || (isNode(b) && shadowIncludingContains(root, b))) return a;
-      a = host;
-    }
-  }
-  // "get the parent": a slotted node's slot, a shadow root's host (not for an event that is not
-  // composed and started in that tree), the window after the document, except for a load event
-  // (Document::GetEventTargetParent: load events must not propagate to the window, bug 335251)
-  function parentInPath(n, event, firstRoot) {
-    if (n === global) return null;
-    const host = shadowHost(n);
-    if (host) return !event.composed && n === firstRoot ? null : host;
-    const slot = __mrtLink(n, LINK_ASSIGNED_SLOT);
-    if (slot) return slot;
-    const p = n.parentNode;
-    if (p) return p;
-    return n === document && event.type !== "load" ? global : null;
-  }
-  // A node in a shadow tree, the shadow root included (nsINode::IsInShadowTree)
-  const isInShadowTree = n => isNode(n) && !!shadowHost(rootOf(n));
-  // A node other than a document or an attribute: what retargets the relatedTarget as the path is
-  // built (nsIContent::GetEventTargetParent; a document's and a window's do not)
-  const isContent = n => isNode(n) && n.nodeType !== 9 && n.nodeType !== 2;
-  // DOM #concept-event-dispatch as Gecko's EventDispatcher::Dispatch does it. The propagation path
-  // is the target and its parents as above; `target` is retargeted against each entry. A
-  // MouseEvent's or FocusEvent's relatedTarget is retargeted against each content entry (an entry
-  // with none keeps the nearest inner one's), and the path ends below an entry that is its own
-  // retargeted relatedTarget; nothing is dispatched when the target is (and is not the relatedTarget
-  // itself). After dispatch the flags are cleared, and the target and relatedTarget are null if,
-  // when the path was built, the last ones were in a shadow tree (ShouldClearTargets).
-  function dispatchEvent(event) {
-    if (this == null) return dispatchEvent.call(global, event);
-    const s = recordOf(event);
-    if (s === undefined) {
-      throw new TypeError(arguments.length < 1 ? "EventTarget.dispatchEvent: At least 1 argument required, but only 0 passed"
-        : "EventTarget.dispatchEvent: Argument 1 does not implement interface Event.");
-    }
-    // (NS_ERROR_DOM_INVALID_STATE_ERR, domerr.msg's text)
-    if (s._dispatching || !s._initialized) throw new DOMException("An attempt was made to use an object that is not, or is no longer, usable", "InvalidStateError");
-    if (s._trustedDispatch) s._trustedDispatch = false;
-    else s.isTrusted = false;
-    const target = this;
-    const path = [target];
-    const isClosedRoot = n => isNode(n) && n.nodeType === 11 && !!shadowHost(n) && n.mode === "closed";
-    const closedRoot = [isClosedRoot(target)], closedSlot = [false];
-    // the relatedTarget each entry set (undefined: none), when the event has one that is a node
-    const hasRelated = "relatedTarget" in s, related = hasRelated ? s.relatedTarget : null;
-    const relatedAt = isNode(related) ? [] : null;
-    let skip = false;
-    // DOM retargets the relatedTarget against any target (a window, a document, an XHR), where
-    // Gecko does it for content only
-    if (relatedAt) {
-      const r = retarget(related, target);
-      if (r === target && r !== related) skip = true;
-      else relatedAt[0] = r;
-    }
-    if (skip) {
-      // (the target cannot handle it: no path)
-    } else if (isNode(target)) {
-      const firstRoot = rootOf(target);
-      for (let n = parentInPath(target, event, firstRoot); n; n = parentInPath(n, event, firstRoot)) {
-        if (relatedAt && isContent(n)) {
-          const r = retarget(related, n), known = retarget(target, path[path.length - 1]);
-          if (!(isNode(known) && shadowIncludingContains(rootOf(known), n)) && n === r) break;
-          relatedAt[path.length] = r;
-        }
-        const prev = path[path.length - 1];
-        const viaSlot = !shadowHost(prev) && __mrtLink(prev, LINK_ASSIGNED_SLOT) === n;
-        closedRoot.push(isClosedRoot(n));
-        closedSlot.push(viaSlot && rootOf(n).mode === "closed");
-        path.push(n);
-      }
-    } else {
-      // targets that are not nodes name their parent as Gecko's GetEventTargetParent does (an
-      // IndexedDB request's events go on to its transaction, then its database)
-      for (let n = target; n && typeof n._eventTargetParent === "function" && (n = n._eventTargetParent()); ) path.push(n);
-    }
-    // the relatedTarget at entry i: the nearest one set at or inside it
-    const relatedOf = i => {
-      if (relatedAt) for (let j = i; j >= 0; j--) if (relatedAt[j] !== undefined) return relatedAt[j];
-      return related;
-    };
-    const setRelated = i => { if (hasRelated) s.relatedTarget = relatedOf(i); };
-    const lastTarget = skip ? target : s._legacyTarget || retarget(target, path[path.length - 1]);
-    const lastRelated = skip ? related : relatedOf(path.length - 1);
-    const clearTargets = isInShadowTree(lastTarget) || isInShadowTree(lastRelated);
-    const shadowAt = path.map(inShadowTree);
-    // each entry's retargeted target, as the path was built (DOM's shadow-adjusted target; Gecko's
-    // EventTargetChainItem keeps its new target), so a listener that moves nodes changes neither
-    const adjustedAt = path.map(n => retarget(target, n));
-    s._dispatching = true;
-    try {
-      if (!skip) {
-        s._path = path;
-        s._closedRoot = closedRoot;
-        s._closedSlot = closedSlot;
-        // A host the target was retargeted to is at the target too: eventPhase 2 there in both
-        // passes, and its non-capture listeners run even for a non-bubbling event (Gecko's
-        // Event::EventPhase is AT_TARGET when currentTarget is target; HandleEventTargetChain runs
-        // an item with a new target whether or not the event bubbles).
-        for (let i = path.length - 1; i > 0 && !s._stop; i--) {
-          const adjusted = adjustedAt[i];
-          s.eventPhase = adjusted === path[i] ? 2 : 1;
-          s.target = adjusted;
-          setRelated(i);
-          invoke(path[i], event, s, true, shadowAt[i]);
-        }
-        // At the target, its capture listeners first, then the others (Gecko's
-        // HandleEventTargetChain calls the target item twice, in the capture and the bubbling phase);
-        // a capture listener that stops propagation there keeps the others from running.
-        if (!s._stop) {
-          s.eventPhase = 2;
-          s.target = s._legacyTarget || target;
-          setRelated(0);
-          invoke(target, event, s, true, shadowAt[0]);
-          if (!s._stop) invoke(target, event, s, false, shadowAt[0]);
-        }
-        // A submit or reset event stops at an HTML form that is not its target, before that form's
-        // listeners: a nested form's submission is not the outer form's (Gecko's
-        // HTMLFormElement::WillHandleEvent; Blink does the same, the HTML text lets it bubble)
-        const formEvent = s.type === "submit" || s.type === "reset";
-        for (let i = 1; i < path.length && !s._stop; i++) {
-          const adjusted = adjustedAt[i];
-          const atTarget = adjusted === path[i];
-          if (!atTarget && !s.bubbles) continue;
-          if (formEvent && path[i] !== target && isNode(path[i]) && path[i] instanceof Element &&
-              reflectApply(localNameOf, path[i], []) === "form" && reflectApply(namespaceOf, path[i], []) === HTML_NS) {
-            s._stop = true;
-            break;
-          }
-          s.eventPhase = atTarget ? 2 : 3;
-          s.target = adjusted;
-          setRelated(i);
-          invoke(path[i], event, s, false, shadowAt[i]);
-        }
-      }
-    } finally {
-      s.target = clearTargets ? null : lastTarget;
-      if (hasRelated) s.relatedTarget = clearTargets ? null : lastRelated;
-      s.eventPhase = 0;
-      s.currentTarget = null;
-      s._path = [];
-      s._closedRoot = [];
-      s._closedSlot = [];
-      s._dispatching = s._stop = s._stopNow = false;
-    }
-    return !s.defaultPrevented;
-  }
+  const dispatchEvent = eventsNative.dispatchEvent;
+  eventsNative.setIncumbents(INCUMBENTS);
   // The window's load event: dispatched at the window, its target the document (the legacy target
   // override; nsDocumentViewer::LoadComplete sets the event's mTarget to the document)
   function fireWindowLoad() {
@@ -1260,10 +1020,9 @@
     recordOf(event)._legacyTarget = global.document;
     global.dispatchEvent(trustEvent(event));
   }
-  // the window gets them through its prototype chain (Window.prototype, then EventTarget.prototype)
-  // in a window the C++ layer's wrapper gives addEventListener its caller's window; a worker's
-  // listeners have none
-  // (the C++ layer's: they check `this` themselves, and addEventListener takes its caller's window)
+  // the window gets them through its prototype chain (Window.prototype, then EventTarget.prototype);
+  // the C++ layer's: add and remove check `this` themselves, and addEventListener takes its caller's
+  // window (none in a worker)
   define(EventTarget.prototype, "addEventListener", eventsNative.addEventListener);
   define(EventTarget.prototype, "removeEventListener", removeEventListener);
   nativeMembers.add(EventTarget.prototype.addEventListener);
@@ -4456,6 +4215,15 @@
     // and what the C++ layer's addEventListener asks of it (native_listeners.h)
     isEventTarget,
     listenerAdding,
+    // and what its dispatch asks: a content attribute's handler no one read takes its place before a
+    // target's bubbling listeners; a handler's place in the list runs the handler's current value; a
+    // handler the runtime's own objects keep as an own data property (TextTrack's oncuechange) runs
+    placeUnseen: placeUnseenHandler,
+    runHandlerEntry(target, event, passive, shadow) {
+      const s = recordOf(event);
+      runHandler(target, event, s, eventHandlerOf(target, "on" + handlerSuffix(s.type)), passive, shadow);
+    },
+    runHandler(target, event, handler, passive, shadow) { runHandler(target, event, recordOf(event), handler, passive, shadow); },
     handlerGet(target, name) { return eventHandlerOf(target, name) ?? null; },
     handlerSet(target, name, value) {
       if (value !== null && value !== undefined) { watchResize(target, name.slice(2)); observeTransitions(name.slice(2)); }

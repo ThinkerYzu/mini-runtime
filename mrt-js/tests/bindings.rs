@@ -352,6 +352,35 @@ console.log([k(() => a.addEventListener("z")), k(() => EventTarget.prototype.add
         ],
     ),
     (
+        // task c925a checkpoint 3d: dispatch is native (native_dispatch.h): the path through a closed
+        // shadow tree and a slot, the retargeted target and composedPath at each entry, phases,
+        // window.event (none in a shadow tree), cleared targets after, the stop flags, the state errors,
+        // many dispatches
+        "native dispatch",
+        r##"<div id=host><span id=lt>light</span></div><script>
+const name = n => n === window ? "W" : n === document ? "D" : n && n.nodeType === 11 ? "SR" : n && n.id ? n.id : n && n.nodeName ? n.nodeName : String(n);
+const host = document.getElementById("host"), lt = document.getElementById("lt");
+const sr = host.attachShadow({ mode: "closed" }), inner = document.createElement("div"), deep = document.createElement("b");
+inner.id = "inner"; deep.id = "deep"; inner.appendChild(document.createElement("slot")); inner.appendChild(deep); sr.appendChild(inner);
+let trace = [];
+for (const n of [window, document, document.body, host, lt, sr, inner, deep]) for (const cap of [true, false])
+  n.addEventListener("t", e => trace.push(name(n) + (cap ? "c" : "b") + e.eventPhase + ":" + name(e.target) + ":" + e.composedPath().length + (e.relatedTarget !== undefined ? ":r=" + name(e.relatedTarget) : "") + (window.event === e ? "+" : "-")), cap);
+for (const [t, c] of [[deep, true], [deep, false], [lt, true]]) { trace = []; const ev = new Event("t", { composed: c, bubbles: true }); t.dispatchEvent(ev); console.log(name(t), c, trace.join(" "), name(ev.target), ev.eventPhase, ev.composedPath().length); }
+{ const t = new EventTarget(), r = []; t.addEventListener("s", e => { r.push(1); e.stopImmediatePropagation(); }); t.addEventListener("s", () => r.push(2)); t.dispatchEvent(new Event("s"));
+  const e = new Event("x"); let st; document.body.addEventListener("x", () => { try { document.body.dispatchEvent(e); } catch (x) { st = x.name; } }); document.body.dispatchEvent(e);
+  let st3; try { document.dispatchEvent({}); } catch (x) { st3 = x.message; }
+  console.log(r.join(), st, st3); }
+{ const t = new EventTarget(); let n = 0; t.addEventListener("c", () => n++); for (let i = 0; i < 3000; i++) t.dispatchEvent(new Event("c")); console.log(n, /\[native code\]/.test(String(EventTarget.prototype.dispatchEvent))); }
+</script>"##,
+        &[
+            "deep true Wc1:host:5+ Dc1:host:5+ BODYc1:host:5+ hostc2:host:5+ SRc1:deep:8+ innerc1:deep:8- deepc2:deep:8- deepb2:deep:8- innerb3:deep:8- SRb3:deep:8+ hostb2:host:5+ BODYb3:host:5+ Db3:host:5+ Wb3:host:5+ host 0 0",
+            "deep false SRc1:deep:3+ innerc1:deep:3- deepc2:deep:3- deepb2:deep:3- innerb3:deep:3- SRb3:deep:3+ null 0 0",
+            "lt true Wc1:lt:6+ Dc1:lt:6+ BODYc1:lt:6+ hostc1:lt:6+ SRc1:lt:9+ innerc1:lt:9- ltc2:lt:6+ ltb2:lt:6+ innerb3:lt:9- SRb3:lt:9+ hostb3:lt:6+ BODYb3:lt:6+ Db3:lt:6+ Wb3:lt:6+ lt 0 0",
+            "1 InvalidStateError EventTarget.dispatchEvent: Argument 1 does not implement interface Event.",
+            "3000 true",
+        ],
+    ),
+    (
         // task 299d9: attributes have a namespace and prefix (DOM #concept-attribute), setAttribute and
         // removeAttribute take the first by qualified name, the names are validated; selector
         // matching for :empty, :lang, :enabled/:disabled and :target; required arguments; a NUL in

@@ -317,6 +317,7 @@ static const JSPropertySpec kQuotaExceededErrorProps[] = {
 #include "native_abort.h"
 #include "native_listeners.h"
 #include "native_events.h"
+#include "native_dispatch.h"
 
 static const NativeInterface kNativeInterfaces[] = {
     {"DOMException", -1, ProtoParent::Error, EXPOSED_WINDOW | EXPOSED_WORKER, kDOMExceptionProps, nullptr,

@@ -94,7 +94,7 @@ SECTIONS = [
     ("receiver checks (Web IDL", "bootstrap"), ("realms (Web IDL", "bootstrap"),
     ("event handler content attributes", "events"), ("---- events ----", "events"),
     ("function names (Web IDL", "bootstrap"), ("interface objects (Web IDL", "bootstrap"),
-    ("the event path across shadow trees", "events"), ("timers, on the real clock", "timers"),
+    ("dispatch (the C++ layer", "events"), ("timers, on the real clock", "timers"),
     ("CSSStyleDeclaration, CSSStyleProperties", "style"), ("classList, and the ChildNode", "dom"),
     ("URLs: one resolved", "url"), ("module scripts", "scripts"), ("windows and frames", "window"),
     ("Trusted Types (Gecko", "trusted-types"), ("what the driver calls", "driver"),

@@ -1460,9 +1460,3 @@ static const JSFunctionSpec kEventAdapters[] = {
     JS_FN("create", EventsCreate, 3, 0),
     JS_FS_END};
 
-// __mrtEvents on `global`: prelude.js takes it and deletes the name.
-static bool DefineEventAdapters(JSContext* cx, JS::HandleObject global) {
-  JS::RootedObject adapters(cx, JS_NewPlainObject(cx));
-  return adapters && JS_DefineFunctions(cx, adapters, kEventAdapters) && JS_DefineFunctions(cx, adapters, kListenerAdapters) &&
-         JS_DefineProperty(cx, global, "__mrtEvents", adapters, 0);
-}
