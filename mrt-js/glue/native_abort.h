@@ -533,17 +533,13 @@ static bool AbortAdapter_reason(JSContext* cx, unsigned argc, JS::Value* vp) {
   JS::RootedObject signal(cx);
   return AbortAdapterSignal(cx, args, &signal) && AbortReasonOf(cx, signal, args.rval());
 }
-// follow(signal, fn): AbortFollower::Follow, fn run by the abort steps unless unfollowed first; its
-// id, or 0 for an aborted signal (nothing follows one)
-static bool AbortAdapter_follow(JSContext* cx, unsigned argc, JS::Value* vp) {
-  JS::CallArgs args = JS::CallArgsFromVp(argc, vp);
-  JS::RootedObject signal(cx);
-  if (!AbortAdapterSignal(cx, args, &signal)) return false;
-  if (!args.get(1).isObject() || !JS::IsCallable(&args[1].toObject())) return ThrowTypeError(cx, "not a function");
+// AbortSignal::AddAlgorithm: `fn` (wrapped for the signal's compartment) runs when `signal` aborts;
+// the follower's id, or 0 when the signal is aborted already (nothing followed).
+static bool AbortFollow(JSContext* cx, JS::HandleObject signal, JS::HandleObject aFn, uint32_t* aId) {
+  *aId = 0;
   AbortSignalState* st = AbortStateOf(signal);
-  args.rval().setInt32(0);
   if (st->aborted) return true;
-  JS::RootedObject fn(cx, &args[1].toObject());
+  JS::RootedObject fn(cx, aFn);
   {
     JSAutoRealm ar(cx, signal);
     if (!JS_WrapObject(cx, &fn)) return false;
@@ -552,17 +548,13 @@ static bool AbortAdapter_follow(JSContext* cx, unsigned argc, JS::Value* vp) {
   if (id == 0) id = ++sNextAbortFollower;
   st->followers.push_back(AbortFollower{id, JS::Heap<JSObject*>(fn), true});
   AccountAbortSignal(st);
-  args.rval().setNumber(id);
+  *aId = id;
   return true;
 }
-// unfollow(signal, id): AbortFollower::Unfollow
-static bool AbortAdapter_unfollow(JSContext* cx, unsigned argc, JS::Value* vp) {
-  JS::CallArgs args = JS::CallArgsFromVp(argc, vp);
-  JS::RootedObject signal(cx);
-  if (!AbortAdapterSignal(cx, args, &signal)) return false;
-  args.rval().setUndefined();
-  double id = args.get(1).isNumber() ? args[1].toNumber() : 0;
-  if (id == 0) return true;
+// AbortFollower::Unfollow: follower `id` of `signal` does not run (also when the abort steps are
+// running and have not reached it).
+static void AbortUnfollow(JSObject* signal, uint32_t id) {
+  if (id == 0) return;
   AbortSignalState* st = AbortStateOf(signal);
   for (auto& f : st->running) {
     if (f.id == id) f.active = false;
@@ -573,6 +565,29 @@ static bool AbortAdapter_unfollow(JSContext* cx, unsigned argc, JS::Value* vp) {
       break;
     }
   }
+}
+
+// follow(signal, fn): AbortFollower::Follow, fn run by the abort steps unless unfollowed first; its
+// id, or 0 for an aborted signal (nothing follows one)
+static bool AbortAdapter_follow(JSContext* cx, unsigned argc, JS::Value* vp) {
+  JS::CallArgs args = JS::CallArgsFromVp(argc, vp);
+  JS::RootedObject signal(cx);
+  if (!AbortAdapterSignal(cx, args, &signal)) return false;
+  if (!args.get(1).isObject() || !JS::IsCallable(&args[1].toObject())) return ThrowTypeError(cx, "not a function");
+  JS::RootedObject fn(cx, &args[1].toObject());
+  uint32_t id;
+  if (!AbortFollow(cx, signal, fn, &id)) return false;
+  args.rval().setNumber(id);
+  return true;
+}
+// unfollow(signal, id): AbortFollower::Unfollow
+static bool AbortAdapter_unfollow(JSContext* cx, unsigned argc, JS::Value* vp) {
+  JS::CallArgs args = JS::CallArgsFromVp(argc, vp);
+  JS::RootedObject signal(cx);
+  if (!AbortAdapterSignal(cx, args, &signal)) return false;
+  args.rval().setUndefined();
+  double id = args.get(1).isNumber() ? args[1].toNumber() : 0;
+  AbortUnfollow(signal, uint32_t(id));
   return true;
 }
 // signalAbort(signal, reason)

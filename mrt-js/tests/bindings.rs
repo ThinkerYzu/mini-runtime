@@ -304,6 +304,54 @@ console.log(n);
         ],
     ),
     (
+        // task c925a checkpoint 3c: listener storage is native (native_listeners.h): order across
+        // phases, duplicates, once, a listener object, the options read in Web IDL's order, the
+        // errors, removal and addition during dispatch, the signal option (an abort during dispatch,
+        // a removed listener's follower ended), the default passive value, a
+        // bare call on the window, the list kept under one symbol, and many listeners added and removed
+        "native listeners",
+        r#"<div id=a><div id=b><span id=c></span></div></div><script>
+const k = f => { try { return String(f()); } catch (e) { return e.constructor.name + ": " + e.message; } };
+const a = document.getElementById("a"), b = document.getElementById("b"), c = document.getElementById("c"), seen = [];
+const mk = n => function (e) { seen.push(n + ":" + e.eventPhase + (this === e.currentTarget ? "" : "!")); };
+const f1 = mk("f1"), f2 = mk("f2"), f3 = mk("f3");
+a.addEventListener("x", f1, true); a.addEventListener("x", f1, true); a.addEventListener("x", f1); b.addEventListener("x", f2);
+c.addEventListener("x", f3, { once: true }); c.addEventListener("x", { handleEvent() { seen.push("obj"); } });
+c.dispatchEvent(new Event("x", { bubbles: true })); c.dispatchEvent(new Event("x", { bubbles: true }));
+console.log(seen.join());
+const r = [], o = new Proxy({}, { get(t, p) { r.push(String(p)); return undefined; } });
+a.addEventListener("y", () => {}, o); a.removeEventListener("y", () => {}, o); a.addEventListener("y", null, o);
+console.log(r.join());
+console.log([k(() => a.addEventListener("z")), k(() => EventTarget.prototype.addEventListener.call({}, "x", f1)), k(() => a.addEventListener("z", f1, { signal: null })), k(() => a.addEventListener("z", f1, { signal: {} })), k(() => EventTarget.prototype.removeEventListener.call(5, "x", f1))].join(" | "));
+{ const t = new EventTarget(), r = []; const g2 = () => r.push("g2"); const g1 = () => { r.push("g1"); t.removeEventListener("q", g2); t.addEventListener("q", () => r.push("late")); };
+  t.addEventListener("q", g1); t.addEventListener("q", g2); t.dispatchEvent(new Event("q")); console.log(r.join()); }
+{ const t = new EventTarget(), r = [], ac = new AbortController(); const h = () => r.push("h");
+  t.addEventListener("q", h, { signal: ac.signal }); t.dispatchEvent(new Event("q")); ac.abort(); t.dispatchEvent(new Event("q"));
+  const ac2 = new AbortController(); t.addEventListener("w", () => { r.push("h1"); ac2.abort(); }, { signal: ac2.signal }); t.addEventListener("w", () => r.push("h2"), { signal: ac2.signal });
+  t.dispatchEvent(new Event("w"));
+  const ac3 = new AbortController(); const h3 = () => r.push("h3"); t.addEventListener("v", h3, { signal: ac3.signal }); t.removeEventListener("v", h3); t.addEventListener("v", h3); ac3.abort(); t.dispatchEvent(new Event("v"));
+  console.log(r.join()); }
+{ const r = [], h = e => { e.preventDefault(); r.push(e.defaultPrevented); }; document.body.addEventListener("wheel", h); b.addEventListener("wheel", h);
+  document.body.dispatchEvent(new Event("wheel", { cancelable: true })); b.dispatchEvent(new Event("wheel", { cancelable: true })); console.log(r.join()); }
+{ const r = []; addEventListener("bare", () => r.push("w")); dispatchEvent(new Event("bare"));
+  console.log(r.join(), Object.getOwnPropertySymbols(a).map(String).join(), Object.getOwnPropertySymbols(a)[0] === Object.getOwnPropertySymbols(window)[0]); }
+{ const t = new EventTarget(); let n = 0; const fs = [];
+  for (let i = 0; i < 3000; i++) { const f = () => n++; fs.push(f); t.addEventListener("t", f); if (i % 3) t.removeEventListener("t", f); }
+  t.dispatchEvent(new Event("t")); console.log(n, EventTarget.prototype.addEventListener.length, /\[native code\]/.test(String(EventTarget.prototype.removeEventListener))); }
+</script>"#,
+        &[
+            "f1:1,f3:2,obj,f2:3,f1:3,f1:1,obj,f2:3,f1:3",
+            "capture,once,passive,signal,capture,capture,once,passive,signal",
+            "TypeError: EventTarget.addEventListener: At least 2 arguments required, but only 1 passed | TypeError: 'addEventListener' called on an object that does not implement interface EventTarget. | TypeError: EventTarget.addEventListener: 'signal' member of AddEventListenerOptions is not an object. | TypeError: EventTarget.addEventListener: 'signal' member of AddEventListenerOptions does not implement interface AbortSignal. | TypeError: 'removeEventListener' called on an object that does not implement interface EventTarget.",
+            "g1",
+            "h,h1,h3",
+            "Ignoring ‘preventDefault()’ call on event of type ‘wheel’ from a listener registered as ‘passive’.",
+            "false,true",
+            "w Symbol(listeners) true",
+            "1000 2 true",
+        ],
+    ),
+    (
         // task 299d9: attributes have a namespace and prefix (DOM #concept-attribute), setAttribute and
         // removeAttribute take the first by qualified name, the names are validated; selector
         // matching for :empty, :lang, :enabled/:disabled and :target; required arguments; a NUL in

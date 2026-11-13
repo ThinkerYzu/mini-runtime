@@ -834,37 +834,29 @@
   const Event = global.__mrtNativeInterface("Event");
   const CustomEvent = global.__mrtNativeInterface("CustomEvent");
 
-  // The listeners of a target, in a property keyed by a symbol: adding it to a node's reflector
-  // preserves the reflector (its addProperty hook), as a listener keeps a Gecko wrapper alive.
-  // One flat array per target, four entries per listener: type, callback, flags (CAPTURE, ONCE) and
-  // the window whose script added it (its incumbent global, for INCUMBENTS; undefined in a worker).
-  // A Map of lists with a record per listener cost about 400 bytes a listener (1,600 listeners:
-  // 0.6 MB); Gecko keeps its listeners in C++ (EventListenerManager).
-  const LISTENERS = share("LISTENERS", () => Symbol("listeners"));
+  // The listeners of a target are a list in C++ (native_listeners.h, task c925a), kept as the target's
+  // own property under this symbol (a node's reflector is preserved by it, as a listener keeps a
+  // Gecko wrapper alive): per listener its type, callback, flags (CAPTURE, ONCE, HANDLER, PASSIVE),
+  // the window whose script added it (its incumbent global, for INCUMBENTS; none in a worker) and its
+  // signal's follower. Dispatch takes the listeners of one type at a target as an array (invoke).
+  const LISTENERS = eventsNative.listenersKey();
   // The incumbent globals of the listeners being called, innermost last, for all the runtime's
   // windows (Gecko's ScriptSettingsStack entries a CallbackObject's CallSetup pushes): the incumbent
   // of a call the listener makes with no page script in between (a bound postMessage), which
   // JS::GetScriptedCallerGlobal would answer with this dispatch code's window (bridge.js
   // postMessageFrom)
   const INCUMBENTS = share("incumbents", () => []);
-  const CAPTURE = 1, ONCE = 2, HANDLER = 4, PASSIVE = 8, STRIDE = 4;
+  const CAPTURE = 1, ONCE = 2, HANDLER = 4, PASSIVE = 8;
   // (only in a dispatch's copy of the list: the entry was removed after the copy was made)
   const REMOVED = 16;
-  // An event handler's place in the list (GAPS B71): an entry with flag HANDLER and this marker as
-  // its callback, which no page can pass to removeEventListener; dispatch runs the handler's
-  // current value there. As Gecko's EventListenerManager::SetEventHandler, the first non-null value
-  // adds it at the end of the list, a new value keeps its place, and null removes it
-  // (RemoveEventHandler), so a handler set again after null comes after the listeners added
-  // meanwhile (HTML #activate-an-event-handler, #deactivate-an-event-handler).
-  const HANDLER_MARK = share("HANDLER_MARK", () => Object.freeze(objectCreate(null)));
+  // An event handler's place in the list (GAPS B71): an entry with flag HANDLER and no callback,
+  // where dispatch runs the handler's current value. As Gecko's EventListenerManager::SetEventHandler,
+  // the first non-null value adds it at the end of the list, a new value keeps its place, and null
+  // removes it (RemoveEventHandler), so a handler set again after null comes after the listeners added
+  // meanwhile (HTML #activate-an-event-handler, #deactivate-an-event-handler). SetEventHandlerInternal
+  // marks a new handler passive as a listener without the option.
   function placeHandler(target, type, active) {
-    const list = listenersOf(target, active);
-    if (!list) return;
-    let i = 0;
-    while (i < list.length && !(list[i] === type && list[i + 1] === HANDLER_MARK)) i += STRIDE;
-    // (SetEventHandlerInternal marks a new handler passive as a listener without the option)
-    if (active && i >= list.length) list.push(type, HANDLER_MARK, HANDLER | (defaultPassive(target, type) ? PASSIVE : 0), undefined);
-    else if (!active && i < list.length) list.splice(i, STRIDE);
+    eventsNative.placeHandler(target, type, active, active && defaultPassive(target, type));
   }
   // Before a listener of `type` is added: an event handler content attribute the parser or a clone
   // gave the target, which no hook saw, takes its place first. An element's attributes predate any
@@ -893,31 +885,6 @@
       configurable: true,
     });
   }
-  function listenersOf(target, create) {
-    if (!Object.prototype.hasOwnProperty.call(target, LISTENERS)) {
-      if (!create) return null;
-      define(target, LISTENERS, []);
-    }
-    return target[LISTENERS];
-  }
-  // The options argument, Web IDL's (AddEventListenerOptions or boolean): an object (a function
-  // too) is the dictionary, undefined and null its defaults, anything else a boolean, the capture
-  // flag. The dictionary's members are read in Web IDL's order, the inherited dictionary's first:
-  // capture, then once, passive and signal. `passive` and `signal` are undefined when not given
-  // (Optional<bool> and Optional<AbortSignal> not passed); a signal that is not an AbortSignal, null
-  // too, is the binding's TypeError (the brand check is the C++ layer's, abortNative.isSignal).
-  const isDictionary = v => (typeof v === "object" && v !== null) || typeof v === "function";
-  const captureOf = options => (isDictionary(options) ? !!options.capture : !!options);
-  function listenerOptionsOf(options) {
-    if (!isDictionary(options)) return { capture: !!options, once: false, passive: undefined, signal: undefined };
-    const capture = !!options.capture, once = !!options.once, passive = options.passive, signal = options.signal;
-    if (signal !== undefined) {
-      const member = "EventTarget.addEventListener: 'signal' member of AddEventListenerOptions";
-      if (!isDictionary(signal)) throw new TypeError(`${member} is not an object.`);
-      if (!abortNative.isSignal(signal)) throw new TypeError(`${member} does not implement interface AbortSignal.`);
-    }
-    return { capture, once, passive: passive === undefined ? undefined : !!passive, signal };
-  }
   // Gecko's MaybeMarkPassive (IsDefaultPassiveWhenOnRoot, IsRootEventTarget; DOM's "default
   // passive value"): a listener of these types without the passive option, and an event handler,
   // is passive on a window, a document, its root element or its body, as they are when it is added.
@@ -936,102 +903,19 @@
     const doc = target.ownerDocument;
     return target === doc.documentElement || target === doc.body;
   }
-  function find(list, type, callback, capture) {
-    for (let i = 0; i < list.length; i += STRIDE) {
-      if (list[i] === type && list[i + 1] === callback && !!(list[i + 2] & CAPTURE) === capture) return i;
-    }
-    return -1;
-  }
-  // The listeners added with a signal (GAPS B109): for a target's list, one record per such entry,
-  // { type, callback, capture, signal, follower }, the follower's id ending its follow of the signal
-  // (ListenerSignalFollower, abortNative.unfollow). Kept beside the list so the listeners without a
-  // signal cost nothing.
-  const signalFollowers = share("listenerSignalFollowers", () => new WeakMap());
-  // The dispatches in progress, innermost last: { target, type, now } with `now` invoke's copy of
-  // the target's listeners of `type`.
-  const dispatching = share("listenerDispatching", () => []);
-  // Removes the entry at `i` of `target`'s list `list`, as EventListenerManager's
-  // RemoveEventListenerInternal destroys a Listener:
-  //   - its signal follower is disconnected (Listener's destructor), so an abort later removes
-  //     nothing, not a listener added again with the same callback;
-  //   - a dispatch in progress that has not reached it does not call it (Gecko iterates the live
-  //     array; DOM's listener "removed" flag).
-  function removeEntry(target, list, i) {
-    const type = list[i], callback = list[i + 1], capture = !!(list[i + 2] & CAPTURE);
-    list.splice(i, STRIDE);
-    const followers = signalFollowers.get(list);
-    if (followers) {
-      const k = followers.findIndex(f => f.type === type && f.callback === callback && f.capture === capture);
-      if (k >= 0) {
-        abortNative.unfollow(followers[k].signal, followers[k].follower);
-        followers.splice(k, 1);
-        if (followers.length === 0) signalFollowers.delete(list);
-      }
-    }
-    // (an index loop: an abort removes listeners while the page's array iterator may be replaced)
-    for (let n = 0; n < dispatching.length; n++) {
-      const d = dispatching[n];
-      if (d.target !== target || d.type !== type) continue;
-      const now = d.now;
-      for (let j = 0; j < now.length; j += 3) {
-        if (now[j] === callback && !!(now[j + 1] & CAPTURE) === capture) now[j + 1] |= REMOVED;
-      }
-    }
-  }
-  // addEventListener. `this` is undefined for a bare call (`addEventListener(...)` in a script): the
-  // window, as in a browser, where the global's own methods do not need a receiver. In a window it is
-  // called through the C++ layer's __mrtWithIncumbent, which passes first the window whose script
-  // called it (CallbackObject's incumbent global, which a JS function cannot know).
-  // `this` of addEventListener and removeEventListener: the global for undefined or null, else an
-  // EventTarget. They check it here rather than through guardInterface, whose wrapper would come
-  // between the caller and __mrtWithIncumbent and so change the listener's window.
-  function targetOf(self, member) {
-    const target = self ?? global;
-    if (!implementsInterface(target, "EventTarget")) {
-      throw new TypeError(`'${member}' called on an object that does not implement interface EventTarget.`);
-    }
-    return target;
-  }
-  function addListener(incumbent, type, callback, options) {
-    targetOf(this, "addEventListener");
-    if (arguments.length < 3) throw notEnoughArguments("EventTarget.addEventListener", 2, arguments.length - 1);
-    // (the binding converts every argument before the call: options are read for a null callback)
-    type = String(type);
-    const { capture, once, passive, signal } = listenerOptionsOf(options);
-    if (callback == null) return;
-    // (AddEventListenerInternal: an aborted signal adds nothing)
-    if (signal !== undefined && abortNative.aborted(signal)) return;
+  // addEventListener and removeEventListener are the C++ layer's (native_listeners.h): what they ask
+  // of this window. isEventTarget: the receiver check for the targets the JS layer makes (brands).
+  // listenerAdding, before a listener of `type` is added to `target`: a content attribute's handler
+  // takes its place first (placeUnseenHandler), the animation events start, a window's resize watch
+  // counts; returns the default passive value.
+  const isEventTarget = o => implementsInterface(o, "EventTarget");
+  function listenerAdding(target, type) {
     observeTransitions(type);
-    const target = this ?? global;
     placeUnseenHandler(target, type);
-    const list = listenersOf(target, true);
-    if (find(list, type, callback, capture) < 0) {
-      const passiveFlag = (passive === undefined ? defaultPassive(target, type) : passive) ? PASSIVE : 0;
-      list.push(type, callback, (capture ? CAPTURE : 0) | (once ? ONCE : 0) | passiveFlag, incumbent);
-      // ListenerSignalFollower: the abort removes this entry (removeEntry ends the follow first if
-      // the entry goes another way)
-      if (signal !== undefined) {
-        const follower = abortNative.follow(signal, () => {
-          const i = find(list, type, callback, capture);
-          if (i >= 0) removeEntry(target, list, i);
-        });
-        let followers = signalFollowers.get(list);
-        if (!followers) signalFollowers.set(list, (followers = []));
-        followers.push({ type, callback, capture, signal, follower });
-      }
-    }
-    watchResize(this ?? global, type);
+    watchResize(target, type);
+    return defaultPassive(target, type);
   }
-  function removeEventListener(type, callback, options) {
-    const target = targetOf(this, "removeEventListener");
-    if (arguments.length < 2) throw notEnoughArguments("EventTarget.removeEventListener", 2, arguments.length);
-    type = String(type);
-    const capture = captureOf(options);
-    const list = listenersOf(target, false);
-    if (!list) return;
-    const i = find(list, type, callback, capture);
-    if (i >= 0) removeEntry(target, list, i);
-  }
+  const removeEventListener = eventsNative.removeEventListener;
   // An exception a callback threw and nobody caught (a listener's, a timer's). In a window it is
   // reported at the window of `where`'s realm: the callback function, the listener object, or a
   // window (Web IDL's "invoke a callback function" with "report", Gecko's CallSetup with
@@ -1119,24 +1003,20 @@
   function invoke(target, event, s, capturePhase, shadow) {
     // (a content attribute's handler no read or listener found yet goes last)
     if (!capturePhase) placeUnseenHandler(target, s.type);
-    const list = listenersOf(target, false) || [];
-    // the listeners of this type when dispatch reaches the target (a copy: listeners may change it)
-    const now = [];
-    for (let i = 0; i < list.length; i += STRIDE) {
-      if (list[i] === s.type) now.push(list[i + 1], list[i + 2], list[i + 3]);
-    }
+    // the listeners of this type when dispatch reaches the target, [callback, flags, incumbent] each
+    // (a copy: listeners may change the list; one removed meanwhile is marked REMOVED in it until
+    // listenersDone)
+    const now = eventsNative.listenersFor(target, s.type);
     // (no listener of the type at all, in either phase: the legacy type's, under that type)
     const legacy = !now.length && s.isTrusted ? LEGACY_EVENT_TYPES[s.type] : undefined;
     if (legacy !== undefined) {
+      eventsNative.listenersDone(now);
       const type = s.type;
       s.type = legacy;
       try { invoke(target, event, s, capturePhase, shadow); } finally { s.type = type; }
       return;
     }
     s.currentTarget = target;
-    // (removeEntry marks in `now` what an earlier listener removes)
-    const dispatch = { target, type: s.type, now };
-    dispatching.push(dispatch);
     try {
       for (let i = 0; i < now.length; i += 3) {
         if (s._stopNow) break;
@@ -1148,7 +1028,7 @@
           continue;
         }
         if (!!(flags & CAPTURE) !== capturePhase) continue;
-        if (flags & ONCE) removeEventListener.call(target, s.type, callback, !!(flags & CAPTURE));
+        if (flags & ONCE) reflectApply(removeEventListener, target, [s.type, callback, !!(flags & CAPTURE)]);
         // the listener's realm's window's event while it runs
         const swap = eventSwapOf(callback, shadow);
         const old = swap && swap(event);
@@ -1167,7 +1047,7 @@
         if (swap) swap(old);
       }
     } finally {
-      dispatching.splice(dispatching.lastIndexOf(dispatch), 1);
+      eventsNative.listenersDone(now);
     }
     // A handler the runtime's own objects keep as an own data property (TextTrack's oncuechange),
     // which has no place in the list: after the listeners. Only an own property is read, so that the
@@ -1383,11 +1263,9 @@
   // the window gets them through its prototype chain (Window.prototype, then EventTarget.prototype)
   // in a window the C++ layer's wrapper gives addEventListener its caller's window; a worker's
   // listeners have none
-  define(EventTarget.prototype, "addEventListener", isWorker
-    ? function addEventListener(type, callback) { return reflectApply(addListener, this, [undefined, ...arguments]); }
-    : __mrtWithIncumbent(addListener, "addEventListener", 2));
+  // (the C++ layer's: they check `this` themselves, and addEventListener takes its caller's window)
+  define(EventTarget.prototype, "addEventListener", eventsNative.addEventListener);
   define(EventTarget.prototype, "removeEventListener", removeEventListener);
-  // (they check `this` themselves: targetOf)
   nativeMembers.add(EventTarget.prototype.addEventListener);
   nativeMembers.add(removeEventListener);
   define(EventTarget.prototype, "dispatchEvent", dispatchEvent);
@@ -4458,12 +4336,7 @@
       create: eventsNative.create, trustedDispatch: e => recordOf(e)?._trustedDispatch === true,
       // whether `target` has a listener (or handler) of `type` that is not passive: the WebDriver
       // executor's cancelability of a trusted wheel or touch event (bridge.js, task df66f)
-      hasActiveListener(target, type) {
-        const list = listenersOf(target, false);
-        if (!list) return false;
-        for (let i = 0; i < list.length; i += STRIDE) if (list[i] === type && !(list[i + 2] & (PASSIVE | REMOVED))) return true;
-        return false;
-      } },
+      hasActiveListener: eventsNative.hasActiveListener },
     // slotchange at a slot of the signal slot list (the C++ layer's FireSlotChangeEvents)
     slotChange(slot) { return slot.dispatchEvent(trustEvent(new Event("slotchange", { bubbles: true }))); },
     // Before hibernation drops the style data: a flush, so the transitions and animations the
@@ -4580,6 +4453,9 @@
     // timeStamp, and the console warning of a preventDefault() in a passive listener
     now: clockNow,
     warnPassive: warnPassivePreventDefault,
+    // and what the C++ layer's addEventListener asks of it (native_listeners.h)
+    isEventTarget,
+    listenerAdding,
     handlerGet(target, name) { return eventHandlerOf(target, name) ?? null; },
     handlerSet(target, name, value) {
       if (value !== null && value !== undefined) { watchResize(target, name.slice(2)); observeTransitions(name.slice(2)); }

@@ -422,6 +422,7 @@ mrt-js/glue/mrt_js.cpp
 mrt-js/glue/mrt_js.h
 mrt-js/glue/native_abort.h
 mrt-js/glue/native_events.h
+mrt-js/glue/native_listeners.h
 mrt-js/glue/native_interfaces.h
 mrt-js/glue/prelude.js
 mrt-js/glue/webgl.js

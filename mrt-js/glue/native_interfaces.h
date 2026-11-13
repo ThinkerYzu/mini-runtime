@@ -315,6 +315,7 @@ static const JSPropertySpec kQuotaExceededErrorProps[] = {
     JS_PS_END};
 
 #include "native_abort.h"
+#include "native_listeners.h"
 #include "native_events.h"
 
 static const NativeInterface kNativeInterfaces[] = {

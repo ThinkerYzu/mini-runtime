@@ -486,6 +486,8 @@ struct MrtJs {
   std::unique_ptr<JS::PersistentRootedObject> exceptionStates;
   // the events' isTrusted getters by interface prototype (native_events.h)
   std::unique_ptr<JS::PersistentRootedObject> eventTrustedGetters;
+  // the symbol the targets' listener lists are kept under (native_listeners.h)
+  std::unique_ptr<JS::PersistentRooted<JS::Symbol*>> listenersKey;
 };
 
 // One context per thread, so the hooks that get no closure find it here.
@@ -8624,6 +8626,7 @@ void mrt_js_free(MrtJs* js) {
   js->handledBatches.clear();
   js->exceptionStates.reset();
   js->eventTrustedGetters.reset();
+  js->listenersKey.reset();
   js->global.reset();
   js->cache.clear();
   js->ce = CustomElements();  // its JS::Heap pointers, while the context is alive
@@ -8674,6 +8677,11 @@ static const JSClass kWorkerGlobalClass = {"DedicatedWorkerGlobalScope",
 static const JSClass kSharedWorkerGlobalClass = {"SharedWorkerGlobalScope",
                                                  JSCLASS_GLOBAL_FLAGS_WITH_SLOTS(SLOT_COUNT - JSCLASS_GLOBAL_SLOT_COUNT),
                                                  &JS::DefaultGlobalClassOps};
+
+static bool IsWorkerGlobalObject(JSObject* obj) {
+  const JSClass* clasp = JS::GetClass(obj);
+  return clasp == &kWorkerGlobalClass || clasp == &kSharedWorkerGlobalClass;
+}
 
 // The process's blob: URLs (Gecko's BlobURLProtocolHandler gDataTable): one table for the page's and
 // the workers' threads, behind a mutex, as Gecko's sMutex. An entry keeps a copy of the Blob's bytes
@@ -10815,6 +10823,9 @@ size_t mrt_js_memory_detail(MrtJs* js, char* out, size_t cap) {
     // AbortSignal states (native_abort.h, task c925a), every thread's
     field("abort_signals", sAbortSignalBytes.load());
     field("abort_signal_records", sAbortSignalsLive.load());
+    // the targets' listener lists (native_listeners.h), every thread's
+    field("listener_lists", sListenerListBytes.load());
+    field("listener_list_records", sListenerListsLive.load());
     j += "}}";
   }
   if (cap) {
