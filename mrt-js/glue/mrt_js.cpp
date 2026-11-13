@@ -492,6 +492,14 @@ struct MrtJs {
   // document reflector -> its DOMImplementation ([SameObject]; native_nodes.h), made on first use in
   // the page's realm, shared by its windows
   std::unique_ptr<JS::PersistentRootedObject> implementations;
+  // document.write's state of each document while it has one (native_nodes.h): its parser's script
+  // nesting level and ignore-destructive-writes counter, which bridge.js's script runner moves
+  // (__mrtWriteParser ops 6 and 7), and the depth of nested writes. An entry is erased when all three
+  // are back at zero, so between tasks the table is empty; it holds node ids only meanwhile.
+  struct WriteState {
+    int32_t nesting = 0, ignore = 0, level = 0;
+  };
+  std::unordered_map<uint32_t, WriteState> writeStates;
   // the symbol the targets' listener lists are kept under (native_listeners.h)
   std::unique_ptr<JS::PersistentRooted<JS::Symbol*>> listenersKey;
   // prelude.js's INCUMBENTS, the incumbents of the listeners being called (native_dispatch.h)
@@ -5776,6 +5784,17 @@ NATIVE(Global_mrtWriteParser) {
   JS::CallArgs args = JS::CallArgsFromVp(argc, vp);
   int32_t op = args.get(0).isNumber() ? int32_t(args.get(0).toNumber()) : -1;
   uint32_t doc = NodeOf(args.get(1));
+  // ops 6 and 7 (doc, delta): the script nesting level and the ignore-destructive-writes counter of
+  // the document's write state (bridge.js's scriptNesting and ignoreWrites)
+  if (op == 6 || op == 7) {
+    if (doc) {
+      MrtJs::WriteState& st = tJs->writeStates[doc];
+      (op == 6 ? st.nesting : st.ignore) += args.get(2).isNumber() ? int32_t(args.get(2).toNumber()) : 0;
+      if (!st.nesting && !st.ignore && !st.level) tJs->writeStates.erase(doc);
+    }
+    args.rval().setUndefined();
+    return true;
+  }
   std::string html;
   uint32_t limit = 0;
   if (op == 2 && !ArgDOMString(cx, args.get(2), html)) return false;

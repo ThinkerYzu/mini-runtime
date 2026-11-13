@@ -455,6 +455,24 @@ console.log(Reflect.ownKeys(DOMImplementation.prototype).filter(k => typeof k ==
         ],
     ),
     (
+        // task 13f40 checkpoint 4e: document.open/write/writeln/close and DOMParser native
+        // (native_nodes.h): a windowless document written and closed, an XML document's
+        // InvalidStateError, DOMParser's types, errors and NewTarget's fallback prototype
+        "native document.write and DOMParser",
+        r##"<script>
+const kind = f => { try { const v = f(); return "ok:" + (v && v.nodeName || v); } catch (e) { return e.name + ":" + e.message; } };
+const h = document.implementation.createHTMLDocument("t"); h.open(); h.write("<p id=a>", "x"); h.writeln("</p>"); h.close();
+console.log(h.childNodes.length, h.getElementById("a").textContent, h.body.childNodes.length, kind(() => h.write(Symbol())), kind(() => document.implementation.createDocument(null, "r").write("x")));
+const dp = new DOMParser(), d = dp.parseFromString("<p>q</p>", "text/html"), x = dp.parseFromString("<r/>", "text/xml");
+const bad = function () {}; bad.prototype = 7;
+console.log(d.querySelector("p").textContent, Object.prototype.toString.call(x), kind(() => dp.parseFromString("x", "text/plain")), kind(() => dp.parseFromString("x")), kind(() => DOMParser()), Object.getPrototypeOf(Reflect.construct(DOMParser, [], bad)) === DOMParser.prototype);
+</script>"##,
+        &[
+            "1 x 2 TypeError:can't convert symbol to string InvalidStateError:The operation is not supported on an XML document",
+            "q [object XMLDocument] TypeError:DOMParser.parseFromString: 'text/plain' (value of argument 2) is not a valid value for enumeration SupportedType. TypeError:DOMParser.parseFromString: At least 2 arguments required, but only 1 passed TypeError:DOMParser constructor: 'new' is required true",
+        ],
+    ),
+    (
         // task 299d9: attributes have a namespace and prefix (DOM #concept-attribute), setAttribute and
         // removeAttribute take the first by qualified name, the names are validated; selector
         // matching for :empty, :lang, :enabled/:disabled and :target; required arguments; a NUL in

@@ -67,6 +67,8 @@ DONE_IFACES |= {"CharacterData", "DocumentType"}
 DONE_IFACES |= {"DOMImplementation"}
 # 4d, XMLSerializer (a registry interface)
 DONE_IFACES |= {"XMLSerializer"}
+# 4e, DOMParser (a registry interface)
+DONE_IFACES |= {"DOMParser"}
 
 # The temporary adapters: JS a native member still calls (or C++ that JS calls) until the stage that
 # owns the code on the other side moves it. (hook, where, used by, owner: the stage that removes it)
@@ -89,6 +91,10 @@ ADAPTERS = [
     ("__mrtCreateDocumentType, __mrtNewDocument, __mrtCreateHTMLDocument, __mrtValidateAttrName", "C++ natives, unused since 4c", "nothing (the window's key order pins its own keys)", "stage8 c395e"),
     ("__mrt.preventExecution", "prelude.js (scripts)", "native_nodes.h's fragment parsing (innerHTML, outerHTML, insertAdjacentHTML)", "the scripts service (stays JS)"),
     ("__mrtSetInnerHTML", "C++ native, unused since 4d", "nothing (the window's key order pins its own keys)", "stage8 c395e"),
+    ("__mrt.parserScript, writtenDocumentClosed", "bridge.js, prelude.js (scripts, the load events)",
+     "native_nodes.h's document.write (a written script) and close (the written document's end)", "the scripts and window services (stay JS)"),
+    ("__mrt.scriptNesting, ignoreWrites", "prelude.js (two lines over __mrtWriteParser ops 6 and 7)",
+     "bridge.js's script runner, moving the C++ write state", "the scripts service (stays JS)"),
 ]
 
 # What stays in JS, as a piece made on first use (stage 8 c395e isolates any not yet a piece). An

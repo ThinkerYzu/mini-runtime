@@ -18,7 +18,8 @@
 // Document's createAttribute(NS), and importNode/adoptNode given an Attr (the Attr made or moved by
 // bridge.js's adapters __mrt.newAttr, attrImport, attrAdopt until stage 5). 4d: HTML's fragment
 // serialization and XMLSerializer's, innerHTML, outerHTML, insertAdjacentHTML/Element/Text and
-// XMLSerializer (a registry interface).
+// XMLSerializer (a registry interface). 4e: document.open, write, writeln and close with each
+// document's write state, and DOMParser (a registry interface).
 
 // ---- the Attr adapter (until stage 5) ----
 
@@ -1773,6 +1774,26 @@ NATIVE(Element_insertAdjacentText) {
   return true;
 }
 
+// The prototype of an object a registry constructor makes for NewTarget (Web IDL
+// #internally-create-a-new-object-implementing-the-interface steps 3 and 4): NewTarget's "prototype"
+// when it is an object, else interface `iface`'s prototype in NewTarget's own realm
+// (GetFunctionRealm), wrapped for the current one.
+static bool NewTargetPrototype(JSContext* cx, JS::HandleObject newTarget, int iface, JS::MutableHandleObject proto) {
+  JS::RootedValue p(cx);
+  if (!JS_GetProperty(cx, newTarget, "prototype", &p)) return false;
+  if (p.isObject()) {
+    proto.set(&p.toObject());
+  } else {
+    JS::Realm* realm = JS::GetFunctionRealm(cx, newTarget);
+    if (!realm) return false;
+    JS::RootedObject global(cx, JS::GetRealmGlobalOrNull(realm)), ctor(cx);
+    // (a realm without the registry, a sandbox's: the current one's)
+    if (!global || JSCLASS_RESERVED_SLOTS(JS::GetClass(global)) <= SLOT_NATIVE_BINDINGS) global = JS::CurrentGlobalOrNull(cx);
+    if (!EnsureInterface(cx, global, iface, proto, &ctor)) return false;
+  }
+  return JS_WrapObject(cx, proto);
+}
+
 // XMLSerializer, a registry interface (its object has no state)
 static const JSClass kXMLSerializerClass = {"XMLSerializer", 0};
 static bool XMLSerializer_implements(JSContext* cx, JS::HandleObject obj, bool* yes) {
@@ -1785,16 +1806,7 @@ static bool XMLSerializer_constructor(JSContext* cx, unsigned argc, JS::Value* v
   JSAutoRealm ar(cx, &args.callee());
   if (!args.isConstructing()) return ThrowTypeError(cx, "XMLSerializer constructor: 'new' is required");
   JS::RootedObject newTarget(cx, &args.newTarget().toObject()), proto(cx);
-  JS::RootedValue p(cx);
-  if (!JS_GetProperty(cx, newTarget, "prototype", &p)) return false;
-  if (p.isObject()) {
-    proto = &p.toObject();
-  } else {
-    // (Web IDL's fallback: the realm's own interface prototype)
-    JS::RootedObject global(cx, JS::CurrentGlobalOrNull(cx)), ctor(cx);
-    if (!EnsureInterface(cx, global, IFACE_XML_SERIALIZER, &proto, &ctor)) return false;
-  }
-  if (!JS_WrapObject(cx, &proto)) return false;
+  if (!NewTargetPrototype(cx, newTarget, IFACE_XML_SERIALIZER, &proto)) return false;
   JSObject* obj = JS_NewObjectWithGivenProto(cx, &kXMLSerializerClass, proto);
   if (!obj) return false;
   args.rval().setObject(*obj);
@@ -1832,6 +1844,193 @@ static bool Global_mrtSerialize(JSContext* cx, unsigned argc, JS::Value* vp) {
   SerializeHTML(node, out, JS::ToBoolean(args.get(1)));
   return NewString(cx, out.data(), out.size(), args.rval());
 }
+
+// ---- document.open, write, writeln and close; DOMParser (checkpoint 4e) ----
+//
+// HTML #dynamic-markup-insertion as Gecko's Document::Open, WriteCommon and Close. A document's active
+// parser is the arena's (mrt_dom_write_parser): the page's load parser until the page is parsed, or
+// the script-created parser document.open made, until document.close's end of input is parsed. The
+// insertion point is defined in a script-created parser, and in the load's parser while it runs a
+// parser-blocking script (its script nesting level, which bridge.js's parserScript counts). There a
+// write inserts its text and parses it at once, up to the end of that text, as nsHtml5Parser::Parse
+// does: the nodes are in the document when write returns, and each script in it runs where it is,
+// through the document's window's scripts service (__mrt.parserScript; no script runs in a document
+// without a window). Elsewhere a write is ignored while an external or module script runs (Gecko's
+// ignore-destructive-writes counter, which bridge.js's runScriptElement counts), else it stops that
+// parser and opens the document. An external script in the written text runs at once (the bridge
+// fetches it at once), where Gecko waits for the script that wrote it to finish (GAPS B54).
+
+enum WriteParserOp { WP_HAS, WP_BEGIN, WP_INSERT, WP_RESUME, WP_END, WP_STOP };
+static const int32_t kMaxWriteDepth = 20;  // (Gecko's NS_MAX_DOCUMENT_WRITE_DEPTH)
+
+static int64_t WriteParser(int32_t op, uint32_t doc, const std::string& text = std::string(), uint32_t limit = 0) {
+  return mrt_dom_write_parser(tJs->host, op, doc, text.data(), text.size(), limit);
+}
+static MrtJs::WriteState WriteStateOf(uint32_t doc) {
+  auto it = tJs->writeStates.find(doc);
+  return it == tJs->writeStates.end() ? MrtJs::WriteState() : it->second;
+}
+// The window of document `doc` (its defaultView), or null.
+static JSObject* WindowOfDocument(uint32_t doc) { return IsScriptingDocument(doc) ? WindowGlobalForDoc(doc) : nullptr; }
+
+// Parses document `doc`'s input down to `limit` pieces (what the insert returned, 0 for all of it),
+// running each script the parser pops before going on.
+static bool ParseWritten(JSContext* cx, uint32_t doc, uint32_t limit) {
+  if (WriteStateOf(doc).level > kMaxWriteDepth) {
+    JS_ReportErrorASCII(cx, "document.write: too much recursion");
+    return false;
+  }
+  tJs->writeStates[doc].level++;
+  for (;;) {
+    int64_t script = WriteParser(WP_RESUME, doc, std::string(), limit);
+    JS::RootedObject parserGlobal(cx, WindowGlobalForDoc(doc));
+    ParserStopped(tJs, parserGlobal, tJs->callbackDepth == 0);
+    if (script <= 0) break;
+    JS::RootedObject window(cx, WindowOfDocument(doc));
+    if (window) CallNodeHook(cx, window, "parserScript", uint32_t(script));
+  }
+  MrtJs::WriteState& st = tJs->writeStates[doc];
+  st.level--;
+  if (!st.nesting && !st.ignore && !st.level) tJs->writeStates.erase(doc);
+  return true;
+}
+static bool CheckHTMLDocument(JSContext* cx, uint32_t doc) {
+  if (IsHTMLDocument(doc)) return true;
+  return ThrowNamedDOMException(cx, "InvalidStateError", "The operation is not supported on an XML document");
+}
+// Document::Open: an active parser running a script makes it a no-op (step 5); otherwise that parser
+// stops, the children go and a script-created parser begins.
+static bool OpenDocument(JSContext* cx, uint32_t doc) {
+  if (!CheckHTMLDocument(cx, doc)) return false;
+  int64_t kind = WriteParser(WP_HAS, doc);
+  if (kind && WriteStateOf(doc).nesting > 0) return true;
+  if (kind) WriteParser(WP_STOP, doc);
+  AutoCEReaction ceReaction(cx);
+  while (uint32_t first = FirstChild(doc)) RemoveChildInternal(cx, doc, first);
+  WriteParser(WP_BEGIN, doc);
+  return true;
+}
+NATIVE(Document_open) {
+  THIS_NODE;
+  if (!OpenDocument(cx, self)) return false;
+  args.rval().set(args.thisv());
+  return true;
+}
+// Document::WriteCommon: the arguments' strings joined, then `suffix`
+static bool DocumentWrite(JSContext* cx, JS::CallArgs& args, uint32_t doc, const char* suffix) {
+  JS::RootedString joined(cx, JS_GetEmptyString(cx));
+  for (unsigned i = 0; i < args.length(); i++) {
+    JS::RootedString part(cx, JS::ToString(cx, args[i]));
+    if (!part || !(joined = JS_ConcatStrings(cx, joined, part))) return false;
+  }
+  std::string text;
+  JS::RootedValue joinedValue(cx, JS::StringValue(joined));
+  if (!ArgDOMString(cx, joinedValue, text)) return false;
+  text += suffix;
+  args.rval().setUndefined();
+  if (!CheckHTMLDocument(cx, doc)) return false;
+  int64_t kind = WriteParser(WP_HAS, doc);
+  if (kind == 1 && WriteStateOf(doc).nesting == 0) {
+    // the insertion point is undefined
+    if (WriteStateOf(doc).ignore) return true;
+    WriteParser(WP_STOP, doc);
+    kind = 0;
+  }
+  if (!kind) {
+    if (WriteStateOf(doc).ignore) return true;
+    if (!OpenDocument(cx, doc)) return false;
+    if (WriteParser(WP_HAS, doc) != 2) return true;
+  }
+  int64_t limit = WriteParser(WP_INSERT, doc, text);
+  return limit < 0 || ParseWritten(cx, doc, uint32_t(limit));
+}
+NATIVE(Document_write) {
+  THIS_NODE;
+  return DocumentWrite(cx, args, self, "");
+}
+NATIVE(Document_writeln) {
+  THIS_NODE;
+  return DocumentWrite(cx, args, self, "\n");
+}
+// Document::Close: the end of a script-created parser's input parsed; then the window's side
+// (prelude.js's writtenDocumentClosed: its deferred scripts and load events, in a task).
+NATIVE(Document_close) {
+  THIS_NODE;
+  JS::RootedObject global(cx, MemberGlobal(args));
+  args.rval().setUndefined();
+  if (!CheckHTMLDocument(cx, self)) return false;
+  if (WriteParser(WP_HAS, self) != 2) return true;
+  WriteParser(WP_END, self);
+  if (!ParseWritten(cx, self, 0)) return false;
+  if (WriteParser(WP_HAS, self)) return true;
+  CallNodeHook(cx, global, "writtenDocumentClosed", self);
+  return true;
+}
+
+// DOMParser (dom/base/DOMParser.cpp), a registry interface: text/html into a new document, scripts
+// not run and no declarative shadow roots; the XML types into an XMLDocument by mrt-dom's XML parser
+// (its error document when the string is not well-formed, with the document's URL as its location).
+// A document it makes belongs to the parser's window (Web IDL's [NewObject] in the receiver's realm).
+static const JSClass kDOMParserClass = {"DOMParser", 0};
+static bool DOMParser_implements(JSContext* cx, JS::HandleObject obj, bool* yes) {
+  *yes = JS::GetClass(obj) == &kDOMParserClass;
+  return true;
+}
+static bool DOMParser_constructor(JSContext* cx, unsigned argc, JS::Value* vp) {
+  JS::CallArgs args = JS::CallArgsFromVp(argc, vp);
+  JSAutoRealm ar(cx, &args.callee());
+  if (!args.isConstructing()) return ThrowTypeError(cx, "DOMParser constructor: 'new' is required");
+  JS::RootedObject newTarget(cx, &args.newTarget().toObject()), proto(cx);
+  if (!NewTargetPrototype(cx, newTarget, IFACE_DOM_PARSER, &proto)) return false;
+  JSObject* obj = JS_NewObjectWithGivenProto(cx, &kDOMParserClass, proto);
+  if (!obj) return false;
+  args.rval().setObject(*obj);
+  return true;
+}
+static bool DOMParser_parseFromString(JSContext* cx, unsigned argc, JS::Value* vp) {
+  JS::CallArgs args = JS::CallArgsFromVp(argc, vp);
+  // (the parser's window: the trampoline checked the receiver)
+  JSObject* self = &args.thisv().toObject();
+  if (js::IsCrossCompartmentWrapper(self)) self = js::CheckedUnwrapStatic(self);
+  if (!self) return ThrowTypeError(cx, "DOMParser.parseFromString: no parser");
+  JS::RootedObject global(cx, JS::GetNonCCWObjectGlobal(self));
+  std::string src, type;
+  if (!ArgDOMString(cx, args.get(0), src) || !ArgUTF8(cx, args.get(1), type)) return false;
+  static const char* const kTypes[] = {"text/html", "text/xml", "application/xml", "application/xhtml+xml", "image/svg+xml"};
+  bool known = false;
+  for (const char* t : kTypes) known = known || type == t;
+  if (!known) {
+    return ThrowTypeError(cx, "DOMParser.parseFromString: '%s' (value of argument 2) is not a valid value for enumeration SupportedType.",
+                          type.c_str());
+  }
+  JS::RootedValue doc(cx);
+  {
+    JSAutoRealm ar(cx, global);
+    uint32_t id;
+    if (type == "text/html") {
+      id = mrt_dom_parse_document(tJs->host, src.data(), src.size());
+    } else {
+      // (the window's document's URL, as the JS read it)
+      JS::RootedValue document(cx), url(cx);
+      std::string urlText;
+      if (!JS_GetProperty(cx, global, "document", &document)) return false;
+      if (document.isObject()) {
+        JS::RootedObject documentObj(cx, &document.toObject());
+        if (!JS_GetProperty(cx, documentObj, "URL", &url) || !ArgUTF8(cx, url, urlText)) return false;
+      }
+      id = mrt_dom_parse_typed_document(tJs->host, src.data(), src.size(), type.data(), type.size(), urlText.data(), urlText.size(), false,
+                                        false);
+    }
+    if (!Wrap(cx, id, &doc)) return false;
+    JS::RootedValueArray<1> a(cx);
+    a[0].set(doc);
+    JS::RootedValue ignored(cx);
+    if (!CallMrtHook(cx, "preventExecution", a, &ignored) && JS_IsExceptionPending(cx)) return false;
+  }
+  args.rval().set(doc);
+  return JS_WrapValue(cx, args.rval());
+}
+static const JSFunctionSpec kDOMParserFns[] = {JS_FN("parseFromString", DOMParser_parseFromString, 2, JSPROP_ENUMERATE), JS_FS_END};
 
 // ---- where the JS glue defined them ----
 
@@ -1875,6 +2074,10 @@ static const NodeMember kNodeMembers[] = {
     {SLOT_ELEMENT, "insertAdjacentHTML", Element_insertAdjacentHTML, nullptr, 2, false, 0},
     {SLOT_ELEMENT, "insertAdjacentElement", Element_insertAdjacentElement, nullptr, 2, false},
     {SLOT_ELEMENT, "insertAdjacentText", Element_insertAdjacentText, nullptr, 2, false},
+    {SLOT_DOCUMENT, "open", Document_open, nullptr, 0, false},
+    {SLOT_DOCUMENT, "write", Document_write, nullptr, 0, false},
+    {SLOT_DOCUMENT, "writeln", Document_writeln, nullptr, 0, false},
+    {SLOT_DOCUMENT, "close", Document_close, nullptr, 0, false},
 #define MRT_CHILD_NODE(slot)                                       {slot, "before", ChildNode_before, nullptr, 0, false},               {slot, "after", ChildNode_after, nullptr, 0, false},             {slot, "replaceWith", ChildNode_replaceWith, nullptr, 0, false}
     MRT_CHILD_NODE(SLOT_ELEMENT), MRT_CHILD_NODE(SLOT_CHARACTER_DATA), MRT_CHILD_NODE(SLOT_DOCUMENT_TYPE),
 #undef MRT_CHILD_NODE

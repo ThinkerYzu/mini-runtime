@@ -1782,22 +1782,8 @@
     nativeInterface("DOMImplementation");
     nativeNodeMember("Document", "implementation");
   }
-  // DOMParser (dom/base/DOMParser.cpp): text/html into a new document, scripts not run and no
-  // declarative shadow roots; the XML types into an XMLDocument by mrt-dom's XML parser (its error
-  // document when the string is not well-formed, with the page's URL as its location).
-  class DOMParser {
-    constructor() { brand(this, DOMParser); }
-    parseFromString(str, type) {
-      type = String(type);
-      if (!["text/html", "text/xml", "application/xml", "application/xhtml+xml", "image/svg+xml"].includes(type)) {
-        throw new TypeError(`DOMParser.parseFromString: '${type}' (value of argument 2) is not a valid value for enumeration SupportedType.`);
-      }
-      const doc = type === "text/html" ? __mrtParseDocument(String(str)) : __mrtParseXML(String(str), type, global.document.URL, false);
-      preventExecution(doc);
-      return doc;
-    }
-  }
-  define(global, "DOMParser", DOMParser);
+  // DOMParser is the C++ layer's (native_nodes.h, task 13f40); its name goes on the global here
+  if (!isWorker) nativeInterface("DOMParser");
 
   // Interfaces made on first use, as a Firefox window makes its interface objects (its resolve hook,
   // WebIDLGlobalNameHash): a page that never names them pays nothing for them (GAPS D9). The names
@@ -3302,78 +3288,17 @@
   // counter, which bridge.js's runScriptElement counts), else it stops that parser and opens the
   // document. An external script in the written text runs at once (the bridge fetches it at once),
   // where Gecko waits for the script that wrote it to finish (GAPS B54).
-  const PARSER = { has: 0, begin: 1, insert: 2, resume: 3, end: 4, stop: 5 };
-  // (Gecko's NS_MAX_DOCUMENT_WRITE_DEPTH)
-  const MAX_WRITE_DEPTH = 20;
-  const writeStates = new WeakMap();
-  const writeState = doc => {
-    let st = writeStates.get(doc);
-    if (!st) writeStates.set(doc, (st = { nesting: 0, ignore: 0, level: 0 }));
-    return st;
-  };
-  // Parse document `doc`'s input down to `limit` pieces (what __mrtWriteParser's insert returned, or
-  // 0 for all of it), running each script the parser pops before going on.
-  function parseWritten(doc, limit) {
-    const st = writeState(doc);
-    if (st.level > MAX_WRITE_DEPTH) throw new Error("document.write: too much recursion");
-    st.level++;
-    try {
-      for (;;) {
-        const script = __mrtWriteParser(PARSER.resume, doc, limit);
-        if (!script) return;
-        const win = doc.defaultView;
-        const mrt = win && win.__mrt;
-        if (mrt && mrt.parserScript) mrt.parserScript(script);
-      }
-    } finally {
-      st.level--;
-    }
-  }
-  // open, write and close throw on an XML document (Document::Open, WriteCommon, Close)
-  const checkHTML = doc => {
-    if (!inHTMLDocument(doc)) throw new DOMException("The operation is not supported on an XML document", "InvalidStateError");
-  };
-  if (!isWorker) define(Document.prototype, "open", function () {
-    checkHTML(this);
-    const kind = __mrtWriteParser(PARSER.has, this);
-    // an active parser running a script: no-op (Document::Open step 5)
-    if (kind && writeState(this).nesting > 0) return this;
-    if (kind) __mrtWriteParser(PARSER.stop, this);
-    while (this.firstChild) this.removeChild(this.firstChild);
-    __mrtWriteParser(PARSER.begin, this);
-    return this;
-  });
-  function documentWrite(doc, text) {
-    checkHTML(doc);
-    const st = writeState(doc);
-    let kind = __mrtWriteParser(PARSER.has, doc);
-    if (kind === 1 && st.nesting === 0) {
-      // the insertion point is undefined
-      if (st.ignore) return;
-      __mrtWriteParser(PARSER.stop, doc);
-      kind = 0;
-    }
-    if (!kind) {
-      if (st.ignore) return;
-      doc.open();
-      if (__mrtWriteParser(PARSER.has, doc) !== 2) return;
-    }
-    const limit = __mrtWriteParser(PARSER.insert, doc, text);
-    if (limit >= 0) parseWritten(doc, limit);
-  }
-  if (!isWorker) define(Document.prototype, "write", function (...text) { documentWrite(this, text.map(String).join("")); });
-  if (!isWorker) define(Document.prototype, "writeln", function (...text) { documentWrite(this, text.map(String).join("") + "\n"); });
-  // Then, once the document is parsed, its deferred scripts and its load events, in a task.
-  if (!isWorker) define(Document.prototype, "close", function () {
-    checkHTML(this);
-    if (__mrtWriteParser(PARSER.has, this) !== 2) return;
-    __mrtWriteParser(PARSER.end, this);
-    parseWritten(this, 0);
-    if (__mrtWriteParser(PARSER.has, this)) return;
-    const win = this.defaultView;
+  // They are the C++ layer's (native_nodes.h, task 13f40), with the write state of each document;
+  // bridge.js's script runner moves its counters through __mrt.scriptNesting and ignoreWrites below,
+  // and a closed written document's window side is __mrt.writtenDocumentClosed.
+  const writeParser = !isWorker ? __mrtWriteParser : null;
+  if (!isWorker) for (const name of ["open", "write", "writeln", "close"]) nativeNodeMember("Document", name);
+  // a written document's end (Document::Close after its parser is done): its deferred scripts, then
+  // its load events in a task
+  function writtenDocumentClosed(doc) {
+    const win = doc.defaultView;
     const mrt = win && win.__mrt;
-    if (mrt && mrt.writtenParsingDone) mrt.writtenParsingDone(this);
-    const doc = this;
+    if (mrt && mrt.writtenParsingDone) mrt.writtenParsingDone(doc);
     global.__mrt.queueTask(() => {
       if (doc !== global.document) return;
       global.__mrt.setReadyState("complete");
@@ -3381,7 +3306,7 @@
       const frame = global.frameElement;
       if (frame) frame.dispatchEvent(trustEvent(new Event("load")));
     });
-  });
+  }
 
   // A src that leaves a frame at its initial about:blank: about:blank (with a query or fragment) and
   // a javascript: URL, whose script runFrameJavascriptURL runs
@@ -3771,8 +3696,9 @@
   define(global, "__mrt", {
     // a document's parser's script nesting level, and its ignore-destructive-writes counter, as
     // bridge.js runs scripts (document.write above)
-    scriptNesting(doc, delta) { writeState(doc).nesting += delta; },
-    ignoreWrites(doc, delta) { writeState(doc).ignore += delta; },
+    scriptNesting(doc, delta) { writeParser(6, doc, delta); },
+    ignoreWrites(doc, delta) { writeParser(7, doc, delta); },
+    writtenDocumentClosed,
     elementsByTagName: (root, name, html) => elementsByTagName(root, name, html),
     // the receiver checks (bridge.js registers its objects and guards its interfaces), and the
     // interfaces made on first use (bridge.js's pieces, task 4c904)

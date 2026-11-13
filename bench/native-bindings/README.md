@@ -42,7 +42,7 @@ A stage that is done is in `DONE_STAGES`: an interface of it whose constructor a
 native is `native-now` with its data members (constants, `length`, `name`); one with JS left keeps its
 stage. Stage 2 (`8cf71`, DOMException and QuotaExceededError) is done. A stage still in progress lists
 the interfaces it has moved in `DONE_IFACES`, which count as done on the same terms (stage 3 `c925a`,
-checkpoint 3a: AbortSignal and AbortController; 3b: Event, CustomEvent and the 30 other event interfaces; 3c moved listener storage, no interface of its own; stage 4 `13f40`, checkpoint 4a: Text, whose JS members were all moved with Node's and CharacterData's into `native_nodes.h`; 4b: CharacterData and DocumentType, whose ChildNode members moved with the insertion steps; 4c: DOMImplementation, a registry interface; 4d: XMLSerializer, a registry interface).
+checkpoint 3a: AbortSignal and AbortController; 3b: Event, CustomEvent and the 30 other event interfaces; 3c moved listener storage, no interface of its own; stage 4 `13f40`, checkpoint 4a: Text, whose JS members were all moved with Node's and CharacterData's into `native_nodes.h`; 4b: CharacterData and DocumentType, whose ChildNode members moved with the insertion steps; 4c: DOMImplementation, a registry interface; 4d: XMLSerializer, a registry interface; 4e: DOMParser, a registry interface).
 
 The temporary adapters (JS a native member still calls until the stage owning the other side moves it, and natives kept only for the window's key order) are listed in `ADAPTERS` and written to the ledger's "Temporary adapters" section.
 

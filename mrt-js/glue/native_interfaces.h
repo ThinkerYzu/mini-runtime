@@ -138,6 +138,7 @@ enum {
   IFACE_DEVICE_ROTATION_RATE,
   IFACE_DOM_IMPLEMENTATION,
   IFACE_XML_SERIALIZER,
+  IFACE_DOM_PARSER,
 };
 
 // The WeakMap of the exceptions' states, made in the current realm on first use (the page's
@@ -348,6 +349,8 @@ static const NativeInterface kNativeInterfaces[] = {
      Illegal_constructor, 0, DOMImplementation_implements},
     {"XMLSerializer", -1, ProtoParent::Object, EXPOSED_BY_SCRIPT, nullptr, kXMLSerializerFns, nullptr,
      XMLSerializer_constructor, 0, XMLSerializer_implements, nullptr, NI_NO_TO_STRING_TAG},
+    {"DOMParser", -1, ProtoParent::Object, EXPOSED_BY_SCRIPT, nullptr, kDOMParserFns, nullptr, DOMParser_constructor, 0,
+     DOMParser_implements, nullptr, NI_NO_TO_STRING_TAG},
 };
 static const int kNativeInterfaceCount = int(sizeof(kNativeInterfaces) / sizeof(kNativeInterfaces[0]));
 

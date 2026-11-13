@@ -15178,7 +15178,7 @@
     "Attr", "BroadcastChannel", "Location", "Navigator", "CSSRule", "CSSGroupingRule", "CSSConditionRule", "CSSMediaRule", "CSSSupportsRule",
     "CSSContainerRule", "CSSLayerBlockRule", "CSSStyleRule", "CSSImportRule", "CSSNamespaceRule", "CSSKeyframesRule",
     "CSSKeyframeRule", "CSSPageRule", "CSSScopeRule", "CSSStartingStyleRule", "CSSRuleList", "StyleSheet", "CSSStyleSheet",
-    "Crypto", "DOMParser", "DOMStringList", "FileReader", "FormData", "Headers", "HTMLOptionsCollection",
+    "Crypto", "DOMStringList", "FileReader", "FormData", "Headers", "HTMLOptionsCollection",
     "IDBCursor", "IDBCursorWithValue", "IDBDatabase", "IDBFactory", "IDBIndex", "IDBKeyRange", "IDBObjectStore", "IDBRequest",
     "IDBOpenDBRequest", "IDBTransaction", "LockManager", "MediaError", "MediaSource", "MessagePort", "MimeType", "MimeTypeArray",
     "PerformanceObserver", "PermissionStatus", "Plugin", "PluginArray", "Request", "Response", "Selection",
@@ -15195,7 +15195,6 @@
     ["Document", ["createEvent", "createRange", "createNodeIterator", "createTreeWalker", "getElementsByName", ...PARENT_NODE_LISTS]],
     ["Element", PARENT_NODE_LISTS], ["DocumentFragment", ["querySelectorAll"]],
     ["HTMLCanvasElement", ["getContext"]], ["CanvasRenderingContext2D", ["createImageData", "getImageData"]],
-    ["DOMParser", ["parseFromString"]],
   ];
   // ---- the window's own members (Web IDL #dfn-attribute-getter, #dfn-attribute-setter,
   // #dfn-create-operation-function, #Replaceable; HTML's Window interface) ----

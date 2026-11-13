@@ -12,7 +12,7 @@ Own properties of every interface object and prototype, and of the instances and
 
 | destination | native | guard+js | js | data | other | total |
 |---|---:|---:|---:|---:|---:|---:|
-| native-now | 1104 | 0 | 0 | 205 | 0 | 1309 |
+| native-now | 1109 | 0 | 0 | 207 | 0 | 1316 |
 | piece:animations | 0 | 29 | 12 | 8 | 0 | 49 |
 | piece:canvas-webgl | 0 | 0 | 475 | 1776 | 0 | 2251 |
 | piece:crypto | 0 | 3 | 16 | 9 | 0 | 28 |
@@ -35,7 +35,7 @@ Own properties of every interface object and prototype, and of the instances and
 | piece:window | 0 | 45 | 227 | 49 | 0 | 321 |
 | piece:workers-messaging | 0 | 14 | 2 | 14 | 0 | 30 |
 | stage3 | 0 | 2 | 1 | 11 | 0 | 14 |
-| stage4 | 0 | 261 | 17 | 80 | 1 | 359 |
+| stage4 | 0 | 257 | 16 | 78 | 1 | 352 |
 | stage5 | 0 | 35 | 41 | 33 | 0 | 109 |
 | stage6 | 0 | 615 | 1177 | 239 | 0 | 2031 |
 | stage7 | 0 | 24 | 71 | 58 | 0 | 153 |
@@ -45,7 +45,7 @@ Own properties of every interface object and prototype, and of the instances and
 
 | destination | native | guard+js | js | data | other | total |
 |---|---:|---:|---:|---:|---:|---:|
-| native-now | 1104 | 0 | 0 | 205 | 0 | 1309 |
+| native-now | 1109 | 0 | 0 | 207 | 0 | 1316 |
 | piece:animations | 0 | 29 | 12 | 8 | 0 | 49 |
 | piece:canvas-webgl | 0 | 0 | 475 | 1776 | 0 | 2251 |
 | piece:crypto | 0 | 3 | 16 | 9 | 0 | 28 |
@@ -68,7 +68,7 @@ Own properties of every interface object and prototype, and of the instances and
 | piece:window | 0 | 45 | 228 | 49 | 0 | 322 |
 | piece:workers-messaging | 0 | 14 | 2 | 14 | 0 | 30 |
 | stage3 | 0 | 2 | 1 | 11 | 0 | 14 |
-| stage4 | 0 | 261 | 17 | 80 | 1 | 359 |
+| stage4 | 0 | 257 | 16 | 78 | 1 | 352 |
 | stage5 | 0 | 35 | 41 | 33 | 0 | 109 |
 | stage6 | 0 | 615 | 1177 | 239 | 0 | 2031 |
 | stage7 | 0 | 24 | 71 | 58 | 0 | 153 |
@@ -163,7 +163,7 @@ Own properties of every interface object and prototype, and of the instances and
 | CustomEvent | Event | native-now | 6 | 6 | 0 |
 | DOMException |  | native-now | 57 | 57 | 0 |
 | DOMImplementation |  | native-now | 8 | 8 | 0 |
-| DOMParser |  | stage4 | 4 | 1 | 3 |
+| DOMParser |  | native-now | 4 | 4 | 0 |
 | DOMPoint | DOMPointReadOnly | piece:geometry | 9 | 1 | 8 |
 | DOMPointReadOnly |  | piece:geometry | 10 | 1 | 9 |
 | DOMQuad |  | piece:geometry | 12 | 1 | 11 |
@@ -176,7 +176,7 @@ Own properties of every interface object and prototype, and of the instances and
 | DecompressionStream |  | piece:encoding-streams | 6 | 1 | 5 |
 | DeviceMotionEvent | Event | native-now | 9 | 9 | 0 |
 | DeviceOrientationEvent | Event | native-now | 9 | 9 | 0 |
-| Document | Node | stage4 | 192 | 30 | 162 |
+| Document | Node | stage4 | 192 | 34 | 158 |
 | DocumentFragment | Node | stage4 | 19 | 11 | 8 |
 | DocumentType | Node | native-now | 12 | 12 | 0 |
 | DragEvent | MouseEvent | native-now | 6 | 6 | 0 |
@@ -417,7 +417,7 @@ Own properties of every interface object and prototype, and of the instances and
 
 ## What a bare frame window instantiates, by section
 
-3099 JS functions of prelude.js and bridge.js, from the frame realm's coverage on the baseline build. Every one is a JSFunction and a (lazy) BaseScript per window; `ran` ran during the window's setup.
+3090 JS functions of prelude.js and bridge.js, from the frame realm's coverage on the baseline build. Every one is a JSFunction and a (lazy) BaseScript per window; `ran` ran during the window's setup.
 
 | file | section | group | destination | functions | ran | why |
 |---|---|---|---|---:|---:|---|
@@ -432,14 +432,13 @@ Own properties of every interface object and prototype, and of the instances and
 | prelude.js | timers, on the real clock (the driver runs them as they come due) | timers | piece:timers | 50 | 9 | in the file's eager stencil; part runs during the window's setup |
 | prelude.js | CSSStyleDeclaration, CSSStyleProperties: element.style and getComputed | style | stage6 | 58 | 2 | in the file's eager stencil; part runs during the window's setup |
 | prelude.js | classList, and the ChildNode and ParentNode helpers / DOMTokenList | collections | stage5 | 35 | 1 | in the file's eager stencil; part runs during the window's setup |
-| prelude.js | classList, and the ChildNode and ParentNode helpers / DOMParser | dom | stage4 | 2 | 0 | in the file's eager stencil; none runs in a bare frame |
 | prelude.js | classList, and the ChildNode and ParentNode helpers / lazy globals (st | lazy-globals | piece:lazy-globals | 147 | 6 | in the file's eager stencil; part runs during the window's setup |
 | prelude.js | classList, and the ChildNode and ParentNode helpers / Web Animations | animations | piece:animations | 115 | 7 | in the file's eager stencil; part runs during the window's setup |
 | prelude.js | classList, and the ChildNode and ParentNode helpers / getElementsBy* l | collections | stage5 | 5 | 1 | in the file's eager stencil; part runs during the window's setup |
 | prelude.js | classList, and the ChildNode and ParentNode helpers / CSS.escape | cssom | piece:cssom | 8 | 1 | in the file's eager stencil; part runs during the window's setup |
 | prelude.js | URLs: one resolved against a base (bridge.js's URL class is built on t | url | piece:url | 2 | 0 | in the file's eager stencil; none runs in a bare frame |
 | prelude.js | module scripts: the script element's side (Gecko's ScriptLoader for ty | scripts | piece:scripts | 10 | 0 | in the file's eager stencil; none runs in a bare frame |
-| prelude.js | windows and frames (DESIGN, "Same-origin frames: the build plan") | window | piece:window | 37 | 13 | in the file's eager stencil; part runs during the window's setup |
+| prelude.js | windows and frames (DESIGN, "Same-origin frames: the build plan") | window | piece:window | 30 | 8 | in the file's eager stencil; part runs during the window's setup |
 | prelude.js | Trusted Types (Gecko's dom/security/trusted-types) | trusted-types | piece:trusted-types | 42 | 6 | in the file's eager stencil; part runs during the window's setup |
 | prelude.js | what the driver calls | driver | piece:driver | 55 | 3 | in the file's eager stencil; part runs during the window's setup |
 | bridge.js | (top of file) | bootstrap | stage8 | 8 | 6 | in the file's eager stencil; part runs during the window's setup |
@@ -518,10 +517,9 @@ Top-level Maps and Sets of the assembled files: state with one owner per window.
 | prelude.js:896 | `DEFAULT_PASSIVE_TYPES` | Set | interface objects (Web IDL #interface-object, #int | stage8 | Gecko's MaybeMarkPassive (IsDefaultPassiveWhenOnRoot, IsRootEventTarget; DOM's "default passive value"): a listener of these types without the passive option, a |
 | prelude.js:897 | `TOUCH_PASSIVE_TYPES` | Set | interface objects (Web IDL #interface-object, #int | stage8 |  |
 | prelude.js:1625 | `tokenListStates` | WeakMap | classList, and the ChildNode and ParentNode helper | stage5 | list -> { element, attr, supported } |
-| prelude.js:2795 | `ANIMATED` | Set | classList, and the ChildNode and ParentNode helper | piece:animations | An animation's value of a property at its current time, as Gecko's KeyframeEffect composes it (dom/animation: the active phase and the fill, iterations, directi |
-| prelude.js:3206 | `JS_MIME_TYPES` | Set | module scripts: the script element's side (Gecko's | piece:scripts | nsContentUtils::IsJavascriptMIMEType and IsJsonMimeType, on the type's essence |
-| prelude.js:3315 | `writeStates` | WeakMap | windows and frames (DESIGN, "Same-origin frames: t | piece:window |  |
-| prelude.js:3582 | `ttPolicyOptions` | WeakMap | Trusted Types (Gecko's dom/security/trusted-types) | piece:trusted-types |  |
+| prelude.js:2781 | `ANIMATED` | Set | classList, and the ChildNode and ParentNode helper | piece:animations | An animation's value of a property at its current time, as Gecko's KeyframeEffect composes it (dom/animation: the active phase and the fill, iterations, directi |
+| prelude.js:3192 | `JS_MIME_TYPES` | Set | module scripts: the script element's side (Gecko's | piece:scripts | nsContentUtils::IsJavascriptMIMEType and IsJsonMimeType, on the type's essence |
+| prelude.js:3507 | `ttPolicyOptions` | WeakMap | Trusted Types (Gecko's dom/security/trusted-types) | piece:trusted-types |  |
 | bridge.js:591 | `onloadBlockers` | Set | the load event: what blocks it (Gecko's Document:: | stage4 | what blocks it now, by what it is (__mrt.onloadBlockers, for looking into a site) |
 | bridge.js:1033 | `encodingOfLabel` | Map | the encodings XMLHttpRequest decodes its text with | piece:network |  |
 | bridge.js:1480 | `wsStates` | WeakMap | WebSocket, forwarded to Firefox (GAPS B70; DESIGN  | piece:network |  |
@@ -595,10 +593,10 @@ Top-level Maps and Sets of the assembled files: state with one owner per window.
 | bridge.js:15860 | `crossFrameOf` | WeakMap | frames by name (window[name], HTML's document-tree | piece:window |  |
 | bridge.js:15862 | `crossFrameUnblocks` | Map | frames by name (window[name], HTML's document-tree | piece:window | the unblocking of this window's load for each cross-origin frame still loading, by the driver's id |
 | bridge.js:15865 | `crossFrameLoads` | WeakMap | frames by name (window[name], HTML's document-tree | piece:window | each frame element's count of document loads, so that an open queued for the refresh tick is dropped when the element loaded another document meanwhile |
-| bridge.js:16681 | `ES_GLOBALS` | Set | the window's own members (Web IDL #dfn-attribute-g | piece:window |  |
-| bridge.js:16683 | `WINDOW_REPLACEABLE` | Set | the window's own members (Web IDL #dfn-attribute-g | piece:window |  |
-| bridge.js:16687 | `WINDOW_READONLY` | Set | the window's own members (Web IDL #dfn-attribute-g | piece:window |  |
-| bridge.js:16691 | `WINDOW_STRINGS` | Set | the window's own members (Web IDL #dfn-attribute-g | piece:window | (plain DOMString attributes kept in windowValues: status, which Gecko keeps and does not show) |
+| bridge.js:16680 | `ES_GLOBALS` | Set | the window's own members (Web IDL #dfn-attribute-g | piece:window |  |
+| bridge.js:16682 | `WINDOW_REPLACEABLE` | Set | the window's own members (Web IDL #dfn-attribute-g | piece:window |  |
+| bridge.js:16686 | `WINDOW_READONLY` | Set | the window's own members (Web IDL #dfn-attribute-g | piece:window |  |
+| bridge.js:16690 | `WINDOW_STRINGS` | Set | the window's own members (Web IDL #dfn-attribute-g | piece:window | (plain DOMString attributes kept in windowValues: status, which Gecko keeps and does not show) |
 
 ## Temporary adapters
 
@@ -620,6 +618,8 @@ JS that a native member still calls, or natives kept for JS, until the stage tha
 | `__mrtCreateDocumentType, __mrtNewDocument, __mrtCreateHTMLDocument, __mrtValidateAttrName` | C++ natives, unused since 4c | nothing (the window's key order pins its own keys) | stage8 c395e |
 | `__mrt.preventExecution` | prelude.js (scripts) | native_nodes.h's fragment parsing (innerHTML, outerHTML, insertAdjacentHTML) | the scripts service (stays JS) |
 | `__mrtSetInnerHTML` | C++ native, unused since 4d | nothing (the window's key order pins its own keys) | stage8 c395e |
+| `__mrt.parserScript, writtenDocumentClosed` | bridge.js, prelude.js (scripts, the load events) | native_nodes.h's document.write (a written script) and close (the written document's end) | the scripts and window services (stay JS) |
+| `__mrt.scriptNesting, ignoreWrites` | prelude.js (two lines over __mrtWriteParser ops 6 and 7) | bridge.js's script runner, moving the C++ write state | the scripts service (stays JS) |
 
 ## Generated inputs
 
