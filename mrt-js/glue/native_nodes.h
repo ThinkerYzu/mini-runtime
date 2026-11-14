@@ -2091,6 +2091,7 @@ static const NodeMember kNodeMembers[] = {
     {SLOT_DOCUMENT, "anchors", Document_collection<6>, nullptr, 0, true},
     {SLOT_DOCUMENT, "getElementsByName", Document_getElementsByName, nullptr, 1, false},
     {SLOT_HTML_ELEMENT, "dataset", HTMLElement_dataset, nullptr, 0, true},
+    {SLOT_DOCUMENT, "all", Document_all, nullptr, 0, true},
 #define MRT_ELEMENTS_BY(slot) {slot, "getElementsByTagName", ParentNode_getElementsByTagName, nullptr, 1, false}, {slot, "getElementsByClassName", ParentNode_getElementsByClassName, nullptr, 1, false}, {slot, "getElementsByTagNameNS", ParentNode_getElementsByTagNameNS, nullptr, 2, false}
     MRT_ELEMENTS_BY(SLOT_ELEMENT), MRT_ELEMENTS_BY(SLOT_DOCUMENT), MRT_ELEMENTS_BY(SLOT_DOCUMENT_FRAGMENT),
 #undef MRT_ELEMENTS_BY

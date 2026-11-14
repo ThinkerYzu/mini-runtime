@@ -145,6 +145,7 @@ enum {
   IFACE_RADIO_NODE_LIST,
   IFACE_HTML_OPTIONS_COLLECTION,
   IFACE_DOM_STRING_MAP,
+  IFACE_HTML_ALL_COLLECTION,
 };
 
 // The WeakMap of the exceptions' states, made in the current realm on first use (the page's
@@ -371,6 +372,8 @@ static const NativeInterface kNativeInterfaces[] = {
      kHTMLOptionsCollectionFns, nullptr, Illegal_constructor, 0, List_implements<IFACE_HTML_OPTIONS_COLLECTION>},
     {"DOMStringMap", -1, ProtoParent::Object, EXPOSED_BY_SCRIPT, nullptr, nullptr, nullptr, Illegal_constructor, 0,
      DOMStringMap_implements},
+    {"HTMLAllCollection", -1, ProtoParent::Object, EXPOSED_BY_SCRIPT, nullptr, nullptr, nullptr, Illegal_constructor, 0,
+     HTMLAllCollection_implements, nullptr, 0, DefineAllCollectionMembers},
 };
 static const int kNativeInterfaceCount = int(sizeof(kNativeInterfaces) / sizeof(kNativeInterfaces[0]));
 

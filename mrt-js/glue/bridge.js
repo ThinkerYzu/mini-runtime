@@ -4044,118 +4044,12 @@
     }
   }
 
-  // ---- document.all: Gecko's HTMLAllCollection (dom/html/HTMLAllCollection.cpp), one per document ----
-  // The object is the C++ layer's proxy that emulates undefined (__mrtEmulateUndefined) over a JS
-  // Proxy that does the rest: the indexed getter over getElementsByTagName("*") (Collection()), the
-  // named getter (NamedGetter: ids on any element, `name` on the IsAllNamedElement tags; two matches
-  // give a live HTMLCollection), named properties unenumerable and
-  // hidden by the prototype's, and the legacy caller (Item). Expandos live on the Proxy's target.
+  // ---- document.all: Gecko's HTMLAllCollection, the C++ layer's (native_lists.h, task e9dce): one
+  // per document, emulating undefined, callable; the interface's name and Document.prototype.all go
+  // where the global's and the prototype's key orders have them ----
   if (!isWorker) {
-    const allStates = new WeakMap();
-    const HTMLAllCollection = function () { throw new TypeError("Illegal constructor."); };
-    defineOwn(HTMLAllCollection, "name", { value: "HTMLAllCollection" });
-    defineOwn(HTMLAllCollection, "length", { value: 0 });
-    const allState = (self, member) => {
-      const doc = allStates.get(self);
-      if (!doc) throw new TypeError(`'${member}' called on an object that does not implement interface HTMLAllCollection.`);
-      return doc;
-    };
-    const allElements = doc => Document.prototype.getElementsByTagName.call(doc, "*");
-    const ALL_NAMED_TAGS = ["a", "button", "embed", "form", "iframe", "img", "input", "map", "meta", "object", "select", "textarea", "frame", "frameset"];
-    const isAllNamed = el => el.namespaceURI === "http://www.w3.org/1999/xhtml" && ALL_NAMED_TAGS.includes(el.localName);
-    // NamedGetter: undefined when nothing matches
-    const allNamed = (doc, name) => {
-      if (name === "") return undefined;
-      const found = arrayFrom(allElements(doc)).filter(el =>
-        el.getAttribute("id") === name || (isAllNamed(el) && el.getAttribute("name") === name));
-      return found.length > 1 ? liveList(HTMLCollection, () => arrayFrom(allElements(doc)).filter(el =>
-        el.getAttribute("id") === name || (isAllNamed(el) && el.getAttribute("name") === name))) : found[0];
-    };
-    // Item(nameOrIndex): null when not passed (undefined counts as not passed, an optional argument)
-    const allItem = (doc, nameOrIndex) => {
-      if (nameOrIndex === undefined) return null;
-      const s = String(nameOrIndex);
-      if (isArrayIndex(s)) return allElements(doc)[Number(s)] || null;
-      return allNamed(doc, s) || null;
-    };
-    // js::StringIsArrayIndex: a canonical number below 2^32 - 1
-    const isArrayIndex = s => /^(0|[1-9]\d*)$/.test(s) && Number(s) < 4294967295;
-    define(HTMLAllCollection.prototype, "namedItem", function namedItem(name) {
-      const doc = allState(this, "namedItem");
-      if (arguments.length < 1) throw new TypeError("HTMLAllCollection.namedItem: At least 1 argument required, but only 0 passed");
-      return allNamed(doc, String(name)) || null;
-    });
-    // its argument is optional: length 0
-    define(HTMLAllCollection.prototype, "item", function item() { return allItem(allState(this, "item"), arguments[0]); });
-    getter(HTMLAllCollection.prototype, "length", function () { return allElements(allState(this, "get length")).length; });
-    for (const name of ["namedItem", "item"]) defineOwn(HTMLAllCollection.prototype, name, { enumerable: true });
-    define(HTMLAllCollection.prototype, Symbol.iterator, Array.prototype.values);
-    defineOwn(HTMLAllCollection.prototype, Symbol.toStringTag, { value: "HTMLAllCollection", configurable: true });
-    define(global, "HTMLAllCollection", HTMLAllCollection);
-
-    const makeAll = doc => {
-      const target = () => {};
-      delete target.length;
-      delete target.name;
-      objectSetPrototypeOf(target, HTMLAllCollection.prototype);
-      const proto = HTMLAllCollection.prototype;
-      // a visible named property: supported, not an expando, not found on the prototype chain
-      const named = key => (typeof key === "string" && !isArrayIndex(key) && !Object.prototype.hasOwnProperty.call(target, key) && !(key in proto)
-        ? allNamed(doc, key) : undefined);
-      const indexed = key => (typeof key === "string" && isArrayIndex(key) ? allElements(doc)[Number(key)] : undefined);
-      const own = key => {
-        if (typeof key === "string" && isArrayIndex(key)) {
-          const el = indexed(key);
-          return el ? { value: el, writable: false, enumerable: true, configurable: true } : undefined;
-        }
-        const el = named(key);
-        if (el) return { value: el, writable: false, enumerable: false, configurable: true };
-        return reflectGetOwnPropertyDescriptor(target, key);
-      };
-      const all = __mrtEmulateUndefined(new Proxy(target, {
-        getOwnPropertyDescriptor: (t, key) => own(key),
-        has: (t, key) => !!own(key) || key in proto,
-        get(t, key, receiver) {
-          const d = own(key);
-          if (d) return d.get ? d.get.call(receiver) : d.value;
-          return reflectGet(proto, key, receiver);
-        },
-        defineProperty(t, key, desc) {
-          if (typeof key === "string" && isArrayIndex(key)) return false;
-          if (named(key)) return false;
-          return reflectDefineProperty(t, key, desc);
-        },
-        deleteProperty(t, key) {
-          if (typeof key === "string" && isArrayIndex(key)) return !indexed(key);
-          if (named(key)) return false;
-          return reflectDeleteProperty(t, key);
-        },
-        ownKeys(t) {
-          const keys = [], names = [];
-          const els = allElements(doc);
-          for (let i = 0; i < els.length; i++) keys.push(String(i));
-          // ContentList::GetSupportedNames with IsAllNamedElement, less the names the prototype hides
-          for (const el of els) {
-            const id = el.getAttribute("id"), name = isAllNamed(el) ? el.getAttribute("name") : null;
-            for (const n of [id, name]) if (n && !names.includes(n)) names.push(n);
-          }
-          for (const n of names) if (!isArrayIndex(n) && !(n in proto) && !Object.prototype.hasOwnProperty.call(t, n)) keys.push(n);
-          return keys.concat(reflectOwnKeys(t));
-        },
-        apply: (t, self, args) => allItem(doc, args[0]),
-      }));
-      allStates.set(all, doc);
-      return all;
-    };
-    const docAlls = new WeakMap();
-    getter(Document.prototype, "all", objectGetOwnPropertyDescriptor({
-      get all() {
-        if (!(this instanceof Document)) throw new TypeError("'get all' called on an object that does not implement interface Document.");
-        // not `if (!all)`: the object converts to false
-        if (!docAlls.has(this)) docAlls.set(this, makeAll(this));
-        return docAlls.get(this);
-      },
-    }, "all").get);
+    global.__mrt.nativeInterface("HTMLAllCollection");
+    nativeNodeMember("Document", "all");
   }
 
   // ---- window.external: Gecko's External (dom/base/External.cpp), one per window ----
