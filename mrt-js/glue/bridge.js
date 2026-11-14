@@ -7469,7 +7469,13 @@
   // A delay is a timer that dispatches the task when it fires. While a user-visible or user-blocking
   // task is queued, timeouts wait (prelude.js's webTasks). A task's callback runs with its scheduling
   // state set, which a yield inside it inherits (its signal and priority).
+  // The interfaces and the global's scheduler are made on first use (task c395e): the group's maker
+  // is the piece "scheduler"; each global's scheduler is made with its window's group, by whichever
+  // window reads it first.
   {
+    const schedulerBox = { __proto__: null, scheduler: null };
+    const makeScheduler = lazyGlobals(["Scheduler", "TaskController", "TaskSignal", "TaskPriorityChangeEvent"], () => {
+    // @PIECE scheduler
     const PRIORITIES = ["user-blocking", "user-visible", "background"];
     // TaskPriority's conversion, Gecko's binding message; `what` names the value
     const taskPriority = (v, what, method) => {
@@ -7748,13 +7754,16 @@
     define(global, "TaskController", TaskController);
     define(global, "TaskSignal", TaskSignal);
     define(global, "TaskPriorityChangeEvent", TaskPriorityChangeEvent);
+    // the global's scheduler
+    schedulerBox.scheduler = objectCreate(Scheduler.prototype);
+    schedulerData.set(schedulerBox.scheduler, { state: null });
+    // @END scheduler
+    });
 
     // the global's scheduler: [Replaceable, SameObject], an own accessor of a window, on
-    // WorkerGlobalScope.prototype in a worker
-    const scheduler = objectCreate(Scheduler.prototype);
-    schedulerData.set(scheduler, { state: null });
+    // WorkerGlobalScope.prototype in a worker. The shared table gives each global's maker of it.
     const schedulerGlobals = share("schedulerGlobals", () => new WeakMap());
-    schedulerGlobals.set(global, scheduler);
+    schedulerGlobals.set(global, () => { makeScheduler(); return schedulerBox.scheduler; });
     const scope = isWorker ? "WorkerGlobalScope" : "Window";
     // undefined or null is the global, as a [Global] interface's attribute takes it
     const globalOf = (self, what) => {
@@ -7763,7 +7772,7 @@
       return g;
     };
     defineOwn(isWorker ? global.WorkerGlobalScope.prototype : global, "scheduler", {
-      get: objectGetOwnPropertyDescriptor({ get scheduler() { return schedulerGlobals.get(globalOf(this, "get scheduler")); } }, "scheduler").get,
+      get: objectGetOwnPropertyDescriptor({ get scheduler() { return schedulerGlobals.get(globalOf(this, "get scheduler"))(); } }, "scheduler").get,
       set: objectGetOwnPropertyDescriptor({ set scheduler(value) {
         defineOwn(globalOf(this, "set scheduler"), "scheduler", { value, writable: true, enumerable: true, configurable: true });
       } }, "scheduler").set,

@@ -19,6 +19,7 @@ dompoint 2059076d56d2faa4 DOMRectReadOnly define defineOwn global makeRect mathM
 resizeobserver 5fc77fcad26f385a DOMRectReadOnly Element define defineOwn global makeRect mathMin objectCreate objectFreeze objectGetOwnPropertyDescriptor share
 media 5c30f5a289f250ca MEDIA_FORWARDED TEXT_TRACK_KINDS TextTrack TextTrackList TimeRanges abortExistingLoad clockNow defineOwn env global isBlobURL isMedia lazyDef lazyDefM mediaLink mediaSrcDesc mediaState mediaTypeAnswer objectEntries objectURLs promiseReject queueEvent stub trackToken
 forms-submit ded63f26e604a0ed formOwner isSubmitButton lazyDef lazyDefM resetForm submitForm
+scheduler c7d4e74b337036d5 AbortSignal Event abortNative brand define defineOwn followAbort global isAbortSignal isWorker mathTrunc numberIsFinite objectCreate objectGetOwnPropertyDescriptor objectSetPrototypeOf promiseReject reflectConstruct resolve schedulerBox share trustEvent
 notification 302169f4bca64134 Event EventTarget URL bridge clockNow define defineOwn global isWorker mathMax objectFreeze objectGetOwnPropertyDescriptor objectSetPrototypeOf permissionsBridge promiseReject reflectConstruct resolve trustEvent
 images 191e00d08f85df1c current imageState imageStates lazyDef lazyDefM mathMin promiseResolve resolve
 indexeddb 6511819e31ea6bcf CLONE_FAIL CODEC Event EventTarget INTERNAL arrayFrom arrayIsArray brand bridge bridgeLostHooks calls clockNow cloneOptions define defineOwn events global idbFactory jsonStringify mathMax objectAssign queueTask resolve trustEvent
