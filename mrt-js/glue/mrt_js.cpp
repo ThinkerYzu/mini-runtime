@@ -7989,6 +7989,9 @@ size_t mrt_js_session_storage_bytes(MrtJs* js) {
   return n;
 }
 
+// XSLTProcessor (stage 7d)
+#include "native_xslt.h"
+
 static bool Global_mrtWindows(JSContext* cx, unsigned argc, JS::Value* vp);
 static bool Global_mrtPostMessage(JSContext* cx, unsigned argc, JS::Value* vp);
 static bool Global_mrtWithIncumbent(JSContext* cx, unsigned argc, JS::Value* vp);
@@ -8307,8 +8310,6 @@ static bool InitGlobal(JSContext* cx, JS::HandleObject global, uint32_t doc = 1)
       !JS_DefineFunction(cx, global, "__mrtTokenList", Global_mrtTokenList, 3, 0) ||
       !JS_DefineFunction(cx, global, "__mrtAttrState", Global_mrtAttrState, 1, 0) ||
       !JS_DefineFunction(cx, global, "__mrtRangeBetween", Global_mrtRangeBetween, 4, 0) ||
-      !JS_DefineFunction(cx, global, "__mrtXPathResultState", Global_mrtXPathResultState, 1, 0) ||
-      !JS_DefineFunction(cx, global, "__mrtXPathResultClone", Global_mrtXPathResultClone, 1, 0) ||
       !JS_DefineFunction(cx, global, "__mrtSerialize", Global_mrtSerialize, 2, 0) ||
       !JS_DefineFunction(cx, global, "__mrtLazyInterfaceName", Global_mrtLazyInterfaceName, 1, 0) ||
       !JS_DefineFunction(cx, global, "__mrtMakeDeclaration", Global_mrtMakeDeclaration, 1, 0) ||

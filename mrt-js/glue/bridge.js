@@ -2551,22 +2551,12 @@
   // element's attribute (GAPS B65), the same object while the attribute is there, detached with its
   // last value when the attribute is removed by any path; NamedNodeMap is one live object per element.
   // Their names, and Element's attribute-node members, go where the global's and Element.prototype's
-  // key orders have them. Ranges and XPath below read an Attr's state through __mrtAttrState:
-  // { element, document, namespace, prefix, localName, value }.
-  const attrStateNative = global.__mrtAttrState;
+  // key orders have them. (__mrtAttrState, which ranges and XPath read an Attr through before task
+  // 5bd41 made them native, is kept off the window.)
   delete global.__mrtAttrState;
-  const attrStates = { get: o => (attrStateNative ? attrStateNative(o) ?? undefined : undefined) };
-  const isAttr = o => attrStates.get(o) !== undefined;
-  const attrDocument = st => st.document;
   // the node type of a node of any window, 0 for anything else (the native getter's brand check)
   const nativeNodeType = isWorker ? null : objectGetOwnPropertyDescriptor(Node.prototype, "nodeType").get;
   const nodeTypeOf = o => { try { return reflectApply(nativeNodeType, o, []); } catch (e) { return 0; } };
-  // the attribute infos of an element, in order: [namespace, prefix, localName, value]
-  const attrInfos = el => {
-    const out = [];
-    for (let i = 0, info; (info = __mrtAttrAt(el, i)) !== null; i++) out.push(info);
-    return out;
-  };
   // (a worker has no Attr in Gecko; its global keeps the name where the fixture pins it, until stage 8)
   if (isWorker) define(global, "Attr", { Attr: function () { throw new TypeError("Illegal constructor."); } }.Attr);
   else global.__mrt.nativeInterface("Attr");
@@ -2581,9 +2571,6 @@
     global.__mrt.nativeInterface("NamedNodeMap");
     nativeNodeMember("Element", "attributes");
   }
-  // the Attr at index `i` of `el`'s attributes (XPath's attribute nodes)
-  const attributesOf = isWorker ? null : objectGetOwnPropertyDescriptor(Element.prototype, "attributes").get;
-  const attrAt = (el, i) => reflectApply(attributesOf, el, [])[i] ?? null;
   // innerText and outerText (HTMLElement.webidl, nsGenericHTMLElement): the getters are
   // __mrtInnerText (Host::inner_text: GetInnerText's rendered text over the layout's frames, or
   // textContent when the element is not rendered); the setters make TextToNode's nodes.
@@ -5239,67 +5226,19 @@
   // createRange, createNodeIterator and createTreeWalker are the C++ layer's (native_ranges.h,
   // native_traversal.h, task 5bd41): their names go on the global here, where its key order has
   // them, made on first read; so are XPathEvaluator, XPathExpression, XPathResult and Document's
-  // XPathEvaluatorMixin (native_xpath.h). XSLTProcessor, below, is still a JS piece.
+  // XPathEvaluatorMixin (native_xpath.h), and XSLTProcessor (native_xslt.h), whose engine's host
+  // stays JS (below).
   if (!isWorker) {
-    // (lazy group 1: made with the piece below, as one lazyGlobals group made all ten names)
+    // (lazy group 1: all ten put as data properties when one is named or made, as the one lazyGlobals
+    // group the JS glue made of them put them)
     for (const name of ["AbstractRange", "StaticRange", "Range", "NodeFilter", "TreeWalker", "NodeIterator", "XPathResult", "XPathExpression",
-                        "XPathEvaluator"]) lazyInterfaceName(name, 1);
-    // XSLTProcessor is still a piece (task 4c904), made when the page first names it or makes one of
-    // the native group's interfaces.
+                        "XPathEvaluator", "XSLTProcessor"]) lazyInterfaceName(name, 1);
     for (const name of ["createRange", "createNodeIterator", "createTreeWalker"]) nativeNodeMember("Document", name);
-    global.__mrt.lazyGroupMade = group => { if (group === 1) ensureTraversal(); };
-    // (bridge.js's XSLTProcessor reads native XPathResults through these, deleted from the window)
-    const xpathResultState = global.__mrtXPathResultState, xpathResultClone = global.__mrtXPathResultClone;
-    delete global.__mrtXPathResultState;
-    delete global.__mrtXPathResultClone;
-    const ensureTraversal = lazyGlobals(["XSLTProcessor"], () => {
-    // @PIECE traversal
-    lazyInterfaceName(1);
-    const ownerGet = objectGetOwnPropertyDescriptor(Node.prototype, "ownerDocument").get;
-    const { createDocumentFragment: createFragmentOf } = Document.prototype;
-    // the node type of any window's node or Attr, 0 for anything else
-    const typeOf = n => (isAttr(n) ? 2 : nodeTypeOf(n));
-    const isNode = n => typeOf(n) !== 0;
-    const documentOf = n => (typeOf(n) === 9 ? n : isAttr(n) ? attrDocument(attrStates.get(n)) : reflectApply(ownerGet, n, []));
-    const domError = (name, message) => new DOMException(message, name);
-    const requireArgs = (n, have, what) => {
-      if (have < n) throw new TypeError(`${what}: At least ${n} argument${n > 1 ? "s" : ""} required, but only ${have} passed`);
-    };
-    const toNode = (v, what, i) => {
-      if (!isNode(v)) throw new TypeError(`${what}: Argument ${i} does not implement interface Node.`);
-      return v;
-    };
-    // an interface member on a prototype, as Web IDL defines it: enumerable, named, of a length
-    const op = (proto, name, f, length) => {
-      defineOwn(f, "name", { __proto__: null, value: name, configurable: true });
-      defineOwn(f, "length", { __proto__: null, value: length, configurable: true });
-      defineOwn(proto, name, { __proto__: null, value: f, writable: true, configurable: true, enumerable: true });
-    };
-    const finishInterface = (C, name, parent) => {
-      if (parent) { objectSetPrototypeOf(C, parent); objectSetPrototypeOf(C.prototype, parent.prototype); }
-      defineOwn(C.prototype, Symbol.toStringTag, { __proto__: null, value: name, configurable: true });
-      defineOwn(C, "prototype", { __proto__: null, writable: false, enumerable: false, configurable: false });
-      define(global, name, C);
-    };
-
-    // XPathEvaluator, XPathExpression, XPathResult and Document's XPathEvaluatorMixin are the C++
-    // layer's (native_xpath.h, task 5bd41); XSLTProcessor below reads a native XPathResult through
-    // __mrtXPathResultState and copies one through __mrtXPathResultClone (taken before the piece).
-    const xpathWatch = __mrtXPathWatch, xpathInvalid = __mrtXPathInvalid;
-    const toDOMString = v => `${v}`;
-    const isIteratorType = t => t === 4 || t === 5;
-
-    // ---- XSLTProcessor (XSLTProcessor.webidl; DESIGN "XSLT") ----
-    //
-    // txMozillaXSLTProcessor's bindings: Gecko's engine compiles and transforms in the runtime
-    // (glue/xpath: __mrtXSLTCompile, __mrtXSLTTransform); here are the argument conversions, the
-    // processor's state (the stylesheet's node and its compiled form, the parameters, the
-    // reentrancy state) and the calls the engine makes back (xsltHost). The compiled stylesheet is
-    // dropped when its document changes (Gecko's processor is that document's mutation observer:
-    // a watch of the runtime's XPath table, __mrtXPathWatch) and compiled again at the next
-    // transform. Gecko's ChromeOnly members (flags, DISABLE_ALL_LOADS) are not exposed.
-    const xsltCompile = __mrtXSLTCompile, xsltTransform = __mrtXSLTTransform;
-    const xsltStates = share("xsltStates", () => new WeakMap());  // XSLTProcessor -> its state
+    // The XSLT engine's host, the part of XSLTProcessor that stays JS: a piece made on a window's
+    // first compile, reached by native_xslt.h through __mrt.xsltHost.
+    const xsltHostBox = { __proto__: null, host: null };
+    const makeXsltHost = () => {
+    // @PIECE xslt-host
     const IntlCollator = Intl.Collator, collatorCompare = objectGetOwnPropertyDescriptor(IntlCollator.prototype, "compare").get;
     const NativeRegExp = RegExp, regExpTest = RegExp.prototype.test, stringMatch = String.prototype.match;
     const stringReplace = String.prototype.replace;
@@ -5307,9 +5246,15 @@
     // The engine's calls back (mrt_xslt::Hooks): xsl:import and xsl:include's synchronous load
     // (nsSyncLoadService: a failed load or a document that is not XML fails the compile), EXSLT's
     // regular expressions as txEXSLTRegExFunctions.sys.mjs runs them, URIUtils::resolveHref's
-    // resolution, xsl:sort's collation.
+    // resolution, xsl:sort's collation; and a compile's two URIs (TX_CompileStylesheet: the
+    // stylesheet node's base URI, Node.baseURI, the page's URL; its document's URI without the
+    // fragment). `error`: the message XPConnect kept with the last EXSLT exception.
     const xsltHost = {
       error: null,
+      uris(doc) {
+        const url = documentURL(doc), hash = url.indexOf("#");
+        return [currentPageURL().href, hash < 0 ? url : url.slice(0, hash)];
+      },
       load(uri) {
         const x = new XMLHttpRequest();
         x.open("GET", uri, false);
@@ -5351,256 +5296,10 @@
         return compare === null ? 0 : compare(a, b);
       },
     };
-    const NS_ERROR_FAILURE = 0x80004005, NS_ERROR_DOM_INVALID_STATE_ERR = 0x8053000b;
-    // ErrorResult::Throw(nsresult): a DOMException for the DOM module's results, else an XPCOM
-    // Exception named from xpc.msg (none for the XSLT module's own results)
-    const xsltDOMErrors = {
-      0x80530003: "HierarchyRequestError", 0x80530005: "InvalidCharacterError", 0x80530009: "NotSupportedError",
-      0x8053000b: "InvalidStateError", 0x8053000c: "SyntaxError", 0x8053000e: "NamespaceError", 0x80530012: "SecurityError",
+    xsltHostBox.host = xsltHost;
+    // @END xslt-host
     };
-    const xsltDOMMessages = {
-      HierarchyRequestError: "Node cannot be inserted at the specified point in the hierarchy",
-      InvalidCharacterError: "String contains an invalid character", NotSupportedError: "Operation is not supported",
-      InvalidStateError: "An attempt was made to use an object that is not, or is no longer, usable",
-      SyntaxError: "An invalid or illegal string was specified",
-      NamespaceError: "An attempt was made to create or change an object in a way which is incorrect with regard to namespaces",
-      SecurityError: "The operation is insecure.",
-    };
-    const xpcMessages = {
-      0x80004005: ["NS_ERROR_FAILURE", "Failure"], 0x80004001: ["NS_ERROR_NOT_IMPLEMENTED", "Method not implemented"],
-      0x80070057: ["NS_ERROR_ILLEGAL_VALUE", "Illegal value"], 0xc1f30001: ["NS_ERROR_NOT_INITIALIZED", "Component not initialized"],
-      0x8000ffff: ["NS_ERROR_UNEXPECTED", "Unexpected error"],
-      0x80570021: ["NS_ERROR_XPC_JAVASCRIPT_ERROR_WITH_DETAILS", "JavaScript component caused a JavaScript error (detailed report attached)"],
-    };
-    const xsltError = rv => {
-      rv >>>= 0;
-      const name = xsltDOMErrors[rv];
-      if (name !== undefined) return domError(name, xsltDOMMessages[name]);
-      const m = xpcMessages[rv];
-      // the message XPConnect kept with a JS exception of txEXSLTRegExFunctions.sys.mjs
-      const message = rv === 0x80570021 && xsltHost.error !== null ? xsltHost.error : "";
-      return geckoException(m ? m[0] : "", rv, m ? m[1] : "<unknown>", message);
-    };
-    const xsltInvalidCall = () => domError("InvalidStateError", "Invalid call.");
-    // txXPathNativeNode::createXPathNode: an Attr is its element and its index there (null: an Attr
-    // without an element, which has no XPath node)
-    const xpathNodeOf = n => {
-      if (typeOf(n) !== 2) return [n, -1];
-      const a = attrStates.get(n);
-      const i = a.element ? attrInfos(a.element).findIndex(x => x[0] === a.namespace && x[2] === a.localName) : -1;
-      return i < 0 ? null : [a.element, i];
-    };
-    const xsltState = (o, what) => {
-      const st = xsltStates.get(o);
-      if (st === undefined) throw new TypeError(`'${what}' called on an object that does not implement interface XSLTProcessor.`);
-      return st;
-    };
-    // TX_CompileStylesheet: the node's base URI (Node.baseURI: the page's URL) and its document's
-    // URI without the fragment
-    const compileStylesheet = style => {
-      const url = documentURL(documentOf(style)), hash = url.indexOf("#");
-      xsltHost.error = null;
-      return xsltCompile(style, currentPageURL().href, hash < 0 ? url : url.slice(0, hash), xsltHost);
-    };
-    // txMozillaXSLTProcessor::ensureStylesheet: compiled again after its document changed
-    const ensureStylesheet = st => {
-      if (st.state !== 0) return NS_ERROR_FAILURE;
-      if (st.stylesheet !== null && !xpathInvalid(st.watch)) return 0;
-      st.stylesheet = null;
-      if (st.stylesheetDocument === null) return 0xc1f30001;  // NS_ERROR_NOT_INITIALIZED
-      st.state = 1;
-      try {
-        const style = st.embeddedStylesheetRoot ?? st.stylesheetDocument;
-        st.watch = xpathWatch(st.stylesheetDocument, null);
-        const r = compileStylesheet(style);
-        if (typeof r === "number") return r;
-        st.stylesheet = r;
-        return 0;
-      } finally {
-        st.state = 0;
-      }
-    };
-    // txVariable::convert's input, for the runtime: [namespaceURI, localName, type, value,
-    // attrIndexes] (mrt_xslt::Param: 0 number, 1 boolean, 2 string, 3 nodes, 4 an error)
-    const xsltParam = (key, v) => {
-      const nodesParam = list => {
-        const nodes = [], indexes = [];
-        for (const n of list) {
-          const x = xpathNodeOf(n);
-          if (x === null) return [key.ns, key.local, 4, NS_ERROR_FAILURE];
-          nodes.push(x[0]);
-          indexes.push(x[1] < 0 ? undefined : x[1]);
-        }
-        return [key.ns, key.local, 3, nodes, indexes];
-      };
-      switch (v.kind) {
-        case "number": return [key.ns, key.local, 0, v.value];
-        case "boolean": return [key.ns, key.local, 1, v.value];
-        case "string": return [key.ns, key.local, 2, v.value];
-        case "node": return nodesParam([v.value]);
-        case "sequence": return nodesParam(v.value);
-      }
-      // an XPathResult (its clone): its value by its type, else its nodes (GetExprResult)
-      const r = xpathResultState(v.value);
-      if (r.resultType === 1) return [key.ns, key.local, 0, r.numberResult];
-      if (r.resultType === 3) return [key.ns, key.local, 1, r.booleanResult];
-      if (r.resultType === 2) return [key.ns, key.local, 2, r.stringResult];
-      if (isIteratorType(r.resultType) && r.invalid) return [key.ns, key.local, 4, NS_ERROR_DOM_INVALID_STATE_ERR];
-      return nodesParam(r.nodes);
-    };
-    // the shared part of transformToFragment and transformToDocument
-    const xsltRun = (st, source, fragment) => {
-      const rv = ensureStylesheet(st);
-      if (rv !== 0) throw xsltError(rv);
-      const x = xpathNodeOf(source);
-      if (x === null) throw geckoException("NS_ERROR_OUT_OF_MEMORY", 0x8007000e, "Out of Memory");
-      const params = [];
-      for (const [, entry] of st.params) params.push(xsltParam(entry.key, entry.value));
-      st.state = 2;
-      xsltHost.error = null;
-      let r;
-      try {
-        r = xsltTransform(st.stylesheet, x[0], x[1], fragment, params, xsltHost);
-      } finally {
-        st.state = 0;
-      }
-      if (typeof r === "number") throw xsltError(r);
-      return r;
-    };
-    const paramKey = (ns, local) => ({ ns, local, id: `${ns.length}:${ns}${local}` });
-    // [LegacyNullToEmptyString] DOMString
-    const toNullEmptyString = v => (v === null ? "" : toDOMString(v));
-    // the XSLTParameterValue union: (unrestricted double or boolean or DOMString or Node or
-    // sequence<Node> or XPathResult)
-    const toParameterValue = (v, what) => {
-      if (v !== null && (typeof v === "object" || typeof v === "function")) {
-        if (isNode(v)) return { kind: "node", value: v };
-        if (xpathResultState(v) !== undefined) return { kind: "xpathResult", value: v };
-        const iter = v[Symbol.iterator];
-        if (iter !== undefined && iter !== null) {
-          if (typeof iter !== "function") throw new TypeError(`${what}: Argument 3 is not iterable.`);
-          const list = [];
-          for (const n of { [Symbol.iterator]: () => reflectApply(iter, v, []) }) {
-            if (!isNode(n)) {
-              const why = n !== null && (typeof n === "object" || typeof n === "function") ? "does not implement interface Node" : "is not an object";
-              throw new TypeError(`${what}: Element of sequence<Node> branch of (unrestricted double or boolean or DOMString or Node or sequence<Node> or XPathResult) ${why}.`);
-            }
-            list.push(n);
-          }
-          return { kind: "sequence", value: list };
-        }
-      }
-      if (typeof v === "boolean") return { kind: "boolean", value: v };
-      if (typeof v === "number") return { kind: "number", value: v };
-      return { kind: "string", value: toDOMString(v) };
-    };
-
-    const XSLTProcessor = { XSLTProcessor: function () {
-      if (new.target === undefined) throw new TypeError("XSLTProcessor constructor: 'new' is required");
-      const proto = new.target.prototype;
-      const o = objectCreate(proto !== null && (typeof proto === "object" || typeof proto === "function") ? proto : XSLTProcessor.prototype);
-      // state: 0 None, 1 Compiling, 2 Transforming
-      xsltStates.set(o, { stylesheet: null, watch: null, stylesheetDocument: null, embeddedStylesheetRoot: null, params: new Map(), state: 0 });
-      return o;
-    } }.XSLTProcessor;
-    {
-      const P = XSLTProcessor.prototype;
-      op(P, "importStylesheet", function importStylesheet(style) {
-        const st = xsltState(this, "importStylesheet");
-        requireArgs(1, arguments.length, "XSLTProcessor.importStylesheet");
-        toNode(style, "XSLTProcessor.importStylesheet", 1);
-        // We don't support importing multiple stylesheets yet.
-        if (st.stylesheetDocument !== null || st.stylesheet !== null) throw xsltError(0x80004001);
-        if (st.state !== 0) throw xsltInvalidCall();
-        const t = typeOf(style);
-        if (t !== 1 && t !== 9) throw xsltError(0x80070057);
-        st.state = 1;
-        let r;
-        try {
-          const doc = documentOf(style);
-          const watch = xpathWatch(doc, null);
-          r = compileStylesheet(style);
-          if (typeof r === "number") throw xsltError(r);
-          st.stylesheet = r;
-          st.watch = watch;
-          st.stylesheetDocument = doc;
-          st.embeddedStylesheetRoot = t === 1 ? style : null;
-        } finally {
-          st.state = 0;
-        }
-      }, 1);
-      op(P, "transformToFragment", function transformToFragment(source, output) {
-        const st = xsltState(this, "transformToFragment");
-        requireArgs(2, arguments.length, "XSLTProcessor.transformToFragment");
-        toNode(source, "XSLTProcessor.transformToFragment", 1);
-        if (typeOf(output) !== 9) throw new TypeError("XSLTProcessor.transformToFragment: Argument 2 does not implement interface Document.");
-        if (st.state !== 0) throw xsltInvalidCall();
-        const frag = reflectApply(createFragmentOf, output, []);
-        xsltRun(st, source, frag);
-        return frag;
-      }, 2);
-      op(P, "transformToDocument", function transformToDocument(source) {
-        const st = xsltState(this, "transformToDocument");
-        requireArgs(1, arguments.length, "XSLTProcessor.transformToDocument");
-        toNode(source, "XSLTProcessor.transformToDocument", 1);
-        if (st.state !== 0) throw xsltInvalidCall();
-        return xsltRun(st, source, null);
-      }, 1);
-      op(P, "setParameter", function setParameter(namespaceURI, localName, value) {
-        const st = xsltState(this, "setParameter");
-        requireArgs(3, arguments.length, "XSLTProcessor.setParameter");
-        namespaceURI = toNullEmptyString(namespaceURI);
-        localName = toDOMString(localName);
-        value = toParameterValue(value, "XSLTProcessor.setParameter");
-        if (st.state !== 0) throw xsltInvalidCall();
-        if (value.kind === "xpathResult") {
-          // XPathResult::GetExprResult's check, then Clone: the copy observes no document (Gecko's
-          // copy constructor does not add it as a mutation observer), so it stays valid
-          const r = xpathResultState(value.value);
-          if (isIteratorType(r.resultType) && r.invalid) throw xsltError(NS_ERROR_DOM_INVALID_STATE_ERR);
-          value = { kind: "xpathResult", value: xpathResultClone(value.value) };
-        }
-        const key = paramKey(namespaceURI, localName);
-        st.params.set(key.id, { key, value });
-      }, 3);
-      op(P, "getParameter", function getParameter(namespaceURI, localName) {
-        const st = xsltState(this, "getParameter");
-        requireArgs(2, arguments.length, "XSLTProcessor.getParameter");
-        namespaceURI = toNullEmptyString(namespaceURI);
-        localName = toDOMString(localName);
-        const entry = st.params.get(paramKey(namespaceURI, localName).id);
-        if (entry === undefined) return null;
-        return entry.value.kind === "sequence" ? [...entry.value.value] : entry.value.value;
-      }, 2);
-      op(P, "removeParameter", function removeParameter(namespaceURI, localName) {
-        const st = xsltState(this, "removeParameter");
-        requireArgs(2, arguments.length, "XSLTProcessor.removeParameter");
-        namespaceURI = toNullEmptyString(namespaceURI);
-        localName = toDOMString(localName);
-        if (st.state !== 0) throw xsltInvalidCall();
-        st.params.delete(paramKey(namespaceURI, localName).id);
-      }, 2);
-      op(P, "clearParameters", function clearParameters() {
-        const st = xsltState(this, "clearParameters");
-        if (st.state !== 0) throw xsltInvalidCall();
-        st.params.clear();
-      }, 0);
-      op(P, "reset", function reset() {
-        const st = xsltState(this, "reset");
-        if (st.state !== 0) throw xsltInvalidCall();
-        st.stylesheet = null;
-        st.watch = null;
-        st.stylesheetDocument = null;
-        st.embeddedStylesheetRoot = null;
-        st.params.clear();
-      }, 0);
-      // Gecko's key order: the members, then constructor
-      delete P.constructor;
-      defineOwn(P, "constructor", { value: XSLTProcessor, writable: true, enumerable: false, configurable: true });
-    }
-    finishInterface(XSLTProcessor, "XSLTProcessor", null);
-    // @END traversal
-    });
+    global.__mrt.xsltHost = () => { if (xsltHostBox.host === null) makeXsltHost(); return xsltHostBox.host; };
     // (Document's XPathEvaluatorMixin, native_xpath.h: where the JS stand-ins were)
     for (const name of ["createExpression", "createNSResolver", "evaluate"]) nativeNodeMember("Document", name);
   }

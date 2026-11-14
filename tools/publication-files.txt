@@ -428,6 +428,7 @@ mrt-js/glue/native_style.h
 mrt-js/glue/native_ranges.h
 mrt-js/glue/native_traversal.h
 mrt-js/glue/native_xpath.h
+mrt-js/glue/native_xslt.h
 mrt-js/glue/native_dispatch.h
 mrt-js/glue/native_interfaces.h
 mrt-js/glue/prelude.js

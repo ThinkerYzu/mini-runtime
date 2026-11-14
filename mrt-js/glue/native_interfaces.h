@@ -168,6 +168,7 @@ enum {
   IFACE_XPATH_RESULT,
   IFACE_XPATH_EXPRESSION,
   IFACE_XPATH_EVALUATOR,
+  IFACE_XSLT_PROCESSOR,
 };
 // (native_xpath.h, which mrt_js.cpp includes after the XPath engine's glue)
 static bool XPathResult_implements(JSContext* cx, JS::HandleObject obj, bool* yes);
@@ -177,6 +178,10 @@ static bool XPathEvaluator_constructor(JSContext* cx, unsigned argc, JS::Value* 
 static bool DefineXPathResultMembers(JSContext* cx, JS::HandleObject proto, int i);
 static bool DefineXPathExpressionMembers(JSContext* cx, JS::HandleObject proto, int i);
 static bool DefineXPathEvaluatorMembers(JSContext* cx, JS::HandleObject proto, int i);
+// (native_xslt.h, likewise)
+static bool XSLTProcessor_implements(JSContext* cx, JS::HandleObject obj, bool* yes);
+static bool XSLTProcessor_constructor(JSContext* cx, unsigned argc, JS::Value* vp);
+static bool DefineXSLTProcessorMembers(JSContext* cx, JS::HandleObject proto, int i);
 
 // The WeakMap of the exceptions' states, made in the current realm on first use (the page's
 // windows share one compartment, so the page's window and its frames all use it).
@@ -440,6 +445,9 @@ static const NativeInterface kNativeInterfaces[] = {
      XPathExpression_implements, nullptr, 0, DefineXPathExpressionMembers},
     {"XPathEvaluator", -1, ProtoParent::Object, EXPOSED_BY_SCRIPT, nullptr, nullptr, nullptr, XPathEvaluator_constructor, 0,
      XPathEvaluator_implements, nullptr, 0, DefineXPathEvaluatorMembers},
+    // (stage 7d; native_xslt.h)
+    {"XSLTProcessor", -1, ProtoParent::Object, EXPOSED_BY_SCRIPT, nullptr, nullptr, nullptr, XSLTProcessor_constructor, 0,
+     XSLTProcessor_implements, nullptr, 0, DefineXSLTProcessorMembers},
 };
 static const int kNativeInterfaceCount = int(sizeof(kNativeInterfaces) / sizeof(kNativeInterfaces[0]));
 
@@ -748,10 +756,10 @@ static uint8_t TakeLazyName(RealmBindings* r, int i) {
 }
 
 // A group's names are put together, as bridge.js's lazyGlobals made a group at once (the traversal
-// piece's, group 1: AbstractRange, StaticRange, Range and the names still JS): when one of them is
-// read or one of the interfaces is made, each name of the group still on the global as its accessor
-// becomes its interface object (a data property, as a Firefox window's names are), then the JS side
-// makes its part of the group (__mrt.lazyGroupMade). A name the page deleted or replaced stays so.
+// piece's, group 1: the ranges, NodeFilter, the iterators, XPath's interfaces and XSLTProcessor,
+// stage 7): when one of them is read or one of the interfaces is made, each name of the group still
+// on the global as its accessor becomes its interface object (a data property, as a Firefox window's
+// names are). A name the page deleted or replaced stays so.
 static bool ResolveLazyGroup(JSContext* cx, JS::HandleObject global, uint8_t group) {
   RealmBindings* r = RealmBindingsOf(cx, global);
   if (!r) return false;
@@ -780,8 +788,6 @@ static bool ResolveLazyGroup(JSContext* cx, JS::HandleObject global, uint8_t gro
     JSAutoRealm ar(cx, global);
     if (!JS_DefineProperty(cx, global, kNativeInterfaces[m].name, ctor, 0)) return false;
   }
-  JS::RootedValue g(cx, JS::Int32Value(group));
-  CallWindowHook(cx, global, "lazyGroupMade", JS::HandleValueArray(g));
   return true;
 }
 // After interface i is made in global's realm: its group's names, when it has one still pending.
@@ -833,15 +839,9 @@ static bool LazyInterfaceName_set(JSContext* cx, unsigned argc, JS::Value* vp) {
   return JS_WrapValue(cx, &v) && JS_DefineProperty(cx, global, kNativeInterfaces[i].name, v, 0);
 }
 // __mrtLazyInterfaceName(name, group = 0): puts registry interface `name`'s name on the global as the
-// accessor above, in lazy group `group` (0: none). __mrtLazyInterfaceName(group), a number: the JS side
-// made its part of the group (bridge.js's traversal piece), so the group's names are put now.
+// accessor above, in lazy group `group` (0: none)
 static bool Global_mrtLazyInterfaceName(JSContext* cx, unsigned argc, JS::Value* vp) {
   JS::CallArgs args = JS::CallArgsFromVp(argc, vp);
-  if (args.get(0).isInt32()) {
-    JS::RootedObject global(cx, JS::CurrentGlobalOrNull(cx));
-    args.rval().setUndefined();
-    return ResolveLazyGroup(cx, global, uint8_t(args[0].toInt32()));
-  }
   JSLinearString* name = args.get(0).isString() ? JS_EnsureLinearString(cx, args[0].toString()) : nullptr;
   int i = name ? NativeInterfaceIndex(name, EXPOSED_BY_SCRIPT) : -1;
   if (i < 0) return ThrowTypeError(cx, "no native interface");

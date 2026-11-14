@@ -72,16 +72,19 @@ static bool XPathResultInvalid(JSObject* result) {
 
 // An XPCOM Exception (Gecko's dom/bindings/Exceptions.cpp), made by bridge.js's geckoException in
 // `global` (the adapter __mrt.geckoException); false, for the native to return.
-static bool ThrowGeckoException(JSContext* cx, JS::HandleObject global, const char* name, uint32_t result, const char* defaultMessage) {
+static bool ThrowGeckoException(JSContext* cx, JS::HandleObject global, const char* name, uint32_t result, const char* defaultMessage,
+                                JS::HandleValue message = JS::UndefinedHandleValue) {
   JS::RootedValue mrt(cx), fn(cx), rval(cx);
   JSAutoRealm ar(cx, global);
   if (!JS_GetProperty(cx, global, "__mrt", &mrt) || !mrt.isObject()) return ThrowTypeError(cx, "%s", defaultMessage);
   JS::RootedObject mrtObj(cx, &mrt.toObject());
   if (!JS_GetProperty(cx, mrtObj, "geckoException", &fn)) return false;
   if (!fn.isObject()) return ThrowTypeError(cx, "%s", defaultMessage);
-  JS::RootedValueArray<3> a(cx);
+  JS::RootedValueArray<4> a(cx);
   if (!NewString(cx, name, strlen(name), a[0]) || !NewString(cx, defaultMessage, strlen(defaultMessage), a[2])) return false;
   a[1].setNumber(result);
+  a[3].set(message.isUndefined() ? JS_GetEmptyStringValue(cx) : message.get());
+  if (!JS_WrapValue(cx, a[3])) return false;
   if (!JS_CallFunctionValue(cx, mrtObj, fn, a, &rval)) return false;
   JS_SetPendingException(cx, rval);
   return false;
@@ -480,56 +483,20 @@ static bool Document_createExpression(JSContext* cx, unsigned argc, JS::Value* v
 static bool Document_createNSResolver(JSContext* cx, unsigned argc, JS::Value* vp) { return XPathMixin_createNSResolver<true>(cx, argc, vp); }
 static bool Document_evaluate(JSContext* cx, unsigned argc, JS::Value* vp) { return XPathMixin_evaluate<true>(cx, argc, vp); }
 
-// ---- for bridge.js's XSLTProcessor (the piece "traversal", until 7d) ----
+// ---- for XSLTProcessor (native_xslt.h) ----
 
-// __mrtXPathResultState(value): an XPathResult's state, { resultType, numberResult, booleanResult,
-// stringResult, nodes (a copy), invalid }, or undefined for anything else
-static bool Global_mrtXPathResultState(JSContext* cx, unsigned argc, JS::Value* vp) {
-  JS::CallArgs args = JS::CallArgsFromVp(argc, vp);
-  JS::RootedObject result(cx, XPathResultObject(args.get(0)));
-  args.rval().setUndefined();
-  if (!result) return true;
-  int type = JS::GetReservedSlot(result, XR_TYPE).toInt32();
-  JS::RootedValue value(cx, JS::GetReservedSlot(result, XR_VALUE)), v(cx);
-  JS::RootedObject st(cx, JS_NewPlainObject(cx));
-  if (!st) return false;
-  JS::RootedObject nodes(cx, JS::NewArrayObject(cx, 0));
-  if (!nodes) return false;
-  JS::Value nodesValue = JS::GetReservedSlot(result, XR_NODES);
-  if (nodesValue.isObject()) {
-    JS::RootedObject from(cx, &nodesValue.toObject());
-    uint32_t length;
-    if (!JS::GetArrayLength(cx, from, &length)) return false;
-    for (uint32_t k = 0; k < length; k++) {
-      if (!JS_GetElement(cx, from, k, &v) || !JS_WrapValue(cx, &v) || !JS_SetElement(cx, nodes, k, v)) return false;
-    }
-  }
-  v.setInt32(type);
-  if (!JS_DefineProperty(cx, st, "resultType", v, JSPROP_ENUMERATE)) return false;
-  v.setNumber(type == 1 ? value.toNumber() : 0);
-  if (!JS_DefineProperty(cx, st, "numberResult", v, JSPROP_ENUMERATE)) return false;
-  v.setBoolean(type == 3 && value.toBoolean());
-  if (!JS_DefineProperty(cx, st, "booleanResult", v, JSPROP_ENUMERATE)) return false;
-  v = type == 2 ? value : JS_GetEmptyStringValue(cx);
-  if (!JS_WrapValue(cx, &v) || !JS_DefineProperty(cx, st, "stringResult", v, JSPROP_ENUMERATE) ||
-      !JS_DefineProperty(cx, st, "nodes", nodes, JSPROP_ENUMERATE)) {
-    return false;
-  }
-  v.setBoolean(XPathResultInvalid(result));
-  if (!JS_DefineProperty(cx, st, "invalid", v, JSPROP_ENUMERATE)) return false;
-  args.rval().setObject(*st);
-  return true;
-}
-// __mrtXPathResultClone(result): XPathResult::Clone, a copy in the current realm that observes no
+// XPathResult::Clone of `value` (an XPathResult), a copy in `global`'s realm that observes no
 // document (Gecko's copy constructor does not add it as a mutation observer), so it stays valid
-static bool Global_mrtXPathResultClone(JSContext* cx, unsigned argc, JS::Value* vp) {
-  JS::CallArgs args = JS::CallArgsFromVp(argc, vp);
-  JS::RootedObject result(cx, XPathResultObject(args.get(0)));
-  if (!result) return ThrowTypeError(cx, "__mrtXPathResultClone: (result)");
-  JS::RootedObject global(cx, JS::CurrentGlobalOrNull(cx)), proto(cx), ctor(cx), clone(cx), nodes(cx);
-  if (!EnsureInterface(cx, global, IFACE_XPATH_RESULT, &proto, &ctor) || !(clone = JS_NewObjectWithGivenProto(cx, &kXPathResultClass, proto))) {
-    return false;
+static bool CloneXPathResult(JSContext* cx, JS::HandleObject global, JS::HandleValue from, JS::MutableHandleObject clone) {
+  JS::RootedObject result(cx, XPathResultObject(from));
+  if (!result) return ThrowTypeError(cx, "not an XPathResult");
+  JS::RootedObject proto(cx), ctor(cx), nodes(cx);
+  if (!EnsureInterface(cx, global, IFACE_XPATH_RESULT, &proto, &ctor)) return false;
+  {
+    JSAutoRealm ar(cx, global);
+    clone.set(JS_NewObjectWithGivenProto(cx, &kXPathResultClass, proto));
   }
+  if (!clone) return false;
   JS::Value nodesValue = JS::GetReservedSlot(result, XR_NODES);
   if (nodesValue.isObject()) {
     JS::RootedObject from(cx, &nodesValue.toObject());
@@ -546,6 +513,5 @@ static bool Global_mrtXPathResultClone(JSContext* cx, unsigned argc, JS::Value* 
   JS::SetReservedSlot(clone, XR_VALUE, value);
   JS::SetReservedSlot(clone, XR_NODES, nodes ? JS::ObjectValue(*nodes) : JS::UndefinedValue());
   JS::SetReservedSlot(clone, XR_POSITION, JS::GetReservedSlot(result, XR_POSITION));
-  args.rval().setObject(*clone);
   return true;
 }
