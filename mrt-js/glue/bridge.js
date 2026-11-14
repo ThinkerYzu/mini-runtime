@@ -2494,73 +2494,14 @@
       set(v) { global.__mrt.scriptAsyncSet(this); d.set.call(this, v); },
     }));
   }
-  // dataset: Gecko's nsDOMStringMap (dom/html/nsDOMStringMap.cpp), an interface with a named getter,
-  // setter and deleter over the element's data-* attributes, [LegacyOverrideBuiltIns], one object
-  // per element ([SameObject]). A Proxy whose target has DOMStringMap.prototype as its prototype.
+  // dataset: Gecko's nsDOMStringMap, the C++ layer's (native_lists.h, task e9dce): a legacy platform
+  // object with a named getter, setter and deleter over the element's data-* attributes, one per
+  // element. The interface's name goes on the global here, where the global's key order has it.
   if (!isWorker) if (!("dataset" in HTMLElement.prototype)) {
-    const DOMStringMap = { DOMStringMap: function () { throw new TypeError("Illegal constructor."); } }.DOMStringMap;
-    defineOwn(DOMStringMap.prototype, Symbol.toStringTag, { value: "DOMStringMap", configurable: true });
-    defineOwn(global, "DOMStringMap", { value: DOMStringMap, writable: true, configurable: true, enumerable: false });
-    // DataPropToAttr: aBigFish to data-a-big-fish; null for a "-" followed by a to z
-    const dataPropToAttr = prop => /-[a-z]/.test(prop) ? null : "data-" + prop.replace(/[A-Z]/g, c => "-" + c.toLowerCase());
-    // AttrToDataProp: data-a-big-fish to aBigFish; null without the data- prefix
-    const attrToDataProp = attr => attr.startsWith("data-") ? attr.slice(5).replace(/-([a-z])/g, (_, c) => c.toUpperCase()) : null;
-    // NamedGetter: the attribute's value, or undefined when the name is not supported
-    const named = (el, prop) => {
-      if (typeof prop !== "string") return undefined;
-      const attr = dataPropToAttr(prop);
-      return attr === null ? undefined : el.getAttribute(attr) ?? undefined;
-    };
-    const elements = new WeakMap();  // target -> element
-    const handler = {
-      get(target, prop, receiver) {
-        const value = named(elements.get(target), prop);
-        return value !== undefined ? value : reflectGet(target, prop, receiver);
-      },
-      has(target, prop) { return named(elements.get(target), prop) !== undefined || reflectHas(target, prop); },
-      // NamedSetter
-      set(target, prop, value) {
-        if (typeof prop !== "string") return reflectSet(target, prop, value);
-        const attr = dataPropToAttr(prop);
-        if (attr === null) throw new DOMException(`DOMStringMap: '${prop}' is not a valid property name`, "SyntaxError");
-        elements.get(target).setAttribute(attr, String(value));
-        return true;
-      },
-      defineProperty(target, prop, desc) {
-        if (typeof prop !== "string") return reflectDefineProperty(target, prop, desc);
-        if (!("value" in desc)) return false;
-        return handler.set(target, prop, desc.value);
-      },
-      // NamedDeleter
-      deleteProperty(target, prop) {
-        if (typeof prop !== "string") return reflectDeleteProperty(target, prop);
-        const attr = dataPropToAttr(prop), el = elements.get(target);
-        if (attr !== null && el.hasAttribute(attr)) el.removeAttribute(attr);
-        return true;
-      },
-      // GetSupportedNames: in attribute order
-      ownKeys(target) {
-        const names = elements.get(target).getAttributeNames().map(attrToDataProp).filter(p => p !== null);
-        return names.concat(reflectOwnKeys(target).filter(k => !names.includes(k)));
-      },
-      getOwnPropertyDescriptor(target, prop) {
-        const value = named(elements.get(target), prop);
-        return value !== undefined ? { value, writable: true, enumerable: true, configurable: true } : reflectGetOwnPropertyDescriptor(target, prop);
-      },
-    };
-    // (the C++ layer's proxy over this one: a define with configurable:false still runs the setter)
-    const namedSetterObject = global.__mrtNamedSetterObject;
+    global.__mrt.nativeInterface("DOMStringMap");
+    // (the native the JS dataset used, unused now; kept off the window, whose keys the fixture pins)
     delete global.__mrtNamedSetterObject;
-    const datasets = share("datasets", () => new WeakMap());
-    getter(HTMLElement.prototype, "dataset", function () {
-      let map = datasets.get(this);
-      if (!map) {
-        const target = objectCreate(DOMStringMap.prototype);
-        elements.set(target, this);
-        datasets.set(this, (map = namedSetterObject(new Proxy(target, handler))));
-      }
-      return map;
-    });
+    nativeNodeMember("HTMLElement", "dataset");
   }
   // `text` is the content of a, script and title (option's is below; on body it is a legacy color attribute)
   if (!isWorker) for (const name of ["HTMLAnchorElement", "HTMLScriptElement", "HTMLTitleElement"]) onHTMLInterface(name, C => {
@@ -3914,12 +3855,11 @@
   // the node's one list for `key` ([SameObject]: the C++ layer keeps it while the page holds it or put
   // state on it, GAPS A24), found again when it is alive.
   const liveList = (C, query, { named = null, names = null, cached = true, indexedSetter = null, same = null } = {}) => {
-    const proto = C.prototype;
-    const iface = proto === NodeList.prototype || objectGetPrototypeOf(proto) === NodeList.prototype ? 0
-      : proto === HTMLCollection.prototype || objectGetPrototypeOf(proto) === HTMLCollection.prototype ? 1 : -1;
-    const own = proto === NodeList.prototype || proto === HTMLCollection.prototype;
-    return listNative(0, iface, own ? null : proto, query, named, names, indexedSetter, cached, same ? same[0] : null, same ? same[1] : "");
+    // (the C++ layer's list interfaces by name, with their own prototypes; StyleSheetList with its)
+    const native = C === NodeList || C === HTMLCollection || LIST_INTERFACES.includes(C.name) && global[C.name] === C;
+    return listNative(0, native ? C.name : -1, native ? null : C.prototype, query, named, names, indexedSetter, cached, same ? same[0] : null, same ? same[1] : "");
   };
+  const LIST_INTERFACES = ["HTMLFormControlsCollection", "RadioNodeList", "HTMLOptionsCollection"];
   // node's list `key` when it has one alive ([SameObject])
   const sameList = (node, key) => listNative(3, node, key);
   // node's list `key`: the one alive, else `make()`'s, kept as node's ([SameObject], GAPS A24)
@@ -3944,32 +3884,13 @@
   // control is the element; null on a hidden input), live and [SameObject] as the other lists (B11)
   if (!isWorker) {
     nativeNodeMember("Document", "anchors");
-    const HTMLFormControlsCollection = function () { throw new TypeError("Illegal constructor."); };
-    defineOwn(HTMLFormControlsCollection, "name", { value: "HTMLFormControlsCollection" });
-    HTMLFormControlsCollection.prototype = objectCreate(HTMLCollection.prototype, {
-      constructor: { value: HTMLFormControlsCollection, writable: true, configurable: true },
-      [Symbol.toStringTag]: { value: "HTMLFormControlsCollection", configurable: true },
-    });
-    define(global, "HTMLFormControlsCollection", HTMLFormControlsCollection);
+    // HTMLFormControlsCollection, RadioNodeList and HTMLOptionsCollection are the C++ layer's
+    // (native_lists.h, task e9dce), their names put on the global where these were defined; which
+    // elements they hold, and a form's named controls, are still the queries below
+    const HTMLFormControlsCollection = global.__mrt.nativeInterface("HTMLFormControlsCollection");
     // RadioNodeList: a NodeList whose value is its checked radio button's (HTMLFormControlsCollection::
     // NamedGetter gives one when several controls have the name)
-    const RadioNodeList = function () { throw new TypeError("Illegal constructor."); };
-    defineOwn(RadioNodeList, "name", { value: "RadioNodeList" });
-    RadioNodeList.prototype = objectCreate(NodeList.prototype, {
-      constructor: { value: RadioNodeList, writable: true, configurable: true },
-      [Symbol.toStringTag]: { value: "RadioNodeList", configurable: true },
-    });
-    const isRadio = el => el.localName === "input" && (el.getAttribute("type") || "").toLowerCase() === "radio";
-    getter(RadioNodeList.prototype, "value", function () {
-      const n = listLength(this, "value", "RadioNodeList");
-      for (let i = 0; i < n; i++) if (isRadio(this[i]) && this[i].checked) return this[i].value;
-      return "";
-    }, function (v) {
-      const n = listLength(this, "value", "RadioNodeList");
-      v = String(v);
-      for (let i = 0; i < n; i++) if (isRadio(this[i]) && this[i].value === v) { this[i].checked = true; return; }
-    });
-    define(global, "RadioNodeList", RadioNodeList);
+    const RadioNodeList = global.__mrt.nativeInterface("RadioNodeList");
     // the controls whose id or name is `name`
     const controlsNamed = (items, name) => {
       const found = [];
@@ -3990,11 +3911,6 @@
       const lists = listLengthOf(formRadioLists, list);
       return lists[name] || (lists[name] = liveList(RadioNodeList, () => controlsNamed(itemsOf(list), name)));
     };
-    defineOwn(HTMLFormControlsCollection.prototype, "namedItem", { value: { namedItem(name) {
-      listLength(this, "namedItem", "HTMLFormControlsCollection");
-      if (arguments.length < 1) throw new TypeError("HTMLFormControlsCollection.namedItem: At least 1 argument required, but only 0 passed");
-      return formControlNamed(this, itemsOf(this), String(name)) ?? null;
-    } }.namedItem, writable: true, enumerable: true, configurable: true });
     const LISTED = "button, fieldset, input, object, output, select, textarea";
     // (through Node's own members: a form's named properties shadow its built-ins)
     const nodeGetRootNode = Node.prototype.getRootNode, nodeContains = Node.prototype.contains, qsaAll = Element.prototype.querySelectorAll;
@@ -5415,24 +5331,8 @@
     getter(O, "form", function () { const select = nearestSelect(this); return select ? formOwner(select) : null; });
 
     // HTMLOptionsCollection: the select's options, with selectedIndex, add and remove
-    const optionsOwners = new WeakMap();
-    const HTMLOptionsCollection = function () { throw new TypeError("Illegal constructor."); };
-    defineOwn(HTMLOptionsCollection, "name", { value: "HTMLOptionsCollection" });
-    HTMLOptionsCollection.prototype = objectCreate(HTMLCollection.prototype, {
-      constructor: { value: HTMLOptionsCollection, writable: true, configurable: true },
-      [Symbol.toStringTag]: { value: "HTMLOptionsCollection", configurable: true },
-    });
-    define(global, "HTMLOptionsCollection", HTMLOptionsCollection);
-    const ownerSelect = list => {
-      const select = optionsOwners.get(list);
-      if (!select) throw new TypeError("'HTMLOptionsCollection' method called on an object that does not implement interface HTMLOptionsCollection.");
-      return select;
-    };
-    const P = HTMLOptionsCollection.prototype;
-    getter(P, "length", function () { return ownerSelect(this).length; }, function (v) { ownerSelect(this).length = v; });
-    getter(P, "selectedIndex", function () { return ownerSelect(this).selectedIndex; }, function (v) { ownerSelect(this).selectedIndex = v; });
-    define(P, "add", function (element, before = null) { return ownerSelect(this).add(element, before); });
-    define(P, "remove", function (index) { ownerSelect(this).remove(index); });
+    // (the C++ layer's: native_lists.h; its members forward to the select)
+    const HTMLOptionsCollection = global.__mrt.nativeInterface("HTMLOptionsCollection");
 
     const S = HTMLSelectElement.prototype;
     const removeNode = Element.prototype.remove;
@@ -5458,12 +5358,9 @@
     getter(S, "options", function () {
       const select = this;
       if (!(select instanceof HTMLSelectElement)) throw new TypeError("'get options' called on an object that does not implement interface HTMLSelectElement.");
-      return sameObject(select, "options", () => {
-        const list = liveList(HTMLOptionsCollection, () => selectOptions(select), { indexedSetter: (i, v) => setOptionAt(select, i, v, "HTMLOptionsCollection") });
-        optionsOwners.set(list, select);
-        brand(list);
-        return list;
-      });
+      // (kept for the select, whose members its own forward to: native_lists.h)
+      return liveList(HTMLOptionsCollection, () => selectOptions(select),
+        { indexedSetter: (i, v) => setOptionAt(select, i, v, "HTMLOptionsCollection"), same: [select, "options"] });
     });
     getter(S, "length", function () { return selectOptions(this).length; }, ceReactions(function (v) {
       const length = Number(v) >>> 0, options = selectOptions(this);
@@ -14968,7 +14865,7 @@
     "Attr", "BroadcastChannel", "Location", "Navigator", "CSSRule", "CSSGroupingRule", "CSSConditionRule", "CSSMediaRule", "CSSSupportsRule",
     "CSSContainerRule", "CSSLayerBlockRule", "CSSStyleRule", "CSSImportRule", "CSSNamespaceRule", "CSSKeyframesRule",
     "CSSKeyframeRule", "CSSPageRule", "CSSScopeRule", "CSSStartingStyleRule", "CSSRuleList", "StyleSheet", "CSSStyleSheet",
-    "Crypto", "DOMStringList", "FileReader", "FormData", "Headers", "HTMLOptionsCollection",
+    "Crypto", "DOMStringList", "FileReader", "FormData", "Headers",
     "IDBCursor", "IDBCursorWithValue", "IDBDatabase", "IDBFactory", "IDBIndex", "IDBKeyRange", "IDBObjectStore", "IDBRequest",
     "IDBOpenDBRequest", "IDBTransaction", "LockManager", "MediaError", "MediaSource", "MessagePort", "MimeType", "MimeTypeArray",
     "PerformanceObserver", "PermissionStatus", "Plugin", "PluginArray", "Request", "Response", "Selection",

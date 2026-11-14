@@ -141,6 +141,10 @@ enum {
   IFACE_DOM_PARSER,
   IFACE_NODE_LIST,
   IFACE_HTML_COLLECTION,
+  IFACE_HTML_FORM_CONTROLS_COLLECTION,
+  IFACE_RADIO_NODE_LIST,
+  IFACE_HTML_OPTIONS_COLLECTION,
+  IFACE_DOM_STRING_MAP,
 };
 
 // The WeakMap of the exceptions' states, made in the current realm on first use (the page's
@@ -358,6 +362,15 @@ static const NativeInterface kNativeInterfaces[] = {
      List_implements<IFACE_NODE_LIST>, nullptr, 0, DefineListMembers},
     {"HTMLCollection", -1, ProtoParent::Object, EXPOSED_BY_SCRIPT, nullptr, nullptr, nullptr, Illegal_constructor, 0,
      List_implements<IFACE_HTML_COLLECTION>, nullptr, 0, DefineListMembers},
+    // (stage 5b: named where bridge.js named its JS ones)
+    {"HTMLFormControlsCollection", IFACE_HTML_COLLECTION, ProtoParent::Object, EXPOSED_BY_SCRIPT, nullptr,
+     kHTMLFormControlsCollectionFns, nullptr, Illegal_constructor, 0, List_implements<IFACE_HTML_FORM_CONTROLS_COLLECTION>},
+    {"RadioNodeList", IFACE_NODE_LIST, ProtoParent::Object, EXPOSED_BY_SCRIPT, kRadioNodeListProps, nullptr, nullptr,
+     Illegal_constructor, 0, List_implements<IFACE_RADIO_NODE_LIST>},
+    {"HTMLOptionsCollection", IFACE_HTML_COLLECTION, ProtoParent::Object, EXPOSED_BY_SCRIPT, kHTMLOptionsCollectionProps,
+     kHTMLOptionsCollectionFns, nullptr, Illegal_constructor, 0, List_implements<IFACE_HTML_OPTIONS_COLLECTION>},
+    {"DOMStringMap", -1, ProtoParent::Object, EXPOSED_BY_SCRIPT, nullptr, nullptr, nullptr, Illegal_constructor, 0,
+     DOMStringMap_implements},
 };
 static const int kNativeInterfaceCount = int(sizeof(kNativeInterfaces) / sizeof(kNativeInterfaces[0]));
 

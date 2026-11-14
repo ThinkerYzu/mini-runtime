@@ -44,16 +44,42 @@ struct NativeList {
 // Live lists and their bytes, every thread's (native_bindings: lists, list_records).
 static std::atomic<size_t> sNativeListsLive{0}, sNativeListBytes{0};
 
+static const char* const kListInterfaceNames[] = {"NodeList", "HTMLCollection", "HTMLFormControlsCollection", "RadioNodeList",
+                                                  "HTMLOptionsCollection"};
+static_assert(IFACE_HTML_COLLECTION == IFACE_NODE_LIST + 1 && IFACE_HTML_FORM_CONTROLS_COLLECTION == IFACE_NODE_LIST + 2 &&
+                  IFACE_RADIO_NODE_LIST == IFACE_NODE_LIST + 3 && IFACE_HTML_OPTIONS_COLLECTION == IFACE_NODE_LIST + 4,
+              "the list interfaces are in kListInterfaceNames' order");
 static bool EnsureInterface(JSContext* cx, JS::HandleObject global, int i, JS::MutableHandleObject aProto,
                             JS::MutableHandleObject aCtor);
 
 // One class per interface, so that the engine's messages name it ("HTMLCollection doesn't have an
-// indexed property setter"); a list of neither interface (StyleSheetList) has the third.
+// indexed property setter"); a list of none of them (StyleSheetList) has the last.
 static const JSClass kNativeListClass = PROXY_CLASS_DEF("NodeList", JSCLASS_HAS_RESERVED_SLOTS(LS_COUNT));
 static const JSClass kNativeCollectionClass = PROXY_CLASS_DEF("HTMLCollection", JSCLASS_HAS_RESERVED_SLOTS(LS_COUNT));
+static const JSClass kNativeFormControlsClass = PROXY_CLASS_DEF("HTMLFormControlsCollection", JSCLASS_HAS_RESERVED_SLOTS(LS_COUNT));
+static const JSClass kNativeRadioListClass = PROXY_CLASS_DEF("RadioNodeList", JSCLASS_HAS_RESERVED_SLOTS(LS_COUNT));
+static const JSClass kNativeOptionsClass = PROXY_CLASS_DEF("HTMLOptionsCollection", JSCLASS_HAS_RESERVED_SLOTS(LS_COUNT));
 static const JSClass kNativeOtherListClass = PROXY_CLASS_DEF("StyleSheetList", JSCLASS_HAS_RESERVED_SLOTS(LS_COUNT));
 static bool IsNativeListClass(const JSClass* c) {
-  return c == &kNativeListClass || c == &kNativeCollectionClass || c == &kNativeOtherListClass;
+  return c == &kNativeListClass || c == &kNativeCollectionClass || c == &kNativeFormControlsClass || c == &kNativeRadioListClass ||
+         c == &kNativeOptionsClass || c == &kNativeOtherListClass;
+}
+static const JSClass* ListClassOf(int iface) {
+  switch (iface) {
+    case IFACE_NODE_LIST: return &kNativeListClass;
+    case IFACE_HTML_COLLECTION: return &kNativeCollectionClass;
+    case IFACE_HTML_FORM_CONTROLS_COLLECTION: return &kNativeFormControlsClass;
+    case IFACE_RADIO_NODE_LIST: return &kNativeRadioListClass;
+    case IFACE_HTML_OPTIONS_COLLECTION: return &kNativeOptionsClass;
+    default: return &kNativeOtherListClass;
+  }
+}
+// Whether a list of interface `iface` implements `want` (the subclasses of HTMLCollection and NodeList)
+static bool ListIfaceIs(int iface, int want) {
+  if (iface == want) return true;
+  if (want == IFACE_HTML_COLLECTION) return iface == IFACE_HTML_FORM_CONTROLS_COLLECTION || iface == IFACE_HTML_OPTIONS_COLLECTION;
+  if (want == IFACE_NODE_LIST) return iface == IFACE_RADIO_NODE_LIST;
+  return false;
 }
 
 static NativeList* ListState(JSObject* list) {
@@ -579,9 +605,7 @@ static JSObject* NewNativeList(JSContext* cx, JS::HandleObject global, std::uniq
   JS::RootedObject target(cx, JS_NewObjectWithGivenProto(cx, nullptr, p));
   if (!target) return nullptr;
   js::ProxyOptions options;
-  options.setClass(st->iface == IFACE_NODE_LIST ? &kNativeListClass : st->iface == IFACE_HTML_COLLECTION ? &kNativeCollectionClass
-                                                                                                      : &kNativeOtherListClass)
-      .setLazyProto(true);
+  options.setClass(ListClassOf(st->iface)).setLazyProto(true);
   JS::RootedValue targetValue(cx, JS::ObjectValue(*target));
   JS::RootedObject list(cx, js::NewProxyObject(cx, &kNativeListHandler, targetValue, nullptr, options));
   if (!list) return nullptr;
@@ -705,7 +729,7 @@ static bool HTMLCollection_namedItem(JSContext* cx, unsigned argc, JS::Value* vp
 
 template <int IFACE>
 static bool List_implements(JSContext* cx, JS::HandleObject obj, bool* yes) {
-  *yes = IsNativeListClass(JS::GetClass(obj)) && ListState(obj)->iface == IFACE;
+  *yes = IsNativeListClass(JS::GetClass(obj)) && ListIfaceIs(ListState(obj)->iface, IFACE);
   return true;
 }
 
@@ -805,7 +829,18 @@ NATIVE(Global_mrtList) {
   JS::CallArgs args = JS::CallArgsFromVp(argc, vp);
   int op = args.get(0).isInt32() ? args[0].toInt32() : -1;
   JS::RootedObject global(cx, JS::CurrentGlobalOrNull(cx));
-  auto ifaceOf = [](JS::HandleValue v) { return !v.isInt32() || v.toInt32() < 0 ? -1 : v.toInt32() == 0 ? IFACE_NODE_LIST : IFACE_HTML_COLLECTION; };
+  // (an interface by index, 0 NodeList and 1 HTMLCollection, or by name, one of the list interfaces)
+  auto ifaceOf = [cx](JS::HandleValue v) {
+    if (v.isString()) {
+      JSLinearString* name = JS_EnsureLinearString(cx, v.toString());
+      for (int i : {IFACE_NODE_LIST, IFACE_HTML_COLLECTION, IFACE_HTML_FORM_CONTROLS_COLLECTION, IFACE_RADIO_NODE_LIST,
+                    IFACE_HTML_OPTIONS_COLLECTION}) {
+        if (name && JS_LinearStringEqualsAscii(name, kListInterfaceNames[i - IFACE_NODE_LIST])) return i;
+      }
+      return -1;
+    }
+    return !v.isInt32() || v.toInt32() < 0 ? -1 : v.toInt32() == 0 ? IFACE_NODE_LIST : IFACE_HTML_COLLECTION;
+  };
   switch (op) {
     case 0: {
       uint32_t node = NodeOf(args.get(8));
@@ -820,7 +855,7 @@ NATIVE(Global_mrtList) {
       auto st = std::make_unique<NativeList>();
       st->kind = LK_QUERY;
       st->iface = ifaceOf(args.get(1));
-      st->named = st->iface == IFACE_HTML_COLLECTION;
+      st->named = ListIfaceIs(st->iface, IFACE_HTML_COLLECTION);
       st->cached = JS::ToBoolean(args.get(7));
       JS::RootedObject proto(cx, args.get(2).isObject() ? &args[2].toObject() : nullptr);
       JS::RootedObject list(cx, NewNativeList(cx, global, std::move(st), proto, JS::UndefinedHandleValue));
@@ -835,6 +870,8 @@ NATIVE(Global_mrtList) {
         if (args.get(4 + i).isObject()) js::SetProxyReservedSlot(list, slots[i], args[4 + i]);
       }
       if (args.get(4).isObject()) ListState(list)->named = true;
+      // (an HTMLOptionsCollection's members forward to its select, the node it is kept for)
+      if (node && ListState(list)->iface == IFACE_HTML_OPTIONS_COLLECTION) js::SetProxyReservedSlot(list, LS_ROOT, args[8]);
       // (the query runs now: it checks its receiver, as the JS did)
       if (!ListRefresh(cx, list)) return false;
       if (node) RememberList(node, key, list);
@@ -897,4 +934,388 @@ static bool MutationRecordList(JSContext* cx, JS::HandleObject record, int slot,
   JS::SetReservedSlot(record, slot, list);
   rval.set(list);
   return JS_WrapValue(cx, rval);
+}
+
+// ---- checkpoint 5b: HTMLFormControlsCollection, RadioNodeList, HTMLOptionsCollection ----
+//
+// Native lists of their own interfaces (subclasses of HTMLCollection and NodeList). Which elements
+// they hold, and a form's named controls, are still bridge.js's queries (stage 6 owns forms and
+// selects); the members are here.
+
+// HTMLFormControlsCollection.namedItem(name): the query's named getter (bridge.js's formControlNamed:
+// the one control, or a RadioNodeList of them), null when nothing has the name
+static bool HTMLFormControlsCollection_namedItem(JSContext* cx, unsigned argc, JS::Value* vp) {
+  JS::CallArgs args = JS::CallArgsFromVp(argc, vp);
+  JS::RootedObject list(cx, ThisList(args));
+  JS::RootedString name(cx, JS::ToString(cx, args.get(0)));
+  if (!name) return false;
+  args.rval().setNull();
+  JS::RootedValue named(cx, js::GetProxyReservedSlot(list, LS_NAMED));
+  if (JS_GetStringLength(name) == 0) return true;
+  if (!named.isObject()) {
+    std::string key;
+    JS::RootedValue v(cx, JS::StringValue(name));
+    if (!ArgDOMString(cx, v, key) || !DefaultNamedItem(cx, list, key, args.rval())) return false;
+  } else {
+    if (!ListRefresh(cx, list)) return false;
+    JS::RootedValueArray<2> argv(cx);
+    argv[0].set(js::GetProxyReservedSlot(list, LS_ITEMS));
+    argv[1].setString(name);
+    if (!JS_CallFunctionValue(cx, nullptr, named, argv, args.rval())) return false;
+  }
+  if (args.rval().isUndefined()) args.rval().setNull();
+  return true;
+}
+static const JSFunctionSpec kHTMLFormControlsCollectionFns[] = {
+    JS_FN("namedItem", HTMLFormControlsCollection_namedItem, 1, JSPROP_ENUMERATE), JS_FS_END};
+
+// Whether a member is a radio button (an input whose type attribute is "radio", ASCII case-insensitively)
+static bool IsRadioButton(uint32_t el) {
+  if (!el || mrt_dom_kind(tJs->host, el) != KIND_ELEMENT || LocalName(el) != "input") return false;
+  std::optional<std::string> type = NodeAttr(el, "type");
+  if (!type) return false;
+  std::string t = *type;
+  for (char& c : t) {
+    if (c >= 'A' && c <= 'Z') c = char(c - 'A' + 'a');
+  }
+  return t == "radio";
+}
+// RadioNodeList.value (HTML #dom-radionodelist-value): the first checked radio button's value, or ""
+static bool RadioNodeList_value(JSContext* cx, unsigned argc, JS::Value* vp) {
+  JS::CallArgs args = JS::CallArgsFromVp(argc, vp);
+  JS::RootedObject list(cx, ThisList(args)), el(cx);
+  uint32_t n;
+  if (!ListLength(cx, list, &n)) return false;
+  JS::RootedValue item(cx), checked(cx);
+  for (uint32_t i = 0; i < n; i++) {
+    if (!ListItem(cx, list, i, &item)) return false;
+    if (!IsRadioButton(NodeOf(item))) continue;
+    el = &item.toObject();
+    if (!JS_GetProperty(cx, el, "checked", &checked)) return false;
+    if (JS::ToBoolean(checked)) return JS_GetProperty(cx, el, "value", args.rval());
+  }
+  args.rval().set(JS_GetEmptyStringValue(cx));
+  return true;
+}
+// and its setter: the first radio button whose value is the value becomes checked
+static bool RadioNodeList_set_value(JSContext* cx, unsigned argc, JS::Value* vp) {
+  JS::CallArgs args = JS::CallArgsFromVp(argc, vp);
+  JS::RootedObject list(cx, ThisList(args)), el(cx);
+  JS::RootedString v(cx, JS::ToString(cx, args.get(0)));
+  if (!v) return false;
+  args.rval().setUndefined();
+  uint32_t n;
+  if (!ListLength(cx, list, &n)) return false;
+  JS::RootedValue item(cx), value(cx);
+  for (uint32_t i = 0; i < n; i++) {
+    if (!ListItem(cx, list, i, &item)) return false;
+    if (!IsRadioButton(NodeOf(item))) continue;
+    el = &item.toObject();
+    if (!JS_GetProperty(cx, el, "value", &value)) return false;
+    bool same = false;
+    int32_t order = 1;
+    if (value.isString() && !JS_CompareStrings(cx, value.toString(), v, &order)) return false;
+    same = value.isString() && order == 0;
+    if (!same) continue;
+    JS::RootedValue on(cx, JS::TrueValue());
+    return JS_SetProperty(cx, el, "checked", on);
+  }
+  return true;
+}
+static const JSPropertySpec kRadioNodeListProps[] = {
+    JS_PSGS("value", RadioNodeList_value, RadioNodeList_set_value, JSPROP_ENUMERATE), JS_PS_END};
+
+// HTMLOptionsCollection's members forward to its select's (HTMLOptionsCollection::Add, Remove,
+// GetSelectedIndex... call mSelect's), as bridge.js's did
+static bool OptionsSelect(JSContext* cx, const JS::CallArgs& args, JS::MutableHandleObject select) {
+  JSObject* list = ThisList(args);
+  JS::Value v = list ? js::GetProxyReservedSlot(list, LS_ROOT) : JS::UndefinedValue();
+  if (!v.isObject()) return ThrowTypeError(cx, "'HTMLOptionsCollection' method called on an object that does not implement interface HTMLOptionsCollection.");
+  select.set(&v.toObject());
+  return JS_WrapObject(cx, select);
+}
+template <bool kIndex>
+static bool Options_get(JSContext* cx, unsigned argc, JS::Value* vp) {
+  JS::CallArgs args = JS::CallArgsFromVp(argc, vp);
+  JS::RootedObject select(cx);
+  return OptionsSelect(cx, args, &select) && JS_GetProperty(cx, select, kIndex ? "selectedIndex" : "length", args.rval());
+}
+template <bool kIndex>
+static bool Options_set(JSContext* cx, unsigned argc, JS::Value* vp) {
+  JS::CallArgs args = JS::CallArgsFromVp(argc, vp);
+  JS::RootedObject select(cx);
+  args.rval().setUndefined();
+  return OptionsSelect(cx, args, &select) && JS_SetProperty(cx, select, kIndex ? "selectedIndex" : "length", args.get(0));
+}
+// add(element, before = null) and remove(index): the select's, with those arguments
+template <bool kAdd>
+static bool Options_call(JSContext* cx, unsigned argc, JS::Value* vp) {
+  JS::CallArgs args = JS::CallArgsFromVp(argc, vp);
+  JS::RootedObject select(cx);
+  if (!OptionsSelect(cx, args, &select)) return false;
+  JS::RootedValue self(cx, JS::ObjectValue(*select)), fn(cx);
+  if (!JS_GetProperty(cx, select, kAdd ? "add" : "remove", &fn)) return false;
+  JS::RootedValueVector argv(cx);
+  if (!argv.append(args.get(0))) return false;
+  if (kAdd && !argv.append(args.get(1).isUndefined() ? JS::NullValue() : args.get(1))) return false;
+  if (!JS::Call(cx, self, fn, argv, args.rval())) return false;
+  if (!kAdd) args.rval().setUndefined();
+  return true;
+}
+static const JSPropertySpec kHTMLOptionsCollectionProps[] = {
+    JS_PSGS("length", Options_get<false>, Options_set<false>, JSPROP_ENUMERATE),
+    JS_PSGS("selectedIndex", Options_get<true>, Options_set<true>, JSPROP_ENUMERATE), JS_PS_END};
+static const JSFunctionSpec kHTMLOptionsCollectionFns[] = {
+    JS_FN("add", Options_call<true>, 1, JSPROP_ENUMERATE), JS_FN("remove", Options_call<false>, 1, JSPROP_ENUMERATE), JS_FS_END};
+
+// ---- DOMStringMap: an element's dataset (Gecko's nsDOMStringMap) ----
+//
+// A legacy platform object with a named getter, setter and deleter over the element's data-*
+// attributes, [LegacyOverrideBuiltIns]: its names come before the prototype's. One per element
+// ([SameObject], kept as a list is: MrtJs::lists, weak until the page puts state on it). The
+// proxy's target holds the expandos; LS_ROOT is the element's reflector, LS_STATE a NativeList
+// state for the cache entry.
+
+static const JSClass kDOMStringMapClass = PROXY_CLASS_DEF("DOMStringMap", JSCLASS_HAS_RESERVED_SLOTS(LS_COUNT));
+
+static bool DOMStringMap_implements(JSContext* cx, JS::HandleObject obj, bool* yes) {
+  *yes = JS::GetClass(obj) == &kDOMStringMapClass;
+  return true;
+}
+
+// DataPropToAttr: aBigFish is data-a-big-fish; nullopt for a name with "-" before a to z
+static std::optional<std::string> DataPropToAttr(const std::string& prop) {
+  for (size_t i = 0; i + 1 < prop.size(); i++) {
+    if (prop[i] == '-' && prop[i + 1] >= 'a' && prop[i + 1] <= 'z') return std::nullopt;
+  }
+  std::string attr = "data-";
+  for (char c : prop) {
+    if (c >= 'A' && c <= 'Z') {
+      attr += '-';
+      attr += char(c - 'A' + 'a');
+    } else {
+      attr += c;
+    }
+  }
+  return attr;
+}
+// AttrToDataProp: data-a-big-fish is aBigFish; nullopt without the prefix
+static std::optional<std::string> AttrToDataProp(const std::string& attr) {
+  if (attr.compare(0, 5, "data-") != 0) return std::nullopt;
+  std::string prop;
+  for (size_t i = 5; i < attr.size(); i++) {
+    if (attr[i] == '-' && i + 1 < attr.size() && attr[i + 1] >= 'a' && attr[i + 1] <= 'z') {
+      prop += char(attr[++i] - 'a' + 'A');
+    } else {
+      prop += attr[i];
+    }
+  }
+  return prop;
+}
+
+class DOMStringMapHandler : public js::ForwardingProxyHandler {
+ public:
+  static const char family;
+  constexpr DOMStringMapHandler() : js::ForwardingProxyHandler(&family) {}
+
+  static uint32_t Element(JSObject* proxy) {
+    JS::RootedValue v(tJs->cx, js::GetProxyReservedSlot(proxy, LS_ROOT));
+    return NodeOf(v);
+  }
+  // The name `id` stands for as a string property (UTF-8), false for a symbol
+  static bool Prop(JSContext* cx, JS::HandleId id, std::string& out) {
+    if (!id.isString() && !id.isInt()) return false;
+    JS::RootedValue v(cx);
+    JS::RootedString s(cx, id.isInt() ? JS_NewStringCopyZ(cx, std::to_string(id.toInt()).c_str()) : id.toString());
+    if (!s) return false;
+    v.setString(s);
+    return ArgUTF8(cx, v, out);
+  }
+  // The named property `id`'s value (undefined when the name is not supported)
+  static bool Named(JSContext* cx, JS::HandleObject proxy, JS::HandleId id, JS::MutableHandleValue v) {
+    v.setUndefined();
+    std::string prop;
+    if (!Prop(cx, id, prop)) return !JS_IsExceptionPending(cx);
+    std::optional<std::string> attr = DataPropToAttr(prop);
+    if (!attr) return true;
+    const char* s;
+    size_t len;
+    if (!mrt_dom_get_attr(tJs->host, Element(proxy), attr->data(), attr->size(), &s, &len)) return true;
+    return NewString(cx, s, len, v);
+  }
+  bool getOwnPropertyDescriptor(JSContext* cx, JS::HandleObject proxy, JS::HandleId id,
+                                JS::MutableHandle<mozilla::Maybe<JS::PropertyDescriptor>> desc) const override {
+    JS::RootedValue v(cx);
+    if (!Named(cx, proxy, id, &v)) return false;
+    if (!v.isUndefined()) {
+      desc.set(mozilla::Some(JS::PropertyDescriptor::Data(v, JSPROP_ENUMERATE)));
+      return true;
+    }
+    return js::ForwardingProxyHandler::getOwnPropertyDescriptor(cx, proxy, id, desc);
+  }
+  // NamedSetter: a data descriptor's value (or undefined) set; an accessor refused
+  static bool SetNamed(JSContext* cx, JS::HandleObject proxy, const std::string& prop, JS::HandleValue value) {
+    std::optional<std::string> attr = DataPropToAttr(prop);
+    if (!attr) return ThrowNamedDOMException(cx, "SyntaxError", "DOMStringMap: '%s' is not a valid property name", prop.c_str());
+    std::string text;
+    if (!ArgDOMString(cx, value, text)) return false;
+    // (Element::SetAttribute's checks: a name that is not a valid attribute name throws)
+    if (!IsValidAttributeLocalName(*attr)) return ThrowNamedDOMException(cx, "InvalidCharacterError", "String contains an invalid character");
+    AutoCEReaction ceReaction(cx);
+    SetAttr(Element(proxy), *attr, text);
+    return true;
+  }
+  bool defineProperty(JSContext* cx, JS::HandleObject proxy, JS::HandleId id, JS::Handle<JS::PropertyDescriptor> desc,
+                      JS::ObjectOpResult& result) const override {
+    std::string prop;
+    if (!Prop(cx, id, prop)) {
+      if (JS_IsExceptionPending(cx)) return false;
+      PreserveList(proxy);
+      return js::ForwardingProxyHandler::defineProperty(cx, proxy, id, desc, result);
+    }
+    if (desc.isAccessorDescriptor()) return result.failNotDataDescriptor();
+    JS::RootedValue value(cx, desc.hasValue() ? desc.value() : JS::UndefinedValue());
+    if (!SetNamed(cx, proxy, prop, value)) return false;
+    return result.succeed();
+  }
+  // [[Set]] with a named setter: the setter when the receiver is the map
+  bool set(JSContext* cx, JS::HandleObject proxy, JS::HandleId id, JS::HandleValue v, JS::HandleValue receiver,
+           JS::ObjectOpResult& result) const override {
+    std::string prop;
+    if (receiver.isObject() && &receiver.toObject() == proxy && Prop(cx, id, prop)) {
+      if (!SetNamed(cx, proxy, prop, v)) return false;
+      return result.succeed();
+    }
+    if (JS_IsExceptionPending(cx)) return false;
+    return js::ForwardingProxyHandler::set(cx, proxy, id, v, receiver, result);
+  }
+  // NamedDeleter: the attribute removed when it is there; a string name always deletes
+  bool delete_(JSContext* cx, JS::HandleObject proxy, JS::HandleId id, JS::ObjectOpResult& result) const override {
+    std::string prop;
+    if (!Prop(cx, id, prop)) {
+      if (JS_IsExceptionPending(cx)) return false;
+      return js::ForwardingProxyHandler::delete_(cx, proxy, id, result);
+    }
+    std::optional<std::string> attr = DataPropToAttr(prop);
+    uint32_t el = Element(proxy);
+    const char* s;
+    size_t len;
+    if (attr && mrt_dom_get_attr(tJs->host, el, attr->data(), attr->size(), &s, &len)) {
+      AutoCEReaction ceReaction(cx);
+      RemoveAttr(cx, el, *attr);
+    }
+    return result.succeed();
+  }
+  // GetSupportedNames, in attribute order, then the expandos not among them
+  bool ownPropertyKeys(JSContext* cx, JS::HandleObject proxy, JS::MutableHandleIdVector props) const override {
+    uint32_t el = Element(proxy);
+    std::vector<std::string> names;
+    for (uint32_t i = 0;; i++) {
+      std::optional<std::string> name = AttrPart(el, i, 2);
+      if (!name) break;
+      if (std::optional<std::string> prop = AttrToDataProp(*name)) names.push_back(*prop);
+    }
+    JS::RootedValue v(cx);
+    JS::RootedId id(cx);
+    for (const std::string& n : names) {
+      if (!NewString(cx, n.data(), n.size(), &v) || !JS_ValueToId(cx, v, &id) || !props.append(id)) return false;
+    }
+    JS::RootedObject target(cx, js::GetProxyTargetObject(proxy));
+    JS::RootedIdVector own(cx);
+    if (!js::GetPropertyKeys(cx, target, JSITER_OWNONLY | JSITER_HIDDEN | JSITER_SYMBOLS, &own)) return false;
+    for (size_t i = 0; i < own.length(); i++) {
+      bool dup = false;
+      for (size_t j = 0; j < names.size() && !dup; j++) {
+        if (own[i].isString()) {
+          JS::RootedValue k(cx, JS::StringValue(own[i].toString()));
+          std::string s;
+          if (!ArgUTF8(cx, k, s)) return false;
+          dup = s == names[j];
+        }
+      }
+      if (!dup && !props.append(own[i])) return false;
+    }
+    return true;
+  }
+  bool hasOwn(JSContext* cx, JS::HandleObject proxy, JS::HandleId id, bool* bp) const override {
+    JS::Rooted<mozilla::Maybe<JS::PropertyDescriptor>> desc(cx);
+    if (!getOwnPropertyDescriptor(cx, proxy, id, &desc)) return false;
+    *bp = desc.isSome();
+    return true;
+  }
+  bool has(JSContext* cx, JS::HandleObject proxy, JS::HandleId id, bool* bp) const override {
+    if (!hasOwn(cx, proxy, id, bp)) return false;
+    return *bp || js::ForwardingProxyHandler::has(cx, proxy, id, bp);
+  }
+  bool get(JSContext* cx, JS::HandleObject proxy, JS::HandleValue receiver, JS::HandleId id,
+           JS::MutableHandleValue vp) const override {
+    if (!Named(cx, proxy, id, vp)) return false;
+    if (!vp.isUndefined()) return true;
+    return js::ForwardingProxyHandler::get(cx, proxy, receiver, id, vp);
+  }
+  bool setPrototype(JSContext* cx, JS::HandleObject proxy, JS::HandleObject proto, JS::ObjectOpResult& result) const override {
+    PreserveList(proxy);
+    return js::ForwardingProxyHandler::setPrototype(cx, proxy, proto, result);
+  }
+  bool getOwnEnumerablePropertyKeys(JSContext* cx, JS::HandleObject proxy, JS::MutableHandleIdVector props) const override {
+    return js::BaseProxyHandler::getOwnEnumerablePropertyKeys(cx, proxy, props);
+  }
+  bool enumerate(JSContext* cx, JS::HandleObject proxy, JS::MutableHandleIdVector props) const override {
+    return js::BaseProxyHandler::enumerate(cx, proxy, props);
+  }
+  bool preventExtensions(JSContext* cx, JS::HandleObject proxy, JS::ObjectOpResult& result) const override {
+    return result.failCantPreventExtensions();
+  }
+  bool isExtensible(JSContext* cx, JS::HandleObject proxy, bool* extensible) const override {
+    *extensible = true;
+    return true;
+  }
+  void finalize(JS::GCContext* gcx, JSObject* proxy) const override {
+    JS::Value v = js::GetProxyReservedSlot(proxy, LS_STATE);
+    if (v.isUndefined()) return;
+    NativeList* st = static_cast<NativeList*>(v.toPrivate());
+    sNativeListsLive--;
+    sNativeListBytes -= st->counted;
+    delete st;
+  }
+  bool finalizeInBackground(const JS::Value& priv) const override { return false; }
+};
+const char DOMStringMapHandler::family = 0;
+static const DOMStringMapHandler kDOMStringMapHandler;
+
+// HTMLElement.dataset ([SameObject]): made in the element's window
+NATIVE(HTMLElement_dataset) {
+  THIS_NODE;
+  if (JSObject* map = CachedList(self, "dataset")) {
+    args.rval().setObject(*map);
+    return JS_WrapValue(cx, args.rval());
+  }
+  JS::RootedValue root(cx);
+  if (!Wrap(cx, self, &root)) return false;
+  JS::RootedObject global(cx, JS::GetNonCCWObjectGlobal(js::CheckedUnwrapStatic(&root.toObject())));
+  JS::RootedObject map(cx);
+  {
+    JSAutoRealm ar(cx, global);
+    JS::RootedObject proto(cx), ctor(cx);
+    if (!EnsureInterface(cx, global, IFACE_DOM_STRING_MAP, &proto, &ctor)) return false;
+    JS::RootedObject target(cx, JS_NewObjectWithGivenProto(cx, nullptr, proto));
+    if (!target) return false;
+    js::ProxyOptions options;
+    options.setClass(&kDOMStringMapClass).setLazyProto(true);
+    JS::RootedValue targetValue(cx, JS::ObjectValue(*target));
+    map = js::NewProxyObject(cx, &kDOMStringMapHandler, targetValue, nullptr, options);
+    if (!map) return false;
+    auto st = std::make_unique<NativeList>();
+    st->kind = LK_STATIC;
+    st->counted = st->Bytes();
+    sNativeListsLive++;
+    sNativeListBytes += st->counted;
+    js::SetProxyReservedSlot(map, LS_STATE, JS::PrivateValue(st.release()));
+    JS::RootedValue r(cx, root);
+    if (!JS_WrapValue(cx, &r)) return false;
+    js::SetProxyReservedSlot(map, LS_ROOT, r);
+  }
+  RememberList(self, "dataset", map);
+  args.rval().setObject(*map);
+  return JS_WrapValue(cx, args.rval());
 }

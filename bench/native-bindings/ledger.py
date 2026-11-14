@@ -38,7 +38,7 @@ IFACE_STAGE = [
           r"DocumentType|DocumentFragment|ShadowRoot|DOMImplementation|DOMParser|XMLSerializer|MutationObserver|"
           r"MutationRecord|CustomElementRegistry"),
     ("5", r"HTMLCollection|NodeList|RadioNodeList|HTMLFormControlsCollection|HTMLOptionsCollection|HTMLAllCollection|"
-          r"Attr|NamedNodeMap|DOMTokenList|DOMStringMap|DOMStringList"),
+          r"Attr|NamedNodeMap|DOMTokenList|DOMStringMap"),
     ("6", r"HTML[A-Za-z]*Element|SVG[A-Za-z]*Element|Image|Option|Audio|CSSStyleDeclaration|CSSStyleProperties|"
           r"ValidityState"),
     ("7", r"Range|StaticRange|AbstractRange|NodeIterator|TreeWalker|NodeFilter|XPathEvaluator|XPathExpression|XPathResult|"
@@ -72,6 +72,8 @@ DONE_IFACES |= {"DOMParser"}
 
 # stage 5 (e9dce), by checkpoint: 5a, NodeList and HTMLCollection (registry interfaces, native_lists.h)
 DONE_IFACES |= {"NodeList", "HTMLCollection"}
+# 5b, HTMLFormControlsCollection, RadioNodeList, HTMLOptionsCollection and DOMStringMap (registry interfaces)
+DONE_IFACES |= {"HTMLFormControlsCollection", "RadioNodeList", "HTMLOptionsCollection", "DOMStringMap"}
 
 # The temporary adapters: JS a native member still calls (or C++ that JS calls) until the stage that
 # owns the code on the other side moves it. (hook, where, used by, owner: the stage that removes it)
@@ -100,8 +102,9 @@ ADAPTERS = [
      "bridge.js's script runner, moving the C++ write state", "the scripts service (stays JS)"),
     ("__mrtList op 0 (bridge.js's liveList)", "C++ native, taken by bridge.js",
      "the lists whose query is still JS: a form's elements, a select's options and selectedOptions, labels, a table's rows and cells, "
-     "a datalist's options, radio lists, the window's named elements, styleSheets", "stage5 5b (form and option collections), stage6 bd9f6, piece:cssom"),
+     "a datalist's options, radio lists, the window's named elements, styleSheets; since 5b the form controls' and options' queries and the form's named controls (formControlNamed) for the native HTMLFormControlsCollection, RadioNodeList and HTMLOptionsCollection", "stage6 bd9f6 (forms, selects, tables, labels), piece:window, piece:cssom"),
     ("__mrt.emptyNodeList", "bridge.js (lists)", "bridge.js's Attr childNodes", "stage5 e9dce (Attr)"),
+    ("__mrtNamedSetterObject", "C++ native, unused since 5b (the JS dataset's proxy)", "nothing (the window's key order pins its own keys)", "stage8 c395e"),
     ("WeakRef resolved in bridge.js's lists section", "bridge.js", "nothing (the window's key order pins where the engine puts WeakRef)", "stage8 c395e"),
 ]
 
@@ -137,7 +140,8 @@ IFACE_GROUP = [
     ("url", r"URL|URLSearchParams"),
     ("encoding-streams", r"(Readable|Writable|Transform)Stream[A-Za-z]*|[A-Za-z]+QueuingStrategy|TextEncoder[A-Za-z]*|"
                          r"TextDecoder[A-Za-z]*|CompressionStream|DecompressionStream"),
-    ("storage", r"Storage|StorageManager|IDB[A-Za-z]+"),
+    # (DOMStringList: IndexedDB's own class, made with the IndexedDB piece; stage 5 e9dce, checkpoint 5b)
+    ("storage", r"Storage|StorageManager|IDB[A-Za-z]+|DOMStringList"),
     ("media", r"MediaError|MediaMetadata|MediaSource|SourceBuffer[A-Za-z]*|TextTrack[A-Za-z]*|VTTCue|TimeRanges"),
     ("canvas-webgl", r"Canvas[A-Za-z0-9]*|OffscreenCanvas|Path2D|ImageData|TextMetrics|WebGL[A-Za-z0-9]*"),
     ("crypto", r"Crypto|CryptoKey|SubtleCrypto"),

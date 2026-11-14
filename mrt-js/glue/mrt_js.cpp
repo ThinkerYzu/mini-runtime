@@ -4216,12 +4216,9 @@ NATIVE(Element_setAttribute) {
   args.rval().setUndefined();
   return true;
 }
-NATIVE(Element_removeAttribute) {
-  THIS_NODE;
-  AutoCEReaction ceReaction(cx);
-  if (!args.requireAtLeast(cx, "Element.removeAttribute", 1)) return false;
-  std::string name;
-  if (!ArgUTF8(cx, args[0], name)) return false;
+// Element::RemoveAttribute of qualified name `name` (lowercased for an HTML element here), with its
+// notifications; the caller holds an AutoCEReaction (removeAttribute, a DOMStringMap's deleter).
+static void RemoveAttr(JSContext* cx, uint32_t self, std::string name) {
   AttrNameForElement(self, name);
   auto [ns, local] = AttrKeyOf(self, name);
   std::optional<std::string> old = OldAttr(self, name);
@@ -4236,6 +4233,14 @@ NATIVE(Element_removeAttribute) {
   // (a removed srcdoc loads the frame's src: HTMLIFrameElement::AfterMaybeChangeAttr's LoadSrc)
   if (old && ns.empty() && (local == "name" || local == "srcdoc") && !tJs->windows.empty()) FrameAttributeChanged(self, local);
   if (old) EventAttrChanged(cx, self, ns, local, std::nullopt);
+}
+NATIVE(Element_removeAttribute) {
+  THIS_NODE;
+  AutoCEReaction ceReaction(cx);
+  if (!args.requireAtLeast(cx, "Element.removeAttribute", 1)) return false;
+  std::string name;
+  if (!ArgUTF8(cx, args[0], name)) return false;
+  RemoveAttr(cx, self, name);
   args.rval().setUndefined();
   return true;
 }
