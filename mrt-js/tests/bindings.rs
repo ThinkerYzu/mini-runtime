@@ -473,6 +473,31 @@ console.log(d.querySelector("p").textContent, Object.prototype.toString.call(x),
         ],
     ),
     (
+        // A27 stage 5a (e9dce): NodeList and HTMLCollection as native legacy platform objects
+        // (native_lists.h): live members, named properties hidden by the prototype, refused index and
+        // name definitions, [SameObject] and cached lists, receiver checks, static lists, records
+        "native lists",
+        r##"<div id=r><p id=a name=n class="x y">t</p><span id=b class=x></span></div><script>
+const kind = f => { try { const v = f(); return "ok:" + v; } catch (e) { return e.constructor.name + ":" + e.message; } };
+const r = document.getElementById("r"), cn = r.childNodes, ch = r.children, cl = document.getElementsByClassName("x"), q = r.querySelectorAll("*");
+const p = document.createElement("i"); p.className = "x"; r.appendChild(p);
+console.log(cn.length, ch.length, cl.length, q.length, cn === r.childNodes, cl === document.getElementsByClassName("x"), q === r.querySelectorAll("*"), Object.prototype.toString.call(cn), Array.isArray(cn));
+console.log(ch.a.id, ch.n.id, ch.namedItem("b").id, ch.namedItem("zz"), Object.keys(ch).join(), Object.getOwnPropertyNames(ch).join(), ch.item(9), [...cn.keys()].join());
+console.log(kind(() => Object.defineProperty(cn, "0", { value: 1 })), kind(() => Object.defineProperty(ch, "a", { value: 1 })), kind(() => Object.preventExtensions(cn)), delete cn[0], delete cn[9]);
+cn.foo = 1;
+console.log(r.childNodes.foo, kind(() => Object.getPrototypeOf(cn).item.call(ch, 0)), kind(() => r.childNodes.item()), document.getElementsByTagName("P").length, document.getElementsByTagName("p")[0].id);
+new MutationObserver(recs => console.log(Object.prototype.toString.call(recs[0].addedNodes), recs[0].addedNodes === recs[0].addedNodes, recs[0].addedNodes[0].nodeName)).observe(r, { childList: true });
+r.appendChild(document.createElement("b"));
+</script>"##,
+        &[
+            "3 3 3 2 true true false [object NodeList] false",
+            "a a b null 0,1,2 0,1,2,a,n,b null 0,1,2",
+            "TypeError:NodeList doesn't have an indexed property setter for '0' TypeError:HTMLCollection doesn't have a named property setter for '\"a\"' TypeError:can't prevent extensions on this object false true",
+            "1 TypeError:'item' called on an object that does not implement interface NodeList. TypeError:NodeList.item: At least 1 argument required, but only 0 passed 1 a",
+            "[object NodeList] true B",
+        ],
+    ),
+    (
         // task 299d9: attributes have a namespace and prefix (DOM #concept-attribute), setAttribute and
         // removeAttribute take the first by qualified name, the names are validated; selector
         // matching for :empty, :lang, :enabled/:disabled and :target; required arguments; a NUL in

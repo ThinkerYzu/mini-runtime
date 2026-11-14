@@ -70,6 +70,9 @@ DONE_IFACES |= {"XMLSerializer"}
 # 4e, DOMParser (a registry interface)
 DONE_IFACES |= {"DOMParser"}
 
+# stage 5 (e9dce), by checkpoint: 5a, NodeList and HTMLCollection (registry interfaces, native_lists.h)
+DONE_IFACES |= {"NodeList", "HTMLCollection"}
+
 # The temporary adapters: JS a native member still calls (or C++ that JS calls) until the stage that
 # owns the code on the other side moves it. (hook, where, used by, owner: the stage that removes it)
 ADAPTERS = [
@@ -95,6 +98,11 @@ ADAPTERS = [
      "native_nodes.h's document.write (a written script) and close (the written document's end)", "the scripts and window services (stay JS)"),
     ("__mrt.scriptNesting, ignoreWrites", "prelude.js (two lines over __mrtWriteParser ops 6 and 7)",
      "bridge.js's script runner, moving the C++ write state", "the scripts service (stays JS)"),
+    ("__mrtList op 0 (bridge.js's liveList)", "C++ native, taken by bridge.js",
+     "the lists whose query is still JS: a form's elements, a select's options and selectedOptions, labels, a table's rows and cells, "
+     "a datalist's options, radio lists, the window's named elements, styleSheets", "stage5 5b (form and option collections), stage6 bd9f6, piece:cssom"),
+    ("__mrt.emptyNodeList", "bridge.js (lists)", "bridge.js's Attr childNodes", "stage5 e9dce (Attr)"),
+    ("WeakRef resolved in bridge.js's lists section", "bridge.js", "nothing (the window's key order pins where the engine puts WeakRef)", "stage8 c395e"),
 ]
 
 # Members of a stage's interfaces whose JS belongs to code another stage or a service owns (stage 4
@@ -108,13 +116,13 @@ MEMBER_DEST = [
      r"scrollLeftMax|currentCSSZoom|customElementRegistry|focus|blur|body|title", "stage6", "HTML's reflection and element and document members"),
     (r"Node|Element|Document|DocumentFragment|MutationRecord", r"childNodes|children|classList|part|attributes|getAttributeNode(NS)?|"
      r"setAttributeNode(NS)?|removeAttributeNode|removeAttribute(NS)?|toggleAttribute|querySelectorAll|getElementsByTagName(NS)?|"
-     r"getElementsByClassName|getElementsByName|styleSheets|forms|images|links|scripts|embeds|plugins|anchors|all|addedNodes|removedNodes",
+     r"getElementsByClassName|getElementsByName|forms|images|links|scripts|embeds|plugins|anchors|all|addedNodes|removedNodes",
      "stage5", "collections, Attr and NamedNodeMap (their objects)"),
     (r"Document", r"createRange|createNodeIterator|createTreeWalker|createExpression|createNSResolver|evaluate", "stage7",
      "ranges, traversal and XPath (their objects)"),
     (r"Document", r"createEvent", "stage8", "the event factory over the native events (stage 3 left it to the bootstrap)"),
     (r"Element|Document|ShadowRoot|ProcessingInstruction", r"getClientRects|client(Width|Height|Top|Left)|scroll(Width|Height|Top|Left)?|"
-     r"scrollTo|scrollBy|scrollIntoView|setPointerCapture|releasePointerCapture|elementFromPoint|elementsFromPoint|sheet|adoptedStyleSheets",
+     r"scrollTo|scrollBy|scrollIntoView|setPointerCapture|releasePointerCapture|elementFromPoint|elementsFromPoint|sheet|adoptedStyleSheets|styleSheets",
      "piece:cssom", "CSSOM View and style sheets: layout and the sheets service"),
     (r"Element|Document", r"animate|getAnimations", "piece:animations", "Web Animations"),
     (r"Document|Node", r"location|URL|documentURI|domain|referrer|readyState|cookie|currentScript|hasFocus|hidden|visibilityState|"
@@ -331,6 +339,12 @@ def where_of(kind, sections):
     return (f, line, sec[0], sec[1], sec[2])
 
 
+def is_engine(mem):
+    """Whether a member's functions are all the engine's own (Array.prototype's forEach, values: a
+    native list's iterable members, Web IDL #es-iterable), which no binding script instantiates."""
+    return bool(mem["where"]) and all(w and w[3] == "engine" for w in mem["where"])
+
+
 def comment_above(text, line):
     """The comment lines just above `line` (1-based), joined: what a side table holds."""
     lines = text.split("\n")
@@ -426,7 +440,7 @@ def main():
                             break
                 mem["_override"] = ov
             if (r["t"] == "iface" and dest and (dest[5:] in DONE_STAGES or r["name"] in DONE_IFACES) and entry.get("ctor_impl") == "native"
-                    and all(m["impl"] in (["native"], ["data"]) or m["_override"] for m in members)):
+                    and all(m["impl"] in (["native"], ["data"]) or m["_override"] or is_engine(m) for m in members)):
                 dest = "native-now"
             entry["dest"] = dest
             for mem in members:

@@ -3015,123 +3015,16 @@
     return [...cssAnimations(node => node.isConnected && node.ownerDocument === this), ...animations];
   });
 
-  // getElementsByTagName's descendants of `root` with the qualified name `name`: never throws (GAPS B233).
-  //
-  // DOM's "list of elements with qualified name" (Gecko's NS_GetContentList, nsContentList::Match):
-  // '*' is every element; otherwise, when `html` (root's node document was an HTML document as the
-  // list was made, nsContentList's mIsHTMLDocument), an HTML element matches the
-  // ASCII-lowercased name and any other element the name as given, both against the element's
-  // qualified name: the HTML parser never gives a prefix, so its <yt:player> has the localName
-  // 'yt:player'; createElementNS(ns, 'yt:player') has the prefix 'yt' and the localName 'player'.
-  // A plain identifier goes through the selector engine's type selector, which compares local names
-  // the same way, less the elements that have a prefix; any other name ('yt:player', which is not a
-  // valid selector, YouTube's iframe API scans for it) filters every element by name. A static list here; bridge.js makes the
-  // page's live (B11).
-  //
-  // These lists and getElementsByClassName's call no method the page can replace (GAPS B259): the
-  // names are read character by character, the elements by index, and querySelectorAll is the one
-  // the prototype had at load (`qsa`).
+  // The element names the code above reads (formOwner, the event handlers' windows)
   const HTML_NS = "http://www.w3.org/1999/xhtml";
-  const ASCII_LOWER = { __proto__: null };
-  for (let i = 0; i < 26; i++) ASCII_LOWER[stringFromCharCode(65 + i)] = stringFromCharCode(97 + i);
-  const isAsciiLetter = c => (c >= "A" && c <= "Z") || (c >= "a" && c <= "z");
-  // /^[A-Za-z_][A-Za-z0-9_-]*$/
-  const isPlainTagName = (name) => {
-    if (name.length === 0 || !(isAsciiLetter(name[0]) || name[0] === "_")) return false;
-    for (let i = 1; i < name.length; i++) {
-      const c = name[i];
-      if (!(isAsciiLetter(c) || (c >= "0" && c <= "9") || c === "_" || c === "-")) return false;
-    }
-    return true;
-  };
   const elementGetter = name => isWorker ? null : reflectGetOwnPropertyDescriptor(Element.prototype, name).get;
-  const prefixOf = elementGetter("prefix"), localNameOf = elementGetter("localName"), namespaceOf = elementGetter("namespaceURI");
+  const localNameOf = elementGetter("localName"), namespaceOf = elementGetter("namespaceURI");
   const ownerDocumentOf = isWorker ? null : reflectGetOwnPropertyDescriptor(Node.prototype, "ownerDocument").get;
-  // whether `node`'s node document is an HTML document (DOM #html-document: not DOC_XML)
-  const inHTMLDocument = node => (__mrtNodeFlags(reflectApply(ownerDocumentOf, node, []) || node) & 1) === 0;
-  // byTagName with Element's querySelectorAll, for __mrt
-  let elementsByTagName = null;
-  function byTagName(root, qsa, name, html = inHTMLDocument(root)) {
-    name = `${name}`;
-    if (name === "*") return reflectApply(qsa, root, [name]);
-    // the type selector compares as root's document now has it
-    if (isPlainTagName(name) && html === inHTMLDocument(root)) {
-      const all = reflectApply(qsa, root, [name]), out = [];
-      for (let i = 0; i < all.length; i++) {
-        if (reflectApply(prefixOf, all[i], []) === null) out[out.length] = all[i];
-      }
-      return out;
-    }
-    let lower = "";
-    for (let i = 0; i < name.length; i++) lower += ASCII_LOWER[name[i]] || name[i];
-    const all = reflectApply(qsa, root, ["*"]), out = [];
-    for (let i = 0; i < all.length; i++) {
-      const el = all[i], prefix = reflectApply(prefixOf, el, []), local = reflectApply(localNameOf, el, []);
-      const qualified = prefix === null ? local : `${prefix}:${local}`;
-      if (qualified === (html && reflectApply(namespaceOf, el, []) === HTML_NS ? lower : name)) out[out.length] = el;
-    }
-    return out;
-  }
-  // CSSOM #serialize-an-identifier (CSS.escape): a class token as a class selector's identifier,
-  // so "b,a" is the one class it names and not a selector list
-  const cssIdent = (token) => {
-    let out = "";
-    for (let i = 0; i < token.length; i++) {
-      const c = token.charCodeAt(i);
-      if (c === 0) out += "\uFFFD";
-      else if ((c >= 1 && c <= 0x1f) || c === 0x7f || (c >= 0x30 && c <= 0x39 && (i === 0 || (i === 1 && token[0] === "-"))))
-        out += "\\" + c.toString(16) + " ";
-      else if (i === 0 && token.length === 1 && c === 0x2d) out += "\\-";
-      else if (c >= 0x80 || c === 0x2d || c === 0x5f || (c >= 0x30 && c <= 0x39) || (c >= 0x41 && c <= 0x5a) || (c >= 0x61 && c <= 0x7a)) out += token[i];
-      else out += "\\" + token[i];
-    }
-    return out;
-  };
-  // A class name with a lone surrogate in the arena's private form (GAPS B280, mrt_js.cpp
-  // ArgDOMString): ESC (U+10FFFF) and U+10F000 plus the surrogate's offset, a real U+10FFFF twice
-  // where an escape could follow it.
-  // The selector then matches the class the arena stores, as Gecko's UTF-16 class atoms match; a
-  // selector the page writes is converted with U+FFFD as in Gecko.
-  const privateForm = (token) => {
-    let out = "";
-    for (let i = 0; i < token.length; i++) {
-      const c = token.charCodeAt(i), n = i + 1 < token.length ? token.charCodeAt(i + 1) : 0;
-      if (c === 0xDBFF && n === 0xDFFF) {
-        i++;
-        const a = i + 1 < token.length ? token.charCodeAt(i + 1) : 0, b = i + 2 < token.length ? token.charCodeAt(i + 2) : 0;
-        const next = a >= 0xD800 && a <= 0xDBFF && b >= 0xDC00 && b <= 0xDFFF ? 0x10000 + ((a - 0xD800) << 10) + (b - 0xDC00) : -1;
-        out += (a >= 0xD800 && a <= 0xDFFF && next < 0) || next === 0x10FFFF || (next >= 0x10F000 && next < 0x10F800) ? "\u{10FFFF}\u{10FFFF}" : "\u{10FFFF}";
-      }
-      else if (c >= 0xD800 && c <= 0xDBFF && n >= 0xDC00 && n <= 0xDFFF) out += token[i] + token[++i];
-      else if (c >= 0xD800 && c <= 0xDFFF) out += "\u{10FFFF}" + stringFromCharCode(0xDBC0 + ((c - 0xD800 + 0xF000) >> 10), 0xDC00 + ((c - 0xD800) & 0x3FF));
-      else out += token[i];
-    }
-    return out;
-  };
-  // the class selector for getElementsByClassName's names, split on ASCII whitespace ("" for none)
-  const classSelector = (names) => {
-    let selector = "";
-    for (const token of names.split(/[ \t\n\f\r]+/)) if (token !== "") selector += "." + cssIdent(privateForm(token));
-    return selector;
-  };
-  if (!isWorker) for (const proto of [Element.prototype, Document.prototype, DocumentFragment.prototype]) {
-    const qsa = proto.querySelectorAll;
-    // (append and prepend are bridge.js's, with the rest of ParentNode)
-    define(proto, "getElementsByTagName", function getElementsByTagName(qualifiedName) { return byTagName(this, qsa, qualifiedName); });
-    // (bridge.js's live lists: the document's HTML-ness taken when the list is made)
-    // (the root may be any of the three: each prototype's querySelectorAll checks its own interface)
-    if (proto === Element.prototype) {
-      const qsaDocument = Document.prototype.querySelectorAll, qsaFragment = DocumentFragment.prototype.querySelectorAll;
-      const nodeTypeOf = reflectGetOwnPropertyDescriptor(Node.prototype, "nodeType").get;
-      elementsByTagName = (root, name, html) => {
-        const type = reflectApply(nodeTypeOf, root, []);
-        return byTagName(root, type === 9 ? qsaDocument : type === 11 ? qsaFragment : qsa, name, html);
-      };
-    }
-    define(proto, "getElementsByClassName", function (names) {
-      const selector = classSelector(`${names}`);
-      return selector === "" ? [] : reflectApply(qsa, this, [selector]);
-    });
+  // getElementsByTagName and getElementsByClassName are the C++ layer's live HTMLCollections
+  // (native_lists.h, task e9dce), put here, where the prototypes' key order has them
+  if (!isWorker) for (const iface of ["Element", "Document", "DocumentFragment"]) {
+    nativeNodeMember(iface, "getElementsByTagName");
+    nativeNodeMember(iface, "getElementsByClassName");
   }
   // ChildNode.remove, CharacterData's editing methods, Text.splitText and wholeText, Node.normalize and
   // DocumentFragment.getElementById are the C++ layer's (native_nodes.h)
@@ -3699,7 +3592,6 @@
     scriptNesting(doc, delta) { writeParser(6, doc, delta); },
     ignoreWrites(doc, delta) { writeParser(7, doc, delta); },
     writtenDocumentClosed,
-    elementsByTagName: (root, name, html) => elementsByTagName(root, name, html),
     // the receiver checks (bridge.js registers its objects and guards its interfaces), and the
     // interfaces made on first use (bridge.js's pieces, task 4c904)
     brands: { brand, implementsInterface, guardInterface, nameMembers, nameGlobal, forwardToReceiverRealm, realmMember, supersedeInterface,

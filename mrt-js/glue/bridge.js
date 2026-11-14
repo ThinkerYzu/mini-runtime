@@ -2611,6 +2611,7 @@
   // (DOM #concept-element-attributes-get-by-namespace). Shared by the windows, as the element -> Attr
   // maps are, so an Attr found through another window's element is still an Attr.
   const attrStates = share("attrStates", () => new WeakMap());
+  const attrChildLists = new WeakMap();
   const attrNodes = share("attrNodes", () => new WeakMap());  // element -> Map(key -> Attr)
   const attrKey = (ns, local) => `${ns ?? ""}\u0000${local}`;
   const isAttr = o => o !== null && typeof o === "object" && attrStates.has(o);
@@ -2744,7 +2745,13 @@
     get previousSibling() { attrState(this, "previousSibling"); return null; },
     get nextSibling() { attrState(this, "nextSibling"); return null; },
     // [SameObject], and always empty
-    get childNodes() { attrState(this, "childNodes"); return sameObject(this, "childNodes", () => makeList(NodeList, [])); },
+    // (an empty static NodeList, one per Attr until stage 5's native Attr)
+    get childNodes() {
+      attrState(this, "childNodes");
+      let list = attrChildLists.get(this);
+      if (!list) attrChildLists.set(this, list = global.__mrt.emptyNodeList());
+      return list;
+    },
     get isConnected() { attrState(this, "isConnected"); return false; },
     get ownerDocument() { return attrDocument(attrState(this, "ownerDocument")); },
     hasChildNodes() { attrState(this, "hasChildNodes"); return false; },
@@ -2854,15 +2861,8 @@
     this.removeAttributeNS(st.namespace, st.localName);
     return attr;
   }));
-  // getElementsByTagNameNS: a filtered getElementsByTagName("*"), an array (the page's list is made live below, B11)
-  const byTagNameNS = function getElementsByTagNameNS(ns, localName) {
-    ns = ns === null || ns === undefined ? "" : String(ns);
-    localName = String(localName);
-    return arrayFrom(this.getElementsByTagName("*")).filter(el =>
-      (ns === "*" || (el.namespaceURI || "") === ns) && (localName === "*" || el.localName === localName));
-  };
-  if (!isWorker) for (const proto of [Element.prototype, Document.prototype])
-    if (!Object.prototype.hasOwnProperty.call(proto, "getElementsByTagNameNS")) define(proto, "getElementsByTagNameNS", byTagNameNS);
+  // getElementsByTagNameNS: the C++ layer's live HTMLCollection (native_lists.h, task e9dce)
+  if (!isWorker) for (const iface of ["Element", "Document"]) nativeNodeMember(iface, "getElementsByTagNameNS");
   // Element.attributes: Gecko's nsDOMAttributeMap, a NamedNodeMap (NamedNodeMap.webidl), one live
   // object per element ([SameObject]) over its attributes: an indexed getter (item), a named getter
   // (getNamedItem) whose names are [LegacyUnenumerableNamedProperties] and, on an HTML element, only
@@ -3834,31 +3834,32 @@
       return e;
     });
   }
-  if (!isWorker) define(Document.prototype, "getElementsByName", function (n) { return this.querySelectorAll(`[name="${String(n).replace(/"/g, '\\"')}"]`); });
-  if (!isWorker) for (const [p, sel] of [["forms", "form"], ["images", "img"], ["links", "a[href],area[href]"], ["scripts", "script"], ["embeds", "embed"], ["plugins", "embed"]]) {
-    getter(Document.prototype, p, function () { return this.querySelectorAll(sel); });
-  }
+  // getElementsByName and the document's collections are the C++ layer's live lists (native_lists.h)
+  if (!isWorker) nativeNodeMember("Document", "getElementsByName");
+  if (!isWorker) for (const p of ["forms", "images", "links", "scripts", "embeds", "plugins"]) nativeNodeMember("Document", p);
 
-  // NodeList, HTMLCollection and DOMRectList as Gecko's bindings make them: objects of their
-  // interface (not arrays: Array.isArray is false, and Array.prototype's methods are not inherited;
-  // BotGuard, B237, types element.childNodes and an array is not what Firefox gives), with the
-  // indexed properties, length and item on the prototype, NodeList's forEach, entries, keys and
-  // values, and @@iterator over the indices. Static lists (querySelectorAll, MutationRecord's,
-  // getClientRects) keep their elements in their own index properties and their length aside; live
-  // ones (liveList below, B11) are proxies that read their members when asked. Making and reading a
-  // list calls no built-in the page can replace (B259): the table's methods and Reflect.apply are the
-  // ones the window had at load, and the lists are copied by index, not with Array.prototype's
-  // methods or an iterator.
-  const listLengths = new WeakMap(), liveLists = new WeakMap();
+  // NodeList and HTMLCollection are the C++ layer's (native_lists.h, task e9dce): registry
+  // interfaces, named here, where the global's key order has them, and legacy platform objects whose
+  // members are read when asked (B11): childNodes, children, getElementsBy*, the document's
+  // collections and querySelectorAll's static lists are made there. The lists whose code is still
+  // here (a form's elements, a select's options, labels, a table's rows and cells, radio lists, the
+  // window's named elements, styleSheets) are native lists over a JS query: liveList below, the
+  // adapter __mrtList (op 0). DOMRectList and StyleSheetList stay JS interfaces of their pieces.
+  const listNative = global.__mrtList;
+  delete global.__mrtList;
+  const listLengths = new WeakMap();
   const weakMapCall = (name) => Function.prototype.call.bind(WeakMap.prototype[name]);
   const listLengthOf = weakMapCall("get"), listLengthSet = weakMapCall("set"), listLengthHas = weakMapCall("has");
+  // (a native list's members as an array, undefined for anything else)
+  const nativeItems = list => listNative(2, list);
   const listLength = (list, member, name) => {
-    const read = listLengthOf(liveLists, list);
-    if (read) return read().length;
+    const items = nativeItems(list);
+    if (items) return items.length;
     const n = listLengthOf(listLengths, list);
     if (n === undefined) throw new TypeError(`'${member}' called on an object that does not implement interface ${name}.`);
     return n;
   };
+  // DOMRectList and StyleSheetList: objects of their interface, as bridge.js wrote NodeList's
   const listClass = (name, members = {}) => {
     const C = function () { throw new TypeError("Illegal constructor."); };
     defineOwn(C, "name", { value: name });
@@ -3878,19 +3879,8 @@
     define(global, name, C);
     return C;
   };
-  // (an indexed iterable's forEach, entries, keys and values are Array.prototype's: Web IDL
-  // #es-iterable, which Firefox follows for NodeList)
-  const NodeList = listClass("NodeList");
-  for (const m of ["forEach", "entries", "keys", "values"]) defineOwn(NodeList.prototype, m, { value: Array.prototype[m], writable: true, enumerable: true, configurable: true });
-  const HTMLCollection = listClass("HTMLCollection", {
-    // HTMLCollection::NamedItem: the first element whose id is the name, or an HTML element of the
-    // named tags whose name attribute is
-    namedItem(name) {
-      listLength(this, "namedItem", "HTMLCollection");
-      if (arguments.length < 1) throw new TypeError("HTMLCollection.namedItem: At least 1 argument required, but only 0 passed");
-      return collectionNamed(itemsOf(this), String(name)) ?? null;
-    },
-  });
+  const NodeList = global.__mrt.nativeInterface("NodeList");
+  const HTMLCollection = global.__mrt.nativeInterface("HTMLCollection");
   const DOMRectList = listClass("DOMRectList");
   const makeList = (C, items) => {
     const list = objectCreate(C.prototype);
@@ -3898,250 +3888,54 @@
     listLengthSet(listLengths, list, items.length);
     return list;
   };
-  // (another list's nodes, read by index)
-  const listItems = (list) => {
-    const n = listLengthOf(listLengths, list), items = [];
-    for (let i = 0; i < n; i++) items[i] = list[i];
-    return items;
-  };
-  // an array, or a list of another interface (getElementsByTagName is built on querySelectorAll), as
-  // a list of C
-  const asList = (C, a) => (arrayIsArray(a) ? makeList(C, a) : listLengthHas(listLengths, a) && objectGetPrototypeOf(a) !== C.prototype ? makeList(C, listItems(a)) : a);
-  // Live lists (B11): a proxy over a list object of interface C whose members come from `query`
-  // (an array, or a static list) when they are asked for, as Gecko's nsContentList and the other
-  // live collections answer from the DOM as it is. `query` runs again only when the DOM changed
-  // (`__mrtRefresh(1)`, the host's generation, bumped by every insertion, removal, attribute and
-  // text change of any document), so a loop over childNodes reads each member in constant time;
-  // `cached: false` for a list whose membership also depends on state outside the DOM
-  // (selectedOptions: script-set selectedness). `named(items, key)` is the named getter of an
-  // HTMLCollection ([LegacyUnenumerableNamedProperties]: its names are not enumerable), undefined
-  // when nothing has the name; `names(items)` the supported names in order. Index properties are
-  // read-only and enumerable; other properties live on the proxy's target (expandos).
+  // (the JS lists named WeakRef here, which put the engine's lazily resolved class on the global at
+  // this place: kept so the global's key order stays the one the fixture pins, until stage 8)
+  void WeakRef;
   const domGeneration = typeof __mrtRefresh === "function" ? __mrtRefresh : () => NaN; // (none in a worker)
   const listIndex = k => typeof k === "string" && String(Number(k) >>> 0) === k && Number(k) < 0xffffffff ? Number(k) : -1;
   const getAttr = isWorker ? null : Element.prototype.getAttribute, HTML_NS_URI = "http://www.w3.org/1999/xhtml";
   const nodeNamespace = isWorker ? null : (() => { for (let o = Element.prototype; o; o = objectGetPrototypeOf(o)) { const d = objectGetOwnPropertyDescriptor(o, "namespaceURI"); if (d) return d.get; } })();
   const isHTMLNamespace = el => (nodeNamespace ? reflectApply(nodeNamespace, el, []) : el.namespaceURI) === HTML_NS_URI;
-  // HTMLCollection's named getter and names (HTMLCollection::NamedItem, GetSupportedNames): an
-  // element's id, or the name of an HTML element
-  const collectionNamed = (items, k) => {
-    if (typeof k !== "string" || k === "") return undefined;
-    for (let i = 0; i < items.length; i++) {
-      const el = items[i];
-      if (reflectApply(getAttr, el, ["id"]) === k || (isHTMLNamespace(el) && reflectApply(getAttr, el, ["name"]) === k)) return el;
-    }
-    return undefined;
-  };
-  const collectionNames = items => {
-    const keys = [];
-    const add = k => {
-      if (!k) return;
-      for (let j = 0; j < keys.length; j++) if (keys[j] === k) return;
-      keys[keys.length] = k;
-    };
-    for (let i = 0; i < items.length; i++) {
-      add(reflectApply(getAttr, items[i], ["id"]));
-      if (isHTMLNamespace(items[i])) add(reflectApply(getAttr, items[i], ["name"]));
-    }
-    return keys;
-  };
   // (a query's result as an array)
   const itemsOf = a => {
     if (arrayIsArray(a)) return a;
-    const read = listLengthOf(liveLists, a);
-    if (read) return read();
-    return listLengthHas(listLengths, a) ? listItems(a) : [];
+    const items = nativeItems(a);
+    if (items) return items;
+    if (!listLengthHas(listLengths, a)) return [];
+    const n = listLengthOf(listLengths, a), out = [];
+    for (let i = 0; i < n; i++) out[i] = a[i];
+    return out;
   };
-  // One Proxy handler serves every live list; a list's own state is a record kept by its target.
-  //
-  // A [SameObject] list (childNodes, children) lives as long as its node, and pages read them on
-  // thousands of nodes: a handler and its closures per list cost Amazon about 6 MB of JS heap (GAPS
-  // A24, task 40361). Per list there are now the target, the proxy, this record and `read`.
-  const liveStates = new WeakMap(), reflectSetPrototypeOf = Reflect.setPrototypeOf;
-  const liveDescriptor = (value, enumerable) => objectAssign(objectCreate(null), { value, writable: false, enumerable, configurable: true });
-  const liveSupported = (s, t, k) => s.named !== null && !reflectHas(t, k) && s.named(s.read(), k) !== undefined;
-  const liveHandler = objectAssign(objectCreate(null), {
-    get(t, k, receiver) {
-      const s = listLengthOf(liveStates, t), i = listIndex(k);
-      if (i >= 0) return s.read()[i];
-      if (s.named === null || reflectHas(t, k)) return reflectGet(t, k, receiver);
-      return s.named(s.read(), k);
-    },
-    has(t, k) { const s = listLengthOf(liveStates, t), i = listIndex(k); return i >= 0 ? i < s.read().length : reflectHas(t, k) || liveSupported(s, t, k); },
-    // an indexed setter (HTMLOptionsCollection's) takes an index's assignment and a data
-    // descriptor's value; a list without one refuses them. Web IDL's legacy platform object [[Set]]
-    // reads the own property with named properties ignored, so an object whose prototype is the
-    // list gets an own property of a supported name (#legacy-platform-object-set)
-    set(t, k, v, receiver) {
-      const s = listLengthOf(liveStates, t), i = listIndex(k);
-      if (i >= 0 && s.indexedSetter !== null && receiver === s.proxy) { s.indexedSetter(i, v); return true; }
-      if (i >= 0 || (receiver === s.proxy && liveSupported(s, t, k))) return false;
-      samePin(s.proxy);
-      return reflectSet(t, k, v, receiver);
-    },
-    defineProperty(t, k, d) {
-      const s = listLengthOf(liveStates, t), i = listIndex(k);
-      if (i >= 0 && s.indexedSetter !== null && !("get" in d) && !("set" in d)) { s.indexedSetter(i, d.value); return true; }
-      if (i >= 0 || liveSupported(s, t, k)) return false;
-      samePin(s.proxy);
-      return reflectDefineProperty(t, k, d);
-    },
-    setPrototypeOf(t, proto) { samePin(listLengthOf(liveStates, t).proxy); return reflectSetPrototypeOf(t, proto); },
-    deleteProperty(t, k) { const s = listLengthOf(liveStates, t), i = listIndex(k); return i >= 0 ? i >= s.read().length : liveSupported(s, t, k) ? false : reflectDeleteProperty(t, k); },
-    preventExtensions() { return false; },
-    getOwnPropertyDescriptor(t, k) {
-      const s = listLengthOf(liveStates, t), i = listIndex(k);
-      if (i >= 0) {
-        const a = s.read();
-        if (i >= a.length) return undefined;
-        const d = liveDescriptor(a[i], true);
-        if (s.indexedSetter !== null) d.writable = true;
-        return d;
-      }
-      if (s.named !== null && !reflectHas(t, k)) { const v = s.named(s.read(), k); if (v !== undefined) return liveDescriptor(v, false); }
-      return reflectGetOwnPropertyDescriptor(t, k);
-    },
-    ownKeys(t) {
-      const s = listLengthOf(liveStates, t), a = s.read(), keys = [];
-      for (let i = 0; i < a.length; i++) keys[keys.length] = String(i);
-      if (s.named !== null) {
-        const n = s.names(a);
-        for (let i = 0; i < n.length; i++) if (listIndex(n[i]) < 0 && !reflectHas(t, n[i])) keys[keys.length] = n[i];
-      }
-      const own = reflectOwnKeys(t);
-      for (let i = 0; i < own.length; i++) keys[keys.length] = own[i];
-      return keys;
-    },
-  });
-  const liveList = (C, query, { named = C === HTMLCollection || objectGetPrototypeOf(C.prototype) === HTMLCollection.prototype ? collectionNamed : null,
-                                names = collectionNames, cached = true, indexedSetter = null } = {}) => {
-    let generation = cached ? domGeneration(1) : NaN, items = itemsOf(query()); // (the query checks its receiver now)
-    const read = () => {
-      if (!cached) return itemsOf(query());
-      const g = domGeneration(1);
-      if (g !== generation) { items = itemsOf(query()); generation = g; }
-      return items;
-    };
-    const target = objectCreate(C.prototype);
-    const proxy = new Proxy(target, liveHandler);
-    listLengthSet(liveStates, target, { read, named, names, indexedSetter, proxy });
-    listLengthSet(liveLists, proxy, read);
-    return proxy;
+  // A live list of interface C (NodeList, HTMLCollection or a JS subclass of one, StyleSheetList)
+  // whose members `query` gives (an array or a list). `cached: false` for a list whose membership
+  // depends on state outside the DOM (selectedOptions: script-set selectedness; styleSheets);
+  // `named(items, key)` the named getter (undefined for none) and `names(items)` its names, an
+  // HTMLCollection's by default; `indexedSetter(i, v)` HTMLOptionsCollection's; `same: [node, key]`
+  // the node's one list for `key` ([SameObject]: the C++ layer keeps it while the page holds it or put
+  // state on it, GAPS A24), found again when it is alive.
+  const liveList = (C, query, { named = null, names = null, cached = true, indexedSetter = null, same = null } = {}) => {
+    const proto = C.prototype;
+    const iface = proto === NodeList.prototype || objectGetPrototypeOf(proto) === NodeList.prototype ? 0
+      : proto === HTMLCollection.prototype || objectGetPrototypeOf(proto) === HTMLCollection.prototype ? 1 : -1;
+    const own = proto === NodeList.prototype || proto === HTMLCollection.prototype;
+    return listNative(0, iface, own ? null : proto, query, named, names, indexedSetter, cached, same ? same[0] : null, same ? same[1] : "");
   };
-  // [SameObject]: the one list of `node` for `key`, made by `make` on the first read, held weakly
-  // until the page puts state on it (GAPS A24, task 40361).
-  //
-  // Gecko keeps such a list's C++ object with its node but lets its JS wrapper go when nothing holds
-  // it, preserving the wrapper once the page adds an expando; a fresh wrapper is the same list to a
-  // page that kept no reference. Held strongly here, every node whose childNodes a page ever read
-  // kept a list (Amazon: 9,300 lists, 12 MB of JS heap). A list the page gave a property or a
-  // prototype is pinned (liveHandler's set, defineProperty and setPrototypeOf). Not covered: a list
-  // used only as a WeakMap key or WeakRef target and then dropped is made again, where Gecko's
-  // WeakMap preserves the wrapper.
-  const sameObjects = new WeakMap(), samePins = new WeakMap();
-  const SameWeakRef = WeakRef, sameDeref = Function.prototype.call.bind(WeakRef.prototype.deref);
-  const sameObject = (node, key, make) => {
-    let lists = listLengthOf(sameObjects, node);
-    if (!lists) listLengthSet(sameObjects, node, lists = objectCreate(null));
-    const held = lists[key];
-    let list = held && (held.pinned ? held.list : sameDeref(held.ref));
-    if (!list) {
-      list = make();
-      const entry = objectCreate(null);
-      entry.ref = new SameWeakRef(list);
-      // (a static list, such as an Attr's childNodes, has no handler to see an expando: kept)
-      entry.pinned = !listLengthHas(liveLists, list);
-      if (entry.pinned) entry.list = list;
-      lists[key] = entry;
-      listLengthSet(samePins, list, entry);
-    }
-    return list;
-  };
-  // the page put state on `list`: keep it as long as its node (a no-op for a list not [SameObject])
-  const samePin = list => {
-    const entry = listLengthOf(samePins, list);
-    if (entry && !entry.pinned) { entry.pinned = true; entry.list = list; }
-  };
+  // node's list `key` when it has one alive ([SameObject])
+  const sameList = (node, key) => listNative(3, node, key);
+  // node's list `key`: the one alive, else `make()`'s, kept as node's ([SameObject], GAPS A24)
+  const sameObject = (node, key, make) => sameList(node, key) || listNative(4, node, key, make());
+  // (an Attr's childNodes, until stage 5 makes Attr native)
+  if (!isWorker) global.__mrt.emptyNodeList = () => listNative(1, 0, null, []);
   const StyleSheetList = listClass("StyleSheetList");
-  const ownerOf = (proto, name) => { for (let o = proto; o; o = objectGetPrototypeOf(o)) if (objectGetOwnPropertyDescriptor(o, name)) return o; return null; };
-  // [SameObject] live lists of a node, over the getters the C++ layer and prelude.js gave (each
-  // returns the members at the time). document.styleSheets is read again each time: a sheet's load
-  // is not a DOM change of every kind it depends on.
-  if (!isWorker) for (const [proto, name, C] of [[Node.prototype, "childNodes", NodeList], [Element.prototype, "children", HTMLCollection],
-                                  [Document.prototype, "children", HTMLCollection], [DocumentFragment.prototype, "children", HTMLCollection],
-                                  [Document.prototype, "forms", HTMLCollection], [Document.prototype, "images", HTMLCollection],
-                                  [Document.prototype, "links", HTMLCollection], [Document.prototype, "scripts", HTMLCollection],
-                                  [Document.prototype, "embeds", HTMLCollection], [Document.prototype, "plugins", HTMLCollection],
-                                  [Document.prototype, "styleSheets", StyleSheetList]]) {
-    const o = ownerOf(proto, name);
-    const d = o && objectGetOwnPropertyDescriptor(o, name);
-    const options = C === StyleSheetList ? { cached: false } : undefined;
-    if (d && d.get) defineOwn(proto, name, { configurable: true, enumerable: true, get() {
+  // document.styleSheets, read again each time: a sheet's load is not a DOM change of every kind it
+  // depends on (the getter is the C++ layer's, which returns the sheets at the time)
+  if (!isWorker) {
+    const d = objectGetOwnPropertyDescriptor(Document.prototype, "styleSheets") || objectGetOwnPropertyDescriptor(Node.prototype, "styleSheets");
+    if (d && d.get) defineOwn(Document.prototype, "styleSheets", { configurable: true, enumerable: true, get() {
       const self = this;
-      reflectApply(d.get, self, []); // (the receiver's check, before it is a WeakMap key)
-      return sameObject(self, name, () => liveList(C, () => reflectApply(d.get, self, []), options));
+      reflectApply(d.get, self, []); // (the receiver's check)
+      return sameList(self, "styleSheets") || liveList(StyleSheetList, () => reflectApply(d.get, self, []), { cached: false, same: [self, "styleSheets"] });
     } });
-  }
-  // MutationRecord's addedNodes and removedNodes: static NodeLists, one per record ([SameObject]).
-  // The C++ layer keeps one array each (with NodeList's prototype, but still an array); the
-  // list is made from it on the first read.
-  if (!isWorker && typeof global.MutationRecord === "function") {
-    const recordLists = new WeakMap();
-    for (const name of ["addedNodes", "removedNodes"]) {
-      const o = ownerOf(global.MutationRecord.prototype, name);
-      const d = o && objectGetOwnPropertyDescriptor(o, name);
-      if (!d || !d.get) continue;
-      defineOwn(o, name, { configurable: true, enumerable: true, get() {
-        const nodes = reflectApply(d.get, this, []);
-        if (!arrayIsArray(nodes)) return nodes;
-        let list = listLengthOf(recordLists, nodes);
-        if (!list) listLengthSet(recordLists, nodes, list = makeList(NodeList, nodes));
-        return list;
-      } });
-    }
-  }
-  // getElementsByTagName, getElementsByTagNameNS, getElementsByClassName and getElementsByName are
-  // live; their arguments are converted once, at the call. The same call on the same root gives the
-  // same list while the page holds it (the DOM allows that; Gecko's content-list caches do it): a
-  // weak reference per root and arguments, the dead ones dropped when a root has many.
-  // querySelectorAll is static.
-  const weakRefDeref = Function.prototype.call.bind(WeakRef.prototype.deref);
-  const cachedLists = new WeakMap();
-  const cachedList = (root, key, make) => {
-    let cache = listLengthOf(cachedLists, root);
-    if (!cache) listLengthSet(cachedLists, root, cache = { refs: objectCreate(null), count: 0 });
-    const ref = cache.refs[key];
-    let list = ref && weakRefDeref(ref);
-    if (list) return list;
-    if (!ref && ++cache.count > 64) {
-      const keys = objectKeys(cache.refs);
-      for (let i = 0; i < keys.length; i++) if (!weakRefDeref(cache.refs[keys[i]])) { delete cache.refs[keys[i]]; cache.count--; }
-    }
-    cache.refs[key] = new WeakRef(list = make());
-    return list;
-  };
-  if (!isWorker) for (const proto of [Element.prototype, Document.prototype, DocumentFragment.prototype]) {
-    const iface = proto === Element.prototype ? "Element" : proto === Document.prototype ? "Document" : "DocumentFragment";
-    for (const [name, C, argc] of [["querySelectorAll", NodeList, 0], ["getElementsByTagName", HTMLCollection, 1], ["getElementsByTagNameNS", HTMLCollection, 2],
-                                   ["getElementsByClassName", HTMLCollection, 1], ["getElementsByName", NodeList, 1]]) {
-      const o = ownerOf(proto, name);
-      const f = o && o[name];
-      if (typeof f !== "function") continue;
-      if (name === "querySelectorAll") { define(proto, name, function (...args) { return asList(C, reflectApply(f, this, args)); }); continue; }
-      define(proto, name, function (...args) {
-        if (args.length < argc) throw new TypeError(`${iface}.${name}: At least ${argc} argument${argc > 1 ? "s" : ""} required, but only ${args.length} passed`);
-        const root = this;
-        const converted = name === "getElementsByTagNameNS" ? [args[0] === null || args[0] === undefined ? null : `${args[0]}`, `${args[1]}`] : [`${args[0]}`];
-        if (name === "getElementsByTagName") {
-          // whether to lowercase for HTML elements is decided now, by root's document (DOM: "if root's
-          // node document is an HTML document" when the list is created); it stays so if root moves
-          const html = (__mrtNodeFlags(root.nodeType === 9 ? root : root.ownerDocument) & 1) === 0;
-          const byName = global.__mrt.elementsByTagName;
-          return cachedList(root, `${name}\0${converted[0]}\0${html}`, () => liveList(C, () => byName(root, converted[0], html)));
-        }
-        return cachedList(root, `${name}\0${converted[0]}\0${converted[1]}`, () => liveList(C, () => reflectApply(f, root, converted)));
-      });
-    }
   }
 
   // document.anchors (the <a> elements with a name), HTMLFormElement.elements (Gecko's
@@ -4149,11 +3943,7 @@
   // inputs) and the labelable elements' labels (nsGenericHTMLElement::Labels: the labels whose
   // control is the element; null on a hidden input), live and [SameObject] as the other lists (B11)
   if (!isWorker) {
-    const qsaDocument = Document.prototype.querySelectorAll;
-    getter(Document.prototype, "anchors", function () {
-      const doc = this;
-      return sameObject(doc, "anchors", () => liveList(HTMLCollection, () => reflectApply(qsaDocument, doc, ["a[name]"])));
-    });
+    nativeNodeMember("Document", "anchors");
     const HTMLFormControlsCollection = function () { throw new TypeError("Illegal constructor."); };
     defineOwn(HTMLFormControlsCollection, "name", { value: "HTMLFormControlsCollection" });
     HTMLFormControlsCollection.prototype = objectCreate(HTMLCollection.prototype, {
@@ -14327,7 +14117,7 @@
       if (els.length === 0) return undefined;
       if (els.length === 1) return els[0];
       const doc = global.document;
-      return cachedList(doc, `windowNamed\0${name}`, () => liveList(HTMLCollection, () => namedElementsNow(name), { cached: false }));
+      return sameObject(doc, `windowNamed\0${name}`, () => liveList(HTMLCollection, () => namedElementsNow(name), { cached: false }));
     };
     // The named property visibility algorithm (Web IDL #dfn-named-property-visibility) with the
     // value: undefined when the name is hidden or not supported.
@@ -15190,10 +14980,9 @@
   // and the cached lists, made from this file's closures): called on another window's object, each
   // goes to that window's member (prelude.js's forwardToReceiverRealm, GAPS B286). The C++ layer's
   // own factories (createElement, cloneNode, ...) make their reflectors in the node's window already.
-  const PARENT_NODE_LISTS = ["querySelectorAll", "getElementsByTagName", "getElementsByTagNameNS", "getElementsByClassName"];
+  // (the lists are the C++ layer's, made in their receiver's window: native_lists.h)
   const REALM_FACTORIES = [
-    ["Document", ["createEvent", "createRange", "createNodeIterator", "createTreeWalker", "getElementsByName", ...PARENT_NODE_LISTS]],
-    ["Element", PARENT_NODE_LISTS], ["DocumentFragment", ["querySelectorAll"]],
+    ["Document", ["createEvent", "createRange", "createNodeIterator", "createTreeWalker"]],
     ["HTMLCanvasElement", ["getContext"]], ["CanvasRenderingContext2D", ["createImageData", "getImageData"]],
   ];
   // ---- the window's own members (Web IDL #dfn-attribute-getter, #dfn-attribute-setter,

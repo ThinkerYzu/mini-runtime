@@ -2032,6 +2032,9 @@ static bool DOMParser_parseFromString(JSContext* cx, unsigned argc, JS::Value* v
 }
 static const JSFunctionSpec kDOMParserFns[] = {JS_FN("parseFromString", DOMParser_parseFromString, 2, JSPROP_ENUMERATE), JS_FS_END};
 
+// NodeList, HTMLCollection and the members that make them (stage 5, task e9dce)
+#include "native_lists.h"
+
 // ---- where the JS glue defined them ----
 
 // The members above, by interface and name: what __mrtNodeMember puts on the interface's prototype.
@@ -2078,6 +2081,18 @@ static const NodeMember kNodeMembers[] = {
     {SLOT_DOCUMENT, "write", Document_write, nullptr, 0, false},
     {SLOT_DOCUMENT, "writeln", Document_writeln, nullptr, 0, false},
     {SLOT_DOCUMENT, "close", Document_close, nullptr, 0, false},
+    // (the lists, native_lists.h)
+    {SLOT_DOCUMENT, "forms", Document_collection<0>, nullptr, 0, true},
+    {SLOT_DOCUMENT, "images", Document_collection<1>, nullptr, 0, true},
+    {SLOT_DOCUMENT, "links", Document_collection<2>, nullptr, 0, true},
+    {SLOT_DOCUMENT, "scripts", Document_collection<3>, nullptr, 0, true},
+    {SLOT_DOCUMENT, "embeds", Document_collection<4>, nullptr, 0, true},
+    {SLOT_DOCUMENT, "plugins", Document_collection<5>, nullptr, 0, true},
+    {SLOT_DOCUMENT, "anchors", Document_collection<6>, nullptr, 0, true},
+    {SLOT_DOCUMENT, "getElementsByName", Document_getElementsByName, nullptr, 1, false},
+#define MRT_ELEMENTS_BY(slot) {slot, "getElementsByTagName", ParentNode_getElementsByTagName, nullptr, 1, false}, {slot, "getElementsByClassName", ParentNode_getElementsByClassName, nullptr, 1, false}, {slot, "getElementsByTagNameNS", ParentNode_getElementsByTagNameNS, nullptr, 2, false}
+    MRT_ELEMENTS_BY(SLOT_ELEMENT), MRT_ELEMENTS_BY(SLOT_DOCUMENT), MRT_ELEMENTS_BY(SLOT_DOCUMENT_FRAGMENT),
+#undef MRT_ELEMENTS_BY
 #define MRT_CHILD_NODE(slot)                                       {slot, "before", ChildNode_before, nullptr, 0, false},               {slot, "after", ChildNode_after, nullptr, 0, false},             {slot, "replaceWith", ChildNode_replaceWith, nullptr, 0, false}
     MRT_CHILD_NODE(SLOT_ELEMENT), MRT_CHILD_NODE(SLOT_CHARACTER_DATA), MRT_CHILD_NODE(SLOT_DOCUMENT_TYPE),
 #undef MRT_CHILD_NODE

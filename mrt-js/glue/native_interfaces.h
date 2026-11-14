@@ -139,6 +139,8 @@ enum {
   IFACE_DOM_IMPLEMENTATION,
   IFACE_XML_SERIALIZER,
   IFACE_DOM_PARSER,
+  IFACE_NODE_LIST,
+  IFACE_HTML_COLLECTION,
 };
 
 // The WeakMap of the exceptions' states, made in the current realm on first use (the page's
@@ -351,6 +353,11 @@ static const NativeInterface kNativeInterfaces[] = {
      XMLSerializer_constructor, 0, XMLSerializer_implements, nullptr, NI_NO_TO_STRING_TAG},
     {"DOMParser", -1, ProtoParent::Object, EXPOSED_BY_SCRIPT, nullptr, kDOMParserFns, nullptr, DOMParser_constructor, 0,
      DOMParser_implements, nullptr, NI_NO_TO_STRING_TAG},
+    // (named where bridge.js's listClass named its JS ones; members in that order, native_lists.h)
+    {"NodeList", -1, ProtoParent::Object, EXPOSED_BY_SCRIPT, nullptr, nullptr, nullptr, Illegal_constructor, 0,
+     List_implements<IFACE_NODE_LIST>, nullptr, 0, DefineListMembers},
+    {"HTMLCollection", -1, ProtoParent::Object, EXPOSED_BY_SCRIPT, nullptr, nullptr, nullptr, Illegal_constructor, 0,
+     List_implements<IFACE_HTML_COLLECTION>, nullptr, 0, DefineListMembers},
 };
 static const int kNativeInterfaceCount = int(sizeof(kNativeInterfaces) / sizeof(kNativeInterfaces[0]));
 

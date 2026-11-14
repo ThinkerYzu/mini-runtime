@@ -492,6 +492,14 @@ struct MrtJs {
   // document reflector -> its DOMImplementation ([SameObject]; native_nodes.h), made on first use in
   // the page's realm, shared by its windows
   std::unique_ptr<JS::PersistentRootedObject> implementations;
+  // The lists found again by node and key (native_lists.h): [SameObject] lists and getElementsBy*'s.
+  // The key is the node id's four bytes and the list's key. Weak, as `cache` is, unless the page put
+  // state on the list (preserved: traced). Holds node ids (the keys).
+  struct ListEntry {
+    JS::Heap<JSObject*> list;
+    bool preserved = false;
+  };
+  std::unordered_map<std::string, ListEntry> lists;
   // document.write's state of each document while it has one (native_nodes.h): its parser's script
   // nesting level and ignore-destructive-writes counter, which bridge.js's script runner moves
   // (__mrtWriteParser ops 6 and 7), and the depth of nested writes. An entry is erased when all three
@@ -736,6 +744,10 @@ static void TracePreserved(JSTracer* trc, void* data) {
   for (auto& o : js->mo.mObservers) {
     if (o->Held()) JS::TraceEdge(trc, &o->mReflector, "MutationObserver");
   }
+  // the lists the page put state on (native_lists.h)
+  for (auto& [key, e] : js->lists) {
+    if (e.preserved && e.list.unbarrieredGet()) JS::TraceEdge(trc, &e.list, "preserved list");
+  }
 }
 
 static void SweepCache(JSTracer* trc, void* data) {
@@ -753,6 +765,14 @@ static void SweepCache(JSTracer* trc, void* data) {
       observers.erase(observers.begin() + i);
     } else {
       i++;
+    }
+  }
+  // a list nobody holds goes, and its entry with it
+  for (auto it = js->lists.begin(); it != js->lists.end();) {
+    if (!it->second.preserved && !JS_UpdateWeakPointerAfterGC(trc, &it->second.list)) {
+      it = js->lists.erase(it);
+    } else {
+      ++it;
     }
   }
 }
@@ -2046,22 +2066,9 @@ NATIVE(CharacterData_set_data) {
 // (native_nodes.h: the script children changed steps follow)
 static bool Node_set_textContent(JSContext* cx, unsigned argc, JS::Value* vp);
 
-// childNodes and children: a new array each time (Firefox returns a live NodeList).
-static bool ChildArray(JSContext* cx, unsigned argc, JS::Value* vp, bool elements_only) {
-  THIS_NODE;
-  JS::RootedObject arr(cx, JS::NewArrayObject(cx, 0));
-  if (!arr) return false;
-  JS::RootedValue v(cx);
-  uint32_t i = 0;
-  for (uint32_t c = mrt_dom_link(tJs->host, self, 1); c; c = mrt_dom_link(tJs->host, c, 3)) {
-    if (elements_only && mrt_dom_kind(tJs->host, c) != KIND_ELEMENT) continue;
-    if (!Wrap(cx, c, &v) || !JS_SetElement(cx, arr, i++, v)) return false;
-  }
-  args.rval().setObject(*arr);
-  return true;
-}
-NATIVE(Node_childNodes) { return ChildArray(cx, argc, vp, false); }
-NATIVE(Element_children) { return ChildArray(cx, argc, vp, true); }
+// childNodes and children: live lists (native_lists.h)
+static bool Node_childNodes(JSContext* cx, unsigned argc, JS::Value* vp);
+static bool Element_children(JSContext* cx, unsigned argc, JS::Value* vp);
 NATIVE(Element_childElementCount) {
   THIS_NODE;
   int32_t n = 0;
@@ -3731,6 +3738,7 @@ static bool NodeOrNull(JSContext* cx, uint32_t aNode, JS::MutableHandleValue aOu
   return Wrap(cx, aNode, aOut);
 }
 
+// (an array of the nodes; the record's getter makes it a static NodeList on its first read)
 static bool NodeListOf(JSContext* cx, const std::vector<uint32_t>& aNodes, JS::MutableHandleValue aOut) {
   JS::RootedObject arr(cx, JS::NewArrayObject(cx, aNodes.size()));
   if (!arr) return false;
@@ -3738,20 +3746,10 @@ static bool NodeListOf(JSContext* cx, const std::vector<uint32_t>& aNodes, JS::M
   for (size_t i = 0; i < aNodes.size(); i++) {
     if (!Wrap(cx, aNodes[i], &node) || !JS_SetElement(cx, arr, uint32_t(i), node)) return false;
   }
-  JS::RootedObject global(cx, JS::CurrentGlobalOrNull(cx));
-  JS::RootedValue ctor(cx), proto(cx);
-  bool found = false;
-  if (JS_HasProperty(cx, global, "NodeList", &found) && found && JS_GetProperty(cx, global, "NodeList", &ctor) && ctor.isObject()) {
-    JS::RootedObject ctorObj(cx, &ctor.toObject());
-    if (JS_GetProperty(cx, ctorObj, "prototype", &proto) && proto.isObject()) {
-      JS::RootedObject protoObj(cx, &proto.toObject());
-      if (!JS_SetPrototype(cx, arr, protoObj)) return false;
-    }
-  }
-  JS_ClearPendingException(cx);
   aOut.setObject(*arr);
   return true;
 }
+static bool MutationRecordList(JSContext* cx, JS::HandleObject record, int slot, JS::MutableHandleValue rval);
 
 static bool MakeMutationRecordObject(JSContext* cx, const nsDOMMutationRecord& r, JS::MutableHandleValue aResult) {
   JS::RootedObject global(cx, JS::CurrentGlobalOrNull(cx));
@@ -3790,6 +3788,10 @@ static bool MutationRecord_get(JSContext* cx, unsigned argc, JS::Value* vp) {
   JSObject* obj = args.thisv().isObject() ? &args.thisv().toObject() : nullptr;
   if (!obj || JS::GetClass(obj) != &kMutationRecordClass) {
     return ThrowTypeError(cx, "'get' called on an object that does not implement interface MutationRecord.");
+  }
+  if (Slot == MR_ADDED || Slot == MR_REMOVED) {
+    JS::RootedObject record(cx, obj);
+    return MutationRecordList(cx, record, Slot, args.rval());
   }
   args.rval().set(JS::GetReservedSlot(obj, Slot));
   return true;
@@ -4261,6 +4263,7 @@ static void PreprocessCSS(std::string& s) {
   for (size_t i = s.find('\0'); i != std::string::npos; i = s.find('\0', i + 3)) s.replace(i, 1, "\xEF\xBF\xBD");
 }
 
+static bool StaticNodeList(JSContext* cx, const std::vector<uint32_t>& ids, uint32_t rootNode, JS::MutableHandleValue rval);
 static bool Query(JSContext* cx, unsigned argc, JS::Value* vp, bool all) {
   THIS_NODE;
   if (!args.requireAtLeast(cx, all ? "querySelectorAll" : "querySelector", 1)) return false;
@@ -4276,14 +4279,8 @@ static bool Query(JSContext* cx, unsigned argc, JS::Value* vp, bool all) {
   // the ids first: wrapping can run a GC, but not script, so the result list stays as it is
   std::vector<uint32_t> ids(n);
   for (int32_t i = 0; i < n; i++) ids[i] = mrt_dom_result(tJs->host, i);
-  JS::RootedObject arr(cx, JS::NewArrayObject(cx, 0));
-  if (!arr) return false;
-  JS::RootedValue v(cx);
-  for (int32_t i = 0; i < n; i++) {
-    if (!Wrap(cx, ids[i], &v) || !JS_SetElement(cx, arr, i, v)) return false;
-  }
-  args.rval().setObject(*arr);
-  return true;
+  // a static NodeList, made in its receiver's window (native_lists.h)
+  return StaticNodeList(cx, ids, self, args.rval());
 }
 // Element.matches and Element.closest, by Stylo's selector matching on the one element (Gecko's
 // Servo_SelectorList_Matches and Servo_SelectorList_Closest).
@@ -8275,6 +8272,7 @@ static bool InitGlobal(JSContext* cx, JS::HandleObject global, uint32_t doc = 1)
       !JS_DefineFunction(cx, global, "__mrtInterfaceObject", Global_mrtInterfaceObject, 3, 0) ||
       !JS_DefineFunction(cx, global, "__mrtNativeInterface", Global_mrtNativeInterface, 1, 0) ||
       !JS_DefineFunction(cx, global, "__mrtNodeMember", Global_mrtNodeMember, 2, 0) ||
+      !JS_DefineFunction(cx, global, "__mrtList", Global_mrtList, 0, 0) ||
       !JS_DefineFunction(cx, global, "__mrtSerialize", Global_mrtSerialize, 2, 0) ||
       !DefineAbortAdapters(cx, global) || !DefineEventAdapters(cx, global)) {
     return false;
@@ -8675,6 +8673,7 @@ void mrt_js_free(MrtJs* js) {
   js->exceptionStates.reset();
   js->eventTrustedGetters.reset();
   js->implementations.reset();
+  js->lists.clear();
   js->listenersKey.reset();
   js->incumbents.reset();
   js->global.reset();
@@ -10876,6 +10875,15 @@ size_t mrt_js_memory_detail(MrtJs* js, char* out, size_t cap) {
     // the targets' listener lists (native_listeners.h), every thread's
     field("listener_lists", sListenerListBytes.load());
     field("listener_list_records", sListenerListsLive.load());
+    // the native lists' states (native_lists.h), every thread's, and this context's list table
+    field("lists", sNativeListBytes.load());
+    field("list_records", sNativeListsLive.load());
+    {
+      size_t bytes = js->lists.bucket_count() * sizeof(void*);
+      for (auto& [key, e] : js->lists) bytes += sizeof(e) + key.capacity() + 2 * sizeof(void*);
+      field("list_table", bytes);
+      field("list_table_entries", js->lists.size());
+    }
     j += "}}";
   }
   if (cap) {

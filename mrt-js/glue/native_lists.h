@@ -1,0 +1,900 @@
+// NodeList and HTMLCollection in C++ (A27 native bindings stage 5, task e9dce, NATIVE-DOM-BINDINGS.md
+// "Stage 5"). Included once, by native_interfaces.h, before the registry table; not a header of its own.
+//
+// Checkpoint 5a. A list is a legacy platform object (Web IDL #es-legacy-platform-objects), as Gecko's
+// DOMProxyHandler makes nsINodeList and nsIHTMLCollection: a proxy of kNativeListClass whose target
+// is an ordinary object holding the expandos, with the interface's prototype. Its supported indices
+// (and, for an HTMLCollection, its [LegacyUnenumerableNamedProperties] names) are read from its
+// members when asked. The members come from:
+//
+// - the arena, walked in C++ (childNodes, children, getElementsByTagName/NS/ClassName/Name, the
+//   document's forms, images, links, scripts, embeds, plugins and anchors); the member ids are kept
+//   with the DOM generation they were read at (__mrtRefresh(1)), and read again only when it moved;
+// - a static array (querySelectorAll, MutationRecord's addedNodes and removedNodes, an Attr's
+//   childNodes);
+// - a JS query (bridge.js's liveList, the adapter for the lists whose code other stages own: a
+//   form's elements, a select's options, labels, a table's rows, radio lists, the window's named
+//   elements, styleSheets), its result cached the same way unless the list says otherwise.
+//
+// [SameObject] lists and the getElementsBy* lists are found again through MrtJs::lists, keyed by the
+// root's node id and the list's key: weak, as the wrapper cache is, so a list nobody holds goes (GAPS
+// A24: Amazon read childNodes on 9,300 nodes); preserved (traced) once the page puts state on the
+// list, as an expando preserves a reflector.
+
+enum ListKind : uint8_t { LK_CHILD_NODES, LK_CHILDREN, LK_TAG, LK_TAG_NS, LK_CLASS, LK_NAME, LK_SELECTOR, LK_STATIC, LK_QUERY };
+// The proxy's reserved slots: the C++ state; the root's reflector; the members (static and query
+// lists: an array); the query and its named getter, supported names and indexed setter (functions).
+enum ListSlot { LS_STATE, LS_ROOT, LS_ITEMS, LS_QUERY, LS_NAMED, LS_NAMES, LS_SETTER, LS_COUNT };
+
+struct NativeList {
+  ListKind kind;
+  int iface = -1;           // the registry interface its members check (NodeList, HTMLCollection), -1 for another
+  bool named = false;       // HTMLCollection's named getter (or the query's own)
+  bool cached = true;       // (a query list: whether its members may be kept until the DOM changes)
+  bool html = true;         // (LK_TAG: whether root's document was an HTML document when the list was made)
+  std::optional<std::string> ns;  // (LK_TAG_NS: the namespace, nullopt for null)
+  std::string a;            // the name, local name, selector or name attribute value
+  double generation = -1;   // the DOM generation `ids` (or LS_ITEMS) was read at; -1: never
+  std::vector<uint32_t> ids;
+  std::string cacheKey;     // its MrtJs::lists key, "" when it has none
+  size_t counted = 0;       // its bytes in sNativeListBytes
+  size_t Bytes() const { return sizeof(*this) + ids.capacity() * sizeof(uint32_t) + a.capacity() + cacheKey.capacity(); }
+};
+
+// Live lists and their bytes, every thread's (native_bindings: lists, list_records).
+static std::atomic<size_t> sNativeListsLive{0}, sNativeListBytes{0};
+
+static bool EnsureInterface(JSContext* cx, JS::HandleObject global, int i, JS::MutableHandleObject aProto,
+                            JS::MutableHandleObject aCtor);
+
+// One class per interface, so that the engine's messages name it ("HTMLCollection doesn't have an
+// indexed property setter"); a list of neither interface (StyleSheetList) has the third.
+static const JSClass kNativeListClass = PROXY_CLASS_DEF("NodeList", JSCLASS_HAS_RESERVED_SLOTS(LS_COUNT));
+static const JSClass kNativeCollectionClass = PROXY_CLASS_DEF("HTMLCollection", JSCLASS_HAS_RESERVED_SLOTS(LS_COUNT));
+static const JSClass kNativeOtherListClass = PROXY_CLASS_DEF("StyleSheetList", JSCLASS_HAS_RESERVED_SLOTS(LS_COUNT));
+static bool IsNativeListClass(const JSClass* c) {
+  return c == &kNativeListClass || c == &kNativeCollectionClass || c == &kNativeOtherListClass;
+}
+
+static NativeList* ListState(JSObject* list) {
+  return static_cast<NativeList*>(js::GetProxyReservedSlot(list, LS_STATE).toPrivate());
+}
+// The list `v` is (seen through a permitted wrapper), or null.
+static JSObject* ListObject(JS::HandleValue v) {
+  if (!v.isObject()) return nullptr;
+  JSObject* obj = &v.toObject();
+  if (js::IsCrossCompartmentWrapper(obj)) obj = js::CheckedUnwrapStatic(obj);
+  return obj && IsNativeListClass(JS::GetClass(obj)) ? obj : nullptr;
+}
+
+static double DomGeneration() { return mrt_dom_refresh(tJs->host, 1, nullptr, 0); }
+
+// ---- the members ----
+
+// mrt_dom_query's matches below `root` (not root), in tree order.
+static void QueryIds(uint32_t root, const std::string& sel, std::vector<uint32_t>& out) {
+  out.clear();
+  int32_t n = mrt_dom_query(tJs->host, root, sel.data(), sel.size(), 0);
+  for (int32_t i = 0; i < n; i++) out.push_back(mrt_dom_result(tJs->host, i));
+}
+static std::optional<std::string> NodeAttr(uint32_t el, const char* name) {
+  const char* s;
+  size_t len;
+  if (!mrt_dom_get_attr(tJs->host, el, name, strlen(name), &s, &len)) return std::nullopt;
+  return std::string(s, len);
+}
+// Whether a tag name is one a type selector names as it is (prelude.js's isPlainTagName had it):
+// an ASCII letter or `_`, then letters, digits, `_` and `-`.
+static bool IsPlainTagName(const std::string& s) {
+  auto letter = [](char c) { return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z'); };
+  if (s.empty() || !(letter(s[0]) || s[0] == '_')) return false;
+  for (char c : s) {
+    if (!(letter(c) || (c >= '0' && c <= '9') || c == '_' || c == '-')) return false;
+  }
+  return true;
+}
+// CSSOM #serialize-an-identifier, for a class token as a class selector (prelude.js's cssIdent had it)
+static std::string CssIdent(const std::string& t) {
+  static const char* hex = "0123456789abcdef";
+  std::string out;
+  for (size_t i = 0; i < t.size(); i++) {
+    unsigned char c = t[i];
+    if (c == 0) {
+      out += "\xEF\xBF\xBD";
+    } else if ((c >= 1 && c <= 0x1f) || c == 0x7f || (c >= '0' && c <= '9' && (i == 0 || (i == 1 && t[0] == '-')))) {
+      out += '\\';
+      if (c >= 16) out += hex[c >> 4];
+      out += hex[c & 15];
+      out += ' ';
+    } else if (i == 0 && t.size() == 1 && c == '-') {
+      out += "\\-";
+    } else if (c >= 0x80 || c == '-' || c == '_' || (c >= '0' && c <= '9') || (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z')) {
+      out += char(c);
+    } else {
+      out += '\\';
+      out += char(c);
+    }
+  }
+  return out;
+}
+static bool IsAsciiWhitespace(char c) { return c == ' ' || c == '\t' || c == '\n' || c == '\f' || c == '\r'; }
+
+// The list's members from the arena, as node ids (the node kinds).
+static void ReadListIds(NativeList* st, uint32_t root) {
+  std::vector<uint32_t>& ids = st->ids;
+  ids.clear();
+  switch (st->kind) {
+    case LK_CHILD_NODES:
+    case LK_CHILDREN:
+      for (uint32_t c = mrt_dom_link(tJs->host, root, LINK_FIRST); c; c = mrt_dom_link(tJs->host, c, LINK_NEXT)) {
+        if (st->kind == LK_CHILDREN && mrt_dom_kind(tJs->host, c) != KIND_ELEMENT) continue;
+        ids.push_back(c);
+      }
+      break;
+    case LK_TAG: {
+      // DOM #concept-getelementsbyqualifiedname: "*" every element; otherwise HTML elements by the
+      // name ASCII-lowercased when root's document was an HTML document, the others by the name
+      const std::string& name = st->a;
+      if (name == "*") {
+        QueryIds(root, "*", ids);
+        break;
+      }
+      uint32_t doc = mrt_dom_kind(tJs->host, root) == KIND_DOCUMENT ? root : mrt_dom_node_document(tJs->host, root);
+      if (IsPlainTagName(name) && st->html == IsHTMLDocument(doc)) {
+        // (a type selector compares as root's document now has it: only the elements without a prefix)
+        std::vector<uint32_t> all;
+        QueryIds(root, name, all);
+        for (uint32_t el : all) {
+          if (!ElementPart(el, 1)) ids.push_back(el);
+        }
+        break;
+      }
+      std::string lower = name;
+      for (char& c : lower) {
+        if (c >= 'A' && c <= 'Z') c = char(c - 'A' + 'a');
+      }
+      std::vector<uint32_t> all;
+      QueryIds(root, "*", all);
+      for (uint32_t el : all) {
+        std::optional<std::string> qualified = ElementPart(el, 2);
+        if (qualified && *qualified == (st->html && IsHTMLElementNode(el) ? lower : name)) ids.push_back(el);
+      }
+      break;
+    }
+    case LK_TAG_NS: {
+      std::vector<uint32_t> all;
+      QueryIds(root, "*", all);
+      std::string ns = st->ns ? *st->ns : std::string();
+      for (uint32_t el : all) {
+        if (ns != "*") {
+          std::optional<std::string> elNs = ElementPart(el, 0);
+          if ((elNs ? *elNs : std::string()) != ns) continue;
+        }
+        if (st->a != "*" && LocalName(el) != st->a) continue;
+        ids.push_back(el);
+      }
+      break;
+    }
+    case LK_CLASS: {
+      // the class selector of the names (Stylo matches it as root's document's mode asks)
+      std::string sel;
+      const std::string& names = st->a;
+      for (size_t i = 0; i < names.size();) {
+        while (i < names.size() && IsAsciiWhitespace(names[i])) i++;
+        size_t start = i;
+        while (i < names.size() && !IsAsciiWhitespace(names[i])) i++;
+        if (i > start) sel += "." + CssIdent(names.substr(start, i - start));
+      }
+      if (!sel.empty()) QueryIds(root, sel, ids);
+      break;
+    }
+    case LK_NAME: {
+      // the elements of the document whose name attribute is the value, in tree order
+      std::vector<uint32_t> all;
+      QueryIds(root, "[name]", all);
+      for (uint32_t el : all) {
+        std::optional<std::string> v = NodeAttr(el, "name");
+        if (v && *v == st->a) ids.push_back(el);
+      }
+      break;
+    }
+    case LK_SELECTOR:
+      QueryIds(root, st->a, ids);
+      break;
+    default:
+      break;
+  }
+}
+
+// The members of `v` (an array, a list, or any other array-like) as a new array in the current realm.
+static bool ListItemsArray(JSContext* cx, JS::HandleValue v, JS::MutableHandleObject out);
+
+// Brings the list's members up to date: `ids` for the arena's kinds, LS_ITEMS for a query's.
+static bool ListRefresh(JSContext* cx, JS::HandleObject list) {
+  NativeList* st = ListState(list);
+  if (st->kind == LK_STATIC) return true;
+  double g = DomGeneration();
+  if (st->kind != LK_QUERY) {
+    if (st->generation != g) {
+      JS::RootedValue root(cx, js::GetProxyReservedSlot(list, LS_ROOT));
+      ReadListIds(st, NodeOf(root));
+      st->generation = g;
+      size_t bytes = st->Bytes();
+      sNativeListBytes += bytes - st->counted;
+      st->counted = bytes;
+    }
+    return true;
+  }
+  if (st->cached && st->generation == g) return true;
+  JSAutoRealm ar(cx, list);
+  JS::RootedValue fn(cx, js::GetProxyReservedSlot(list, LS_QUERY)), result(cx);
+  if (!JS_CallFunctionValue(cx, nullptr, fn, JS::HandleValueArray::empty(), &result)) return false;
+  JS::RootedObject items(cx);
+  if (!ListItemsArray(cx, result, &items)) return false;
+  js::SetProxyReservedSlot(list, LS_ITEMS, JS::ObjectValue(*items));
+  // (a query that changed the DOM is read again next time, as the JS did: the generation before it)
+  ListState(list)->generation = st->cached ? g : -1;
+  return true;
+}
+
+static bool ListLength(JSContext* cx, JS::HandleObject list, uint32_t* n) {
+  if (!ListRefresh(cx, list)) return false;
+  NativeList* st = ListState(list);
+  if (st->kind != LK_STATIC && st->kind != LK_QUERY) {
+    *n = uint32_t(st->ids.size());
+    return true;
+  }
+  JS::RootedObject items(cx, &js::GetProxyReservedSlot(list, LS_ITEMS).toObject());
+  return JS::GetArrayLength(cx, items, n);
+}
+// Member `i`, undefined past the end.
+static bool ListItem(JSContext* cx, JS::HandleObject list, uint32_t i, JS::MutableHandleValue v) {
+  v.setUndefined();
+  if (!ListRefresh(cx, list)) return false;
+  NativeList* st = ListState(list);
+  if (st->kind != LK_STATIC && st->kind != LK_QUERY) {
+    if (i >= st->ids.size()) return true;
+    if (!Wrap(cx, st->ids[i], v)) return false;
+    return JS_WrapValue(cx, v);
+  }
+  JS::RootedObject items(cx, &js::GetProxyReservedSlot(list, LS_ITEMS).toObject());
+  uint32_t n;
+  if (!JS::GetArrayLength(cx, items, &n)) return false;
+  if (i >= n) return true;
+  if (!JS_GetElement(cx, items, i, v)) return false;
+  return JS_WrapValue(cx, v);
+}
+
+static bool ListItemsArray(JSContext* cx, JS::HandleValue v, JS::MutableHandleObject out) {
+  out.set(JS::NewArrayObject(cx, 0));
+  if (!out) return false;
+  if (!v.isObject()) return true;
+  JS::RootedObject src(cx, &v.toObject()), list(cx, ListObject(v));
+  JS::RootedValue item(cx);
+  uint32_t n;
+  if (list) {
+    if (!ListLength(cx, list, &n)) return false;
+    for (uint32_t i = 0; i < n; i++) {
+      if (!ListItem(cx, list, i, &item) || !JS_SetElement(cx, out, i, item)) return false;
+    }
+    return true;
+  }
+  bool isArray;
+  if (!JS::IsArrayObject(cx, src, &isArray)) return false;
+  if (isArray) {
+    if (!JS::GetArrayLength(cx, src, &n)) return false;
+  } else {
+    JS::RootedValue length(cx);
+    if (!JS_GetProperty(cx, src, "length", &length)) return false;
+    n = length.isNumber() ? uint32_t(length.toNumber()) : 0;
+  }
+  for (uint32_t i = 0; i < n; i++) {
+    if (!JS_GetElement(cx, src, i, &item) || !JS_SetElement(cx, out, i, item)) return false;
+  }
+  return true;
+}
+
+// HTMLCollection's named getter (HTMLCollection::NamedItem): the first member whose id is `key`, or
+// an HTML element whose name is; undefined when none (and for "").
+static bool DefaultNamedItem(JSContext* cx, JS::HandleObject list, const std::string& key, JS::MutableHandleValue v) {
+  v.setUndefined();
+  if (key.empty()) return true;
+  uint32_t n;
+  if (!ListLength(cx, list, &n)) return false;
+  NativeList* st = ListState(list);
+  JS::RootedValue item(cx);
+  for (uint32_t i = 0; i < n; i++) {
+    uint32_t el;
+    if (st->kind != LK_STATIC && st->kind != LK_QUERY) {
+      el = st->ids[i];
+    } else {
+      if (!ListItem(cx, list, i, &item)) return false;
+      el = NodeOf(item);
+    }
+    if (!el || mrt_dom_kind(tJs->host, el) != KIND_ELEMENT) continue;
+    std::optional<std::string> id = NodeAttr(el, "id"), name;
+    if ((id && *id == key) || (IsHTMLElementNode(el) && (name = NodeAttr(el, "name")) && *name == key)) {
+      if (!Wrap(cx, el, v)) return false;
+      return JS_WrapValue(cx, v);
+    }
+  }
+  return true;
+}
+// HTMLCollection's supported names (GetSupportedNames): each member's id, then an HTML element's
+// name, each once, in order.
+static bool DefaultNames(JSContext* cx, JS::HandleObject list, std::vector<std::string>& out) {
+  uint32_t n;
+  if (!ListLength(cx, list, &n)) return false;
+  NativeList* st = ListState(list);
+  JS::RootedValue item(cx);
+  auto add = [&out](const std::optional<std::string>& k) {
+    if (!k || k->empty()) return;
+    for (const std::string& s : out) {
+      if (s == *k) return;
+    }
+    out.push_back(*k);
+  };
+  for (uint32_t i = 0; i < n; i++) {
+    uint32_t el;
+    if (st->kind != LK_STATIC && st->kind != LK_QUERY) {
+      el = st->ids[i];
+    } else {
+      if (!ListItem(cx, list, i, &item)) return false;
+      el = NodeOf(item);
+    }
+    if (!el || mrt_dom_kind(tJs->host, el) != KIND_ELEMENT) continue;
+    add(NodeAttr(el, "id"));
+    if (IsHTMLElementNode(el)) add(NodeAttr(el, "name"));
+  }
+  return true;
+}
+
+// ---- the [SameObject] and getElementsBy* caches ----
+
+static std::string ListCacheKey(uint32_t node, const std::string& key) {
+  return std::string(reinterpret_cast<const char*>(&node), sizeof(node)) + key;
+}
+// The live list `key` of `node`, if there is one.
+static JSObject* CachedList(uint32_t node, const std::string& key) {
+  auto it = tJs->lists.find(ListCacheKey(node, key));
+  return it == tJs->lists.end() ? nullptr : it->second.list.get();
+}
+// The page put state on `list`: keep it as long as the runtime, as an expando keeps a reflector
+// (Reflector_addProperty). A list without a cache entry has no identity to keep.
+static void PreserveList(JSObject* list) {
+  NativeList* st = ListState(list);
+  if (st->cacheKey.empty() || !tJs) return;
+  auto it = tJs->lists.find(st->cacheKey);
+  if (it != tJs->lists.end() && it->second.list.unbarrieredGet() == list) it->second.preserved = true;
+}
+
+// ---- the proxy ----
+
+static bool ListIndexOf(JS::HandleId id, uint32_t* index) { return LegacyIndexOf(id, index); }
+
+class NativeListHandler : public js::ForwardingProxyHandler {
+ public:
+  static const char family;
+  constexpr NativeListHandler() : js::ForwardingProxyHandler(&family) {}
+
+  // The visible named property `id` (a supported name not on the object or its prototype chain:
+  // not [LegacyOverrideBuiltIns]), else undefined.
+  static bool Named(JSContext* cx, JS::HandleObject proxy, JS::HandleId id, JS::MutableHandleValue v) {
+    v.setUndefined();
+    NativeList* st = ListState(proxy);
+    if (!st->named || !id.isString()) return true;
+    JS::RootedObject target(cx, js::GetProxyTargetObject(proxy));
+    bool found;
+    if (!JS_HasPropertyById(cx, target, id, &found)) return false;
+    if (found) return true;
+    JS::RootedValue key(cx, JS::StringValue(id.toString()));
+    JS::RootedValue named(cx, js::GetProxyReservedSlot(proxy, LS_NAMED));
+    if (named.isObject()) {
+      if (!ListRefresh(cx, proxy)) return false;
+      JS::RootedValueArray<2> argv(cx);
+      argv[0].set(js::GetProxyReservedSlot(proxy, LS_ITEMS));
+      argv[1].set(key);
+      return JS_CallFunctionValue(cx, nullptr, named, argv, v);
+    }
+    std::string k;
+    if (!ArgDOMString(cx, key, k)) return false;
+    return DefaultNamedItem(cx, proxy, k, v);
+  }
+  static bool HasSetter(JSObject* proxy) { return js::GetProxyReservedSlot(proxy, LS_SETTER).isObject(); }
+  static bool CallSetter(JSContext* cx, JS::HandleObject proxy, uint32_t index, JS::HandleValue value) {
+    JS::RootedValue fn(cx, js::GetProxyReservedSlot(proxy, LS_SETTER)), ignored(cx);
+    JS::RootedValueArray<2> argv(cx);
+    argv[0].setNumber(index);
+    argv[1].set(value);
+    return JS_CallFunctionValue(cx, nullptr, fn, argv, &ignored);
+  }
+
+  bool getOwnPropertyDescriptor(JSContext* cx, JS::HandleObject proxy, JS::HandleId id,
+                                JS::MutableHandle<mozilla::Maybe<JS::PropertyDescriptor>> desc) const override {
+    uint32_t index;
+    JS::RootedValue v(cx);
+    if (ListIndexOf(id, &index)) {
+      if (!ListItem(cx, proxy, index, &v)) return false;
+      if (!v.isUndefined()) {
+        unsigned attrs = JSPROP_ENUMERATE | (HasSetter(proxy) ? 0 : JSPROP_READONLY);
+        desc.set(mozilla::Some(JS::PropertyDescriptor::Data(v, attrs)));
+        return true;
+      }
+      // (an index is never an expando)
+      desc.set(mozilla::Nothing());
+      return true;
+    }
+    if (!Named(cx, proxy, id, &v)) return false;
+    if (!v.isUndefined()) {
+      desc.set(mozilla::Some(JS::PropertyDescriptor::Data(v, JSPROP_READONLY)));
+      return true;
+    }
+    return js::ForwardingProxyHandler::getOwnPropertyDescriptor(cx, proxy, id, desc);
+  }
+  bool defineProperty(JSContext* cx, JS::HandleObject proxy, JS::HandleId id, JS::Handle<JS::PropertyDescriptor> desc,
+                      JS::ObjectOpResult& result) const override {
+    uint32_t index;
+    if (ListIndexOf(id, &index)) {
+      // the indexed setter takes a data descriptor's value; anything else is refused
+      if (!HasSetter(proxy) || desc.isAccessorDescriptor()) return result.failNoIndexedSetter();
+      JS::RootedValue value(cx, desc.hasValue() ? desc.value() : JS::UndefinedValue());
+      if (!CallSetter(cx, proxy, index, value)) return false;
+      return result.succeed();
+    }
+    JS::RootedValue v(cx);
+    if (!Named(cx, proxy, id, &v)) return false;
+    if (!v.isUndefined()) return result.failNoNamedSetter();
+    PreserveList(proxy);
+    return js::ForwardingProxyHandler::defineProperty(cx, proxy, id, desc, result);
+  }
+  // indices, the visible names, then the expandos
+  bool ownPropertyKeys(JSContext* cx, JS::HandleObject proxy, JS::MutableHandleIdVector props) const override {
+    uint32_t n;
+    if (!ListLength(cx, proxy, &n)) return false;
+    for (uint32_t i = 0; i < n; i++) {
+      if (!props.append(JS::PropertyKey::Int(int32_t(i)))) return false;
+    }
+    JS::RootedObject target(cx, js::GetProxyTargetObject(proxy));
+    NativeList* st = ListState(proxy);
+    if (st->named) {
+      JS::RootedValue namesFn(cx, js::GetProxyReservedSlot(proxy, LS_NAMES));
+      JS::RootedValueVector names(cx);
+      if (namesFn.isObject()) {
+        JS::RootedValueArray<1> argv(cx);
+        argv[0].set(js::GetProxyReservedSlot(proxy, LS_ITEMS));
+        JS::RootedValue result(cx);
+        if (!JS_CallFunctionValue(cx, nullptr, namesFn, argv, &result)) return false;
+        JS::RootedObject arr(cx);
+        if (!ListItemsArray(cx, result, &arr)) return false;
+        uint32_t count;
+        if (!JS::GetArrayLength(cx, arr, &count)) return false;
+        JS::RootedValue name(cx);
+        for (uint32_t i = 0; i < count; i++) {
+          if (!JS_GetElement(cx, arr, i, &name) || !names.append(name)) return false;
+        }
+      } else {
+        std::vector<std::string> keys;
+        if (!DefaultNames(cx, proxy, keys)) return false;
+        JS::RootedValue name(cx);
+        for (const std::string& k : keys) {
+          if (!NewString(cx, k.data(), k.size(), &name) || !names.append(name)) return false;
+        }
+      }
+      JS::RootedId id(cx);
+      for (size_t i = 0; i < names.length(); i++) {
+        if (!JS_ValueToId(cx, names[i], &id)) return false;
+        uint32_t index;
+        if (ListIndexOf(id, &index)) continue;
+        bool found;
+        if (!JS_HasPropertyById(cx, target, id, &found)) return false;
+        if (!found && !props.append(id)) return false;
+      }
+    }
+    return js::GetPropertyKeys(cx, target, JSITER_OWNONLY | JSITER_HIDDEN | JSITER_SYMBOLS, props);
+  }
+  bool delete_(JSContext* cx, JS::HandleObject proxy, JS::HandleId id, JS::ObjectOpResult& result) const override {
+    uint32_t index;
+    JS::RootedValue v(cx);
+    if (ListIndexOf(id, &index)) {
+      if (!ListItem(cx, proxy, index, &v)) return false;
+      return v.isUndefined() ? result.succeed() : result.failCantDelete();
+    }
+    if (!Named(cx, proxy, id, &v)) return false;
+    if (!v.isUndefined()) return result.failCantDelete();
+    return js::ForwardingProxyHandler::delete_(cx, proxy, id, result);
+  }
+  bool hasOwn(JSContext* cx, JS::HandleObject proxy, JS::HandleId id, bool* bp) const override {
+    JS::Rooted<mozilla::Maybe<JS::PropertyDescriptor>> desc(cx);
+    if (!getOwnPropertyDescriptor(cx, proxy, id, &desc)) return false;
+    *bp = desc.isSome();
+    return true;
+  }
+  bool has(JSContext* cx, JS::HandleObject proxy, JS::HandleId id, bool* bp) const override {
+    if (!hasOwn(cx, proxy, id, bp)) return false;
+    return *bp || js::ForwardingProxyHandler::has(cx, proxy, id, bp);
+  }
+  bool get(JSContext* cx, JS::HandleObject proxy, JS::HandleValue receiver, JS::HandleId id,
+           JS::MutableHandleValue vp) const override {
+    uint32_t index;
+    if (ListIndexOf(id, &index)) {
+      if (!ListItem(cx, proxy, index, vp)) return false;
+    } else if (!Named(cx, proxy, id, vp)) {
+      return false;
+    }
+    if (!vp.isUndefined()) return true;
+    return js::ForwardingProxyHandler::get(cx, proxy, receiver, id, vp);
+  }
+  // Web IDL's [[Set]]: the indexed setter when the receiver is the list; named properties ignored
+  bool set(JSContext* cx, JS::HandleObject proxy, JS::HandleId id, JS::HandleValue v, JS::HandleValue receiver,
+           JS::ObjectOpResult& result) const override {
+    uint32_t index;
+    if (ListIndexOf(id, &index)) {
+      if (HasSetter(proxy) && receiver.isObject() && &receiver.toObject() == proxy) {
+        if (!CallSetter(cx, proxy, index, v)) return false;
+        return result.succeed();
+      }
+      return result.failReadOnly();
+    }
+    return js::ForwardingProxyHandler::set(cx, proxy, id, v, receiver, result);
+  }
+  bool setPrototype(JSContext* cx, JS::HandleObject proxy, JS::HandleObject proto, JS::ObjectOpResult& result) const override {
+    PreserveList(proxy);
+    return js::ForwardingProxyHandler::setPrototype(cx, proxy, proto, result);
+  }
+  bool getOwnEnumerablePropertyKeys(JSContext* cx, JS::HandleObject proxy, JS::MutableHandleIdVector props) const override {
+    return js::BaseProxyHandler::getOwnEnumerablePropertyKeys(cx, proxy, props);
+  }
+  bool enumerate(JSContext* cx, JS::HandleObject proxy, JS::MutableHandleIdVector props) const override {
+    return js::BaseProxyHandler::enumerate(cx, proxy, props);
+  }
+  bool preventExtensions(JSContext* cx, JS::HandleObject proxy, JS::ObjectOpResult& result) const override {
+    return result.failCantPreventExtensions();
+  }
+  bool isExtensible(JSContext* cx, JS::HandleObject proxy, bool* extensible) const override {
+    *extensible = true;
+    return true;
+  }
+  void finalize(JS::GCContext* gcx, JSObject* proxy) const override {
+    JS::Value v = js::GetProxyReservedSlot(proxy, LS_STATE);
+    if (v.isUndefined()) return;
+    NativeList* st = static_cast<NativeList*>(v.toPrivate());
+    if (!st) return;
+    sNativeListsLive--;
+    sNativeListBytes -= st->counted;
+    delete st;
+  }
+  bool finalizeInBackground(const JS::Value& priv) const override { return false; }
+};
+const char NativeListHandler::family = 0;
+static const NativeListHandler kNativeListHandler;
+
+// A new list in `global`'s realm with state `st`, of interface `iface` (its prototype, or `proto`
+// when given), over `root` (a reflector, or undefined).
+static JSObject* NewNativeList(JSContext* cx, JS::HandleObject global, std::unique_ptr<NativeList> st, JS::HandleObject proto,
+                               JS::HandleValue root) {
+  JSAutoRealm ar(cx, global);
+  JS::RootedObject p(cx, proto), ctor(cx);
+  if (!p && st->iface >= 0 && !EnsureInterface(cx, global, st->iface, &p, &ctor)) return nullptr;
+  if (!p) p = JS::GetRealmObjectPrototype(cx);
+  JS::RootedObject target(cx, JS_NewObjectWithGivenProto(cx, nullptr, p));
+  if (!target) return nullptr;
+  js::ProxyOptions options;
+  options.setClass(st->iface == IFACE_NODE_LIST ? &kNativeListClass : st->iface == IFACE_HTML_COLLECTION ? &kNativeCollectionClass
+                                                                                                      : &kNativeOtherListClass)
+      .setLazyProto(true);
+  JS::RootedValue targetValue(cx, JS::ObjectValue(*target));
+  JS::RootedObject list(cx, js::NewProxyObject(cx, &kNativeListHandler, targetValue, nullptr, options));
+  if (!list) return nullptr;
+  st->counted = st->Bytes();
+  sNativeListsLive++;
+  sNativeListBytes += st->counted;
+  js::SetProxyReservedSlot(list, LS_STATE, JS::PrivateValue(st.release()));
+  js::SetProxyReservedSlot(list, LS_ROOT, root);
+  return list;
+}
+
+// Records `list` as node `node`'s list `key`.
+static void RememberList(uint32_t node, const std::string& key, JSObject* list) {
+  std::string k = ListCacheKey(node, key);
+  NativeList* st = ListState(list);
+  st->cacheKey = k;
+  size_t bytes = st->Bytes();
+  sNativeListBytes += bytes - st->counted;
+  st->counted = bytes;
+  MrtJs::ListEntry& e = tJs->lists[k];
+  e.list = list;
+  e.preserved = false;
+}
+
+static bool IsStaticKind(ListKind k) { return k == LK_STATIC || k == LK_QUERY; }
+
+// Node `node`'s list `key` of kind `kind` (string `a`), made in the node's window when there is none.
+static bool NodeList_for(JSContext* cx, uint32_t node, ListKind kind, int iface, const std::string& key,
+                         JS::MutableHandleValue rval, const std::string& a = std::string(), bool html = true,
+                         std::optional<std::string> ns = std::nullopt) {
+  if (JSObject* list = CachedList(node, key)) {
+    rval.setObject(*list);
+    return JS_WrapValue(cx, rval);
+  }
+  JS::RootedValue root(cx);
+  if (!Wrap(cx, node, &root)) return false;
+  JS::RootedObject global(cx, JS::GetNonCCWObjectGlobal(js::CheckedUnwrapStatic(&root.toObject())));
+  auto st = std::make_unique<NativeList>();
+  st->kind = kind;
+  st->iface = iface;
+  st->named = iface == IFACE_HTML_COLLECTION;
+  st->a = a;
+  st->html = html;
+  st->ns = std::move(ns);
+  JS::RootedObject list(cx, NewNativeList(cx, global, std::move(st), nullptr, root));
+  if (!list) return false;
+  RememberList(node, key, list);
+  rval.setObject(*list);
+  return JS_WrapValue(cx, rval);
+}
+
+// A static list of interface `iface` over `items` (an array), made in `global`'s realm.
+static bool StaticList(JSContext* cx, JS::HandleObject global, int iface, JS::HandleObject proto, JS::HandleObject items,
+                       JS::MutableHandleValue rval) {
+  auto st = std::make_unique<NativeList>();
+  st->kind = LK_STATIC;
+  st->iface = iface;
+  st->named = iface == IFACE_HTML_COLLECTION;
+  JS::RootedObject list(cx, NewNativeList(cx, global, std::move(st), proto, JS::UndefinedHandleValue));
+  if (!list) return false;
+  JS::RootedObject copy(cx);
+  {
+    JSAutoRealm ar(cx, global);
+    JS::RootedValue v(cx, JS::ObjectValue(*items));
+    if (!JS_WrapValue(cx, &v) || !ListItemsArray(cx, v, &copy)) return false;
+  }
+  js::SetProxyReservedSlot(list, LS_ITEMS, JS::ObjectValue(*copy));
+  rval.setObject(*list);
+  return JS_WrapValue(cx, rval);
+}
+
+// A static NodeList of nodes `ids`, made in the window of `rootNode`'s reflector (querySelectorAll:
+// a [NewObject] in its receiver's realm), or the current one.
+static bool StaticNodeList(JSContext* cx, const std::vector<uint32_t>& ids, uint32_t rootNode, JS::MutableHandleValue rval) {
+  JS::RootedObject global(cx, JS::CurrentGlobalOrNull(cx));
+  JS::RootedValue v(cx);
+  if (rootNode) {
+    if (!Wrap(cx, rootNode, &v)) return false;
+    global = JS::GetNonCCWObjectGlobal(js::CheckedUnwrapStatic(&v.toObject()));
+  }
+  JS::RootedObject arr(cx);
+  {
+    JSAutoRealm ar(cx, global);
+    arr = JS::NewArrayObject(cx, ids.size());
+    if (!arr) return false;
+    for (size_t i = 0; i < ids.size(); i++) {
+      if (!Wrap(cx, ids[i], &v) || !JS_WrapValue(cx, &v) || !JS_SetElement(cx, arr, uint32_t(i), v)) return false;
+    }
+  }
+  return StaticList(cx, global, IFACE_NODE_LIST, nullptr, arr, rval);
+}
+
+// ---- NodeList's and HTMLCollection's members ----
+
+static JSObject* ThisList(const JS::CallArgs& args) { return ListObject(args.thisv()); }
+
+static bool List_item(JSContext* cx, unsigned argc, JS::Value* vp) {
+  JS::CallArgs args = JS::CallArgsFromVp(argc, vp);
+  JS::RootedObject list(cx, ThisList(args));
+  uint32_t i;
+  if (!JS::ToUint32(cx, args.get(0), &i) || !ListItem(cx, list, i, args.rval())) return false;
+  if (args.rval().isUndefined()) args.rval().setNull();
+  return true;
+}
+static bool List_length(JSContext* cx, unsigned argc, JS::Value* vp) {
+  JS::CallArgs args = JS::CallArgsFromVp(argc, vp);
+  JS::RootedObject list(cx, ThisList(args));
+  uint32_t n;
+  if (!ListLength(cx, list, &n)) return false;
+  args.rval().setNumber(n);
+  return true;
+}
+static bool HTMLCollection_namedItem(JSContext* cx, unsigned argc, JS::Value* vp) {
+  JS::CallArgs args = JS::CallArgsFromVp(argc, vp);
+  JS::RootedObject list(cx, ThisList(args));
+  std::string key;
+  if (!ArgDOMString(cx, args.get(0), key) || !DefaultNamedItem(cx, list, key, args.rval())) return false;
+  if (args.rval().isUndefined()) args.rval().setNull();
+  return true;
+}
+
+template <int IFACE>
+static bool List_implements(JSContext* cx, JS::HandleObject obj, bool* yes) {
+  *yes = IsNativeListClass(JS::GetClass(obj)) && ListState(obj)->iface == IFACE;
+  return true;
+}
+
+// The prototype's members in the order bridge.js's listClass gave them (the key-order fixture):
+// item, length, then namedItem, or NodeList's forEach, entries, keys and values (Array.prototype's,
+// Web IDL #es-iterable), then @@iterator (Array.prototype.values).
+static bool DefineListMembers(JSContext* cx, JS::HandleObject proto, int i) {
+  int slot = kNativeSlotBase + i;
+  JS::RootedObject item(cx, NewTrampoline(cx, List_item, 1, "item", slot, 1));
+  JS::RootedObject length(cx, NewTrampoline(cx, List_length, 0, "get length", slot, 0));
+  if (!item || !length || !JS_DefineProperty(cx, proto, "item", item, JSPROP_ENUMERATE) ||
+      !JS_DefineProperty(cx, proto, "length", length, nullptr, JSPROP_ENUMERATE)) {
+    return false;
+  }
+  JS::RootedObject arrayProto(cx, JS::GetRealmArrayPrototype(cx));
+  if (!arrayProto) return false;
+  JS::RootedValue f(cx);
+  if (i == IFACE_HTML_COLLECTION) {
+    JS::RootedObject named(cx, NewTrampoline(cx, HTMLCollection_namedItem, 1, "namedItem", slot, 1));
+    if (!named || !JS_DefineProperty(cx, proto, "namedItem", named, JSPROP_ENUMERATE)) return false;
+  } else {
+    for (const char* name : {"forEach", "entries", "keys", "values"}) {
+      if (!JS_GetProperty(cx, arrayProto, name, &f) || !JS_DefineProperty(cx, proto, name, f, JSPROP_ENUMERATE)) return false;
+    }
+  }
+  JS::RootedId iterator(cx, JS::PropertyKey::Symbol(JS::GetWellKnownSymbol(cx, JS::SymbolCode::iterator)));
+  return JS_GetProperty(cx, arrayProto, "values", &f) && JS_DefinePropertyById(cx, proto, iterator, f, 0);
+}
+
+// ---- the getters and operations that make lists ----
+
+NATIVE(Node_childNodes) {
+  THIS_NODE;
+  return NodeList_for(cx, self, LK_CHILD_NODES, IFACE_NODE_LIST, "childNodes", args.rval());
+}
+NATIVE(Element_children) {
+  THIS_NODE;
+  return NodeList_for(cx, self, LK_CHILDREN, IFACE_HTML_COLLECTION, "children", args.rval());
+}
+// The document's collections (HTML #dom-document-forms and the others), by the selectors bridge.js used.
+template <int I>
+static bool Document_collection(JSContext* cx, unsigned argc, JS::Value* vp) {
+  static const char* const kNames[] = {"forms", "images", "links", "scripts", "embeds", "plugins", "anchors"};
+  static const char* const kSelectors[] = {"form", "img", "a[href],area[href]", "script", "embed", "embed", "a[name]"};
+  THIS_NODE;
+  return NodeList_for(cx, self, LK_SELECTOR, IFACE_HTML_COLLECTION, kNames[I], args.rval(), kSelectors[I]);
+}
+// getElementsByTagName: the arguments converted at the call; whether root's document is an HTML
+// document is decided now (DOM: when the list is created)
+NATIVE(ParentNode_getElementsByTagName) {
+  THIS_NODE;
+  std::string name;
+  if (!ArgDOMString(cx, args.get(0), name)) return false;
+  uint32_t doc = mrt_dom_kind(tJs->host, self) == KIND_DOCUMENT ? self : mrt_dom_node_document(tJs->host, self);
+  bool html = IsHTMLDocument(doc);
+  std::string key = std::string("getElementsByTagName") + '\0' + name + '\0' + (html ? "1" : "0");
+  return NodeList_for(cx, self, LK_TAG, IFACE_HTML_COLLECTION, key, args.rval(), name, html);
+}
+NATIVE(ParentNode_getElementsByTagNameNS) {
+  THIS_NODE;
+  std::optional<std::string> ns;
+  std::string local;
+  if (!args.get(0).isNullOrUndefined()) {
+    std::string s;
+    if (!ArgDOMString(cx, args[0], s)) return false;
+    if (!s.empty()) ns = s;
+  }
+  if (!ArgDOMString(cx, args.get(1), local)) return false;
+  std::string key = std::string("getElementsByTagNameNS") + '\0' + (ns ? "1" + *ns : "0") + '\0' + local;
+  return NodeList_for(cx, self, LK_TAG_NS, IFACE_HTML_COLLECTION, key, args.rval(), local, true, ns);
+}
+NATIVE(ParentNode_getElementsByClassName) {
+  THIS_NODE;
+  std::string names;
+  if (!ArgDOMString(cx, args.get(0), names)) return false;
+  return NodeList_for(cx, self, LK_CLASS, IFACE_HTML_COLLECTION, std::string("getElementsByClassName") + '\0' + names,
+                      args.rval(), names);
+}
+NATIVE(Document_getElementsByName) {
+  THIS_NODE;
+  std::string name;
+  if (!ArgDOMString(cx, args.get(0), name)) return false;
+  return NodeList_for(cx, self, LK_NAME, IFACE_NODE_LIST, std::string("getElementsByName") + '\0' + name, args.rval(), name);
+}
+
+// ---- bridge.js's adapters (__mrtList, deleted from the window once taken) ----
+//
+// __mrtList(op, ...): 0 (iface, proto, query, named, names, setter, cached, node, key): a query list,
+//   (named, names, setter: functions or null; named(items, name) undefined when none, names(items) an array)
+//   the one node `node` has for `key` when it is alive (node null: none kept); iface 0 NodeList,
+//   1 HTMLCollection, -1 neither (StyleSheetList); proto null for the interface's own;
+// 1 (iface, proto, items): a static list of a copy of `items`;
+// 2 (value): the members of a list as a new array, undefined when `value` is not one;
+// 3 (node, key): node's list `key` when it is alive, else undefined.
+// 4 (node, key, list): records `list` (a native list) as node's list `key`; returns it.
+NATIVE(Global_mrtList) {
+  JS::CallArgs args = JS::CallArgsFromVp(argc, vp);
+  int op = args.get(0).isInt32() ? args[0].toInt32() : -1;
+  JS::RootedObject global(cx, JS::CurrentGlobalOrNull(cx));
+  auto ifaceOf = [](JS::HandleValue v) { return !v.isInt32() || v.toInt32() < 0 ? -1 : v.toInt32() == 0 ? IFACE_NODE_LIST : IFACE_HTML_COLLECTION; };
+  switch (op) {
+    case 0: {
+      uint32_t node = NodeOf(args.get(8));
+      std::string key;
+      if (node && !ArgUTF8(cx, args.get(9), key)) return false;
+      if (node) {
+        if (JSObject* list = CachedList(node, key)) {
+          args.rval().setObject(*list);
+          return JS_WrapValue(cx, args.rval());
+        }
+      }
+      auto st = std::make_unique<NativeList>();
+      st->kind = LK_QUERY;
+      st->iface = ifaceOf(args.get(1));
+      st->named = st->iface == IFACE_HTML_COLLECTION;
+      st->cached = JS::ToBoolean(args.get(7));
+      JS::RootedObject proto(cx, args.get(2).isObject() ? &args[2].toObject() : nullptr);
+      JS::RootedObject list(cx, NewNativeList(cx, global, std::move(st), proto, JS::UndefinedHandleValue));
+      if (!list) return false;
+      JS::RootedObject empty(cx, JS::NewArrayObject(cx, 0));
+      if (!empty) return false;
+      js::SetProxyReservedSlot(list, LS_ITEMS, JS::ObjectValue(*empty));
+      if (!args.get(3).isObject() || !JS::IsCallable(&args[3].toObject())) return ThrowTypeError(cx, "__mrtList: query");
+      js::SetProxyReservedSlot(list, LS_QUERY, args[3]);
+      const ListSlot slots[] = {LS_NAMED, LS_NAMES, LS_SETTER};
+      for (int i = 0; i < 3; i++) {
+        if (args.get(4 + i).isObject()) js::SetProxyReservedSlot(list, slots[i], args[4 + i]);
+      }
+      if (args.get(4).isObject()) ListState(list)->named = true;
+      // (the query runs now: it checks its receiver, as the JS did)
+      if (!ListRefresh(cx, list)) return false;
+      if (node) RememberList(node, key, list);
+      args.rval().setObject(*list);
+      return true;
+    }
+    case 1: {
+      if (!args.get(3).isObject()) return ThrowTypeError(cx, "__mrtList: items");
+      JS::RootedObject proto(cx, args.get(2).isObject() ? &args[2].toObject() : nullptr), items(cx, &args[3].toObject());
+      return StaticList(cx, global, ifaceOf(args.get(1)), proto, items, args.rval());
+    }
+    case 2: {
+      if (!ListObject(args.get(1))) {
+        args.rval().setUndefined();
+        return true;
+      }
+      JS::RootedObject arr(cx);
+      if (!ListItemsArray(cx, args.get(1), &arr)) return false;
+      args.rval().setObject(*arr);
+      return true;
+    }
+    case 3: {
+      uint32_t node = NodeOf(args.get(1));
+      std::string key;
+      args.rval().setUndefined();
+      if (!node) return true;
+      if (!ArgUTF8(cx, args.get(2), key)) return false;
+      JSObject* list = CachedList(node, key);
+      if (!list) {
+        args.rval().setUndefined();
+        return true;
+      }
+      args.rval().setObject(*list);
+      return JS_WrapValue(cx, args.rval());
+    }
+    case 4: {
+      uint32_t node = NodeOf(args.get(1));
+      JSObject* list = ListObject(args.get(3));
+      std::string key;
+      if (!node || !list || !ArgUTF8(cx, args.get(2), key)) return node && list ? false : ThrowTypeError(cx, "__mrtList: (node, key, list)");
+      RememberList(node, key, list);
+      args.rval().set(args.get(3));
+      return true;
+    }
+  }
+  return ThrowTypeError(cx, "__mrtList: no op %d", op);
+}
+
+// MutationRecord's addedNodes and removedNodes ([SameObject]): the record keeps an array of the
+// nodes until the first read, which puts a static NodeList, made in the record's window, in its place.
+static bool MutationRecordList(JSContext* cx, JS::HandleObject record, int slot, JS::MutableHandleValue rval) {
+  JS::RootedValue v(cx, JS::GetReservedSlot(record, slot));
+  if (!v.isObject() || ListObject(v)) {
+    rval.set(v);
+    return JS_WrapValue(cx, rval);
+  }
+  JS::RootedObject global(cx, JS::GetNonCCWObjectGlobal(record)), items(cx, &v.toObject());
+  JS::RootedValue list(cx);
+  if (!StaticList(cx, global, IFACE_NODE_LIST, nullptr, items, &list)) return false;
+  JS::SetReservedSlot(record, slot, list);
+  rval.set(list);
+  return JS_WrapValue(cx, rval);
+}
