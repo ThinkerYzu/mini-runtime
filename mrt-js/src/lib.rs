@@ -137,6 +137,7 @@ unsafe extern "C" {
     fn mrt_js_gc(js: *mut MrtJs);
     fn mrt_js_idle_gc(js: *mut MrtJs) -> usize;
     fn mrt_js_shrink_gc(js: *mut MrtJs);
+    fn mrt_js_drop_window_stencils(js: *mut MrtJs);
     fn mrt_js_memory(js: *mut MrtJs, out: *mut JsMemory);
     fn mrt_js_memory_detail(js: *mut MrtJs, out: *mut c_char, cap: usize) -> usize;
     fn mrt_js_session_storage_bytes(js: *mut MrtJs) -> usize;
@@ -569,6 +570,13 @@ impl Page {
     pub fn shrink_gc(&mut self) {
         unsafe { mrt_js_shrink_gc(self.js) }
         self.host.workers.shrink_gc();
+    }
+
+    /// The cached stencils of prelude.js, bridge.js and bridge.js's pieces dropped, as memory
+    /// pressure drops a cache the next window compiles again (SPEC decision 14). Their bytes are
+    /// `memory_detail`'s `js.malloc.window_stencils` while kept.
+    pub fn drop_window_stencils(&mut self) {
+        unsafe { mrt_js_drop_window_stencils(self.js) }
     }
 
     /// Each dedicated worker's JS runtime (W5): `{"config": {...}, "js": {...}}` with the same fields as

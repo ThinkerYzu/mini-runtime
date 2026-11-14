@@ -63,6 +63,8 @@ void mrt_js_gc(MrtJs* js);
 // sources compressed). Returns the milliseconds spent waiting for the compressions.
 size_t mrt_js_idle_gc(MrtJs* js);
 // One shrinking GC, without the wait (an interactive page idle a while).
+// The cached window stencils dropped (memory pressure); see mrt_js.cpp.
+void mrt_js_drop_window_stencils(MrtJs* js);
 void mrt_js_shrink_gc(MrtJs* js);
 void mrt_js_memory(MrtJs* js, MrtJsMemory* out);
 // The whole runtime's memory as one JSON object (bytes) in `out`, up to `cap` bytes with the NUL;

@@ -50,7 +50,9 @@ def mini_rows(r):
         ("      JS: script sources", sources),
         ("      JS: script data (bytecode)", jsm["script_data"]),
         ("      JS: page zone and realm", jsm["page_zone"] + jsm["page_realm"]),
-        ("      JS: atoms, other zones, runtime", js_malloc - sources - jsm["script_data"] - jsm["page_zone"] - jsm["page_realm"]),
+        # (the window scripts' stencils, kept for the next frame until memory pressure; task c395e)
+        ("      JS: window script stencils", jsm.get("window_stencils", 0)),
+        ("      JS: atoms, other zones, runtime", js_malloc - sources - jsm["script_data"] - jsm["page_zone"] - jsm["page_realm"] - jsm.get("window_stencils", 0)),
         ("      C++ wrapper cache", m["wrapper_cache"]),
         ("      not attributed (C/C++ libraries)", unattributed),
         ("    free but resident", malloc_resident - heap),

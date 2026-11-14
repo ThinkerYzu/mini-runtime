@@ -477,7 +477,8 @@ struct MrtJs {
   std::string preludeSource, bridgeSource;
   // Each compiled once for the frame windows (task dcb24: compiling both for every new <iframe> took
   // ~50 ms, and Google Images inserts one around its clicks), as Gecko shares its own scripts'
-  // stencils between globals; dropped by mrt_js_shrink_gc, as memory pressure would.
+  // stencils between globals; dropped under memory pressure (mrt_js_drop_window_stencils) and by
+  // mrt_js_shrink_gc.
   RefPtr<JS::Stencil> preludeStencil, bridgeStencil;
   // bridge.js's pieces (Global_mrtPiece), each compiled at its first use in any window, dropped with
   // the two above
@@ -10150,10 +10151,17 @@ size_t mrt_js_idle_gc(MrtJs* js) {
 // CCGCScheduler's once the user is inactive, without mrt_js_idle_gc's wait for the source
 // compressions, so that it holds the page for the GC only. It decommits the free arenas, which a
 // normal GC skips while GCs come often (GCRuntime::shouldDecommit).
-void mrt_js_shrink_gc(MrtJs* js) {
+// The window scripts' stencils (MrtJs::preludeStencil, bridgeStencil, pieceStencils) dropped: a
+// cache that the next window or piece compiles again, as memory pressure drops the style data
+// (SPEC decision 14). Reported as malloc's window_stencils while kept.
+void mrt_js_drop_window_stencils(MrtJs* js) {
   js->preludeStencil = nullptr;
   js->bridgeStencil = nullptr;
   js->pieceStencils.clear();
+}
+
+void mrt_js_shrink_gc(MrtJs* js) {
+  mrt_js_drop_window_stencils(js);
   JS::PrepareForFullGC(js->cx);
   JS::NonIncrementalGC(js->cx, JS::GCOptions::Shrink, JS::GCReason::API);
 }
@@ -10174,6 +10182,17 @@ static void ToSizes(const JS::ServoSizes& s, MrtJsSizes* out) {
 //   code     JIT code pools, mapped
 // plus the page's realm and zone in the categories Firefox's about:memory uses. Written to `out`
 // up to `cap` bytes; returns the length it needed.
+// The bytes of the cached window stencils (MrtJs::preludeStencil, bridgeStencil, pieceStencils).
+static size_t WindowStencilBytes(MrtJs* js) {
+  size_t n = 0;
+  if (js->preludeStencil) n += JS::SizeOfStencil(js->preludeStencil.get(), Stats::malloc_usable_size_of);
+  if (js->bridgeStencil) n += JS::SizeOfStencil(js->bridgeStencil.get(), Stats::malloc_usable_size_of);
+  for (auto& [name, stencil] : js->pieceStencils) {
+    if (stencil) n += JS::SizeOfStencil(stencil.get(), Stats::malloc_usable_size_of);
+  }
+  return n;
+}
+
 size_t mrt_js_memory_detail(MrtJs* js, char* out, size_t cap) {
   Stats stats;
   std::string j;
@@ -10242,6 +10261,10 @@ size_t mrt_js_memory_detail(MrtJs* js, char* out, size_t cap) {
     field("page_zone", pageZone.mallocHeap - pageZoneBuffers);
     field("other_realms", otherRealms.mallocHeap);
     field("other_zones", otherZones.mallocHeap - otherZoneBuffers);
+    // the window scripts' stencils, compiled once for every window of the page (prelude.js and
+    // bridge.js) and for each bridge.js piece at its first use; kept until memory pressure
+    // (mrt_js_drop_window_stencils) or the interactive page's idle upkeep (mrt_js_shrink_gc)
+    field("window_stencils", WindowStencilBytes(js));
     j += "}";
 
     // the GC heap's chunks, as Firefox's js-main-runtime-gc-heap-committed splits them

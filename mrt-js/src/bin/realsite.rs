@@ -906,6 +906,11 @@ fn run(html: String, encoding: String, url: String, content_type: Option<String>
     // dropped (above), the garbage of the counting above collected and the free heap pages given
     // back; measured, not computed, as the allocator may keep pages it cannot give back. HEAP_SCAN's
     // compression scan (bench/heap_compress.py) reads the process in this state
+    // (and the window scripts' stencils, a cache the next frame compiles again: counted live as
+    // js.malloc.window_stencils above)
+    if !keep_live {
+        page.drop_window_stencils();
+    }
     page.gc();
     unsafe { malloc_trim(0) };
     let (uss_pressure, _) = uss_pss();
