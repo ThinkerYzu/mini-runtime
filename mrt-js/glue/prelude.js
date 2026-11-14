@@ -2201,8 +2201,10 @@
   // The runtime's own KeyframeEffect and Animation, for Element.animate: a page may replace the
   // globals (YouTube's web-animations polyfill does, and its Animation calls animate), and Gecko's
   // animate never looks them up (task c5403)
-  let NativeKeyframeEffect = null, NativeAnimation = null;
+  // (set by the group's maker, a piece, which cannot assign this file's bindings)
+  const nativeAnimationClasses = { __proto__: null, KeyframeEffect: null, Animation: null };
   const ensureAnimations = lazyGlobals(["KeyframeEffect", "Animation", "CSSAnimation", "CSSTransition"], () => {
+    // @PIECE animations
     // ---- Element.animate (dom/animation): the timing, and some properties' values ----
     //
     // What a page can see of an animation's timing is kept: playState, currentTime on the runtime's
@@ -2357,8 +2359,8 @@
       commitStyles() { animationOf(this); }
     }
     defineEventHandlers(Animation.prototype, ["onfinish", "oncancel", "onremove"]);
-    NativeKeyframeEffect = KeyframeEffect;
-    NativeAnimation = Animation;
+    nativeAnimationClasses.KeyframeEffect = KeyframeEffect;
+    nativeAnimationClasses.Animation = Animation;
     define(global, "KeyframeEffect", KeyframeEffect);
     define(global, "Animation", Animation);
 
@@ -2415,6 +2417,7 @@
     define(global, "CSSTransition", CSSTransition);
     cssAnimationClasses.CSSAnimation = CSSAnimation;
     cssAnimationClasses.CSSTransition = CSSTransition;
+    // @END animations
   });
   const animations = share("animations", () => new Set());
   // getAnimations()'s CSS animation and transition objects: their rows, and by element the object
@@ -2441,7 +2444,7 @@
         if (!a || cssAnimationRows.get(a).canceled) {
           const C = cssAnimationClasses[isAnimation ? "CSSAnimation" : "CSSTransition"];
           // (an object of the class without running its constructor, which pages cannot call)
-          a = reflectConstruct(NativeAnimation, [new NativeKeyframeEffect(node, [], {})], C);
+          a = reflectConstruct(nativeAnimationClasses.Animation, [new nativeAnimationClasses.KeyframeEffect(node, [], {})], C);
           effectStates.get(a.effect).pseudoElement = pseudo || null;
           objects.set(key, a);
           cssAnimationRows.set(a, { row, canceled: false });
@@ -2691,7 +2694,7 @@
   }
   if (!isWorker) define(Element.prototype, "animate", function (keyframes, options) {
     ensureAnimations();
-    const animation = new NativeAnimation(new NativeKeyframeEffect(this, keyframes, options));
+    const animation = new nativeAnimationClasses.Animation(new nativeAnimationClasses.KeyframeEffect(this, keyframes, options));
     if (options && typeof options === "object" && options.id !== undefined) animation.id = String(options.id);
     animation.play();
     return animation;
@@ -3023,14 +3026,15 @@
   const TRUSTED_TYPE_NAMES = ["TrustedHTML", "TrustedScript", "TrustedScriptURL"];
   // the document's policies with a Trusted Types directive: [{ reportOnly, require, names }] (`names`:
   // the `trusted-types` values, null without that directive)
-  let ttPolicies = [];
-  let ttFactory = null;
+  // the page's policies and the window's TrustedTypePolicyFactory (a box: the group's maker is a
+  // piece, which cannot assign this file's bindings)
+  const tt = { __proto__: null, policies: [], factory: null };
   const ttCreatedNames = [];
   // a script the runtime runs itself (a page's <script>, a string timer): the next eval is not checked
   let ttEvalExempt = false;
   const ttRequireState = () => {
     let state = 0; // 0 none, 1 report only, 2 enforce (RequireTrustedTypesForDirectiveState)
-    for (const p of ttPolicies) if (p.require) state = mathMax(state, p.reportOnly ? 1 : 2);
+    for (const p of tt.policies) if (p.require) state = mathMax(state, p.reportOnly ? 1 : 2);
     return state;
   };
   // the securitypolicyviolation event at the document, in a task (Gecko's CSP queues it)
@@ -3093,18 +3097,19 @@
     const string = String(input);
     const state = ttRequireState();
     if (state === 0) return string;
-    const def = ttFactory && ttFactory.defaultPolicy;
+    const def = tt.factory && tt.factory.defaultPolicy;
     if (def) {
       const options = ttPolicyOptions.get(def);
       const value = ttDetermineValue(options["create" + type.slice("Trusted".length)], string, [type, sink], false);
       if (value !== null) return value;
     }
-    for (const p of ttPolicies) if (p.require) ttViolation(p, "require-trusted-types-for", "trusted-types-sink", ttSinkSample(sink, string));
+    for (const p of tt.policies) if (p.require) ttViolation(p, "require-trusted-types-for", "trusted-types-sink", ttSinkSample(sink, string));
     if (state === 1) return string;
     throw new TypeError(`${context}: Sink type mismatch violation blocked by CSP`);
   }
 
   const ensureTrustedTypes = lazyGlobals([...TRUSTED_TYPE_NAMES, "TrustedTypePolicy", "TrustedTypePolicyFactory"], () => {
+    // @PIECE trusted-types
     const brand = (o, name, member) => {
       const d = o !== null && typeof o === "object" ? trustedData.get(o) : undefined;
       if (!d || d[0] !== name) throw new TypeError(`'${member}' called on an object that does not implement interface ${name}.`);
@@ -3150,7 +3155,7 @@
     const P = TrustedTypePolicyFactory.prototype;
     let defaultPolicy = null, emptyHTML = null, emptyScript = null;
     const factoryOf = (o, member) => {
-      if (o !== ttFactory) throw new TypeError(`'${member}' called on an object that does not implement interface TrustedTypePolicyFactory.`);
+      if (o !== tt.factory) throw new TypeError(`'${member}' called on an object that does not implement interface TrustedTypePolicyFactory.`);
     };
     const methods = {
       createPolicy(policyName, policyOptions) {
@@ -3171,7 +3176,7 @@
         // ShouldTrustedTypePolicyCreationBeBlockedByCSP: a violation for each policy whose
         // trusted-types directive does not allow the name; blocked if one of them is enforced
         let blocked = false;
-        for (const p of ttPolicies) {
+        for (const p of tt.policies) {
           if (!p.names || !ttPolicyNameViolates(p.names, name)) continue;
           ttViolation(p, "trusted-types", "trusted-types-policy", ttTruncateSample(name));
           if (!p.reportOnly) blocked = true;
@@ -3222,11 +3227,12 @@
     accessor("defaultPolicy", () => defaultPolicy);
     defineOwn(P, Symbol.toStringTag, { value: "TrustedTypePolicyFactory", configurable: true });
     define(global, "TrustedTypePolicyFactory", TrustedTypePolicyFactory);
-    ttFactory = objectCreate(P);
+    tt.factory = objectCreate(P);
+    // @END trusted-types
   });
   // window.trustedTypes and self.trustedTypes (WindowOrWorkerGlobalScope): made on first read
   defineOwn(global, "trustedTypes", {
-    get: objectGetOwnPropertyDescriptor({ get trustedTypes() { ensureTrustedTypes(); return ttFactory; } }, "trustedTypes").get,
+    get: objectGetOwnPropertyDescriptor({ get trustedTypes() { ensureTrustedTypes(); return tt.factory; } }, "trustedTypes").get,
     enumerable: true, configurable: true,
   });
   // the event handler content attribute names (Gecko's EventNameList.inc without the XUL-only ones,
@@ -3246,8 +3252,8 @@
     dataForAttribute: trustedTypeDataForAttribute,
     requireState: ttRequireState,
     // the document's CSP as Firefox parsed it (Document.cspJSON's policies)
-    setPolicies(policies) { ttPolicies = policies; },
-    get policies() { return ttPolicies; },
+    setPolicies(policies) { tt.policies = policies; },
+    get policies() { return tt.policies; },
     // the C++ layer's eval hooks (JSSecurityCallbacks): a TrustedScript's string, for eval
     // (TrustedTypeUtils::HostGetCodeForEval), or undefined
     scriptData(o) { const d = trustedData.get(o); return d && d[0] === "TrustedScript" ? d[1] : undefined; },
