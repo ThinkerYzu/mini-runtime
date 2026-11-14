@@ -8278,6 +8278,7 @@ static bool InitGlobal(JSContext* cx, JS::HandleObject global, uint32_t doc = 1)
       !JS_DefineFunction(cx, global, "__mrtNativeInterface", Global_mrtNativeInterface, 1, 0) ||
       !JS_DefineFunction(cx, global, "__mrtNodeMember", Global_mrtNodeMember, 2, 0) ||
       !JS_DefineFunction(cx, global, "__mrtList", Global_mrtList, 0, 0) ||
+      !JS_DefineFunction(cx, global, "__mrtTokenList", Global_mrtTokenList, 3, 0) ||
       !JS_DefineFunction(cx, global, "__mrtSerialize", Global_mrtSerialize, 2, 0) ||
       !DefineAbortAdapters(cx, global) || !DefineEventAdapters(cx, global)) {
     return false;

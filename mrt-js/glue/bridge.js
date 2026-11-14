@@ -2400,7 +2400,8 @@
     }, 1);
     const tokenList = global.__mrtTokenListAttribute;
     delete global.__mrtTokenListAttribute;
-    tokenList(EP, "part", "part");
+    // (Element.part is the C++ layer's, native_lists.h)
+    nativeNodeMember("Element", "part");
     // HTML's DOMTokenList attributes and their supported tokens (Gecko: Element::sAnchorAndFormRelValues,
     // HTMLLinkElement's sSupportedRelValueCombinations with dom.manifest.enabled and
     // network.modulepreload as release has them, HTMLIFrameElement::sSupportedSandboxTokens)

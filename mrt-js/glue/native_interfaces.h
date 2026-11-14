@@ -146,6 +146,7 @@ enum {
   IFACE_HTML_OPTIONS_COLLECTION,
   IFACE_DOM_STRING_MAP,
   IFACE_HTML_ALL_COLLECTION,
+  IFACE_DOM_TOKEN_LIST,
 };
 
 // The WeakMap of the exceptions' states, made in the current realm on first use (the page's
@@ -374,6 +375,8 @@ static const NativeInterface kNativeInterfaces[] = {
      DOMStringMap_implements},
     {"HTMLAllCollection", -1, ProtoParent::Object, EXPOSED_BY_SCRIPT, nullptr, nullptr, nullptr, Illegal_constructor, 0,
      HTMLAllCollection_implements, nullptr, 0, DefineAllCollectionMembers},
+    {"DOMTokenList", -1, ProtoParent::Object, EXPOSED_BY_SCRIPT, nullptr, nullptr, nullptr, Illegal_constructor, 0,
+     TokenList_implements, nullptr, 0, DefineTokenListMembers},
 };
 static const int kNativeInterfaceCount = int(sizeof(kNativeInterfaces) / sizeof(kNativeInterfaces[0]));
 

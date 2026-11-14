@@ -21,7 +21,9 @@
 // A24: Amazon read childNodes on 9,300 nodes); preserved (traced) once the page puts state on the
 // list, as an expando preserves a reflector.
 
-enum ListKind : uint8_t { LK_CHILD_NODES, LK_CHILDREN, LK_TAG, LK_TAG_NS, LK_CLASS, LK_NAME, LK_SELECTOR, LK_STATIC, LK_QUERY, LK_ALL_NAMED };
+enum ListKind : uint8_t { LK_CHILD_NODES, LK_CHILDREN, LK_TAG, LK_TAG_NS, LK_CLASS, LK_NAME, LK_SELECTOR, LK_STATIC, LK_QUERY, LK_ALL_NAMED, LK_TOKENS };
+// (the kinds whose members are values in LS_ITEMS, not node ids)
+static bool IsValueKind(ListKind k) { return k == LK_STATIC || k == LK_QUERY || k == LK_TOKENS; }
 // The proxy's reserved slots: the C++ state; the root's reflector; the members (static and query
 // lists: an array); the query and its named getter, supported names and indexed setter (functions).
 enum ListSlot { LS_STATE, LS_ROOT, LS_ITEMS, LS_QUERY, LS_NAMED, LS_NAMES, LS_SETTER, LS_COUNT };
@@ -37,6 +39,7 @@ struct NativeList {
   double generation = -1;   // the DOM generation `ids` (or LS_ITEMS) was read at; -1: never
   std::vector<uint32_t> ids;
   std::string cacheKey;     // its MrtJs::lists key, "" when it has none
+  std::optional<std::vector<std::string>> supported;  // (LK_TOKENS: the attribute's supported tokens, lowercase)
   size_t counted = 0;       // its bytes in sNativeListBytes
   size_t Bytes() const { return sizeof(*this) + ids.capacity() * sizeof(uint32_t) + a.capacity() + cacheKey.capacity(); }
 };
@@ -60,9 +63,10 @@ static const JSClass kNativeFormControlsClass = PROXY_CLASS_DEF("HTMLFormControl
 static const JSClass kNativeRadioListClass = PROXY_CLASS_DEF("RadioNodeList", JSCLASS_HAS_RESERVED_SLOTS(LS_COUNT));
 static const JSClass kNativeOptionsClass = PROXY_CLASS_DEF("HTMLOptionsCollection", JSCLASS_HAS_RESERVED_SLOTS(LS_COUNT));
 static const JSClass kNativeOtherListClass = PROXY_CLASS_DEF("StyleSheetList", JSCLASS_HAS_RESERVED_SLOTS(LS_COUNT));
+static const JSClass kNativeTokenListClass = PROXY_CLASS_DEF("DOMTokenList", JSCLASS_HAS_RESERVED_SLOTS(LS_COUNT));
 static bool IsNativeListClass(const JSClass* c) {
   return c == &kNativeListClass || c == &kNativeCollectionClass || c == &kNativeFormControlsClass || c == &kNativeRadioListClass ||
-         c == &kNativeOptionsClass || c == &kNativeOtherListClass;
+         c == &kNativeOptionsClass || c == &kNativeOtherListClass || c == &kNativeTokenListClass;
 }
 static const JSClass* ListClassOf(int iface) {
   switch (iface) {
@@ -71,6 +75,7 @@ static const JSClass* ListClassOf(int iface) {
     case IFACE_HTML_FORM_CONTROLS_COLLECTION: return &kNativeFormControlsClass;
     case IFACE_RADIO_NODE_LIST: return &kNativeRadioListClass;
     case IFACE_HTML_OPTIONS_COLLECTION: return &kNativeOptionsClass;
+    case IFACE_DOM_TOKEN_LIST: return &kNativeTokenListClass;
     default: return &kNativeOtherListClass;
   }
 }
@@ -262,6 +267,26 @@ static void ReadListIds(NativeList* st, uint32_t root) {
   }
 }
 
+// The tokens of attribute `attr` of element `el` (DOMTokenList's token set: split on ASCII whitespace,
+// duplicates dropped); false when the element has no such attribute.
+static bool TokensOf(uint32_t el, const std::string& attr, std::vector<std::string>& out) {
+  out.clear();
+  std::optional<std::string> value = NodeAttr(el, attr.c_str());
+  if (!value) return false;
+  const std::string& v = *value;
+  for (size_t i = 0; i < v.size();) {
+    while (i < v.size() && IsAsciiWhitespace(v[i])) i++;
+    size_t start = i;
+    while (i < v.size() && !IsAsciiWhitespace(v[i])) i++;
+    if (i == start) continue;
+    std::string t = v.substr(start, i - start);
+    bool dup = false;
+    for (const std::string& o : out) dup = dup || o == t;
+    if (!dup) out.push_back(std::move(t));
+  }
+  return true;
+}
+
 // The members of `v` (an array, a list, or any other array-like) as a new array in the current realm.
 static bool ListItemsArray(JSContext* cx, JS::HandleValue v, JS::MutableHandleObject out);
 
@@ -270,6 +295,23 @@ static bool ListRefresh(JSContext* cx, JS::HandleObject list) {
   NativeList* st = ListState(list);
   if (st->kind == LK_STATIC) return true;
   double g = DomGeneration();
+  if (st->kind == LK_TOKENS) {
+    if (st->generation == g) return true;
+    // DOMTokenList's token set: the attribute's value split on ASCII whitespace, each token once
+    JS::RootedValue root(cx, js::GetProxyReservedSlot(list, LS_ROOT));
+    std::vector<std::string> tokens;
+    TokensOf(NodeOf(root), st->a, tokens);
+    JSAutoRealm ar(cx, list);
+    JS::RootedObject arr(cx, JS::NewArrayObject(cx, tokens.size()));
+    if (!arr) return false;
+    JS::RootedValue v(cx);
+    for (size_t i = 0; i < tokens.size(); i++) {
+      if (!NewString(cx, tokens[i].data(), tokens[i].size(), &v) || !JS_SetElement(cx, arr, uint32_t(i), v)) return false;
+    }
+    js::SetProxyReservedSlot(list, LS_ITEMS, JS::ObjectValue(*arr));
+    ListState(list)->generation = g;
+    return true;
+  }
   if (st->kind != LK_QUERY) {
     if (st->generation != g) {
       JS::RootedValue root(cx, js::GetProxyReservedSlot(list, LS_ROOT));
@@ -296,7 +338,7 @@ static bool ListRefresh(JSContext* cx, JS::HandleObject list) {
 static bool ListLength(JSContext* cx, JS::HandleObject list, uint32_t* n) {
   if (!ListRefresh(cx, list)) return false;
   NativeList* st = ListState(list);
-  if (st->kind != LK_STATIC && st->kind != LK_QUERY) {
+  if (!IsValueKind(st->kind)) {
     *n = uint32_t(st->ids.size());
     return true;
   }
@@ -308,7 +350,7 @@ static bool ListItem(JSContext* cx, JS::HandleObject list, uint32_t i, JS::Mutab
   v.setUndefined();
   if (!ListRefresh(cx, list)) return false;
   NativeList* st = ListState(list);
-  if (st->kind != LK_STATIC && st->kind != LK_QUERY) {
+  if (!IsValueKind(st->kind)) {
     if (i >= st->ids.size()) return true;
     if (!Wrap(cx, st->ids[i], v)) return false;
     return JS_WrapValue(cx, v);
@@ -361,7 +403,7 @@ static bool DefaultNamedItem(JSContext* cx, JS::HandleObject list, const std::st
   JS::RootedValue item(cx);
   for (uint32_t i = 0; i < n; i++) {
     uint32_t el;
-    if (st->kind != LK_STATIC && st->kind != LK_QUERY) {
+    if (!IsValueKind(st->kind)) {
       el = st->ids[i];
     } else {
       if (!ListItem(cx, list, i, &item)) return false;
@@ -392,7 +434,7 @@ static bool DefaultNames(JSContext* cx, JS::HandleObject list, std::vector<std::
   };
   for (uint32_t i = 0; i < n; i++) {
     uint32_t el;
-    if (st->kind != LK_STATIC && st->kind != LK_QUERY) {
+    if (!IsValueKind(st->kind)) {
       el = st->ids[i];
     } else {
       if (!ListItem(cx, list, i, &item)) return false;
@@ -1658,4 +1700,306 @@ NATIVE(Document_all) {
   RememberList(self, "all", all);
   args.rval().setObject(*all);
   return JS_WrapValue(cx, args.rval());
+}
+
+// ---- checkpoint 5d: DOMTokenList (Gecko's dom/base/nsDOMTokenList.cpp) ----
+//
+// A native list of kind LK_TOKENS over attribute `a` of the element in LS_ROOT: its indexed
+// properties are the token set, read again when the DOM changed. One list per element and attribute
+// ([SameObject], the list table). The methods read and write the attribute through the arena's paths
+// (SetAttr, with the custom element reactions and mutation records).
+
+static JSObject* ThisTokenList(const JS::CallArgs& args) {
+  JSObject* list = ListObject(args.thisv());
+  return list && ListState(list)->iface == IFACE_DOM_TOKEN_LIST ? list : nullptr;
+}
+static uint32_t TokenElement(JSObject* list) {
+  JS::RootedValue root(tJs->cx, js::GetProxyReservedSlot(list, LS_ROOT));
+  return NodeOf(root);
+}
+static void WriteTokens(JSContext* cx, JSObject* list, const std::vector<std::string>& tokens) {
+  std::string value;
+  for (size_t i = 0; i < tokens.size(); i++) value += (i ? " " : "") + tokens[i];
+  AutoCEReaction ceReaction(cx);
+  SetAttr(TokenElement(list), ListState(list)->a, value);
+}
+static bool HasHTMLWhitespace(const std::string& t) {
+  for (char c : t) {
+    if (IsAsciiWhitespace(c)) return true;
+  }
+  return false;
+}
+// CheckToken: "" a SyntaxError, a token with whitespace an InvalidCharacterError
+static bool CheckToken(JSContext* cx, const std::string& t, const char* method) {
+  if (t.empty()) return ThrowNamedDOMException(cx, "SyntaxError", "DOMTokenList.%s: The empty string is not a valid token.", method);
+  if (HasHTMLWhitespace(t)) return ThrowNamedDOMException(cx, "InvalidCharacterError", "DOMTokenList.%s: The token can not contain whitespace.", method);
+  return true;
+}
+// the arguments as DOMStrings, all converted before any is checked
+static bool TokenArgs(JSContext* cx, const JS::CallArgs& args, std::vector<std::string>& out) {
+  for (unsigned i = 0; i < args.length(); i++) {
+    std::string t;
+    if (!ArgDOMString(cx, args[i], t)) return false;
+    out.push_back(std::move(t));
+  }
+  return true;
+}
+static bool Contains(const std::vector<std::string>& v, const std::string& t) {
+  for (const std::string& o : v) {
+    if (o == t) return true;
+  }
+  return false;
+}
+
+static bool TokenList_length(JSContext* cx, unsigned argc, JS::Value* vp) {
+  JS::CallArgs args = JS::CallArgsFromVp(argc, vp);
+  std::vector<std::string> tokens;
+  TokensOf(TokenElement(ThisTokenList(args)), ListState(ThisTokenList(args))->a, tokens);
+  args.rval().setNumber(uint32_t(tokens.size()));
+  return true;
+}
+static bool TokenList_contains(JSContext* cx, unsigned argc, JS::Value* vp) {
+  JS::CallArgs args = JS::CallArgsFromVp(argc, vp);
+  JSObject* list = ThisTokenList(args);
+  std::string token;
+  if (!ArgDOMString(cx, args.get(0), token)) return false;
+  std::vector<std::string> tokens;
+  TokensOf(TokenElement(list), ListState(list)->a, tokens);
+  args.rval().setBoolean(Contains(tokens, token));
+  return true;
+}
+// AddInternal
+static bool TokenList_add(JSContext* cx, unsigned argc, JS::Value* vp) {
+  JS::CallArgs args = JS::CallArgsFromVp(argc, vp);
+  JS::RootedObject list(cx, ThisTokenList(args));
+  std::vector<std::string> add;
+  if (!TokenArgs(cx, args, add)) return false;
+  for (const std::string& t : add) {
+    if (!CheckToken(cx, t, "add")) return false;
+  }
+  std::vector<std::string> tokens;
+  TokensOf(TokenElement(list), ListState(list)->a, tokens);
+  for (const std::string& t : add) {
+    if (!Contains(tokens, t)) tokens.push_back(t);
+  }
+  WriteTokens(cx, list, tokens);
+  args.rval().setUndefined();
+  return true;
+}
+// RemoveInternal: nothing is written without the attribute
+static bool TokenList_remove(JSContext* cx, unsigned argc, JS::Value* vp) {
+  JS::CallArgs args = JS::CallArgsFromVp(argc, vp);
+  JS::RootedObject list(cx, ThisTokenList(args));
+  std::vector<std::string> remove;
+  if (!TokenArgs(cx, args, remove)) return false;
+  for (const std::string& t : remove) {
+    if (!CheckToken(cx, t, "remove")) return false;
+  }
+  args.rval().setUndefined();
+  std::vector<std::string> tokens, kept;
+  if (!TokensOf(TokenElement(list), ListState(list)->a, tokens)) return true;
+  for (const std::string& t : tokens) {
+    if (!Contains(remove, t)) kept.push_back(t);
+  }
+  WriteTokens(cx, list, kept);
+  return true;
+}
+// toggle(token, force): force read from the arguments (Web IDL's length counts the required one)
+static bool TokenList_toggle(JSContext* cx, unsigned argc, JS::Value* vp) {
+  JS::CallArgs args = JS::CallArgsFromVp(argc, vp);
+  JS::RootedObject list(cx, ThisTokenList(args));
+  std::string token;
+  if (!ArgDOMString(cx, args.get(0), token) || !CheckToken(cx, token, "toggle")) return false;
+  bool forced = !args.get(1).isUndefined(), force = JS::ToBoolean(args.get(1));
+  std::vector<std::string> tokens;
+  bool had = TokensOf(TokenElement(list), ListState(list)->a, tokens);
+  bool present = had && Contains(tokens, token);
+  if (present) {
+    if (!(forced && force)) {
+      std::vector<std::string> kept;
+      for (const std::string& t : tokens) {
+        if (t != token) kept.push_back(t);
+      }
+      WriteTokens(cx, list, kept);
+      present = false;
+    }
+  } else if (!(forced && !force)) {
+    tokens.push_back(token);
+    WriteTokens(cx, list, tokens);
+    present = true;
+  }
+  args.rval().setBoolean(present);
+  return true;
+}
+// Replace and ReplaceInternal: the first of the old or new token becomes the new one; the attribute
+// is not touched when the old token is absent
+static bool TokenList_replace(JSContext* cx, unsigned argc, JS::Value* vp) {
+  JS::CallArgs args = JS::CallArgsFromVp(argc, vp);
+  JS::RootedObject list(cx, ThisTokenList(args));
+  std::string token, newToken;
+  if (!ArgDOMString(cx, args.get(0), token) || !ArgDOMString(cx, args.get(1), newToken)) return false;
+  // (both checked for the empty string before either for whitespace: DOM #dom-domtokenlist-replace)
+  if (token.empty() || newToken.empty()) {
+    return ThrowNamedDOMException(cx, "SyntaxError", "DOMTokenList.replace: The empty string is not a valid token.");
+  }
+  if (!CheckToken(cx, token, "replace") || !CheckToken(cx, newToken, "replace")) return false;
+  std::vector<std::string> tokens, result;
+  args.rval().setBoolean(false);
+  if (!TokensOf(TokenElement(list), ListState(list)->a, tokens) || !Contains(tokens, token)) return true;
+  bool saw = false;
+  for (const std::string& t : tokens) {
+    if (t == token || t == newToken) {
+      if (!saw) {
+        saw = true;
+        result.push_back(newToken);
+      }
+      continue;
+    }
+    result.push_back(t);
+  }
+  WriteTokens(cx, list, result);
+  args.rval().setBoolean(true);
+  return true;
+}
+// DOM #concept-domtokenlist-validation: a TypeError without supported tokens, else the token
+// ASCII-lowercased among them
+static bool TokenList_supports(JSContext* cx, unsigned argc, JS::Value* vp) {
+  JS::CallArgs args = JS::CallArgsFromVp(argc, vp);
+  JSObject* list = ThisTokenList(args);
+  NativeList* st = ListState(list);
+  if (!st->supported) return ThrowTypeError(cx, "DOMTokenList.supports: %s attribute has no supported tokens", st->a.c_str());
+  std::string token;
+  if (!ArgDOMString(cx, args.get(0), token)) return false;
+  for (char& c : token) {
+    if (c >= 'A' && c <= 'Z') c = char(c - 'A' + 'a');
+  }
+  args.rval().setBoolean(Contains(*st->supported, token));
+  return true;
+}
+// value and toString: the attribute's value, "" without it
+static bool TokenList_value(JSContext* cx, unsigned argc, JS::Value* vp) {
+  JS::CallArgs args = JS::CallArgsFromVp(argc, vp);
+  JSObject* list = ThisTokenList(args);
+  std::optional<std::string> v = NodeAttr(TokenElement(list), ListState(list)->a.c_str());
+  if (!v) {
+    args.rval().set(JS_GetEmptyStringValue(cx));
+    return true;
+  }
+  return NewString(cx, v->data(), v->size(), args.rval());
+}
+static bool TokenList_set_value(JSContext* cx, unsigned argc, JS::Value* vp) {
+  JS::CallArgs args = JS::CallArgsFromVp(argc, vp);
+  JS::RootedObject list(cx, ThisTokenList(args));
+  std::string value;
+  if (!ArgDOMString(cx, args.get(0), value)) return false;
+  AutoCEReaction ceReaction(cx);
+  SetAttr(TokenElement(list), ListState(list)->a, value);
+  args.rval().setUndefined();
+  return true;
+}
+
+// The prototype's members in prelude.js's order (the key-order fixture)
+static bool DefineTokenListMembers(JSContext* cx, JS::HandleObject proto, int i) {
+  int slot = kNativeSlotBase + i;
+  struct Fn { const char* name; JSNative fn; unsigned nargs, required; };
+  static const Fn kFns1[] = {{"item", List_item, 1, 1}, {"contains", TokenList_contains, 1, 1}, {"add", TokenList_add, 0, 0},
+                             {"remove", TokenList_remove, 0, 0}, {"toggle", TokenList_toggle, 1, 1},
+                             {"replace", TokenList_replace, 2, 2}, {"supports", TokenList_supports, 1, 1}};
+  JS::RootedObject f(cx), getter(cx, NewTrampoline(cx, TokenList_length, 0, "get length", slot, 0));
+  if (!getter || !JS_DefineProperty(cx, proto, "length", getter, nullptr, JSPROP_ENUMERATE)) return false;
+  for (const Fn& fn : kFns1) {
+    if (!(f = NewTrampoline(cx, fn.fn, fn.nargs, fn.name, slot, fn.required)) || !JS_DefineProperty(cx, proto, fn.name, f, JSPROP_ENUMERATE)) return false;
+  }
+  JS::RootedObject vget(cx, NewTrampoline(cx, TokenList_value, 0, "get value", slot, 0));
+  JS::RootedObject vset(cx, NewTrampoline(cx, TokenList_set_value, 1, "set value", slot, 0));
+  if (!vget || !vset || !JS_DefineProperty(cx, proto, "value", vget, vset, JSPROP_ENUMERATE)) return false;
+  if (!(f = NewTrampoline(cx, TokenList_value, 0, "toString", slot, 0)) || !JS_DefineProperty(cx, proto, "toString", f, JSPROP_ENUMERATE)) return false;
+  JS::RootedObject arrayProto(cx, JS::GetRealmArrayPrototype(cx));
+  if (!arrayProto) return false;
+  JS::RootedValue v(cx);
+  for (const char* name : {"forEach", "keys", "values", "entries"}) {
+    if (!JS_GetProperty(cx, arrayProto, name, &v) || !JS_DefineProperty(cx, proto, name, v, JSPROP_ENUMERATE)) return false;
+  }
+  JS::RootedId iterator(cx, JS::PropertyKey::Symbol(JS::GetWellKnownSymbol(cx, JS::SymbolCode::iterator)));
+  return JS_GetProperty(cx, arrayProto, "values", &v) && JS_DefinePropertyById(cx, proto, iterator, v, 0);
+}
+static bool TokenList_implements(JSContext* cx, JS::HandleObject obj, bool* yes) {
+  *yes = IsNativeListClass(JS::GetClass(obj)) && ListState(obj)->iface == IFACE_DOM_TOKEN_LIST;
+  return true;
+}
+
+// Element `el`'s token list for attribute `attr` (supported tokens `supported`), made in its window
+static bool TokenListFor(JSContext* cx, uint32_t el, const std::string& attr, std::optional<std::vector<std::string>> supported,
+                         JS::MutableHandleValue rval) {
+  std::string key = std::string("tokens") + '\0' + attr;
+  if (JSObject* list = CachedList(el, key)) {
+    rval.setObject(*list);
+    return JS_WrapValue(cx, rval);
+  }
+  JS::RootedValue root(cx);
+  if (!Wrap(cx, el, &root)) return false;
+  JS::RootedObject global(cx, JS::GetNonCCWObjectGlobal(js::CheckedUnwrapStatic(&root.toObject())));
+  auto st = std::make_unique<NativeList>();
+  st->kind = LK_TOKENS;
+  st->iface = IFACE_DOM_TOKEN_LIST;
+  st->a = attr;
+  st->supported = std::move(supported);
+  JS::RootedValue r(cx, root);
+  {
+    JSAutoRealm ar(cx, global);
+    if (!JS_WrapValue(cx, &r)) return false;
+  }
+  JS::RootedObject list(cx, NewNativeList(cx, global, std::move(st), nullptr, r));
+  if (!list) return false;
+  JS::RootedObject empty(cx);
+  {
+    JSAutoRealm ar(cx, global);
+    empty = JS::NewArrayObject(cx, 0);
+  }
+  if (!empty) return false;
+  js::SetProxyReservedSlot(list, LS_ITEMS, JS::ObjectValue(*empty));
+  RememberList(el, key, list);
+  rval.setObject(*list);
+  return JS_WrapValue(cx, rval);
+}
+
+// Element.classList and Element.part, [PutForwards=value]: the setter sets the list's value
+template <int kPart>
+static bool Element_tokenList(JSContext* cx, unsigned argc, JS::Value* vp) {
+  THIS_NODE;
+  return TokenListFor(cx, self, kPart ? "part" : "class", std::nullopt, args.rval());
+}
+template <int kPart>
+static bool Element_set_tokenList(JSContext* cx, unsigned argc, JS::Value* vp) {
+  THIS_NODE;
+  JS::RootedValue list(cx);
+  if (!TokenListFor(cx, self, kPart ? "part" : "class", std::nullopt, &list)) return false;
+  JS::RootedObject obj(cx, &list.toObject());
+  args.rval().setUndefined();
+  return JS_SetProperty(cx, obj, "value", args.get(0));
+}
+
+// __mrtTokenList(element, attr, supported): prelude.js's tokenListAttribute's list (the HTML
+// elements' relList, sizes, htmlFor, sandbox, whose getters stage 6 owns); supported an array of
+// lowercase tokens, or null
+NATIVE(Global_mrtTokenList) {
+  JS::CallArgs args = JS::CallArgsFromVp(argc, vp);
+  uint32_t el = NodeOf(args.get(0));
+  std::string attr;
+  if (!el || !ArgUTF8(cx, args.get(1), attr)) return el ? false : ThrowTypeError(cx, "__mrtTokenList: (element, attr, supported)");
+  std::optional<std::vector<std::string>> supported;
+  if (args.get(2).isObject()) {
+    JS::RootedObject arr(cx);
+    if (!ListItemsArray(cx, args[2], &arr)) return false;
+    uint32_t n;
+    if (!JS::GetArrayLength(cx, arr, &n)) return false;
+    supported.emplace();
+    JS::RootedValue v(cx);
+    for (uint32_t i = 0; i < n; i++) {
+      std::string t;
+      if (!JS_GetElement(cx, arr, i, &v) || !ArgUTF8(cx, v, t)) return false;
+      supported->push_back(std::move(t));
+    }
+  }
+  return TokenListFor(cx, el, attr, std::move(supported), args.rval());
 }

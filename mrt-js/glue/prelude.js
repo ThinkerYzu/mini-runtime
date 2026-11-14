@@ -1608,175 +1608,29 @@
   const DOMException = nativeInterface("DOMException");
   nativeInterface("QuotaExceededError");
 
-  // Gecko: dom/base/nsDOMTokenList.cpp. A list reads and writes its attribute itself (`class`, not
-  // `className`: a Polymer element that declares a `className` property shadows it with an accessor
-  // that reads undefined, which threw in YouTube's ytd-watch-flexy.updatePageData_ and left the
-  // watch page without its data). One list per element and attribute ([SameObject]). Web IDL: an
-  // interface with an indexed getter and `iterable<DOMString>`, so it is a proxy whose indices are
-  // read-only own properties, and forEach, keys, values, entries and @@iterator are Array.prototype's
-  // (#es-iterable). `supported` is the attribute's supported tokens (lowercase), or null.
-  const tokenLists = share("tokenLists", () => new WeakMap());  // element -> Map(attr -> list)
-  const tokenListStates = new WeakMap();  // list -> { element, attr, supported }
-  const isHTMLWhitespace = c => c === " " || c === "\t" || c === "\n" || c === "\f" || c === "\r";
-  const tokenState = (self, what) => {
-    const st = self !== null && typeof self === "object" ? tokenListStates.get(self) : undefined;
-    if (!st) throw new TypeError(`'${what}' called on an object that does not implement interface DOMTokenList.`);
-    return st;
-  };
-  // GetParsedAttr and RemoveDuplicates: the attribute's tokens, each once, or null without one
-  const tokensOf = st => {
-    const value = st.element.getAttribute(st.attr);
-    if (value === null) return null;
-    const tokens = [];
-    for (const t of value.split(/[ \t\n\f\r]+/)) if (t && !tokens.includes(t)) tokens.push(t);
-    return tokens;
-  };
-  const writeTokens = (st, tokens) => st.element.setAttribute(st.attr, tokens.join(" "));
-  // CheckToken
-  const checkToken = (token, method) => {
-    if (token === "") throw new DOMException(`DOMTokenList.${method}: The empty string is not a valid token.`, "SyntaxError");
-    for (const c of token) {
-      if (isHTMLWhitespace(c)) throw new DOMException(`DOMTokenList.${method}: The token can not contain whitespace.`, "InvalidCharacterError");
-    }
-  };
-  const DOMTokenList = { DOMTokenList: function () { throw new TypeError("Illegal constructor."); } }.DOMTokenList;
-  for (const [key, desc] of Object.entries(Object.getOwnPropertyDescriptors({
-    get length() { const t = tokensOf(tokenState(this, "get length")); return t ? t.length : 0; },
-    item(index) {
-      const st = tokenState(this, "item");
-      if (arguments.length < 1) throw new TypeError("DOMTokenList.item: At least 1 argument required, but only 0 passed");
-      const t = tokensOf(st), i = Number(index) >>> 0;
-      return t && i < t.length ? t[i] : null;
-    },
-    contains(token) {
-      const st = tokenState(this, "contains");
-      if (arguments.length < 1) throw new TypeError("DOMTokenList.contains: At least 1 argument required, but only 0 passed");
-      const t = tokensOf(st);
-      return !!t && t.includes(String(token));
-    },
-    // AddInternal
-    add(...tokens) {
-      const st = tokenState(this, "add");
-      tokens = tokens.map(String);
-      for (const t of tokens) checkToken(t, "add");
-      const result = tokensOf(st) || [];
-      for (const t of tokens) if (!result.includes(t)) result.push(t);
-      writeTokens(st, result);
-    },
-    // RemoveInternal: nothing is written without the attribute
-    remove(...tokens) {
-      const st = tokenState(this, "remove");
-      tokens = tokens.map(String);
-      for (const t of tokens) checkToken(t, "remove");
-      const current = tokensOf(st);
-      if (!current) return;
-      writeTokens(st, current.filter(t => !tokens.includes(t)));
-    },
-    // (force is read from arguments: Web IDL's length counts the required arguments only)
-    toggle(token) {
-      const force = arguments[1];
-      const st = tokenState(this, "toggle");
-      if (arguments.length < 1) throw new TypeError("DOMTokenList.toggle: At least 1 argument required, but only 0 passed");
-      token = String(token);
-      checkToken(token, "toggle");
-      const forceOn = force !== undefined && !!force, forceOff = force !== undefined && !force;
-      const current = tokensOf(st);
-      let present = !!current && current.includes(token);
-      if (present) {
-        if (!forceOn) { writeTokens(st, current.filter(t => t !== token)); present = false; }
-      } else if (!forceOff) {
-        writeTokens(st, [...(current || []), token]);
-        present = true;
-      }
-      return present;
-    },
-    // Replace and ReplaceInternal: the first of the old or new token becomes the new one, the
-    // attribute is not touched when the old token is absent
-    replace(token, newToken) {
-      const st = tokenState(this, "replace");
-      if (arguments.length < 2) throw new TypeError(`DOMTokenList.replace: At least 2 arguments required, but only ${arguments.length} passed`);
-      token = String(token); newToken = String(newToken);
-      // both checked for the empty string before either for whitespace (DOM #dom-domtokenlist-replace)
-      if (token === "" || newToken === "") throw new DOMException("DOMTokenList.replace: The empty string is not a valid token.", "SyntaxError");
-      checkToken(token, "replace");
-      checkToken(newToken, "replace");
-      const current = tokensOf(st);
-      if (!current || !current.includes(token)) return false;
-      const result = [];
-      let sawIt = false;
-      for (const t of current) {
-        if (t === token || t === newToken) {
-          if (!sawIt) { sawIt = true; result.push(newToken); }
-          continue;
-        }
-        result.push(t);
-      }
-      writeTokens(st, result);
-      return true;
-    },
-    // DOM #concept-domtokenlist-validation: a TypeError without supported tokens, else the token
-    // ASCII-lowercased among them
-    supports(token) {
-      const st = tokenState(this, "supports");
-      if (arguments.length < 1) throw new TypeError("DOMTokenList.supports: At least 1 argument required, but only 0 passed");
-      if (!st.supported) throw new TypeError(`DOMTokenList.supports: ${st.attr} attribute has no supported tokens`);
-      return st.supported.includes(String(token).replace(/[A-Z]/g, c => c.toLowerCase()));
-    },
-    get value() { const st = tokenState(this, "get value"); return st.element.getAttribute(st.attr) ?? ""; },
-    set value(v) { const st = tokenState(this, "set value"); st.element.setAttribute(st.attr, String(v)); },
-    toString() { const st = tokenState(this, "toString"); return st.element.getAttribute(st.attr) ?? ""; },
-  }))) Object.defineProperty(DOMTokenList.prototype, key, { ...desc, enumerable: true });
-  for (const name of ["forEach", "keys", "values", "entries"])
-    defineOwn(DOMTokenList.prototype, name, { value: Array.prototype[name], writable: true, enumerable: true, configurable: true });
-  defineOwn(DOMTokenList.prototype, Symbol.iterator, { value: Array.prototype.values, writable: true, configurable: true });
-  defineOwn(DOMTokenList.prototype, Symbol.toStringTag, { value: "DOMTokenList", configurable: true });
-  defineOwn(DOMTokenList, "prototype", { writable: false });
-  define(global, "DOMTokenList", DOMTokenList);
-  const tokenIndex = k => typeof k === "string" && /^(0|[1-9][0-9]*)$/.test(k) && Number(k) < 4294967295 ? Number(k) : -1;
-  const tokenAt = (list, k) => { const i = tokenIndex(k); if (i < 0) return undefined; const t = tokensOf(tokenListStates.get(list)); return t && i < t.length ? t[i] : undefined; };
-  // element's list for `attr` (made on first use)
-  const tokenListFor = (element, attr, supported = null) => {
-    let lists = tokenLists.get(element);
-    if (!lists) tokenLists.set(element, (lists = new Map()));
-    let list = lists.get(attr);
-    if (list) return list;
-    const handler = {
-      get(t, k, receiver) { return tokenIndex(k) >= 0 ? tokenAt(list, k) : reflectGet(t, k, receiver); },
-      has(t, k) { return tokenIndex(k) >= 0 ? tokenAt(list, k) !== undefined : reflectHas(t, k); },
-      getOwnPropertyDescriptor(t, k) {
-        if (tokenIndex(k) < 0) return reflectGetOwnPropertyDescriptor(t, k);
-        const value = tokenAt(list, k);
-        return value === undefined ? undefined : { value, writable: false, enumerable: true, configurable: true };
-      },
-      ownKeys(t) {
-        const n = (tokensOf(tokenListStates.get(list)) || []).length, keys = [];
-        for (let i = 0; i < n; i++) keys.push(String(i));
-        return keys.concat(reflectOwnKeys(t));
-      },
-      set(t, k, v, receiver) { return tokenIndex(k) >= 0 ? false : reflectSet(t, k, v, receiver); },
-      defineProperty(t, k, desc) { return tokenIndex(k) >= 0 ? false : reflectDefineProperty(t, k, desc); },
-      deleteProperty(t, k) { return tokenIndex(k) >= 0 ? tokenAt(list, k) === undefined : reflectDeleteProperty(t, k); },
-    };
-    list = new Proxy(objectCreate(DOMTokenList.prototype), handler);
-    tokenListStates.set(list, { element, attr, supported });
-    lists.set(attr, list);
-    return list;
-  };
-  // a [PutForwards=value] DOMTokenList attribute on `proto`
+  // DOMTokenList is the C++ layer's (native_lists.h, task e9dce): a list over its element's attribute,
+  // one per element and attribute ([SameObject]), named on the global here, where its key order has
+  // it. tokenListAttribute puts a [PutForwards=value] DOMTokenList attribute on `proto` (the HTML
+  // elements' relList, sizes, htmlFor and sandbox, bridge.js's: the adapter __mrtTokenList);
+  // `supported` is the attribute's supported tokens (lowercase), or null.
+  // (the JS lists made WeakMaps here, which put the engine's lazily resolved class on a frame's global
+  // at this place: kept for the key order the fixture pins, until stage 8)
+  void WeakMap;
+  nativeInterface("DOMTokenList");
+  const tokenListNative = global.__mrtTokenList;
+  delete global.__mrtTokenList;
   const tokenListAttribute = (proto, prop, attr, supported = null, applies = () => true) => {
     if (!proto) return;
     defineOwn(proto, prop, {
       configurable: true,
       enumerable: true,
-      get() { return applies(this) ? tokenListFor(this, attr, supported) : undefined; },
-      set(v) { if (applies(this)) reflectSet(tokenListFor(this, attr, supported), "value", v); },
+      get() { return applies(this) ? tokenListNative(this, attr, supported) : undefined; },
+      set(v) { if (applies(this)) reflectSet(tokenListNative(this, attr, supported), "value", v); },
     });
   };
   // (bridge.js's HTML attributes; __mrt does not exist yet)
   if (!isWorker) defineOwn(global, "__mrtTokenListAttribute", { value: tokenListAttribute, configurable: true });
-  if (!isWorker) {
-    tokenListAttribute(Element.prototype, "classList", "class");
-  }
+  if (!isWorker) nativeNodeMember("Element", "classList");
   // DOMImplementation and document.implementation are the C++ layer's (native_nodes.h, task 13f40);
   // the interface's name goes on the global here, where the global's key order has it
   if (!isWorker) {

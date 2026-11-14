@@ -76,6 +76,8 @@ DONE_IFACES |= {"NodeList", "HTMLCollection"}
 DONE_IFACES |= {"HTMLFormControlsCollection", "RadioNodeList", "HTMLOptionsCollection", "DOMStringMap"}
 # 5c, HTMLAllCollection (a registry interface; document.all native)
 DONE_IFACES |= {"HTMLAllCollection"}
+# 5d, DOMTokenList (a registry interface; classList and part native)
+DONE_IFACES |= {"DOMTokenList"}
 
 # The temporary adapters: JS a native member still calls (or C++ that JS calls) until the stage that
 # owns the code on the other side moves it. (hook, where, used by, owner: the stage that removes it)
@@ -106,6 +108,7 @@ ADAPTERS = [
      "the lists whose query is still JS: a form's elements, a select's options and selectedOptions, labels, a table's rows and cells, "
      "a datalist's options, radio lists, the window's named elements, styleSheets; since 5b the form controls' and options' queries and the form's named controls (formControlNamed) for the native HTMLFormControlsCollection, RadioNodeList and HTMLOptionsCollection", "stage6 bd9f6 (forms, selects, tables, labels), piece:window, piece:cssom"),
     ("__mrt.emptyNodeList", "bridge.js (lists)", "bridge.js's Attr childNodes", "stage5 e9dce (Attr)"),
+    ("__mrtTokenList (prelude.js's tokenListAttribute)", "C++ native, taken by prelude.js", "the HTML elements' relList, sizes, htmlFor and sandbox getters", "stage6 bd9f6 (HTML element members)"),
     ("__mrtEmulateUndefined", "C++ native, unused since 5c (the JS document.all's proxy)", "nothing (the window's key order pins its own keys)", "stage8 c395e"),
     ("__mrtNamedSetterObject", "C++ native, unused since 5b (the JS dataset's proxy)", "nothing (the window's key order pins its own keys)", "stage8 c395e"),
     ("WeakRef resolved in bridge.js's lists section", "bridge.js", "nothing (the window's key order pins where the engine puts WeakRef)", "stage8 c395e"),
