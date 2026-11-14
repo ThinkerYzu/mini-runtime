@@ -47,7 +47,15 @@
   // member per prototype calls __mrt.pieceMember(piece, key) once, which makes the piece (lazyPieces:
   // its maker by index) and gives the implementation the piece put in lazyImpls under the member's
   // key, "<interface>.<label>" ("HTMLElement.get tabIndex", "HTMLElement.showPopover").
-  const LAZY_HTML_MEMBERS = 0, LAZY_HTML_NUMBERS = 1, LAZY_TABLES = 2, LAZY_HTML_TEXT = 3;
+  const LAZY_HTML_MEMBERS = 0, LAZY_HTML_NUMBERS = 1, LAZY_TABLES = 2, LAZY_HTML_TEXT = 3, LAZY_TEXTAREA = 4, LAZY_SELECTION = 5,
+    LAZY_INPUT = 6, LAZY_OPTIONS = 7, LAZY_VALIDATION = 8, LAZY_FORM = 9, LAZY_LABELS = 10, LAZY_SUBMIT = 11,
+    LAZY_IMAGES = 12, LAZY_MEDIA = 13, LAZY_MISC = 14, LAZY_CANVAS = 15;
+  // (what a piece registers its implementations with: an attribute's getter and setter, an operation)
+  const lazyDef = (iface, name, get, set) => {
+    lazyImpls[iface + ".get " + name] = get;
+    if (set) lazyImpls[iface + ".set " + name] = set;
+  };
+  const lazyDefM = (iface, name, f) => { lazyImpls[iface + "." + name] = f; };
   const lazyPieces = [], lazyImpls = { __proto__: null };
   global.__mrt.pieceMember = (piece, key) => {
     const make = lazyPieces[piece];
@@ -2308,26 +2316,9 @@
     // document.body's setter (HTML #dom-document-body): a body or frameset element replaces the
     // body, or is appended to the root element when there is none; anything else (null, a missing
     // argument) is a HierarchyRequestError, as is a document without a root element
-    {
-      const bodyGet = objectGetOwnPropertyDescriptor(Document.prototype, "body").get;
-      const isBodyLike = v => v !== null && typeof v === "object" && v.namespaceURI === HTML_NS && (v.localName === "body" || v.localName === "frameset");
-      defineOwn(Document.prototype, "body", {
-        __proto__: null,
-        get: bodyGet,
-        set: { "set body"(v) {
-          if (v !== null && v !== undefined && !(v instanceof HTMLElement)) throw new TypeError("Document.body setter: Value being assigned is not an object.");
-          if (!isBodyLike(v)) throw new DOMException("Node cannot be inserted at the specified point in the hierarchy", "HierarchyRequestError");
-          const old = reflectApply(bodyGet, this, []);
-          if (old === v) return;
-          if (old !== null) { old.parentNode.replaceChild(v, old); return; }
-          const root = this.documentElement;
-          if (root === null) throw new DOMException("Node cannot be inserted at the specified point in the hierarchy", "HierarchyRequestError");
-          root.appendChild(v);
-        } }["set body"],
-        enumerable: true,
-        configurable: true,
-      });
-    }
+    // (the native getter, taken here; the accessor is a native stand-in over "html-members")
+    const bodyGet = objectGetOwnPropertyDescriptor(Document.prototype, "body").get;
+    L(Document.prototype, "body", "accessor");
     // DOM's ShadowRoot.onslotchange
     global.__mrt.defineEventHandlers(ShadowRoot.prototype, ["onslotchange"]);
     global.__mrt.defineEventHandlers(EP, ["onfullscreenchange", "onfullscreenerror"].filter(n => !(n in EP)));
@@ -2488,18 +2479,29 @@
       for (const name of ["x", "y"]) {
         def("HTMLImageElement", name, function () { return this.isConnected ? (name === "x" ? this.offsetLeft : this.offsetTop) : 0; });
       }
+      // document.body's setter (HTML #dom-document-body): a body or frameset element replaces the
+      // body, or is appended to the root element when there is none; anything else (null, a missing
+      // argument) is a HierarchyRequestError, as is a document without a root element
+      const isBodyLike = v => v !== null && typeof v === "object" && v.namespaceURI === HTML_NS && (v.localName === "body" || v.localName === "frameset");
+      def("Document", "body", bodyGet, function (v) {
+        if (v !== null && v !== undefined && !(v instanceof HTMLElement)) throw new TypeError("Document.body setter: Value being assigned is not an object.");
+        if (!isBodyLike(v)) throw new DOMException("Node cannot be inserted at the specified point in the hierarchy", "HierarchyRequestError");
+        const old = reflectApply(bodyGet, this, []);
+        if (old === v) return;
+        if (old !== null) { old.parentNode.replaceChild(v, old); return; }
+        const root = this.documentElement;
+        if (root === null) throw new DOMException("Node cannot be inserted at the specified point in the hierarchy", "HierarchyRequestError");
+        root.appendChild(v);
+      });
       // @END html-members
     };
   }
   // Setting a script's async clears its force-async (HTMLScriptElement::SetAsync): inserted without
   // the attribute, it then runs in insertion order with the others like it (insertedScript). The
   // getter still reads the attribute only, not force-async.
-  if (!isWorker) {
-    const d = objectGetOwnPropertyDescriptor(HTMLScriptElement.prototype, "async");
-    defineOwn(HTMLScriptElement.prototype, "async", objectAssign({}, d, {
-      set(v) { global.__mrt.scriptAsyncSet(this); d.set.call(this, v); },
-    }));
-  }
+  // (a native stand-in over the piece "html-misc", over the reflected accessor taken here)
+  const scriptAsync = isWorker ? undefined : objectGetOwnPropertyDescriptor(HTMLScriptElement.prototype, "async");
+  if (!isWorker) lazyMember(HTMLScriptElement.prototype, "async", "accessor", 0, LAZY_MISC);
   // dataset: Gecko's nsDOMStringMap, the C++ layer's (native_lists.h, task e9dce): a legacy platform
   // object with a named getter, setter and deleter over the element's data-* attributes, one per
   // element. The interface's name goes on the global here, where the global's key order has it.
@@ -3109,7 +3111,10 @@
     if (!sheet || sheet._generation !== generation) sheets.set(owner, sheet = new CSSStyleSheet(ownerToken, owner, generation));
     return sheet;
   };
-  if (!isWorker) reflect("sheet", function () { return isSheetOwner(this) ? ownerSheet(this) : undefined; });
+  // (native stand-ins over the piece "html-misc")
+  if (!isWorker) forOwners("sheet", proto => {
+    if (!Object.prototype.hasOwnProperty.call(proto, "sheet")) lazyMember(proto, "sheet", "getter", 0, LAZY_MISC);
+  });
   // ProcessingInstruction includes LinkStyle (CSSOM): an <?xml-stylesheet?> PI's sheet once it
   // loaded, else null (XMLStylesheetProcessingInstruction; a PI of another target has none)
   // (its receiver check is guardInterface's, at the end of this file)
@@ -3288,13 +3293,8 @@
     ? new global.PointerEvent("click", { bubbles: true, cancelable: true, composed: true, view: global, pointerId: -1, pointerType: "" })
     : new MouseEvent("click", { bubbles: true, cancelable: true, composed: true, view: global });
   // (HTMLElement's member, as in Gecko's HTMLElement.webidl: an SVG element has none)
-  if (!isWorker) define(HTMLElement.prototype, "click", function click() {
-    if (handlingClick.has(this) || (isHTMLElement(this) && this.localName !== "fieldset" && isDisabledControl(this))) return;
-    const e = newClick();
-    handlingClick.add(this);
-    try { this.dispatchEvent(e); } finally { handlingClick.delete(this); }
-    activate(this, e, false, true);
-  });
+  // (a native stand-in over the piece "html-misc", at the end of this file: native_html.h, task bd9f6)
+  if (!isWorker) lazyMember(HTMLElement.prototype, "click", "method", 0, LAZY_MISC);
   if (!isWorker) define(Element.prototype, "getClientRects", function () { return makeList(DOMRectList, [this.getBoundingClientRect()]); });
   // The scrolling element's client area is the root scroll frame's scroll port and its scroll size
   // the scroll range plus the port (Gecko's Element::GetClientAreaRect and GetScrollSize). With no
@@ -3598,15 +3598,8 @@
       return arrayFrom(reflectApply(root === form ? qsaAll : root.querySelectorAll, root, [LISTED])).filter(c =>
         !(c.localName === "input" && (c.getAttribute("type") || "").toLowerCase() === "image") && formOwner(c) === form);
     };
-    getter(HTMLFormElement.prototype, "elements", function () {
-      const form = this;
-      if (!(form instanceof HTMLFormElement)) throw new TypeError("'get elements' called on an object that does not implement interface HTMLFormElement.");
-      return sameObject(form, "elements", () => {
-        const list = liveList(HTMLFormControlsCollection, () => formControls(form), { named: (items, name) => formControlNamed(list, items, name) });
-        listLengthSet(formRadioLists, list, objectCreate(null));
-        return list;
-      });
-    });
+    // (native stand-ins over the piece "forms-form" below: native_html.h, task bd9f6)
+    lazyMember(HTMLFormElement.prototype, "elements", "getter", 0, LAZY_FORM);
     const formElements = objectGetOwnPropertyDescriptor(HTMLFormElement.prototype, "elements").get, setAttr = Element.prototype.setAttribute;
     // HTMLFormElement's reflected attributes (HTMLFormElement.h): method, enctype (and encoding, the
     // same attribute) and autocomplete are enumerated, their keyword in its table's case, else the
@@ -3617,17 +3610,24 @@
       ["encoding", "enctype", ["application/x-www-form-urlencoded", "multipart/form-data", "text/plain"]],
       ["autocomplete", "autocomplete", ["on", "off"]]]) {
       if (Object.prototype.hasOwnProperty.call(FP, prop)) continue;
-      getter(FP, prop, function () {
-        const v = reflectApply(getAttr, this, [attr]);
-        const k = v === null ? undefined : keywords.find(k => k === v.toLowerCase());
-        return k ?? keywords[0];
-      }, function (v) { reflectApply(setAttr, this, [attr, String(v)]); });
+      nativeReflect(FP, prop, ["enum", attr, keywords.join(" "), keywords[0]]);
     }
-    if (!Object.prototype.hasOwnProperty.call(FP, "acceptCharset")) {
-      getter(FP, "acceptCharset", function () { return reflectApply(getAttr, this, ["accept-charset"]) ?? ""; },
-        function (v) { reflectApply(setAttr, this, ["accept-charset", String(v)]); });
-    }
-    getter(FP, "length", function () { return reflectApply(formElements, this, []).length; });
+    if (!Object.prototype.hasOwnProperty.call(FP, "acceptCharset")) nativeReflect(FP, "acceptCharset", ["string", "accept-charset"]);
+    lazyMember(FP, "length", "getter", 0, LAZY_FORM);
+    lazyPieces[LAZY_FORM] = () => {
+      // @PIECE forms-form
+      lazyDef("HTMLFormElement", "elements", function () {
+        const form = this;
+        if (!(form instanceof HTMLFormElement)) throw new TypeError("'get elements' called on an object that does not implement interface HTMLFormElement.");
+        return sameObject(form, "elements", () => {
+          const list = liveList(HTMLFormControlsCollection, () => formControls(form), { named: (items, name) => formControlNamed(list, items, name) });
+          listLengthSet(formRadioLists, list, objectCreate(null));
+          return list;
+        });
+      });
+      lazyDef("HTMLFormElement", "length", function () { return reflectApply(formElements, this, []).length; });
+      // @END forms-form
+    };
     // The form's named getter (HTMLFormElement::NamedGetter, HTML #the-form-element's supported
     // property names): its controls whose id or name is the name, one or a RadioNodeList as
     // elements.namedItem gives; else its <img> descendants with that id or name; else the element
@@ -3712,15 +3712,23 @@
     for (const name of LABELABLE) {
       const C = global["HTML" + { button: "Button", input: "Input", meter: "Meter", output: "Output", progress: "Progress", select: "Select", textarea: "TextArea" }[name] + "Element"];
       if (!C || Object.prototype.hasOwnProperty.call(C.prototype, "labels")) continue;
-      getter(C.prototype, "labels", function () {
+      // (a native stand-in over the piece "forms-labels": native_html.h, task bd9f6)
+      lazyMember(C.prototype, "labels", "getter", 0, LAZY_LABELS);
+    }
+    lazyPieces[LAZY_LABELS] = () => {
+      // @PIECE forms-labels
+      const labels = function () {
         if (this.localName === "input" && (this.getAttribute("type") || "").toLowerCase() === "hidden") return null;
         const control = this;
         return sameObject(control, "labels", () => liveList(NodeList, () => {
           const root = control.getRootNode();
           return root.querySelectorAll ? arrayFrom(root.querySelectorAll("label")).filter(l => labeledControl(l) === control) : [];
         }));
-      });
-    }
+      };
+      for (const iface of ["HTMLButtonElement", "HTMLInputElement", "HTMLMeterElement", "HTMLOutputElement", "HTMLProgressElement", "HTMLSelectElement",
+        "HTMLTextAreaElement"]) lazyDef(iface, "labels", labels);
+      // @END forms-labels
+    };
   }
 
   // ---- document.all: Gecko's HTMLAllCollection, the C++ layer's (native_lists.h, task e9dce): one
@@ -4066,23 +4074,13 @@
     const v = el.getAttribute("contenteditable").toLowerCase();
     return v === "" || v === "true" ? "true" : v === "false" ? "false" : v === "plaintext-only" ? "plaintext-only" : "inherit";
   };
-  if (!isWorker) getter(HTMLElement.prototype, "contentEditable", function () { return editableState(this); }, function (v) {
-    const m = String(v).toLowerCase();
-    if (m === "inherit") this.removeAttribute("contenteditable");
-    else if (m === "true" || m === "false" || m === "plaintext-only") this.setAttribute("contenteditable", m);
-    else throw new DOMException("An invalid or illegal string was specified", "SyntaxError");
-  });
-  if (!isWorker) getter(HTMLElement.prototype, "isContentEditable", function () {
-    if (this.ownerDocument && this.ownerDocument.designMode === "on") return true;
-    for (let n = this; n && n.nodeType === 1; n = n.parentNode) {
-      const st = n instanceof HTMLElement ? editableState(n) : "inherit";
-      if (st !== "inherit") return st !== "false";
-    }
-    return false;
-  });
+  // (native stand-ins over the piece "html-misc")
+  if (!isWorker) {
+    lazyMember(HTMLElement.prototype, "contentEditable", "accessor", 0, LAZY_MISC);
+    lazyMember(HTMLElement.prototype, "isContentEditable", "getter", 0, LAZY_MISC);
+  }
 
-  if (!isWorker) getter(Document.prototype, "title", function () { const t = this.querySelector("title"); return t ? t.textContent.trim() : ""; },
-    function (v) { let t = this.querySelector("title"); if (!t && this.head) { t = this.createElement("title"); this.head.appendChild(t); } if (t) t.textContent = String(v); });
+  if (!isWorker) lazyMember(Document.prototype, "title", "accessor", 0, LAZY_MISC);
   // the focused element: the bridge tab's, as the owner's input moves it (realsite --interactive,
   // inputEvents), or the one the page's focus() moved it to; once it has left the document, the body.
   // A focus() or blur() of the page's numbers itself (`seq`) and goes to the tab (mirrorFlush's
@@ -4140,17 +4138,11 @@
   // of the focused element gives it back to the body. Not done: the window's own focus event at the
   // first focus(), visibility within element scroll containers; a frame's document keeps its own
   // focus, which the tab does not get (GAPS B153).
-  if (!isWorker) define(Element.prototype, "focus", function focus_(options) {
-    if (this.ownerDocument !== global.document || !isFocusable(this)) return;
-    if (global.document.activeElement !== this) moveFocus(this);
-    if (options !== null && typeof options === "object" && options.preventScroll) return;
-    const r = this.getBoundingClientRect();
-    const block = r.bottom <= 0 || r.top >= global.innerHeight, inline = r.right <= 0 || r.left >= global.innerWidth;
-    if (block || inline) ownScrollIntoView.call(this, { block: block ? "center" : "nearest", inline: inline ? "center" : "nearest" });
-  });
-  if (!isWorker) define(Element.prototype, "blur", function blur() {
-    if (this.ownerDocument === global.document && global.document.activeElement === this) moveFocus(null);
-  });
+  // (native stand-ins over the piece "html-misc")
+  if (!isWorker) {
+    lazyMember(Element.prototype, "focus", "method", 1, LAZY_MISC);
+    lazyMember(Element.prototype, "blur", "method", 0, LAZY_MISC);
+  }
   // Document::GetDefaultView: the window whose document this is; null for one that has no window
   // (DOMParser's, createHTMLDocument's, XHR's)
   if (!isWorker) getter(Document.prototype, "defaultView", function () { return this === global.document ? global : null; });
@@ -4618,21 +4610,13 @@
   const formStateOf = global.__mrtFormState, setFormState = global.__mrtSetFormState;
   // a dirty value: set, and whether it is empty
   const setDirtyValue = (el, v) => setFormState(el, FORM_VALUE_DIRTY | FORM_VALUE_EMPTY, FORM_VALUE_DIRTY | (v === "" ? FORM_VALUE_EMPTY : 0));
-  class ValidityState {
-    constructor(el) { brand(this, ValidityState); define(this, "_el", el); }
-    get customError() { return !!customValidity.get(this._el); }
-    get valueMissing() { return valueMissing(this._el); }
-    get typeMismatch() { return false; }
-    get patternMismatch() { return false; }
-    get tooLong() { return false; }
-    get tooShort() { return false; }
-    get rangeUnderflow() { return false; }
-    get rangeOverflow() { return false; }
-    get stepMismatch() { return false; }
-    get badInput() { return false; }
-    get valid() { return !this.customError && !this.valueMissing; }
+  // ValidityState is the C++ layer's (native_html.h, task bd9f6): over the form state above; its name
+  // goes on the global here, where the global's key order has it, and __mrtValidity(el) makes one
+  const nativeValidity = global.__mrtValidity;
+  if (!isWorker) {
+    delete global.__mrtValidity;
+    global.__mrt.nativeInterface("ValidityState");
   }
-  define(global, "ValidityState", ValidityState);
   const customValidity = share("customValidity", () => new WeakMap());
   const typeOf = el => (el.getAttribute("type") || "").toLowerCase();
   // each resettable control's reset algorithm (HTML #concept-form-reset-control; Gecko's Reset() of
@@ -4647,18 +4631,28 @@
   // HTMLTextAreaElement's value (Gecko's TextControlState): its default value is its text; its value
   // is the default value until script sets one (the dirty flag), line breaks normalized to LF
   if (!isWorker) {
+    // (native stand-ins over the piece "forms-textarea": native_html.h, task bd9f6)
+    const LZ = (proto, name, kind, length = 0) => lazyMember(proto, name, kind, length, LAZY_TEXTAREA);
     const textareaValues = new WeakMap();
     const normalizeLines = v => v.replace(/\r\n?/g, "\n");
-    getter(HTMLTextAreaElement.prototype, "defaultValue", function () { return this.textContent; }, ceReactions(function (v) { this.textContent = v === null ? "" : String(v); }));
-    getter(HTMLTextAreaElement.prototype, "value", function () {
-      return textareaValues.has(this) ? textareaValues.get(this) : normalizeLines(this.textContent);
-    }, function (v) {
-      const old = this.value;
-      textareaValues.set(this, normalizeLines(v === null ? "" : String(v)));
-      setDirtyValue(this, textareaValues.get(this));
-      textValueSet(this, old);
-    });
-    getter(HTMLTextAreaElement.prototype, "textLength", function () { return this.value.length; });
+    LZ(HTMLTextAreaElement.prototype, "defaultValue", "accessor");
+    LZ(HTMLTextAreaElement.prototype, "value", "accessor");
+    LZ(HTMLTextAreaElement.prototype, "textLength", "getter");
+    lazyPieces[LAZY_TEXTAREA] = () => {
+      // @PIECE forms-textarea
+      const def = lazyDef, defM = lazyDefM;
+      def("HTMLTextAreaElement", "defaultValue", function () { return this.textContent; }, ceReactions(function (v) { this.textContent = v === null ? "" : String(v); }));
+      def("HTMLTextAreaElement", "value", function () {
+            return textareaValues.has(this) ? textareaValues.get(this) : normalizeLines(this.textContent);
+          }, function (v) {
+            const old = this.value;
+            textareaValues.set(this, normalizeLines(v === null ? "" : String(v)));
+            setDirtyValue(this, textareaValues.get(this));
+            textValueSet(this, old);
+          });
+      def("HTMLTextAreaElement", "textLength", function () { return this.value.length; });
+      // @END forms-textarea
+    };
     controlResets.textarea = el => {
       const old = el.value;
       textareaValues.delete(el);
@@ -4716,38 +4710,52 @@
   // WebIDL unsigned long
   const toUint32 = v => Number(v) >>> 0;
   const invalidState = () => new DOMException("An attempt was made to use an object that is not, or is no longer, usable", "InvalidStateError");
+  // (native stand-ins over the piece "forms-selection": native_html.h, task bd9f6)
   if (!isWorker) for (const proto of [HTMLInputElement.prototype, HTMLTextAreaElement.prototype]) {
-    getter(proto, "selectionStart", function () { return hasTextSelection(this) ? textSelection(this).start : null; }, function (v) {
-      if (!hasTextSelection(this)) throw invalidState();
-      const s = textSelection(this), start = v === null ? 0 : toUint32(v);
-      setTextSelection(this, start, mathMax(start, s.end), s.backward ? "backward" : "forward");
-    });
-    getter(proto, "selectionEnd", function () { return hasTextSelection(this) ? textSelection(this).end : null; }, function (v) {
-      if (!hasTextSelection(this)) throw invalidState();
-      const s = textSelection(this);
-      setTextSelection(this, s.start, v === null ? 0 : toUint32(v), s.backward ? "backward" : "forward");
-    });
-    getter(proto, "selectionDirection", function () {
-      if (!hasTextSelection(this)) return null;
-      return textSelection(this).backward ? "backward" : "forward";
-    }, function (v) {
-      if (!hasTextSelection(this)) throw invalidState();
-      const s = textSelection(this);
-      setTextSelection(this, s.start, s.end, String(v));
-    });
-    define(proto, "setSelectionRange", function setSelectionRange(start, end, direction) {
-      if (!hasTextSelection(this)) throw invalidState();
-      setTextSelection(this, toUint32(start), toUint32(end), direction === undefined ? "forward" : String(direction));
-    });
+    const LZ = (proto, name, kind, length = 0) => lazyMember(proto, name, kind, length, LAZY_SELECTION);
+    LZ(proto, "selectionStart", "accessor");
+    LZ(proto, "selectionEnd", "accessor");
+    LZ(proto, "selectionDirection", "accessor");
+    LZ(proto, "setSelectionRange", "method", 3);
     // HTMLInputElement::Select and HTMLTextAreaElement::Select: a focusable control takes the focus
     // without scrolling, then all its text is selected (an input that is not a single-line text
     // control does nothing)
-    define(proto, "select", function select() {
-      if (!keepsTextSelection(this)) return;
-      this.focus({ preventScroll: true });
-      setTextSelection(this, 0, this.value.length, "forward");
-    });
+    LZ(proto, "select", "method", 0);
   }
+  if (!isWorker) lazyPieces[LAZY_SELECTION] = () => {
+    // @PIECE forms-selection
+    const def = lazyDef, defM = lazyDefM;
+    for (const iface of ["HTMLInputElement", "HTMLTextAreaElement"]) {
+      def(iface, "selectionStart", function () { return hasTextSelection(this) ? textSelection(this).start : null; }, function (v) {
+            if (!hasTextSelection(this)) throw invalidState();
+            const s = textSelection(this), start = v === null ? 0 : toUint32(v);
+            setTextSelection(this, start, mathMax(start, s.end), s.backward ? "backward" : "forward");
+          });
+      def(iface, "selectionEnd", function () { return hasTextSelection(this) ? textSelection(this).end : null; }, function (v) {
+            if (!hasTextSelection(this)) throw invalidState();
+            const s = textSelection(this);
+            setTextSelection(this, s.start, v === null ? 0 : toUint32(v), s.backward ? "backward" : "forward");
+          });
+      def(iface, "selectionDirection", function () {
+            if (!hasTextSelection(this)) return null;
+            return textSelection(this).backward ? "backward" : "forward";
+          }, function (v) {
+            if (!hasTextSelection(this)) throw invalidState();
+            const s = textSelection(this);
+            setTextSelection(this, s.start, s.end, String(v));
+          });
+      defM(iface, "setSelectionRange", function setSelectionRange(start, end, direction) {
+            if (!hasTextSelection(this)) throw invalidState();
+            setTextSelection(this, toUint32(start), toUint32(end), direction === undefined ? "forward" : String(direction));
+          });
+      defM(iface, "select", function select() {
+            if (!keepsTextSelection(this)) return;
+            this.focus({ preventScroll: true });
+            setTextSelection(this, 0, this.value.length, "forward");
+          });
+    }
+    // @END forms-selection
+  };
   // HTMLInputElement's value and checkedness (Gecko's HTMLInputElement: GetValueMode, the dirty
   // value and mCheckedChanged): a text-like input keeps the value set by script or typed by the
   // owner (realsite --interactive), else its value attribute; checkbox and radio return the
@@ -4756,6 +4764,8 @@
   // form and tree). The sanitization is Gecko's for the text types: line breaks dropped, and for url
   // and email the ends trimmed too.
   if (!isWorker) {
+    // (native stand-ins over the piece "forms-input": native_html.h, task bd9f6)
+    const LZ = (proto, name, kind, length = 0) => lazyMember(proto, name, kind, length, LAZY_INPUT);
     const inputValues = new WeakMap(), inputChecked = new WeakMap();
     const DEFAULT_MODE = new Set(["hidden", "submit", "image", "reset", "button"]);
     // the value-mode types whose sanitization is not the text types' (not done here; an unknown
@@ -4770,24 +4780,11 @@
       if (!OTHER_SANITIZED.has(t)) v = v.replace(/[\r\n]/g, "");
       return t === "url" || t === "email" ? v.replace(/^[\t\n\f\r ]+|[\t\n\f\r ]+$/g, "") : v;
     };
-    getter(HTMLInputElement.prototype, "defaultValue", function () { return this.getAttribute("value") ?? ""; }, function (v) { this.setAttribute("value", String(v)); });
-    getter(HTMLInputElement.prototype, "value", function () {
-      const mode = valueMode(this);
-      if (mode === "value") return inputValues.has(this) ? inputValues.get(this) : sanitize(this, this.getAttribute("value") ?? "");
-      if (mode === "default/on") return this.getAttribute("value") ?? "on";
-      return mode === "filename" ? "" : this.getAttribute("value") ?? "";
-    }, function (v) {
-      v = v === null ? "" : String(v);
-      const mode = valueMode(this);
-      if (mode === "value") { const old = this.value; inputValues.set(this, sanitize(this, v)); setDirtyValue(this, inputValues.get(this)); textValueSet(this, old); }
-      else if (mode === "filename") { if (v !== "") throw new DOMException("An attempt was made to use an object that is not, or is no longer, usable", "InvalidStateError"); }
-      else this.setAttribute("value", v);
-    });
+    LZ(HTMLInputElement.prototype, "defaultValue", "accessor");
+    LZ(HTMLInputElement.prototype, "value", "accessor");
     // the indeterminate IDL attribute (HTMLInputElement::SetIndeterminate), kept in the arena alone
-    getter(HTMLInputElement.prototype, "indeterminate", function () { return (formStateOf(this) & FORM_INDETERMINATE) !== 0; },
-      function (v) { setFormState(this, FORM_INDETERMINATE, v ? FORM_INDETERMINATE : 0); });
-    getter(HTMLInputElement.prototype, "defaultChecked", function () { return this.hasAttribute("checked"); },
-      function (v) { if (v) this.setAttribute("checked", ""); else this.removeAttribute("checked"); });
+    LZ(HTMLInputElement.prototype, "indeterminate", "accessor");
+    LZ(HTMLInputElement.prototype, "defaultChecked", "accessor");
     const setChecked = (el, v) => { inputChecked.set(el, v); setFormState(el, FORM_CHECKED_SET | FORM_CHECKED, FORM_CHECKED_SET | (v ? FORM_CHECKED : 0)); };
     controlResets.input = el => {
       const old = el.value;
@@ -4796,17 +4793,38 @@
       setFormState(el, FORM_VALUE_DIRTY | FORM_VALUE_EMPTY | FORM_CHECKED_SET | FORM_CHECKED, 0);
       textValueSet(el, old);
     };
-    getter(HTMLInputElement.prototype, "checked", function () {
-      return inputChecked.has(this) ? inputChecked.get(this) : this.hasAttribute("checked");
-    }, function (v) {
-      setChecked(this, !!v);
-      const name = this.getAttribute("name");
-      if (!v || typeOf(this) !== "radio" || !name) return;
-      const form = this.closest("form"), root = this.getRootNode();
-      for (const other of root.querySelectorAll("input")) {
-        if (other !== this && typeOf(other) === "radio" && other.getAttribute("name") === name && other.closest("form") === form) setChecked(other, false);
-      }
-    });
+    LZ(HTMLInputElement.prototype, "checked", "accessor");
+    lazyPieces[LAZY_INPUT] = () => {
+      // @PIECE forms-input
+      const def = lazyDef, defM = lazyDefM;
+      def("HTMLInputElement", "defaultValue", function () { return this.getAttribute("value") ?? ""; }, function (v) { this.setAttribute("value", String(v)); });
+      def("HTMLInputElement", "value", function () {
+            const mode = valueMode(this);
+            if (mode === "value") return inputValues.has(this) ? inputValues.get(this) : sanitize(this, this.getAttribute("value") ?? "");
+            if (mode === "default/on") return this.getAttribute("value") ?? "on";
+            return mode === "filename" ? "" : this.getAttribute("value") ?? "";
+          }, function (v) {
+            v = v === null ? "" : String(v);
+            const mode = valueMode(this);
+            if (mode === "value") { const old = this.value; inputValues.set(this, sanitize(this, v)); setDirtyValue(this, inputValues.get(this)); textValueSet(this, old); }
+            else if (mode === "filename") { if (v !== "") throw new DOMException("An attempt was made to use an object that is not, or is no longer, usable", "InvalidStateError"); }
+            else this.setAttribute("value", v);
+          });
+      def("HTMLInputElement", "indeterminate", function () { return (formStateOf(this) & FORM_INDETERMINATE) !== 0; }, function (v) { setFormState(this, FORM_INDETERMINATE, v ? FORM_INDETERMINATE : 0); });
+      def("HTMLInputElement", "defaultChecked", function () { return this.hasAttribute("checked"); }, function (v) { if (v) this.setAttribute("checked", ""); else this.removeAttribute("checked"); });
+      def("HTMLInputElement", "checked", function () {
+            return inputChecked.has(this) ? inputChecked.get(this) : this.hasAttribute("checked");
+          }, function (v) {
+            setChecked(this, !!v);
+            const name = this.getAttribute("name");
+            if (!v || typeOf(this) !== "radio" || !name) return;
+            const form = this.closest("form"), root = this.getRootNode();
+            for (const other of root.querySelectorAll("input")) {
+              if (other !== this && typeOf(other) === "radio" && other.getAttribute("name") === name && other.closest("form") === form) setChecked(other, false);
+            }
+          });
+      // @END forms-input
+    };
   }
   // HTMLSelectElement and HTMLOptionElement (Gecko's HTMLSelectElement, HTMLOptionElement and
   // HTMLOptionsCollection; B211, React's select updates read select.options). A select's options
@@ -4890,6 +4908,8 @@
     else setSelectNone(select, true);
   };
   if (!isWorker) {
+    // (native stand-ins over the piece "forms-options": native_html.h, task bd9f6)
+    const LZ = (proto, name, kind, length = 0) => lazyMember(proto, name, kind, length, LAZY_OPTIONS);
     // GetText: the text of its text descendants, not those in scripts, with white space stripped
     // and collapsed
     const optionText = option => {
@@ -4904,28 +4924,13 @@
       return parts.join("").replace(/[\t\n\f\r ]+/g, " ").replace(/^ | $/g, "");
     };
     const O = HTMLOptionElement.prototype;
-    getter(O, "text", function () { return optionText(this); }, function (v) { this.textContent = String(v); });
-    getter(O, "value", function () { return this.getAttribute("value") ?? optionText(this); }, function (v) { this.setAttribute("value", String(v)); });
-    getter(O, "label", function () { return this.getAttribute("label") ?? optionText(this); }, function (v) { this.setAttribute("label", String(v)); });
-    getter(O, "defaultSelected", function () { return this.hasAttribute("selected"); },
-      function (v) { if (v) this.setAttribute("selected", ""); else this.removeAttribute("selected"); });
-    getter(O, "selected", function () {
-      const select = nearestSelect(this);
-      if (!select) return rawSelected(this);
-      const options = selectOptions(select);
-      return selectedness(select, options)[options.indexOf(this)];
-    }, function (v) {
-      v = !!v;
-      const select = nearestSelect(this);
-      if (select && v && !select.hasAttribute("multiple")) for (const o of selectOptions(select)) setRawSelected(o, false);
-      setRawSelected(this, v);
-      if (select) setSelectNone(select, false);
-    });
-    getter(O, "index", function () {
-      const select = nearestSelect(this);
-      return select ? mathMax(0, selectOptions(select).indexOf(this)) : 0;
-    });
-    getter(O, "form", function () { const select = nearestSelect(this); return select ? formOwner(select) : null; });
+    LZ(O, "text", "accessor");
+    LZ(O, "value", "accessor");
+    LZ(O, "label", "accessor");
+    LZ(O, "defaultSelected", "accessor");
+    LZ(O, "selected", "accessor");
+    LZ(O, "index", "getter");
+    LZ(O, "form", "getter");
 
     // HTMLOptionsCollection: the select's options, with selectedIndex, add and remove
     // (the C++ layer's: native_lists.h; its members forward to the select)
@@ -4952,68 +4957,24 @@
       if (n >= 0) select.appendChild(option);
       else if (options[index] !== option) options[index].parentNode.replaceChild(option, options[index]);
     });
-    getter(S, "options", function () {
-      const select = this;
-      if (!(select instanceof HTMLSelectElement)) throw new TypeError("'get options' called on an object that does not implement interface HTMLSelectElement.");
-      // (kept for the select, whose members its own forward to: native_lists.h)
-      return liveList(HTMLOptionsCollection, () => selectOptions(select),
-        { indexedSetter: (i, v) => setOptionAt(select, i, v, "HTMLOptionsCollection"), same: [select, "options"] });
-    });
-    getter(S, "length", function () { return selectOptions(this).length; }, ceReactions(function (v) {
-      const length = Number(v) >>> 0, options = selectOptions(this);
-      if (length < options.length) { for (const o of options.slice(length)) o.remove(); return; }
-      if (length > 100000) return;
-      for (let i = options.length; i < length; i++) this.appendChild(this.ownerDocument.createElement("option"));
-    }));
-    getter(S, "form", function () { return formOwner(this); });
-    getter(S, "type", function () { return this.hasAttribute("multiple") ? "select-multiple" : "select-one"; });
-    getter(S, "selectedIndex", function () { return selectedness(this).indexOf(true); }, function (v) { setSelectedIndex(this, Number(v) | 0); });
-    getter(S, "value", function () {
-      const options = selectOptions(this), i = selectedness(this, options).indexOf(true);
-      return i < 0 ? "" : options[i].value;
-    }, function (v) {
-      v = v === null ? "" : String(v);
-      setSelectedIndex(this, selectOptions(this).findIndex(o => o.value === v));
-    });
+    // (the piece below reads it through this, not through the let binding)
+    const optionAt = setOptionAt;
+    LZ(S, "options", "getter");
+    LZ(S, "length", "accessor");
+    LZ(S, "form", "getter");
+    LZ(S, "type", "getter");
+    LZ(S, "selectedIndex", "accessor");
+    LZ(S, "value", "accessor");
     // (live over the selectedness too, which script sets outside the DOM: read each time)
-    getter(S, "selectedOptions", function () {
-      const select = this;
-      if (!(select instanceof HTMLSelectElement)) throw new TypeError("'get selectedOptions' called on an object that does not implement interface HTMLSelectElement.");
-      return sameObject(select, "selectedOptions", () => liveList(HTMLCollection, () => {
-        const options = selectOptions(select), selected = selectedness(select, options);
-        return options.filter((_, i) => selected[i]);
-      }, { cached: false }));
-    });
-    define(S, "item", function (index) { return selectOptions(this)[Number(index) >>> 0] ?? null; });
-    define(S, "namedItem", function (name) {
-      name = String(name);
-      return selectOptions(this).find(o => o.id === name || o.getAttribute("name") === name) || null;
-    });
+    LZ(S, "selectedOptions", "getter");
+    LZ(S, "item", "method", 1);
+    LZ(S, "namedItem", "method", 1);
     // Add: before is an element (inserted before it, which must be in the select) or an index
-    define(S, "add", ceReactions(function (element, before = null) {
-      if (!(element instanceof HTMLOptionElement || element instanceof HTMLOptGroupElement)) {
-        throw new TypeError("HTMLSelectElement.add: Argument 1 could not be converted to any of: HTMLOptionElement, HTMLOptGroupElement.");
-      }
-      if (typeof before === "number" || (before !== null && !(before instanceof HTMLElement))) before = this.item(Number(before) | 0);
-      selectedness(this);
-      if (!before) { this.appendChild(element); return; }
-      const parent = before.parentNode;
-      if (!parent || !(parent === this || this.contains(parent))) throw new DOMException("Node was not found", "NotFoundError");
-      parent.insertBefore(element, before);
-    }));
+    LZ(S, "add", "method", 0);
     // remove() is ChildNode's; remove(index) removes that option
-    define(S, "remove", ceReactions(function (index) {
-      if (arguments.length === 0) return removeNode.call(this);
-      index = Number(index) | 0;
-      const option = index < 0 ? null : this.item(index);
-      if (option) option.remove();
-    }));
+    LZ(S, "remove", "method", 0);
     const qsaElement = Element.prototype.querySelectorAll;
-    getter(HTMLDataListElement.prototype, "options", function () {
-      const list = this;
-      if (!(list instanceof HTMLDataListElement)) throw new TypeError("'get options' called on an object that does not implement interface HTMLDataListElement.");
-      return sameObject(list, "options", () => liveList(HTMLCollection, () => reflectApply(qsaElement, list, ["option"])));
-    });
+    LZ(HTMLDataListElement.prototype, "options", "getter");
     // the legacy factory function Option (HTMLOptionElement::Option); its selectedness is the
     // `selected` argument, kept here as if script had set it
     const Option = function Option(text = "", value, defaultSelected = false, selected = false) {
@@ -5031,29 +4992,129 @@
     defineOwn(Option, "name", { value: "Option", configurable: true });
     defineOwn(Option, "prototype", { value: HTMLOptionElement.prototype, writable: false, enumerable: false, configurable: false });
     define(global, "Option", Option);
+    lazyPieces[LAZY_OPTIONS] = () => {
+      // @PIECE forms-options
+      const def = lazyDef, defM = lazyDefM;
+      def("HTMLOptionElement", "text", function () { return optionText(this); }, function (v) { this.textContent = String(v); });
+      def("HTMLOptionElement", "value", function () { return this.getAttribute("value") ?? optionText(this); }, function (v) { this.setAttribute("value", String(v)); });
+      def("HTMLOptionElement", "label", function () { return this.getAttribute("label") ?? optionText(this); }, function (v) { this.setAttribute("label", String(v)); });
+      def("HTMLOptionElement", "defaultSelected", function () { return this.hasAttribute("selected"); }, function (v) { if (v) this.setAttribute("selected", ""); else this.removeAttribute("selected"); });
+      def("HTMLOptionElement", "selected", function () {
+            const select = nearestSelect(this);
+            if (!select) return rawSelected(this);
+            const options = selectOptions(select);
+            return selectedness(select, options)[options.indexOf(this)];
+          }, function (v) {
+            v = !!v;
+            const select = nearestSelect(this);
+            if (select && v && !select.hasAttribute("multiple")) for (const o of selectOptions(select)) setRawSelected(o, false);
+            setRawSelected(this, v);
+            if (select) setSelectNone(select, false);
+          });
+      def("HTMLOptionElement", "index", function () {
+            const select = nearestSelect(this);
+            return select ? mathMax(0, selectOptions(select).indexOf(this)) : 0;
+          });
+      def("HTMLOptionElement", "form", function () { const select = nearestSelect(this); return select ? formOwner(select) : null; });
+      def("HTMLSelectElement", "options", function () {
+            const select = this;
+            if (!(select instanceof HTMLSelectElement)) throw new TypeError("'get options' called on an object that does not implement interface HTMLSelectElement.");
+            // (kept for the select, whose members its own forward to: native_lists.h)
+            return liveList(HTMLOptionsCollection, () => selectOptions(select),
+              { indexedSetter: (i, v) => optionAt(select, i, v, "HTMLOptionsCollection"), same: [select, "options"] });
+          });
+      def("HTMLSelectElement", "length", function () { return selectOptions(this).length; }, ceReactions(function (v) {
+            const length = Number(v) >>> 0, options = selectOptions(this);
+            if (length < options.length) { for (const o of options.slice(length)) o.remove(); return; }
+            if (length > 100000) return;
+            for (let i = options.length; i < length; i++) this.appendChild(this.ownerDocument.createElement("option"));
+          }));
+      def("HTMLSelectElement", "form", function () { return formOwner(this); });
+      def("HTMLSelectElement", "type", function () { return this.hasAttribute("multiple") ? "select-multiple" : "select-one"; });
+      def("HTMLSelectElement", "selectedIndex", function () { return selectedness(this).indexOf(true); }, function (v) { setSelectedIndex(this, Number(v) | 0); });
+      def("HTMLSelectElement", "value", function () {
+            const options = selectOptions(this), i = selectedness(this, options).indexOf(true);
+            return i < 0 ? "" : options[i].value;
+          }, function (v) {
+            v = v === null ? "" : String(v);
+            setSelectedIndex(this, selectOptions(this).findIndex(o => o.value === v));
+          });
+      def("HTMLSelectElement", "selectedOptions", function () {
+            const select = this;
+            if (!(select instanceof HTMLSelectElement)) throw new TypeError("'get selectedOptions' called on an object that does not implement interface HTMLSelectElement.");
+            return sameObject(select, "selectedOptions", () => liveList(HTMLCollection, () => {
+              const options = selectOptions(select), selected = selectedness(select, options);
+              return options.filter((_, i) => selected[i]);
+            }, { cached: false }));
+          });
+      defM("HTMLSelectElement", "item", function (index) { return selectOptions(this)[Number(index) >>> 0] ?? null; });
+      defM("HTMLSelectElement", "namedItem", function (name) {
+            name = String(name);
+            return selectOptions(this).find(o => o.id === name || o.getAttribute("name") === name) || null;
+          });
+      defM("HTMLSelectElement", "add", ceReactions(function (element, before = null) {
+            if (!(element instanceof HTMLOptionElement || element instanceof HTMLOptGroupElement)) {
+              throw new TypeError("HTMLSelectElement.add: Argument 1 could not be converted to any of: HTMLOptionElement, HTMLOptGroupElement.");
+            }
+            if (typeof before === "number" || (before !== null && !(before instanceof HTMLElement))) before = this.item(Number(before) | 0);
+            selectedness(this);
+            if (!before) { this.appendChild(element); return; }
+            const parent = before.parentNode;
+            if (!parent || !(parent === this || this.contains(parent))) throw new DOMException("Node was not found", "NotFoundError");
+            parent.insertBefore(element, before);
+          }));
+      defM("HTMLSelectElement", "remove", ceReactions(function (index) {
+            if (arguments.length === 0) return removeNode.call(this);
+            index = Number(index) | 0;
+            const option = index < 0 ? null : this.item(index);
+            if (option) option.remove();
+          }));
+      def("HTMLDataListElement", "options", function () {
+            const list = this;
+            if (!(list instanceof HTMLDataListElement)) throw new TypeError("'get options' called on an object that does not implement interface HTMLDataListElement.");
+            return sameObject(list, "options", () => liveList(HTMLCollection, () => reflectApply(qsaElement, list, ["option"])));
+          });
+      // @END forms-options
+    };
   }
-  if (!isWorker) for (const name of ["HTMLInputElement", "HTMLSelectElement", "HTMLTextAreaElement", "HTMLButtonElement", "HTMLFieldSetElement",
-    "HTMLOutputElement", "HTMLObjectElement"]) {
+  // (native stand-ins over the piece "forms-validation": native_html.h, task bd9f6; validity is a
+  // native ValidityState, __mrtValidity)
+  const VALIDATION_IFACES = ["HTMLInputElement", "HTMLSelectElement", "HTMLTextAreaElement", "HTMLButtonElement", "HTMLFieldSetElement",
+    "HTMLOutputElement", "HTMLObjectElement"];
+  if (!isWorker) for (const name of VALIDATION_IFACES) {
     const proto = global[name].prototype;
-    define(proto, "setCustomValidity", function (message) {
-      customValidity.set(this, String(message));
-      setFormState(this, FORM_CUSTOM_ERROR, String(message) !== "" ? FORM_CUSTOM_ERROR : 0);
-    });
-    getter(proto, "validity", function () { return new ValidityState(this); });
-    getter(proto, "willValidate", function () { return willValidate(this); });
-    getter(proto, "validationMessage", function () {
-      if (!willValidate(this)) return "";
-      if (customValidity.get(this)) return customValidity.get(this);
-      return valueMissing(this) ? "Please fill out this field." : "";
-    });
+    const LZ = (name, kind, length = 0) => lazyMember(proto, name, kind, length, LAZY_VALIDATION);
+    LZ("setCustomValidity", "method", 1);
+    LZ("validity", "getter");
+    LZ("willValidate", "getter");
+    LZ("validationMessage", "getter");
+    LZ("checkValidity", "method", 0);
+    LZ("reportValidity", "method", 0);
+  }
+  if (!isWorker) lazyPieces[LAZY_VALIDATION] = () => {
+    // @PIECE forms-validation
     const check = function () {
-      if (!willValidate(this) || new ValidityState(this).valid) return true;
+      if (!willValidate(this) || nativeValidity(this).valid) return true;
       this.dispatchEvent(trustEvent(new Event("invalid", { cancelable: true })));
       return false;
     };
-    define(proto, "checkValidity", check);
-    define(proto, "reportValidity", check);
-  }
+    for (const iface of VALIDATION_IFACES) {
+      lazyDefM(iface, "setCustomValidity", function (message) {
+        customValidity.set(this, String(message));
+        setFormState(this, FORM_CUSTOM_ERROR, String(message) !== "" ? FORM_CUSTOM_ERROR : 0);
+      });
+      lazyDef(iface, "validity", function () { return nativeValidity(this); });
+      lazyDef(iface, "willValidate", function () { return willValidate(this); });
+      lazyDef(iface, "validationMessage", function () {
+        if (!willValidate(this)) return "";
+        if (customValidity.get(this)) return customValidity.get(this);
+        return valueMissing(this) ? "Please fill out this field." : "";
+      });
+      lazyDefM(iface, "checkValidity", check);
+      lazyDefM(iface, "reportValidity", check);
+    }
+    // @END forms-validation
+  };
 
   // ---- text tracks: the cue classes and tracks as data (dom/media/webvtt); nothing plays ----
 
@@ -5149,20 +5210,9 @@
   }
   for (const c of [TextTrackCue, VTTCue, TextTrack, TextTrackList, TextTrackCueList]) define(global, c.name, c);
   if (typeof HTMLMediaElement !== "undefined") {
-    defineOwn(HTMLMediaElement.prototype, "textTracks", {
-      configurable: true, enumerable: true,
-      get() { return this._textTracks || (this._textTracks = new TextTrackList(trackToken)); },
-    });
-    define(HTMLMediaElement.prototype, "addTextTrack", function addTextTrack(kind, label = "", language = "") {
-      if (arguments.length < 1) throw new TypeError("HTMLMediaElement.addTextTrack: At least 1 argument required, but only 0 passed");
-      kind = String(kind);
-      if (!TEXT_TRACK_KINDS.includes(kind)) throw new TypeError(`HTMLMediaElement.addTextTrack: '${kind}' (value of argument 1) is not a valid value for enumeration TextTrackKind.`);
-      const track = new TextTrack(trackToken, kind, String(label), String(language));
-      // (a track made by script starts hidden)
-      track._mode = "hidden";
-      this.textTracks._add(track);
-      return track;
-    });
+    // (native stand-ins over the piece "media": native_html.h, task bd9f6)
+    lazyMember(HTMLMediaElement.prototype, "textTracks", "getter", 0, LAZY_MEDIA);
+    lazyMember(HTMLMediaElement.prototype, "addTextTrack", "method", 1, LAZY_MEDIA);
   }
 
   // elementFromPoint and elementsFromPoint (DocumentOrShadowRoot.webidl): the bindings' checks, then
@@ -6558,43 +6608,56 @@
   // @WEBGL@
   // A canvas has one context, of the type first asked for: the same one again for that type, null
   // for another (CanvasRenderingContextHelper::GetOrCreateContext); WebGL's are forwarded (webgl.js)
-  if (!isWorker) define(HTMLCanvasElement.prototype, "getContext", function (type) {
-    const attrs = arguments[1];
-    if (arguments.length < 1) throw new TypeError("HTMLCanvasElement.getContext: At least 1 argument required, but only 0 passed");
-    type = String(type);
-    const gl = type === "webgl" || type === "experimental-webgl" || type === "webgl2";
-    if (type !== "2d" && !gl) { stub("HTMLCanvasElement.getContext(other)"); return null; }
-    let ctx = contexts.get(this);
-    if (ctx) {
-      const kind = global.__mrt.webglKind(ctx);
-      return (type === "2d" ? kind === 0 : kind === (type === "webgl2" ? 2 : 1)) ? ctx : null;
-    }
-    if (gl) {
-      ctx = global.__mrt.webglContext(this, type, attrs);
-      if (ctx) contexts.set(this, ctx);
-      return ctx;
-    }
-    contexts.set(this, ctx = makeContext2D(this));
-    return ctx;
-  });
-  // width and height: unsigned long, 300 by 150 when absent or invalid (HTMLCanvasElement.webidl)
-  if (!isWorker) for (const [name, fallback] of [["width", 300], ["height", 150]]) {
-    getter(HTMLCanvasElement.prototype, name, function () {
-      const m = /^[\t\n\f\r ]*\+?(\d+)/.exec(this.getAttribute(name) || "");
-      const v = m ? Number(m[1]) : NaN;
-      return numberIsFinite(v) && v <= 0x7fffffff ? v : fallback;
-    }, function (v) {
-      const n = Number(v) >>> 0;
-      this.setAttribute(name, String(n > 0x7fffffff ? fallback : n));
-      // (setting either clears a 2d canvas and resets its context, even to the same size)
-      global.__mrt.canvas2dResized(this);
-    });
+  if (!isWorker) {
+    // (native stand-ins over the piece "canvas": native_html.h, task bd9f6)
+    const LZ = (proto, name, kind, length = 0) => lazyMember(proto, name, kind, length, LAZY_CANVAS);
+    LZ(HTMLCanvasElement.prototype, "getContext", "method", 1);
+    // width and height: unsigned long, 300 by 150 when absent or invalid (HTMLCanvasElement.webidl)
+    for (const name of ["width", "height"]) LZ(HTMLCanvasElement.prototype, name, "accessor");
+    LZ(HTMLCanvasElement.prototype, "toDataURL", "method", 0);
+    LZ(HTMLCanvasElement.prototype, "toBlob", "method", 1);
+    lazyPieces[LAZY_CANVAS] = () => {
+      // @PIECE canvas
+      const def = lazyDef, defM = lazyDefM;
+      defM("HTMLCanvasElement", "getContext", function (type) {
+          const attrs = arguments[1];
+          if (arguments.length < 1) throw new TypeError("HTMLCanvasElement.getContext: At least 1 argument required, but only 0 passed");
+          type = String(type);
+          const gl = type === "webgl" || type === "experimental-webgl" || type === "webgl2";
+          if (type !== "2d" && !gl) { stub("HTMLCanvasElement.getContext(other)"); return null; }
+          let ctx = contexts.get(this);
+          if (ctx) {
+            const kind = global.__mrt.webglKind(ctx);
+            return (type === "2d" ? kind === 0 : kind === (type === "webgl2" ? 2 : 1)) ? ctx : null;
+          }
+          if (gl) {
+            ctx = global.__mrt.webglContext(this, type, attrs);
+            if (ctx) contexts.set(this, ctx);
+            return ctx;
+          }
+          contexts.set(this, ctx = makeContext2D(this));
+          return ctx;
+        });
+      for (const [name, fallback] of [["width", 300], ["height", 150]]) {
+          def("HTMLCanvasElement", name, function () {
+            const m = /^[\t\n\f\r ]*\+?(\d+)/.exec(this.getAttribute(name) || "");
+            const v = m ? Number(m[1]) : NaN;
+            return numberIsFinite(v) && v <= 0x7fffffff ? v : fallback;
+          }, function (v) {
+            const n = Number(v) >>> 0;
+            this.setAttribute(name, String(n > 0x7fffffff ? fallback : n));
+            // (setting either clears a 2d canvas and resets its context, even to the same size)
+            global.__mrt.canvas2dResized(this);
+          });
+        }
+      defM("HTMLCanvasElement", "toDataURL", function (...args) {
+          const ctx = contexts.get(this);
+          return ctx && global.__mrt.webglKind(ctx) ? global.__mrt.webglDataURL(ctx, args) : "data:,";
+        });
+      defM("HTMLCanvasElement", "toBlob", function (cb) { global.__mrt.queueTask(() => global.__mrt.callPage(cb, undefined, [null])); });
+      // @END canvas
+    };
   }
-  if (!isWorker) define(HTMLCanvasElement.prototype, "toDataURL", function (...args) {
-    const ctx = contexts.get(this);
-    return ctx && global.__mrt.webglKind(ctx) ? global.__mrt.webglDataURL(ctx, args) : "data:,";
-  });
-  if (!isWorker) define(HTMLCanvasElement.prototype, "toBlob", function (cb) { global.__mrt.queueTask(() => global.__mrt.callPage(cb, undefined, [null])); });
 
   // ---- DOMRectReadOnly, DOMRect (Gecko's dom/base/DOMRect.cpp) ----
   //
@@ -7307,18 +7370,9 @@
   }
   // With the bridge tab as the page's screen (realsite --interactive), a media element plays in the
   // tab instead (SPEC decision 26): see "Media in the bridge tab" by the mirror, below.
-  const mediaMethods = {
-    play() {
-      if (isMedia(this) && mediaLink.on()) return mediaLink.play(this);
-      stub("HTMLMediaElement.play");
-      return promiseReject(new DOMException("The play method is not allowed by the user agent.", "NotAllowedError"));
-    },
-    pause() { if (isMedia(this) && mediaLink.on()) mediaLink.pause(this); },
-    load() { if (isMedia(this) && mediaLink.on()) { abortExistingLoad(this); mediaLink.send(this, { o: "load" }); } },
-    canPlayType(type) { return mediaTypeAnswer(type)[1]; },
-  };
-  if (!isWorker) for (const [name, fn] of objectEntries(mediaMethods)) {
-    define(HTMLMediaElement.prototype, name, fn);
+  // (native stand-ins over the piece "media"; play rejects its promise for another `this`)
+  if (!isWorker) for (const [name, kind, length] of [["play", "promise", 0], ["pause", "method", 0], ["load", "method", 0], ["canPlayType", "method", 1]]) {
+    lazyMember(HTMLMediaElement.prototype, name, kind, length, LAZY_MEDIA);
   }
   // MediaError (dom/html/MediaError.cpp): what a media element's `error` is; nothing loads here, so
   // none is ever made, but its constants are read by players
@@ -7608,69 +7662,99 @@
     url = String(url);
     if (!objectURLs.delete(url)) __mrtBlobURL(1, url, global.origin, clockNow());
   });
-  if (!isWorker) {
+  // the src accessor a media element inherits (the reflected one), which its own wraps
+  const mediaSrcDesc = isWorker ? undefined : (() => {
     let proto = HTMLMediaElement.prototype, desc;
     while (proto && !(desc = objectGetOwnPropertyDescriptor(proto, "src"))) proto = objectGetPrototypeOf(proto);
-    if (desc) {
-      defineOwn(HTMLMediaElement.prototype, "src", {
-        configurable: true, enumerable: true,
-        get() { return desc.get.call(this); },
-        set(v) {
-          if (mediaLink.on()) abortExistingLoad(this);
-          desc.set.call(this, v);
-          this._error = null;
-          if (this._mediaSource) { this._mediaSource._detach(); this._mediaSource = null; this._readyState = 0; this._duration = NaN; }
-          const ms = objectURLs.get(String(v));
-          // a runtime Blob's bytes, taken as the load starts (Gecko's media channel holds the
-          // BlobImpl from then: a revoke after does not stop it), for the HTTP viewer (GAPS B172)
-          this._mediaBlob = null;
-          if (env.httpViewer && !ms && isBlobURL(String(v))) {
-            const entry = __mrtBlobURL(2, String(v), global.origin, true, clockNow());
-            if (entry) this._mediaBlob = { url: String(v), entry };
-          }
-          if (ms) {
-            // (in the tab, the element's own loadstart comes back)
-            if (!mediaLink.on()) queueEvent(this, "loadstart");
-            if (ms._attach(this)) this._mediaSource = ms;
-          }
-        },
-      });
-    }
-  }
+    return desc;
+  })();
+  if (!isWorker && mediaSrcDesc) lazyMember(HTMLMediaElement.prototype, "src", "accessor", 0, LAZY_MEDIA);
   // (with the bridge tab as the screen, the state is the tab's element's as of its last media event,
   // and what the page set since: mediaEvents; currentTime moves on from it while playing)
   const mediaState = { paused: true, ended: false, seeking: false, readyState: 0, networkState: 0, duration: NaN,
                        currentTime: 0, volume: 1, muted: false, playbackRate: 1, defaultPlaybackRate: 1, buffered: null,
                        seekable: null, played: null };
   const MEDIA_FORWARDED = new Set(["currentTime", "volume", "muted", "playbackRate", "defaultPlaybackRate"]);
-  if (!isWorker) for (const [name, value] of objectEntries(mediaState)) {
-    defineOwn(HTMLMediaElement.prototype, name, {
-      configurable: true,
-      get() {
-        if (!isMedia(this)) return undefined;
-        if (name === "muted") return mediaLink.on() && "_muted" in this ? this._muted : this.hasAttribute("muted") || !!this._muted;
-        if (name === "buffered" || name === "seekable" || name === "played") return new TimeRanges(this["_" + name] || []);
-        if (name === "currentTime" && mediaLink.on()) return mediaLink.currentTime(this);
-        return "_" + name in this ? this["_" + name] : value;
-      },
-      set(v) {
-        if (isMedia(this) && mediaLink.on() && MEDIA_FORWARDED.has(name)) mediaLink.set(this, name, v);
-        else if (isMedia(this)) this["_" + name] = v;
-        else defineOwn(this, name, { value: v, writable: true, configurable: true, enumerable: true });
-      },
-    });
-  }
+  if (!isWorker) for (const name of objectKeys(mediaState)) lazyMember(HTMLMediaElement.prototype, name, "accessor", 0, LAZY_MEDIA);
   // the element's MediaError (one comes only from the tab) and a video's size (0 until the tab's
   // element has its metadata)
   if (!isWorker) {
-    defineOwn(HTMLMediaElement.prototype, "error", {
-      configurable: true, enumerable: true, get() { return isMedia(this) ? this._error || null : undefined; },
-    });
-    if (global.HTMLVideoElement) for (const name of ["videoWidth", "videoHeight"]) {
-      defineOwn(global.HTMLVideoElement.prototype, name, {
-        configurable: true, enumerable: true, get() { return this.tagName === "VIDEO" ? this["_" + name] || 0 : undefined; },
+    lazyMember(HTMLMediaElement.prototype, "error", "getter", 0, LAZY_MEDIA);
+    if (global.HTMLVideoElement) for (const name of ["videoWidth", "videoHeight"]) lazyMember(global.HTMLVideoElement.prototype, name, "getter", 0, LAZY_MEDIA);
+    lazyPieces[LAZY_MEDIA] = () => {
+      // @PIECE media
+      lazyDef("HTMLMediaElement", "textTracks", function () { return this._textTracks || (this._textTracks = new TextTrackList(trackToken)); });
+      lazyDefM("HTMLMediaElement", "addTextTrack", function addTextTrack(kind, label = "", language = "") {
+        if (arguments.length < 1) throw new TypeError("HTMLMediaElement.addTextTrack: At least 1 argument required, but only 0 passed");
+        kind = String(kind);
+        if (!TEXT_TRACK_KINDS.includes(kind)) throw new TypeError(`HTMLMediaElement.addTextTrack: '${kind}' (value of argument 1) is not a valid value for enumeration TextTrackKind.`);
+        const track = new TextTrack(trackToken, kind, String(label), String(language));
+        // (a track made by script starts hidden)
+        track._mode = "hidden";
+        this.textTracks._add(track);
+        return track;
       });
-    }
+      // With the bridge tab as the page's screen (realsite --interactive), a media element plays in the
+      // tab instead (SPEC decision 26): see "Media in the bridge tab" by the mirror.
+      const mediaMethods = {
+        play() {
+          if (isMedia(this) && mediaLink.on()) return mediaLink.play(this);
+          stub("HTMLMediaElement.play");
+          return promiseReject(new DOMException("The play method is not allowed by the user agent.", "NotAllowedError"));
+        },
+        pause() { if (isMedia(this) && mediaLink.on()) mediaLink.pause(this); },
+        load() { if (isMedia(this) && mediaLink.on()) { abortExistingLoad(this); mediaLink.send(this, { o: "load" }); } },
+        canPlayType(type) { return mediaTypeAnswer(type)[1]; },
+      };
+      for (const [name, fn] of objectEntries(mediaMethods)) lazyDefM("HTMLMediaElement", name, fn);
+      if (mediaSrcDesc) {
+        const src = {
+          get: function () { return mediaSrcDesc.get.call(this); },
+          set: function (v) {
+            if (mediaLink.on()) abortExistingLoad(this);
+            mediaSrcDesc.set.call(this, v);
+            this._error = null;
+            if (this._mediaSource) { this._mediaSource._detach(); this._mediaSource = null; this._readyState = 0; this._duration = NaN; }
+            const ms = objectURLs.get(String(v));
+            // a runtime Blob's bytes, taken as the load starts (Gecko's media channel holds the
+            // BlobImpl from then: a revoke after does not stop it), for the HTTP viewer (GAPS B172)
+            this._mediaBlob = null;
+            if (env.httpViewer && !ms && isBlobURL(String(v))) {
+              const entry = __mrtBlobURL(2, String(v), global.origin, true, clockNow());
+              if (entry) this._mediaBlob = { url: String(v), entry };
+            }
+            if (ms) {
+              // (in the tab, the element's own loadstart comes back)
+              if (!mediaLink.on()) queueEvent(this, "loadstart");
+              if (ms._attach(this)) this._mediaSource = ms;
+            }
+          },
+        };
+        lazyDef("HTMLMediaElement", "src", src.get, src.set);
+      }
+      for (const [name, value] of objectEntries(mediaState)) {
+        const state = {
+          get: function () {
+            if (!isMedia(this)) return undefined;
+            if (name === "muted") return mediaLink.on() && "_muted" in this ? this._muted : this.hasAttribute("muted") || !!this._muted;
+            if (name === "buffered" || name === "seekable" || name === "played") return new TimeRanges(this["_" + name] || []);
+            if (name === "currentTime" && mediaLink.on()) return mediaLink.currentTime(this);
+            return "_" + name in this ? this["_" + name] : value;
+          },
+          set: function (v) {
+            if (isMedia(this) && mediaLink.on() && MEDIA_FORWARDED.has(name)) mediaLink.set(this, name, v);
+            else if (isMedia(this)) this["_" + name] = v;
+            else defineOwn(this, name, { value: v, writable: true, configurable: true, enumerable: true });
+          },
+        };
+        lazyDef("HTMLMediaElement", name, state.get, state.set);
+      }
+      lazyDef("HTMLMediaElement", "error", function () { return isMedia(this) ? this._error || null : undefined; });
+      for (const name of ["videoWidth", "videoHeight"]) {
+        lazyDef("HTMLVideoElement", name, function () { return this.tagName === "VIDEO" ? this["_" + name] || 0 : undefined; });
+      }
+      // @END media
+    };
   }
   class PerformanceObserver { constructor() { brand(this, PerformanceObserver); } observe() {} disconnect() {} takeRecords() { return []; } }
   PerformanceObserver.supportedEntryTypes = [];
@@ -8411,15 +8495,25 @@
     }
   }
   if (!isWorker) {
-    define(HTMLFormElement.prototype, "reset", function reset() { resetForm(this); });
-    define(HTMLFormElement.prototype, "submit", function submit() { submitForm(this, null, { request: false, user: false }); });
-    define(HTMLFormElement.prototype, "requestSubmit", function requestSubmit(submitter) {
-      if (submitter !== undefined && submitter !== null) {
-        if (!isSubmitButton(submitter)) throw new TypeError("HTMLFormElement.requestSubmit: The submitter is not a submit button.");
-        if (formOwner(submitter) !== this) throw new DOMException("The submitter is not owned by this form.", "NotFoundError");
-      }
-      submitForm(this, submitter || null, { request: true, user: false });
-    });
+    // (native stand-ins over the piece "forms-submit": native_html.h, task bd9f6)
+    const LZ = (proto, name, kind, length = 0) => lazyMember(proto, name, kind, length, LAZY_SUBMIT);
+    LZ(HTMLFormElement.prototype, "reset", "method", 0);
+    LZ(HTMLFormElement.prototype, "submit", "method", 0);
+    LZ(HTMLFormElement.prototype, "requestSubmit", "method", 1);
+    lazyPieces[LAZY_SUBMIT] = () => {
+      // @PIECE forms-submit
+      const def = lazyDef, defM = lazyDefM;
+      defM("HTMLFormElement", "reset", function reset() { resetForm(this); });
+      defM("HTMLFormElement", "submit", function submit() { submitForm(this, null, { request: false, user: false }); });
+      defM("HTMLFormElement", "requestSubmit", function requestSubmit(submitter) {
+            if (submitter !== undefined && submitter !== null) {
+              if (!isSubmitButton(submitter)) throw new TypeError("HTMLFormElement.requestSubmit: The submitter is not a submit button.");
+              if (formOwner(submitter) !== this) throw new DOMException("The submitter is not owned by this form.", "NotFoundError");
+            }
+            submitForm(this, submitter || null, { request: true, user: false });
+          });
+      // @END forms-submit
+    };
   }
 
   // ---- Web Crypto, forwarded to Firefox (SPEC decision 21; DESIGN "Web Crypto: keys kept in the runtime") ----
@@ -10203,43 +10297,55 @@
     global.__mrt.imageSrcChanged = el => queueImageTask(el, true);
     // inserted with a src the parser or innerHTML set: loads unless it already has that URL
     global.__mrt.imageInserted = el => { if (el.hasAttribute("src")) queueImageTask(el, false); };
-    const imageGetter = (name, get) => getter(HTMLImageElement.prototype, name, get);
+    // (native stand-ins over the piece "images": native_html.h, task bd9f6)
+    const LZ = (proto, name, kind, length = 0) => lazyMember(proto, name, kind, length, LAZY_IMAGES);
     const current = el => { const st = imageStates.get(el); return st && st.current; };
-    imageGetter("naturalWidth", function () { const c = current(this); return c && c.status === "loaded" ? c.width : 0; });
-    imageGetter("naturalHeight", function () { const c = current(this); return c && c.status === "loaded" ? c.height : 0; });
+    LZ(HTMLImageElement.prototype, "naturalWidth", "getter");
+    LZ(HTMLImageElement.prototype, "naturalHeight", "getter");
     // HTMLImageElement::Complete: no src (nor srcset); else no request pending nor task queued, and the
     // current one ended; without a current one, true unless the image is lazy
-    imageGetter("complete", function () {
-      if (!this.hasAttribute("srcset") && !this.getAttribute("src")) return true;
-      const st = imageStates.get(this);
-      if (st && (st.pending || st.task)) return false;
-      if (!st || !st.current) return (this.getAttribute("loading") || "").toLowerCase() !== "lazy";
-      return st.current.status !== "loading";
-    });
-    imageGetter("currentSrc", function () { const c = current(this); return c && c.url || ""; });
+    LZ(HTMLImageElement.prototype, "complete", "getter");
+    LZ(HTMLImageElement.prototype, "currentSrc", "getter");
     // HTMLImageElement::Width and Height when the image is not rendered (GetWidthHeightForImage):
     // the attribute, else the image's size; the setters set the attribute
-    for (const [name, natural] of [["width", "naturalWidth"], ["height", "naturalHeight"]]) {
-      getter(HTMLImageElement.prototype, name, function () {
-        const v = /^\s*\+?(\d+)/.exec(this.getAttribute(name) || "");
-        return v ? mathMin(+v[1], 0x7fffffff) : this[natural];
-      }, function (v) { this.setAttribute(name, String(Number(v) >>> 0)); });
-    }
+    for (const name of ["width", "height"]) LZ(HTMLImageElement.prototype, name, "accessor");
     // nsImageLoadingContent::QueueDecodeAsync and DecodeAsync: in a microtask, the current request's
     // (a pending one does not count); rejected when the current request changes URL before it ends
-    define(HTMLImageElement.prototype, "decode", function decode() {
-      const el = this;
-      return new Promise((resolve, reject) => {
-        const generation = imageState(el).decodeGeneration;
-        promiseResolve().then(() => {
-          const st = imageState(el);
-          if (generation !== st.decodeGeneration || !st.current) reject(new DOMException("Invalid image request.", "EncodingError"));
-          else if (st.current.status === "broken") reject(new DOMException("Invalid encoded image data.", "EncodingError"));
-          else if (st.current.status === "loaded") resolve(undefined);
-          else st.decodes.push({ resolve, reject });
-        });
-      });
-    });
+    LZ(HTMLImageElement.prototype, "decode", "promise", 0);
+    lazyPieces[LAZY_IMAGES] = () => {
+      // @PIECE images
+      const def = lazyDef, defM = lazyDefM;
+      def("HTMLImageElement", "naturalWidth", function () { const c = current(this); return c && c.status === "loaded" ? c.width : 0; });
+      def("HTMLImageElement", "naturalHeight", function () { const c = current(this); return c && c.status === "loaded" ? c.height : 0; });
+      def("HTMLImageElement", "complete", function () {
+            if (!this.hasAttribute("srcset") && !this.getAttribute("src")) return true;
+            const st = imageStates.get(this);
+            if (st && (st.pending || st.task)) return false;
+            if (!st || !st.current) return (this.getAttribute("loading") || "").toLowerCase() !== "lazy";
+            return st.current.status !== "loading";
+          });
+      def("HTMLImageElement", "currentSrc", function () { const c = current(this); return c && c.url || ""; });
+      for (const [name, natural] of [["width", "naturalWidth"], ["height", "naturalHeight"]]) {
+            def("HTMLImageElement", name, function () {
+              const v = /^\s*\+?(\d+)/.exec(this.getAttribute(name) || "");
+              return v ? mathMin(+v[1], 0x7fffffff) : this[natural];
+            }, function (v) { this.setAttribute(name, String(Number(v) >>> 0)); });
+          }
+      defM("HTMLImageElement", "decode", function decode() {
+            const el = this;
+            return new Promise((resolve, reject) => {
+              const generation = imageState(el).decodeGeneration;
+              promiseResolve().then(() => {
+                const st = imageState(el);
+                if (generation !== st.decodeGeneration || !st.current) reject(new DOMException("Invalid image request.", "EncodingError"));
+                else if (st.current.status === "broken") reject(new DOMException("Invalid encoded image data.", "EncodingError"));
+                else if (st.current.status === "loaded") resolve(undefined);
+                else st.decodes.push({ resolve, reject });
+              });
+            });
+          });
+      // @END images
+    };
   }
   // YouTube's voice search makes one when the masthead's data arrives; without it the navigation
   // that applies the watch page's data threw before the page was built
@@ -13701,6 +13807,9 @@
     }
   }
   const crossFrameOf = new WeakMap();
+  // a frame element's own contentWindow and contentDocument accessors (the C++ layer's), which the
+  // piece "html-misc" wraps
+  const frameContent = { __proto__: null, window: undefined, document: undefined };
   // the unblocking of this window's load for each cross-origin frame still loading, by the driver's id
   const crossFrameUnblocks = new Map();
   // each frame element's count of document loads, so that an open queued for the refresh tick is
@@ -13758,15 +13867,11 @@
   }
   if (!isWorker) {
   const frameProto = global.HTMLIFrameElement.prototype;
-  const ownContentWindow = objectGetOwnPropertyDescriptor(frameProto, "contentWindow");
-  const ownContentDocument = objectGetOwnPropertyDescriptor(frameProto, "contentDocument");
-  defineOwn(frameProto, "contentWindow", { configurable: true, enumerable: true, get() {
-    const id = crossFrameOf.get(this);
-    return id !== undefined && this.isConnected ? faceOf(crossOriginWindow(id)) : ownContentWindow.get.call(this);
-  } });
-  defineOwn(frameProto, "contentDocument", { configurable: true, enumerable: true, get() {
-    return crossFrameOf.has(this) ? null : ownContentDocument.get.call(this);
-  } });
+  frameContent.window = objectGetOwnPropertyDescriptor(frameProto, "contentWindow");
+  frameContent.document = objectGetOwnPropertyDescriptor(frameProto, "contentDocument");
+  // (native stand-ins over the piece "html-misc")
+  lazyMember(frameProto, "contentWindow", "getter", 0, LAZY_MISC);
+  lazyMember(frameProto, "contentDocument", "getter", 0, LAZY_MISC);
   }
   // A message the driver hands over: dispatched at the window as a MessageEvent, its source the
   // sender's WindowProxy; a frame runtime's load fires its frame element's load event
@@ -14467,7 +14572,7 @@
     "IDBOpenDBRequest", "IDBTransaction", "LockManager", "MediaError", "MediaSource", "MessagePort", "MimeType", "MimeTypeArray",
     "PerformanceObserver", "PermissionStatus", "Plugin", "PluginArray", "Request", "Response", "Selection",
     "SharedWorker", "SourceBuffer", "SourceBufferList", "TextTrack", "TextTrackCue", "VTTCue", "TextTrackCueList",
-    "TextTrackList", "TimeRanges", "URL", "URLSearchParams", "ValidityState", "WebSocket", "Worker",
+    "TextTrackList", "TimeRanges", "URL", "URLSearchParams", "WebSocket", "Worker",
     "XMLHttpRequestEventTarget", "XMLHttpRequest", "XMLHttpRequestUpload",
   ];
   // The operations whose objects belong to their receiver's window (Web IDL's [NewObject] results
@@ -14479,6 +14584,58 @@
     ["Document", ["createEvent", "createRange", "createNodeIterator", "createTreeWalker"]],
     ["HTMLCanvasElement", ["getContext"]], ["CanvasRenderingContext2D", ["createImageData", "getImageData"]],
   ];
+  // The piece "html-misc" (native_html.h, task bd9f6): click, contentEditable, isContentEditable,
+  // Document's title, focus and blur, LinkStyle's sheet, a frame's contentWindow and contentDocument,
+  // a script's async; their native stand-ins are where the JS members were.
+  if (!isWorker) lazyPieces[LAZY_MISC] = () => {
+    // @PIECE html-misc
+    lazyDefM("HTMLElement", "click", function click() {
+      if (handlingClick.has(this) || (isHTMLElement(this) && this.localName !== "fieldset" && isDisabledControl(this))) return;
+      const e = newClick();
+      handlingClick.add(this);
+      try { this.dispatchEvent(e); } finally { handlingClick.delete(this); }
+      activate(this, e, false, true);
+    });
+    lazyDef("HTMLElement", "contentEditable", function () { return editableState(this); }, function (v) {
+      const m = String(v).toLowerCase();
+      if (m === "inherit") this.removeAttribute("contenteditable");
+      else if (m === "true" || m === "false" || m === "plaintext-only") this.setAttribute("contenteditable", m);
+      else throw new DOMException("An invalid or illegal string was specified", "SyntaxError");
+    });
+    lazyDef("HTMLElement", "isContentEditable", function () {
+      if (this.ownerDocument && this.ownerDocument.designMode === "on") return true;
+      for (let n = this; n && n.nodeType === 1; n = n.parentNode) {
+        const st = n instanceof HTMLElement ? editableState(n) : "inherit";
+        if (st !== "inherit") return st !== "false";
+      }
+      return false;
+    });
+    lazyDef("Document", "title", function () { const t = this.querySelector("title"); return t ? t.textContent.trim() : ""; },
+      function (v) { let t = this.querySelector("title"); if (!t && this.head) { t = this.createElement("title"); this.head.appendChild(t); } if (t) t.textContent = String(v); });
+    lazyDefM("Element", "focus", function focus_(options) {
+      if (this.ownerDocument !== global.document || !isFocusable(this)) return;
+      if (global.document.activeElement !== this) moveFocus(this);
+      if (options !== null && typeof options === "object" && options.preventScroll) return;
+      const r = this.getBoundingClientRect();
+      const block = r.bottom <= 0 || r.top >= global.innerHeight, inline = r.right <= 0 || r.left >= global.innerWidth;
+      if (block || inline) ownScrollIntoView.call(this, { block: block ? "center" : "nearest", inline: inline ? "center" : "nearest" });
+    });
+    lazyDefM("Element", "blur", function blur() {
+      if (this.ownerDocument === global.document && global.document.activeElement === this) moveFocus(null);
+    });
+    for (const iface of HTML_ATTRIBUTE_OWNERS.sheet || ["Element"]) {
+      lazyDef(iface, "sheet", function () { return isSheetOwner(this) ? ownerSheet(this) : undefined; });
+    }
+    lazyDef("HTMLIFrameElement", "contentWindow", function () {
+      const id = crossFrameOf.get(this);
+      return id !== undefined && this.isConnected ? faceOf(crossOriginWindow(id)) : frameContent.window.get.call(this);
+    });
+    lazyDef("HTMLIFrameElement", "contentDocument", function () {
+      return crossFrameOf.has(this) ? null : frameContent.document.get.call(this);
+    });
+    lazyDef("HTMLScriptElement", "async", scriptAsync.get, function (v) { global.__mrt.scriptAsyncSet(this); scriptAsync.set.call(this, v); });
+    // @END html-misc
+  };
   // ---- the window's own members (Web IDL #dfn-attribute-getter, #dfn-attribute-setter,
   // #dfn-create-operation-function, #Replaceable; HTML's Window interface) ----
   //

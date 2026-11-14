@@ -578,3 +578,51 @@ static bool Global_mrtLazyMember(JSContext* cx, unsigned argc, JS::Value* vp) {
   args.rval().setObject(*out);
   return true;
 }
+
+// ---- checkpoint 6e: ValidityState (dom/html/ValidityState.cpp), reduced as bridge.js had it ----
+//
+// A ValidityState is a native object over its control (the reflector in its reserved slot). Its
+// members read the arena's form state, which bridge.js writes whenever a control's value, custom
+// error or checkedness changes (FORM_CUSTOM_ERROR: a non-empty custom validity message; bit 17: the
+// arena's value-missing check, Dom::value_missing). The type, pattern, length, range and step checks
+// are not made (GAPS B27): their getters are false, as before.
+static const JSClass kValidityStateClass = {"ValidityState", JSCLASS_HAS_RESERVED_SLOTS(1)};
+static bool ValidityState_implements(JSContext* cx, JS::HandleObject obj, bool* yes) {
+  *yes = JS::GetClass(obj) == &kValidityStateClass;
+  return true;
+}
+static int32_t ValidityFormState(const JS::CallArgs& args) {
+  JSObject* obj = &args.thisv().toObject();
+  if (js::IsCrossCompartmentWrapper(obj)) obj = js::CheckedUnwrapStatic(obj);
+  JS::RootedValue el(tJs->cx, JS::GetReservedSlot(obj, 0));
+  uint32_t id = NodeOf(el);
+  return id ? mrt_dom_form_state(tJs->host, id) : 0;
+}
+enum { VS_CUSTOM_ERROR = 16, VS_VALUE_MISSING = 1 << 17 };
+template <int32_t Bit>
+static bool Validity_bit(JSContext* cx, unsigned argc, JS::Value* vp) {
+  JS::CallArgs args = JS::CallArgsFromVp(argc, vp);
+  args.rval().setBoolean(Bit && (ValidityFormState(args) & Bit) != 0);
+  return true;
+}
+static bool Validity_valid(JSContext* cx, unsigned argc, JS::Value* vp) {
+  JS::CallArgs args = JS::CallArgsFromVp(argc, vp);
+  args.rval().setBoolean((ValidityFormState(args) & (VS_CUSTOM_ERROR | VS_VALUE_MISSING)) == 0);
+  return true;
+}
+static const JSPropertySpec kValidityStateProps[] = {
+    JS_PSG("customError", Validity_bit<VS_CUSTOM_ERROR>, JSPROP_ENUMERATE),
+    JS_PSG("valueMissing", Validity_bit<VS_VALUE_MISSING>, JSPROP_ENUMERATE),
+    JS_PSG("typeMismatch", Validity_bit<0>, JSPROP_ENUMERATE),
+    JS_PSG("patternMismatch", Validity_bit<0>, JSPROP_ENUMERATE),
+    JS_PSG("tooLong", Validity_bit<0>, JSPROP_ENUMERATE),
+    JS_PSG("tooShort", Validity_bit<0>, JSPROP_ENUMERATE),
+    JS_PSG("rangeUnderflow", Validity_bit<0>, JSPROP_ENUMERATE),
+    JS_PSG("rangeOverflow", Validity_bit<0>, JSPROP_ENUMERATE),
+    JS_PSG("stepMismatch", Validity_bit<0>, JSPROP_ENUMERATE),
+    JS_PSG("badInput", Validity_bit<0>, JSPROP_ENUMERATE),
+    JS_PSG("valid", Validity_valid, JSPROP_ENUMERATE),
+    JS_PS_END};
+
+// __mrtValidity(control): a new ValidityState over `control`, made in the current window
+static bool Global_mrtValidity(JSContext* cx, unsigned argc, JS::Value* vp);

@@ -83,6 +83,8 @@ DONE_IFACES |= {"Attr", "NamedNodeMap"}
 # stage 6 bd9f6, checkpoint 6a: CSSStyleDeclaration and CSSStyleProperties (registry interfaces, native_style.h;
 # element.style and getComputedStyle native)
 DONE_IFACES |= {"CSSStyleDeclaration", "CSSStyleProperties"}
+# 6e: ValidityState (a registry interface, native_html.h)
+DONE_IFACES |= {"ValidityState"}
 
 # The temporary adapters: JS a native member still calls (or C++ that JS calls) until the stage that
 # owns the code on the other side moves it. (hook, where, used by, owner: the stage that removes it)
@@ -91,7 +93,7 @@ ADAPTERS = [
     ("__mrt.runHandlerEntry, runHandler, placeUnseen", "prelude.js (event handlers)", "native_dispatch.h's invoke", "stage8 c395e (the handler table, still JS)"),
     ("__mrt.reflectURL", "bridge.js (reflected attributes)", "native_html.h's URL attributes (6c): resolving against the page's URL (bridge.js's pageURL and the JS URL resolver)",
      "piece:window (the page's URL and the URL parser stay JS)"),
-    ("__mrt.pieceMember and the pieces html-members, html-numbers, html-text, tables", "bridge.js",
+    ("__mrt.pieceMember and the pieces html-members, html-numbers, html-text, tables (6d); forms-textarea, forms-selection, forms-input, forms-options, forms-validation, forms-form, forms-labels, forms-submit, images, media, canvas, html-misc (6e)", "bridge.js",
      "native_html.h's lazy members (6d): the implementations of the HTML members with JS state or JS services, made when a window first calls one",
      "stays JS (made on first use, charged to the windows that call them)"),
     ("__mrt.handlerAccess", "prelude.js (event handlers)", "native_html.h's event handler accessors of the node interfaces (6b): the target (body/frameset forwarding) and the handler table",

@@ -154,6 +154,7 @@ enum {
   IFACE_NAMED_NODE_MAP,
   IFACE_CSS_STYLE_DECLARATION,
   IFACE_CSS_STYLE_PROPERTIES,
+  IFACE_VALIDITY_STATE,
 };
 
 // The WeakMap of the exceptions' states, made in the current realm on first use (the page's
@@ -394,6 +395,9 @@ static const NativeInterface kNativeInterfaces[] = {
      Declaration_implements, nullptr, 0, DefineDeclarationMembers},
     {"CSSStyleProperties", IFACE_CSS_STYLE_DECLARATION, ProtoParent::Object, EXPOSED_BY_SCRIPT, nullptr, nullptr, nullptr,
      Illegal_constructor, 0, Declaration_implements, nullptr, NI_NAME_FIRST, DefineCssPropertyAccessors},
+    // (stage 6e: named where bridge.js named its JS one; native_html.h)
+    {"ValidityState", -1, ProtoParent::Object, EXPOSED_BY_SCRIPT, kValidityStateProps, nullptr, nullptr, Illegal_constructor, 0,
+     ValidityState_implements, nullptr, NI_NO_TO_STRING_TAG},
 };
 static const int kNativeInterfaceCount = int(sizeof(kNativeInterfaces) / sizeof(kNativeInterfaces[0]));
 
@@ -662,6 +666,20 @@ static bool Global_mrtLazyInterfaceName(JSContext* cx, unsigned argc, JS::Value*
   js::SetFunctionNativeReserved(setter, LAZY_NAME_INDEX, JS::Int32Value(i));
   args.rval().setUndefined();
   return JS_DefineProperty(cx, global, kNativeInterfaces[i].name, getter, setter, 0);
+}
+
+static bool Global_mrtValidity(JSContext* cx, unsigned argc, JS::Value* vp) {
+  JS::CallArgs args = JS::CallArgsFromVp(argc, vp);
+  if (!NodeOf(args.get(0))) return ThrowTypeError(cx, "__mrtValidity: (control)");
+  JS::RootedObject global(cx, JS::CurrentGlobalOrNull(cx)), proto(cx), ctor(cx);
+  if (!EnsureInterface(cx, global, IFACE_VALIDITY_STATE, &proto, &ctor)) return false;
+  JS::RootedObject obj(cx, JS_NewObjectWithGivenProto(cx, &kValidityStateClass, proto));
+  if (!obj) return false;
+  JS::RootedValue el(cx, args[0]);
+  if (!JS_WrapValue(cx, &el)) return false;
+  JS::SetReservedSlot(obj, 0, el);
+  args.rval().setObject(*obj);
+  return true;
 }
 
 // The receiver check of a registry member (MemberTrampoline): `thisv` seen through the engine's
