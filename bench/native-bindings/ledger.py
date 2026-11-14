@@ -48,7 +48,7 @@ IFACE_STAGE = [
 # Stages done: an interface of one whose constructor and members are all native now is "native-now",
 # with its data members (constants, length, name); one with JS left keeps its stage, which then fails
 # the stage's own check.
-DONE_STAGES = {"2", "4"}  # stage 4 13f40: its members native, or with another destination (MEMBER_DEST)
+DONE_STAGES = {"2", "4", "5"}  # stage 4 13f40: its members native, or with another destination (MEMBER_DEST); stage 5 e9dce
 # The interfaces a stage still in progress has moved, by checkpoint (stage 3 c925a runs as ordered
 # checkpoints): each is native-now on the same terms as a done stage's.
 DONE_IFACES = {"AbortSignal", "AbortController"}  # stage 3a
