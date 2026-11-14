@@ -14,6 +14,7 @@ The Docs and Gmail recordings, their URLs and the runs' own logs stay local.
 | `pages/f0.html`, `f1.html`, `f4.html`, `f13.html` | 0, 1, 4 and 13 blank same-origin frames: the per-window cost |
 | `pages/use7.html` | 7 frames, each using one group of interfaces once in its own realm (none, DOM building, events and abort, collections, ranges and traversal, style, HTML forms and reflection) |
 | `pages/cycles.html` | five rounds of 13 frames made, used, removed: retention after frame removal |
+| `pages/xorigin-stress.html`, `xorigin-stress-child.html` | stage 9 (`52a65`): frames of another origin of the site (`document.domain` relaxed, each its own compartment) made, used and removed under allocation churn; serve this directory on two ports and open `xorigin-stress.html?other=<port>&r=16`; it logs `STRESS done rounds=16 made=16000 bad=0` |
 | `pages/probe-shapes.html`, `probe-worker.js`, `probe.js` | the binding probe: every member of a window, a frame window and a dedicated worker, with what implements it |
 | `ledger.py` | builds the ledger from the probe's console log and a bare frame's coverage; exits 1 if any member has no destination |
 | `run_memory.py` | the memory samples (local fixtures, Docs/Gmail replays) |
