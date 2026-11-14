@@ -21,7 +21,25 @@
 // XMLSerializer (a registry interface). 4e: document.open, write, writeln and close with each
 // document's write state, and DOMParser (a registry interface).
 
-// ---- the Attr adapter (until stage 5) ----
+// ---- Attr (stage 5e, native_attrs.h) ----
+//
+// An Attr is a native object of kAttrClass (Gecko's Attr is a wrapper over its element's attribute,
+// not a node of the arena): its owner element's reflector (null when detached), its node document's
+// reflector while detached, its namespace, prefix and local name, the value it keeps while detached,
+// its place in the order of disconnected trees, and its [SameObject] empty childNodes. Node members
+// given an Attr read it through AttrOf.
+enum AttrSlot { ATTR_ELEMENT, ATTR_DOCUMENT, ATTR_NS, ATTR_PREFIX, ATTR_LOCAL, ATTR_VALUE, ATTR_ORDER, ATTR_CHILD_NODES, ATTR_SLOTS };
+static bool Attr_addProperty(JSContext* cx, JS::HandleObject obj, JS::HandleId id, JS::HandleValue v);
+static const JSClassOps kAttrOps = {Attr_addProperty, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr};
+static const JSClass kAttrClass = {"Attr", JSCLASS_HAS_RESERVED_SLOTS(ATTR_SLOTS), &kAttrOps};
+
+// The Attr `v` is (seen through a permitted wrapper), or null.
+static JSObject* AttrObject(JS::HandleValue v) {
+  if (!v.isObject()) return nullptr;
+  JSObject* obj = &v.toObject();
+  if (js::IsCrossCompartmentWrapper(obj)) obj = js::CheckedUnwrapStatic(obj);
+  return obj && JS::GetClass(obj) == &kAttrClass ? obj : nullptr;
+}
 
 // What a node member needs of an Attr: its owner element (0 when detached), its names, the value
 // it keeps while detached, and its place in the order of disconnected trees.
@@ -33,39 +51,34 @@ struct AttrInfo {
   JSObject* object = nullptr;  // (unwrapped; only compared, never kept across a GC)
 };
 
-// Whether `v` is an Attr; its data in *out. A node, or anything that is not an object, is not
-// one, and costs no call into JS.
+// the next place in the order of disconnected Attrs (compareDocumentPosition), per thread
+static thread_local double sAttrOrder = 0;
+
+// Whether `v` is an Attr; its data in *out.
 static bool AttrOf(JSContext* cx, JS::HandleValue v, AttrInfo* out, bool* isAttr) {
   *isAttr = false;
-  if (!v.isObject() || NodeOf(v)) return true;
-  // (a global whose bridge.js has not run, a worker's or a test page's, has no Attr)
-  JS::RootedObject global(cx, JS::CurrentGlobalOrNull(cx));
-  JS::RootedValue mrt(cx), hook(cx), info(cx);
-  if (!global || !JS_GetProperty(cx, global, "__mrt", &mrt)) return false;
-  if (!mrt.isObject()) return true;
-  JS::RootedObject mrtObj(cx, &mrt.toObject());
-  if (!JS_GetProperty(cx, mrtObj, "attrInfo", &hook)) return false;
-  if (!hook.isObject() || !JS::IsCallable(&hook.toObject())) return true;
-  JS::RootedValueArray<1> hookArgs(cx);
-  hookArgs[0].set(v);
-  if (!JS::Call(cx, mrt, hook, hookArgs, &info)) return false;
-  if (!info.isObject()) return true;
-  JS::RootedObject arr(cx, &info.toObject());
-  JS::RootedValue part(cx);
-  if (!JS_GetElement(cx, arr, 0, &part)) return false;
+  JS::RootedObject attr(cx, AttrObject(v));
+  if (!attr) return true;
+  JS::RootedValue part(cx, JS::GetReservedSlot(attr, ATTR_ELEMENT));
   out->element = NodeOf(part);
   std::string s;
-  for (int i : {1, 2}) {
-    if (!JS_GetElement(cx, arr, i, &part)) return false;
+  for (int slot : {ATTR_NS, ATTR_PREFIX}) {
+    part = JS::GetReservedSlot(attr, slot);
     if (part.isNullOrUndefined()) continue;
     if (!ArgUTF8(cx, part, s)) return false;
-    (i == 1 ? out->ns : out->prefix) = s;
+    (slot == ATTR_NS ? out->ns : out->prefix) = s;
   }
-  if (!JS_GetElement(cx, arr, 3, &part) || !ArgUTF8(cx, part, out->local)) return false;
-  if (!JS_GetElement(cx, arr, 4, &part) || !ArgDOMString(cx, part, out->detachedValue)) return false;
-  if (!JS_GetElement(cx, arr, 5, &part)) return false;
-  out->order = part.isNumber() ? part.toNumber() : 0;
-  out->object = js::CheckedUnwrapStatic(&v.toObject());
+  part = JS::GetReservedSlot(attr, ATTR_LOCAL);
+  if (!ArgUTF8(cx, part, out->local)) return false;
+  part = JS::GetReservedSlot(attr, ATTR_VALUE);
+  if (!ArgDOMString(cx, part, out->detachedValue)) return false;
+  part = JS::GetReservedSlot(attr, ATTR_ORDER);
+  if (!part.isNumber()) {
+    part.setNumber(++sAttrOrder);
+    JS::SetReservedSlot(attr, ATTR_ORDER, part);
+  }
+  out->order = part.toNumber();
+  out->object = attr;
   *isAttr = true;
   return true;
 }
@@ -107,11 +120,21 @@ static bool ArgNodeOrAttr(JSContext* cx, const JS::CallArgs& args, const char* m
   return *isAttr || ThrowTypeError(cx, "Node.%s: Argument %u does not implement interface Node.", member, i + 1);
 }
 
-// An Attr adapter that answers (bridge.js's __mrt.<name>, in the current window): attrImport,
-// attrAdopt, newAttr.
+// The Attr operations the Node and Document members ask for (native_attrs.h; stage 4 called bridge.js
+// for these): "newAttr" (document, namespace, prefix, localName), "attrImport" (document, attr) a
+// detached copy, "attrAdopt" (document, attr) taken from its element into the document.
+static bool NewAttrIn(JSContext* cx, JS::HandleValue doc, JS::HandleValue ns, JS::HandleValue prefix, JS::HandleValue local,
+                      JS::HandleValue value, JS::MutableHandleValue rval);
+static bool ImportAttr(JSContext* cx, JS::HandleValue doc, JS::HandleValue attr, JS::MutableHandleValue rval);
+static bool AdoptAttr(JSContext* cx, JS::HandleValue doc, JS::HandleValue attr, JS::MutableHandleValue rval);
 static bool CallAttrAdapter(JSContext* cx, const char* name, const JS::HandleValueArray& args, JS::MutableHandleValue rval) {
-  if (CallMrtHook(cx, name, args, rval)) return true;
-  return JS_IsExceptionPending(cx) ? false : ThrowTypeError(cx, "no Attr adapter %s", name);
+  if (!strcmp(name, "newAttr")) {
+    JS::RootedValue empty(cx, JS_GetEmptyStringValue(cx));
+    return NewAttrIn(cx, args[0], args[1], args[2], args[3], empty, rval);
+  }
+  if (!strcmp(name, "attrImport")) return ImportAttr(cx, args[0], args[1], rval);
+  if (!strcmp(name, "attrAdopt")) return AdoptAttr(cx, args[0], args[1], rval);
+  return ThrowTypeError(cx, "no Attr operation %s", name);
 }
 
 // ---- small readers of the arena ----
@@ -692,8 +715,8 @@ NATIVE(DocumentFragment_getElementById) {
 // ---- insertion: the insertion steps, an Attr in an insertion, ChildNode and ParentNode (checkpoint 4b) ----
 
 static bool IsAttrValue(JSContext* cx, JS::HandleValue v, bool* isAttr) {
-  AttrInfo attr;
-  return AttrOf(cx, v, &attr, isAttr);
+  *isAttr = AttrObject(v) != nullptr;
+  return true;
 }
 
 // The window a member belongs to (the global of its function's realm): prelude.js's `global` when the
@@ -2034,6 +2057,8 @@ static const JSFunctionSpec kDOMParserFns[] = {JS_FN("parseFromString", DOMParse
 
 // NodeList, HTMLCollection and the members that make them (stage 5, task e9dce)
 #include "native_lists.h"
+// Attr, NamedNodeMap and Element's attribute-node members (stage 5e)
+#include "native_attrs.h"
 
 // ---- where the JS glue defined them ----
 
@@ -2094,6 +2119,14 @@ static const NodeMember kNodeMembers[] = {
     {SLOT_DOCUMENT, "all", Document_all, nullptr, 0, true},
     {SLOT_ELEMENT, "classList", Element_tokenList<0>, Element_set_tokenList<0>, 0, true},
     {SLOT_ELEMENT, "part", Element_tokenList<1>, Element_set_tokenList<1>, 0, true},
+    // (Attr and NamedNodeMap, native_attrs.h)
+    {SLOT_ELEMENT, "getAttributeNode", Element_getAttributeNode, nullptr, 1, false},
+    {SLOT_ELEMENT, "getAttributeNodeNS", Element_getAttributeNodeNS, nullptr, 2, false},
+    {SLOT_ELEMENT, "setAttributeNode", Element_setAttributeNode<false>, nullptr, 1, false},
+    {SLOT_ELEMENT, "setAttributeNodeNS", Element_setAttributeNode<true>, nullptr, 1, false},
+    {SLOT_ELEMENT, "removeAttributeNode", Element_removeAttributeNode, nullptr, 1, false},
+    {SLOT_ELEMENT, "attributes", Element_attributes, nullptr, 0, true},
+    {SLOT_ELEMENT, "toggleAttribute", Element_toggleAttribute, nullptr, 1, false},
 #define MRT_ELEMENTS_BY(slot) {slot, "getElementsByTagName", ParentNode_getElementsByTagName, nullptr, 1, false}, {slot, "getElementsByClassName", ParentNode_getElementsByClassName, nullptr, 1, false}, {slot, "getElementsByTagNameNS", ParentNode_getElementsByTagNameNS, nullptr, 2, false}
     MRT_ELEMENTS_BY(SLOT_ELEMENT), MRT_ELEMENTS_BY(SLOT_DOCUMENT), MRT_ELEMENTS_BY(SLOT_DOCUMENT_FRAGMENT),
 #undef MRT_ELEMENTS_BY

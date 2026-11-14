@@ -4077,16 +4077,17 @@ NATIVE(Element_setAttributeNS) {
   args.rval().setUndefined();
   return true;
 }
-NATIVE(Element_removeAttributeNS) {
-  THIS_NODE;
-  AutoCEReaction ceReaction(cx);
-  if (!args.requireAtLeast(cx, "Element.removeAttributeNS", 2)) return false;
-  std::string ns, local;
-  if (!NamespaceArg(cx, args[0], ns) || !ArgUTF8(cx, args[1], local)) return false;
+// An Attr of the attribute (namespace, local name) loses it, keeping its value (native_attrs.h:
+// Element::UnsetAttr -> nsDOMAttributeMap::DropAttribute); called before the attribute is removed.
+static void DetachAttrNode(uint32_t el, const std::string& ns, const std::string& local);
+// Element::RemoveAttributeNS of (namespace, local name), with its notifications; the caller holds an
+// AutoCEReaction (removeAttributeNS, removeAttributeNode, NamedNodeMap's removers).
+static void RemoveAttrNS(JSContext* cx, uint32_t self, const std::string& ns, const std::string& local) {
   const char* s;
   size_t len;
   if (mrt_dom_get_attr_ns(tJs->host, self, ns.data(), ns.size(), local.data(), local.size(), &s, &len)) {
     std::optional<std::string> old = std::string(s, len);
+    DetachAttrNode(self, ns, local);
     SlotChangeWatch slotWatch;
     if (ns.empty()) WatchAttrSlots(slotWatch, self, local);
     NotifyAttributeWillChange(self, ns, local);
@@ -4096,6 +4097,14 @@ NATIVE(Element_removeAttributeNS) {
     if (ns.empty()) AttrChangedHooks(self, local);
     EventAttrChanged(cx, self, ns, local, std::nullopt);
   }
+}
+NATIVE(Element_removeAttributeNS) {
+  THIS_NODE;
+  AutoCEReaction ceReaction(cx);
+  if (!args.requireAtLeast(cx, "Element.removeAttributeNS", 2)) return false;
+  std::string ns, local;
+  if (!NamespaceArg(cx, args[0], ns) || !ArgUTF8(cx, args[1], local)) return false;
+  RemoveAttrNS(cx, self, ns, local);
   args.rval().setUndefined();
   return true;
 }
@@ -4225,6 +4234,7 @@ static void RemoveAttr(JSContext* cx, uint32_t self, std::string name) {
   SlotChangeWatch slotWatch;
   if (ns.empty()) WatchAttrSlots(slotWatch, self, local);
   // Element::UnsetAttr: nothing to notify when the element has no such attribute
+  if (old) DetachAttrNode(self, ns, local);
   if (old) NotifyAttributeWillChange(self, ns, local);
   mrt_dom_remove_attr(tJs->host, self, name.data(), name.size());
   slotWatch.Finish(cx);
@@ -8279,6 +8289,7 @@ static bool InitGlobal(JSContext* cx, JS::HandleObject global, uint32_t doc = 1)
       !JS_DefineFunction(cx, global, "__mrtNodeMember", Global_mrtNodeMember, 2, 0) ||
       !JS_DefineFunction(cx, global, "__mrtList", Global_mrtList, 0, 0) ||
       !JS_DefineFunction(cx, global, "__mrtTokenList", Global_mrtTokenList, 3, 0) ||
+      !JS_DefineFunction(cx, global, "__mrtAttrState", Global_mrtAttrState, 1, 0) ||
       !JS_DefineFunction(cx, global, "__mrtSerialize", Global_mrtSerialize, 2, 0) ||
       !DefineAbortAdapters(cx, global) || !DefineEventAdapters(cx, global)) {
     return false;
@@ -9356,6 +9367,11 @@ static bool Global_mrtImplements(JSContext* cx, unsigned argc, JS::Value* vp) {
   else if (clasp == &kGlobalClass) slot = SLOT_WINDOW;
   else if (clasp == &kEventTargetClass) slot = SLOT_EVENT_TARGET;
   else if (clasp == &kCustomElementRegistryClass) slot = SLOT_CUSTOM_ELEMENT_REGISTRY;
+  else if (clasp == &kAttrClass) {
+    // (a registry interface under Node's slot: native_attrs.h)
+    slot = SLOT_NODE;
+    kind = "Attr";
+  }
   else if (clasp == &kEventClass) {
     // (an event: its interface and those it inherits, or one the JS added)
     JS::RootedObject event(cx, obj);

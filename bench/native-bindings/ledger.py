@@ -78,11 +78,12 @@ DONE_IFACES |= {"HTMLFormControlsCollection", "RadioNodeList", "HTMLOptionsColle
 DONE_IFACES |= {"HTMLAllCollection"}
 # 5d, DOMTokenList (a registry interface; classList and part native)
 DONE_IFACES |= {"DOMTokenList"}
+# 5e, Attr and NamedNodeMap (registry interfaces; Element's attribute-node members native)
+DONE_IFACES |= {"Attr", "NamedNodeMap"}
 
 # The temporary adapters: JS a native member still calls (or C++ that JS calls) until the stage that
 # owns the code on the other side moves it. (hook, where, used by, owner: the stage that removes it)
 ADAPTERS = [
-    ("__mrt.attrInfo", "bridge.js (Attr)", "native_nodes.h's Node members given an Attr (AttrOf)", "stage5 e9dce (Attr)"),
     ("__mrt.clickDispatch", "bridge.js (activation)", "click activation around the native dispatchEvent", "stage6 bd9f6 (activation)"),
     ("__mrt.runHandlerEntry, runHandler, placeUnseen", "prelude.js (event handlers)", "native_dispatch.h's invoke", "stage6 bd9f6 (handler attributes)"),
     ("__mrt.now, warnPassive, isEventTarget, listenerAdding", "prelude.js", "native_events.h, native_listeners.h", "stage8 c395e"),
@@ -95,8 +96,6 @@ ADAPTERS = [
      "native_nodes.h's insertion steps (WithInsertionSteps), the textContent setter", "the scripts and sheets services' pieces (stay JS)"),
     ("__mrtMoveBefore, __mrtReplaceChild, __mrtDeferFrames, __mrtFrameInserted, __mrtFlushFrames", "C++ natives, unused since 4b",
      "nothing (the window's key order pins its own keys)", "stage8 c395e"),
-    ("__mrt.newAttr, attrImport, attrAdopt", "bridge.js (Attr)", "native_nodes.h's createAttribute(NS), Document.importNode and adoptNode given an Attr",
-     "stage5 e9dce (Attr)"),
     ("__mrtCreateDocumentType, __mrtNewDocument, __mrtCreateHTMLDocument, __mrtValidateAttrName", "C++ natives, unused since 4c", "nothing (the window's key order pins its own keys)", "stage8 c395e"),
     ("__mrt.preventExecution", "prelude.js (scripts)", "native_nodes.h's fragment parsing (innerHTML, outerHTML, insertAdjacentHTML)", "the scripts service (stays JS)"),
     ("__mrtSetInnerHTML", "C++ native, unused since 4d", "nothing (the window's key order pins its own keys)", "stage8 c395e"),
@@ -107,7 +106,9 @@ ADAPTERS = [
     ("__mrtList op 0 (bridge.js's liveList)", "C++ native, taken by bridge.js",
      "the lists whose query is still JS: a form's elements, a select's options and selectedOptions, labels, a table's rows and cells, "
      "a datalist's options, radio lists, the window's named elements, styleSheets; since 5b the form controls' and options' queries and the form's named controls (formControlNamed) for the native HTMLFormControlsCollection, RadioNodeList and HTMLOptionsCollection", "stage6 bd9f6 (forms, selects, tables, labels), piece:window, piece:cssom"),
-    ("__mrt.emptyNodeList", "bridge.js (lists)", "bridge.js's Attr childNodes", "stage5 e9dce (Attr)"),
+    ("__mrtAttrState", "C++ native, taken by bridge.js", "bridge.js's ranges and XPath reading an Attr's element, document and names", "stage7 5bd41"),
+    ("__mrtSetAttrNS", "C++ native, unused since 5e (the JS Attr's value and setAttributeNode)", "nothing (the window's key order pins its own keys)", "stage8 c395e"),
+    ("Attr in a worker", "bridge.js (a JS stub)", "nothing (a worker's global keeps the name where the key-order fixture pins it; Gecko's workers have none)", "stage8 c395e"),
     ("__mrtTokenList (prelude.js's tokenListAttribute)", "C++ native, taken by prelude.js", "the HTML elements' relList, sizes, htmlFor and sandbox getters", "stage6 bd9f6 (HTML element members)"),
     ("__mrtEmulateUndefined", "C++ native, unused since 5c (the JS document.all's proxy)", "nothing (the window's key order pins its own keys)", "stage8 c395e"),
     ("__mrtNamedSetterObject", "C++ native, unused since 5b (the JS dataset's proxy)", "nothing (the window's key order pins its own keys)", "stage8 c395e"),

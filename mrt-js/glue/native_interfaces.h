@@ -20,7 +20,7 @@ struct NativeConst {
 // Object.prototype, the realm's Error.prototype (DOMException, Web IDL #es-DOMException-specialness),
 // or EventTarget's prototype in the global's SLOT_EVENT_TARGET (AbortSignal: EventTarget is still a
 // slot interface, whose interface object bridge.js replaces).
-enum class ProtoParent : uint8_t { Object, Error, EventTarget };
+enum class ProtoParent : uint8_t { Object, Error, EventTarget, Node };  // (Node: Node's slot prototype, for Attr)
 
 // How an entry's prototype orders its own keys (the key-order fixture pins each interface's):
 // by default the constructor, attributes, operations, constants, @@toStringTag (Web IDL's order);
@@ -147,6 +147,8 @@ enum {
   IFACE_DOM_STRING_MAP,
   IFACE_HTML_ALL_COLLECTION,
   IFACE_DOM_TOKEN_LIST,
+  IFACE_ATTR,
+  IFACE_NAMED_NODE_MAP,
 };
 
 // The WeakMap of the exceptions' states, made in the current realm on first use (the page's
@@ -377,6 +379,11 @@ static const NativeInterface kNativeInterfaces[] = {
      HTMLAllCollection_implements, nullptr, 0, DefineAllCollectionMembers},
     {"DOMTokenList", -1, ProtoParent::Object, EXPOSED_BY_SCRIPT, nullptr, nullptr, nullptr, Illegal_constructor, 0,
      TokenList_implements, nullptr, 0, DefineTokenListMembers},
+    // (stage 5e: named where bridge.js named its JS ones; native_attrs.h)
+    {"Attr", -1, ProtoParent::Node, EXPOSED_BY_SCRIPT, nullptr, nullptr, nullptr, Illegal_constructor, 0, Attr_implements,
+     nullptr, 0, DefineAttrMembers},
+    {"NamedNodeMap", -1, ProtoParent::Object, EXPOSED_BY_SCRIPT, nullptr, nullptr, nullptr, Illegal_constructor, 0,
+     NamedNodeMap_implements, nullptr, 0, DefineNamedNodeMapMembers},
 };
 static const int kNativeInterfaceCount = int(sizeof(kNativeInterfaces) / sizeof(kNativeInterfaces[0]));
 
@@ -461,10 +468,11 @@ static bool EnsureInterface(JSContext* cx, JS::HandleObject global, int i, JS::M
     JS::RootedObject parentProto(cx), parentCtor(cx);
     if (e.parent >= 0) {
       if (!EnsureInterface(cx, global, e.parent, &parentProto, &parentCtor)) return false;
-    } else if (e.protoParent == ProtoParent::EventTarget) {
+    } else if (e.protoParent == ProtoParent::EventTarget || e.protoParent == ProtoParent::Node) {
       // EventTarget's interface object is what its prototype's own constructor is now: bridge.js's,
       // which prelude.js's nameGlobal later replaces by a native everywhere it is a [[Prototype]]
-      parentProto = &JS::GetReservedSlot(global, SLOT_EVENT_TARGET).toObject();
+      // (Node's, a slot interface of the C++ layer, the same way)
+      parentProto = &JS::GetReservedSlot(global, e.protoParent == ProtoParent::Node ? SLOT_NODE : SLOT_EVENT_TARGET).toObject();
       JS::Rooted<mozilla::Maybe<JS::PropertyDescriptor>> desc(cx);
       if (!JS_GetOwnPropertyDescriptor(cx, parentProto, "constructor", &desc)) return false;
       if (desc.isSome() && desc->hasValue() && desc->value().isObject() && JS::IsCallable(&desc->value().toObject())) {

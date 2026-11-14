@@ -2535,382 +2535,43 @@
     nativeNodeMember("Element", "outerHTML");
     for (const name of ["insertAdjacentHTML", "insertAdjacentElement", "insertAdjacentText"]) nativeNodeMember("Element", name);
   }
-  // Attr (Attr.webidl): the node an element's nsDOMAttributeMap keeps for each attribute name, the
-  // same object every time it is asked for (`attributes[i]`, getAttributeNode). As Gecko's Attr, it
-  // is a wrapper over the element's attribute, not a node of the arena: its state is here, and the
-  // Node members (DOM #interface-attr: a leaf with no parent and no children) answer it on
-  // Attr.prototype, so the native Node accessors stay unwrapped for the arena's nodes (GAPS B65).
-  // Where an Attr is an argument (appendChild, contains, compareDocumentPosition, importNode, ...),
-  // the Node members check for it below. While attached, its value reads and writes the element's
-  // attribute (Attr::GetValue, Attr::SetValue: YouTube renames its icons' ids with attr.value +=
-  // "_yt1"); detached (its attribute removed by any path, or replaced by setAttributeNode), it keeps
-  // its last value.
-  const Attr = { Attr: function () { throw new TypeError("Illegal constructor."); } }.Attr;
-  if (!isWorker) objectSetPrototypeOf(Attr, Node);
-  if (!isWorker) objectSetPrototypeOf(Attr.prototype, Node.prototype);
-  // Attr -> { element (null when detached), document (its node document while detached), namespace,
-  // prefix, localName, value }; an attribute is keyed by its namespace and local name
-  // (DOM #concept-element-attributes-get-by-namespace). Shared by the windows, as the element -> Attr
-  // maps are, so an Attr found through another window's element is still an Attr.
-  const attrStates = share("attrStates", () => new WeakMap());
-  const attrChildLists = new WeakMap();
-  const attrNodes = share("attrNodes", () => new WeakMap());  // element -> Map(key -> Attr)
-  const attrKey = (ns, local) => `${ns ?? ""}\u0000${local}`;
-  const isAttr = o => o !== null && typeof o === "object" && attrStates.has(o);
-  // An Attr is made in the window of its element or document (Gecko wraps a node in its own global;
-  // webidl/current-realm.html): each window's maker, found from a node's prototype chain by that
-  // window's Node.prototype.
-  const attrMakers = share("attrMakers", () => new WeakMap());
-  const makeAttr = state => { const attr = brand(objectCreate(Attr.prototype)); attrStates.set(attr, state); return attr; };
-  if (!isWorker) attrMakers.set(Node.prototype, makeAttr);
-  const attrMakerOf = node => {
-    for (let o = objectGetPrototypeOf(node); o; o = objectGetPrototypeOf(o)) { const make = attrMakers.get(o); if (make) return make; }
-    return makeAttr;
-  };
+  // Attr and NamedNodeMap are the C++ layer's (native_attrs.h, task e9dce): an Attr wraps its
+  // element's attribute (GAPS B65), the same object while the attribute is there, detached with its
+  // last value when the attribute is removed by any path; NamedNodeMap is one live object per element.
+  // Their names, and Element's attribute-node members, go where the global's and Element.prototype's
+  // key orders have them. Ranges and XPath below read an Attr's state through __mrtAttrState:
+  // { element, document, namespace, prefix, localName, value }.
+  const attrStateNative = global.__mrtAttrState;
+  delete global.__mrtAttrState;
+  const attrStates = { get: o => (attrStateNative ? attrStateNative(o) ?? undefined : undefined) };
+  const isAttr = o => attrStates.get(o) !== undefined;
+  const attrDocument = st => st.document;
   // the node type of a node of any window, 0 for anything else (the native getter's brand check)
   const nativeNodeType = isWorker ? null : objectGetOwnPropertyDescriptor(Node.prototype, "nodeType").get;
   const nodeTypeOf = o => { try { return reflectApply(nativeNodeType, o, []); } catch (e) { return 0; } };
-  const attrState = (attr, what) => {
-    const st = attrStates.get(attr);
-    if (!st) throw new TypeError(`'${what}' called on an object that does not implement interface Attr.`);
-    return st;
-  };
-  const qualifiedName = st => st.prefix === null ? st.localName : `${st.prefix}:${st.localName}`;
-  const attrValue = st => st.element ? st.element.getAttributeNS(st.namespace, st.localName) ?? st.value : st.value;
-  const attrDocument = st => st.element ? st.element.ownerDocument : st.document;
-  // The C++ layer's Node members read an Attr through this adapter until Attr moves to C++ (stage 5,
-  // e9dce): [owner element or null, namespace, prefix, local name, the value it keeps while detached,
-  // its place among disconnected trees (native_nodes.h's AttrOf)], or null for anything else
-  const attrOrder = share("attrOrder", () => ({ next: 0 }));
-  if (!isWorker) global.__mrt.attrInfo = o => {
-    const st = attrStates.get(o);
-    if (st === undefined) return null;
-    if (st.order === undefined) st.order = ++attrOrder.next;
-    return [st.element, st.namespace, st.prefix, st.localName, st.value, st.order];
-  };
-  // a new detached Attr of `document`
-  const newAttr = (document, namespace, prefix, localName, value) =>
-    attrMakerOf(document)({ element: null, document, namespace, prefix, localName, value });
-  // the Attr for the attribute [namespace, prefix, localName, value] that `el` has (__mrtAttrAt)
-  function attrFor(el, info) {
-    let map = attrNodes.get(el);
-    if (!map) attrNodes.set(el, (map = new Map()));
-    const key = attrKey(info[0], info[2]);
-    let attr = map.get(key);
-    if (!attr) {
-      attr = attrMakerOf(el)({ element: el, document: null, namespace: info[0], prefix: info[1], localName: info[2], value: "" });
-      map.set(key, attr);
-    }
-    return attr;
-  }
-  const detachAttr = (el, attr) => {
-    const st = attrStates.get(attr);
-    st.value = attrValue(st);
-    st.document = el.ownerDocument;
-    st.element = null;
-    const map = attrNodes.get(el);
-    const key = attrKey(st.namespace, st.localName);
-    if (map && map.get(key) === attr) map.delete(key);
-  };
-  // the attribute infos of an element, in order
+  // the attribute infos of an element, in order: [namespace, prefix, localName, value]
   const attrInfos = el => {
     const out = [];
     for (let i = 0, info; (info = __mrtAttrAt(el, i)) !== null; i++) out.push(info);
     return out;
   };
-  const infoQName = info => info[1] === null ? info[2] : `${info[1]}:${info[2]}`;
-  // the stored name of an attribute: lowercased for an HTML element in an HTML document only, as
-  // getAttribute (an SVG element's viewBox; any element of an XML document: DOC_XML, flag 1)
-  const inHTMLDocument = el => el.namespaceURI === "http://www.w3.org/1999/xhtml" && !(__mrtNodeFlags(el.ownerDocument) & 1);
-  const attrName = (el, name) => inHTMLDocument(el) ? String(name).replace(/[A-Z]/g, c => c.toLowerCase()) : String(name);
-  // DOM #concept-element-attributes-get-by-name and -by-namespace
-  const infoByName = (el, name) => { name = attrName(el, name); return attrInfos(el).find(i => infoQName(i) === name) ?? null; };
-  const infoByNS = (el, ns, local) => {
-    ns = ns === null || ns === undefined || ns === "" ? null : String(ns);
-    local = String(local);
-    return attrInfos(el).find(i => i[0] === ns && i[2] === local) ?? null;
-  };
-  // An attribute removed by any path loses its Attr (Element::UnsetAttr ->
-  // nsDOMAttributeMap::DropAttribute: the Attr keeps the value it had). Every removal reaches one of
-  // these two natives (toggleAttribute, the reflected setters, removeAttributeNode); the Attr is
-  // detached before the native removes the attribute, while its value can still be read.
-  if (!isWorker) {
-    const { removeAttribute: nativeRemoveAttribute, removeAttributeNS: nativeRemoveAttributeNS } = Element.prototype;
-    const dropAttr = (el, info) => {
-      const attr = info && attrNodes.get(el).get(attrKey(info[0], info[2]));
-      if (attr) detachAttr(el, attr);
-    };
-    for (const [key, desc] of objectEntries(objectGetOwnPropertyDescriptors({
-      removeAttribute(name) {
-        if (arguments.length >= 1 && attrNodes.has(this)) dropAttr(this, infoByName(this, name));
-        return reflectApply(nativeRemoveAttribute, this, arguments);
-      },
-      removeAttributeNS(namespace, localName) {
-        if (arguments.length >= 2 && attrNodes.has(this)) dropAttr(this, infoByNS(this, namespace, localName));
-        return reflectApply(nativeRemoveAttributeNS, this, arguments);
-      },
-    }))) defineOwn(Element.prototype, key, { ...desc, enumerable: true });
-  }
-  for (const [key, desc] of objectEntries(objectGetOwnPropertyDescriptors({
-    get localName() { return attrState(this, "localName").localName; },
-    get name() { return qualifiedName(attrState(this, "name")); },
-    get value() { return attrValue(attrState(this, "value")); },
-    set value(v) {
-      const st = attrState(this, "value");
-      // DOM #set-an-existing-attribute-value
-      if (st.element) __mrtSetAttrNS(st.element, st.namespace, st.prefix, st.localName, String(v));
-      else st.value = String(v);
-    },
-    get namespaceURI() { return attrState(this, "namespaceURI").namespace; },
-    get prefix() { return attrState(this, "prefix").prefix; },
-    get ownerElement() { return attrState(this, "ownerElement").element; },
-    get specified() { attrState(this, "specified"); return true; },
-  }))) defineOwn(Attr.prototype, key, { ...desc, enumerable: true });
-  // DOM #pre-insert and #concept-node-pre-remove where the parent is an Attr: an Attr is never a
-  // parent, so insertion is a HierarchyRequestError (step 2) and removal a NotFoundError
-  const nodeArg = (o, what, n) => {
-    if (!(o instanceof Node) && !isAttr(o)) throw new TypeError(`Node.${what}: Argument ${n} is not an object.`);
-    return o;
-  };
-  const attrParentError = () => new DOMException("Node cannot be inserted at the specified point in the hierarchy", "HierarchyRequestError");
-  for (const [key, desc] of objectEntries(objectGetOwnPropertyDescriptors({
-    get nodeType() { attrState(this, "nodeType"); return 2; },
-    get nodeName() { return qualifiedName(attrState(this, "nodeName")); },
-    get nodeValue() { return attrValue(attrState(this, "nodeValue")); },
-    set nodeValue(v) { this.value = v === null ? "" : v; },
-    get textContent() { return attrValue(attrState(this, "textContent")); },
-    set textContent(v) { this.value = v === null ? "" : v; },
-    get parentNode() { attrState(this, "parentNode"); return null; },
-    get parentElement() { attrState(this, "parentElement"); return null; },
-    get firstChild() { attrState(this, "firstChild"); return null; },
-    get lastChild() { attrState(this, "lastChild"); return null; },
-    get previousSibling() { attrState(this, "previousSibling"); return null; },
-    get nextSibling() { attrState(this, "nextSibling"); return null; },
-    // [SameObject], and always empty
-    // (an empty static NodeList, one per Attr until stage 5's native Attr)
-    get childNodes() {
-      attrState(this, "childNodes");
-      let list = attrChildLists.get(this);
-      if (!list) attrChildLists.set(this, list = global.__mrt.emptyNodeList());
-      return list;
-    },
-    get isConnected() { attrState(this, "isConnected"); return false; },
-    get ownerDocument() { return attrDocument(attrState(this, "ownerDocument")); },
-    hasChildNodes() { attrState(this, "hasChildNodes"); return false; },
-    getRootNode() { attrState(this, "getRootNode"); return this; },
-    // DOM #concept-node-clone: a detached Attr of the same names and value, in the same document
-    cloneNode() {
-      const st = attrState(this, "cloneNode");
-      return newAttr(attrDocument(st), st.namespace, st.prefix, st.localName, attrValue(st));
-    },
-    contains(other) {
-      attrState(this, "contains");
-      if (arguments.length < 1) throw new TypeError("Node.contains: At least 1 argument required, but only 0 passed");
-      return other === null ? false : nodeArg(other, "contains", 1) === this;
-    },
-    appendChild(node) {
-      attrState(this, "appendChild");
-      if (arguments.length < 1) throw new TypeError("Node.appendChild: At least 1 argument required, but only 0 passed");
-      nodeArg(node, "appendChild", 1);
-      throw attrParentError();
-    },
-    insertBefore(node, child) {
-      attrState(this, "insertBefore");
-      if (arguments.length < 2) throw new TypeError(`Node.insertBefore: At least 2 arguments required, but only ${arguments.length} passed`);
-      nodeArg(node, "insertBefore", 1);
-      if (child !== null) nodeArg(child, "insertBefore", 2);
-      throw attrParentError();
-    },
-    removeChild(child) {
-      attrState(this, "removeChild");
-      if (arguments.length < 1) throw new TypeError("Node.removeChild: At least 1 argument required, but only 0 passed");
-      nodeArg(child, "removeChild", 1);
-      throw new DOMException("The node to be removed is not a child of this node", "NotFoundError");
-    },
-  }))) defineOwn(Attr.prototype, key, { ...desc, enumerable: false });
-  defineOwn(Attr.prototype, Symbol.toStringTag, { value: "Attr", configurable: true });
-  defineOwn(Attr, "prototype", { writable: false, enumerable: false, configurable: false });
-  define(global, "Attr", Attr);
-  if (!isWorker) {
-    // removeChild(attr) and contains(attr) are the C++ layer's: an Attr is no node's child or
-    // descendant. importNode, adoptNode, createAttribute and createAttributeNS are too; they make or
-    // move an Attr through these adapters (until Attr moves to C++, stage 5 e9dce): importNode(attr) is
-    // a copy in this document, adoptNode(attr) takes it from its element (DOM #concept-node-adopt
-    // step 2: "remove an attribute") into this document.
-    global.__mrt.attrImport = (doc, attr) => {
-      const st = attrStates.get(attr);
-      return newAttr(doc, st.namespace, st.prefix, st.localName, attrValue(st));
-    };
-    global.__mrt.attrAdopt = (doc, attr) => {
-      const st = attrStates.get(attr);
-      if (st.element) st.element.removeAttributeNode(attr);
-      st.document = doc;
-      return attr;
-    };
-    global.__mrt.newAttr = (doc, namespace, prefix, localName) => newAttr(doc, namespace, prefix, localName, "");
-  }
-  // createAttribute and createAttributeNS are the C++ layer's (native_nodes.h), the Attr made by
-  // __mrt.newAttr above
+  // (a worker has no Attr in Gecko; its global keeps the name where the fixture pins it, until stage 8)
+  if (isWorker) define(global, "Attr", { Attr: function () { throw new TypeError("Illegal constructor."); } }.Attr);
+  else global.__mrt.nativeInterface("Attr");
+  // createAttribute and createAttributeNS are the C++ layer's (native_nodes.h)
   if (!isWorker) for (const name of ["createAttribute", "createAttributeNS"]) nativeNodeMember("Document", name);
-  // an operation with its Web IDL name and length (ceReactions' wrapper has neither)
-  const defineOp = (proto, name, length, fn) => {
-    defineOwn(fn, "name", { value: name, writable: false, enumerable: false, configurable: true });
-    defineOwn(fn, "length", { value: length, writable: false, enumerable: false, configurable: true });
-    defineOwn(proto, name, { value: fn, writable: true, enumerable: true, configurable: true });
-  };
-  const elementThis = (el, what) => {
-    if (nodeTypeOf(el) !== 1) throw new TypeError(`'${what}' called on an object that does not implement interface Element.`);
-  };
-  if (!isWorker) defineOp(Element.prototype, "getAttributeNode", 1, function getAttributeNode(name) {
-    elementThis(this, "getAttributeNode");
-    if (arguments.length < 1) throw new TypeError("Element.getAttributeNode: At least 1 argument required, but only 0 passed");
-    const info = infoByName(this, name);
-    return info ? attrFor(this, info) : null;
-  });
-  if (!isWorker) defineOp(Element.prototype, "getAttributeNodeNS", 2, function getAttributeNodeNS(ns, localName) {
-    elementThis(this, "getAttributeNodeNS");
-    if (arguments.length < 2) throw new TypeError(`Element.getAttributeNodeNS: At least 2 arguments required, but only ${arguments.length} passed`);
-    const info = infoByNS(this, ns, localName);
-    return info ? attrFor(this, info) : null;
-  });
-  // DOM #concept-element-attributes-set: the attribute of the same namespace and local name is
-  // replaced, and returned detached
-  function setAttributeNode(attr) {
-    elementThis(this, "setAttributeNode");
-    if (arguments.length < 1) throw new TypeError("Element.setAttributeNode: At least 1 argument required, but only 0 passed");
-    const st = attrState(attr, "setAttributeNode");
-    if (st.element && st.element !== this) throw new DOMException("Element.setAttributeNode: Attribute already in use", "InUseAttributeError");
-    if (st.element === this) return attr;
-    const info = infoByNS(this, st.namespace, st.localName);
-    const old = info ? attrFor(this, info) : null;
-    if (old) detachAttr(this, old);
-    __mrtSetAttrNS(this, st.namespace, st.prefix, st.localName, st.value);
-    st.element = this;
-    st.document = null;
-    let map = attrNodes.get(this);
-    if (!map) attrNodes.set(this, (map = new Map()));
-    map.set(attrKey(st.namespace, st.localName), attr);
-    return old;
+  if (!isWorker) for (const name of ["getAttributeNode", "getAttributeNodeNS", "setAttributeNode", "setAttributeNodeNS", "removeAttributeNode"]) {
+    nativeNodeMember("Element", name);
   }
-  if (!isWorker) defineOp(Element.prototype, "setAttributeNode", 1, ceReactions(setAttributeNode));
-  if (!isWorker) defineOp(Element.prototype, "setAttributeNodeNS", 1, ceReactions(setAttributeNode));
-  if (!isWorker) defineOp(Element.prototype, "removeAttributeNode", 1, ceReactions(function removeAttributeNode(attr) {
-    elementThis(this, "removeAttributeNode");
-    if (arguments.length < 1) throw new TypeError("Element.removeAttributeNode: At least 1 argument required, but only 0 passed");
-    const st = attrState(attr, "removeAttributeNode");
-    if (st.element !== this) throw new DOMException("Element.removeAttributeNode: Attribute not found", "NotFoundError");
-    detachAttr(this, attr);
-    this.removeAttributeNS(st.namespace, st.localName);
-    return attr;
-  }));
   // getElementsByTagNameNS: the C++ layer's live HTMLCollection (native_lists.h, task e9dce)
   if (!isWorker) for (const iface of ["Element", "Document"]) nativeNodeMember(iface, "getElementsByTagNameNS");
-  // Element.attributes: Gecko's nsDOMAttributeMap, a NamedNodeMap (NamedNodeMap.webidl), one live
-  // object per element ([SameObject]) over its attributes: an indexed getter (item), a named getter
-  // (getNamedItem) whose names are [LegacyUnenumerableNamedProperties] and, on an HTML element, only
-  // the names without ASCII capitals (GetSupportedNames); not [LegacyOverrideBuiltIns], so a name on
-  // the prototype chain wins. It was a new Array each time; BotGuard (B237) types element.attributes
-  // and an array is not what Firefox gives.
-  const NamedNodeMap = { NamedNodeMap: function () { throw new TypeError("Illegal constructor."); } }.NamedNodeMap;
-  // shared by the windows, as the Attrs are: one map per element, whichever window's getter made it
-  const attrMaps = share("attrMaps", () => new WeakMap());             // element -> its NamedNodeMap
-  const attrMapElement = share("attrMapElement", () => new WeakMap()); // NamedNodeMap -> element
-  const mapElement = (map, what) => {
-    const el = attrMapElement.get(map);
-    if (!el) throw new TypeError(`'${what}' called on an object that does not implement interface NamedNodeMap.`);
-    return el;
-  };
-  const attrAt = (el, i) => { const info = __mrtAttrAt(el, i); return info ? attrFor(el, info) : null; };
-  // DOM #concept-namednodemap supported property names: the qualified names in order, each once,
-  // and on an HTML element in an HTML document only those without ASCII capitals
-  const supportedNames = el => {
-    const names = [...new Set(el.getAttributeNames())];
-    return inHTMLDocument(el) ? names.filter(n => !/[A-Z]/.test(n)) : names;
-  };
-  // Element::RemoveAttribute's node path (nsDOMAttributeMap::RemoveNamedItem): the Attr, detached
-  const removeNamed = (el, info, what) => {
-    if (!info) throw new DOMException(`NamedNodeMap.${what}: Attribute not found`, "NotFoundError");
-    const attr = attrFor(el, info);
-    detachAttr(el, attr);
-    el.removeAttributeNS(info[0], info[2]);
-    return attr;
-  };
   if (!isWorker) {
-    for (const [key, desc] of objectEntries(objectGetOwnPropertyDescriptors({
-      getNamedItem(name) {
-        const el = mapElement(this, "getNamedItem");
-        if (arguments.length < 1) throw new TypeError("NamedNodeMap.getNamedItem: At least 1 argument required, but only 0 passed");
-        return el.getAttributeNode(String(name));
-      },
-      setNamedItem(attr) { const el = mapElement(this, "setNamedItem"); return setAttributeNode.call(el, attr); },
-      removeNamedItem(name) {
-        const el = mapElement(this, "removeNamedItem");
-        if (arguments.length < 1) throw new TypeError("NamedNodeMap.removeNamedItem: At least 1 argument required, but only 0 passed");
-        return removeNamed(el, infoByName(el, name), "removeNamedItem");
-      },
-      item(index) {
-        const el = mapElement(this, "item");
-        if (arguments.length < 1) throw new TypeError("NamedNodeMap.item: At least 1 argument required, but only 0 passed");
-        return attrAt(el, Number(index) >>> 0);
-      },
-      get length() { return mapElement(this, "length").getAttributeNames().length; },
-      getNamedItemNS(namespace, localName) { const el = mapElement(this, "getNamedItemNS"); return el.getAttributeNodeNS(namespace, localName); },
-      setNamedItemNS(attr) { const el = mapElement(this, "setNamedItemNS"); return setAttributeNode.call(el, attr); },
-      removeNamedItemNS(namespace, localName) {
-        const el = mapElement(this, "removeNamedItemNS");
-        return removeNamed(el, infoByNS(el, namespace, localName), "removeNamedItemNS");
-      },
-    }))) defineOwn(NamedNodeMap.prototype, key, { ...desc, enumerable: true });
-    // an indexed getter makes it iterable as an array is (WebIDL's @@iterator)
-    defineOwn(NamedNodeMap.prototype, Symbol.iterator, { value: Array.prototype.values, writable: true, configurable: true });
-    defineOwn(NamedNodeMap.prototype, Symbol.toStringTag, { value: "NamedNodeMap", configurable: true });
-    defineOwn(NamedNodeMap, "prototype", { writable: false, enumerable: false, configurable: false });
-    define(global, "NamedNodeMap", NamedNodeMap);
-    const index = k => typeof k === "string" && /^(0|[1-9][0-9]*)$/.test(k) && Number(k) < 2 ** 32 - 1 ? Number(k) : -1;
-    const makeAttrMap = el => {
-      const target = objectCreate(NamedNodeMap.prototype);
-      // a named property: not an own property of the target, not on the prototype chain, and found
-      // by the named getter (getNamedItem, which lowercases on an HTML element: Gecko's proxy asks
-      // the getter, so attributes.ID finds id although only lowercase names are listed)
-      const named = (t, k) => typeof k === "string" && index(k) < 0 && !Object.prototype.hasOwnProperty.call(t, k) && !(k in NamedNodeMap.prototype) &&
-        infoByName(el, k) !== null;
-      const proxy = new Proxy(target, {
-        get(t, k, receiver) {
-          const i = index(k);
-          if (i >= 0) return attrAt(el, i) ?? undefined;
-          return named(t, k) ? attrFor(el, infoByName(el, k)) : reflectGet(t, k, receiver);
-        },
-        has(t, k) { const i = index(k); return i >= 0 ? i < el.getAttributeNames().length : named(t, k) || reflectHas(t, k); },
-        // no setters: indexed and named properties are read-only and cannot be defined over
-        set(t, k, v, receiver) { return index(k) >= 0 || named(t, k) ? false : reflectSet(t, k, v, receiver); },
-        defineProperty(t, k, desc) { return index(k) >= 0 || named(t, k) ? false : reflectDefineProperty(t, k, desc); },
-        deleteProperty(t, k) {
-          const i = index(k);
-          if (i >= 0) return i >= el.getAttributeNames().length;
-          return named(t, k) ? false : reflectDeleteProperty(t, k);
-        },
-        getOwnPropertyDescriptor(t, k) {
-          const i = index(k);
-          if (i >= 0) { const a = attrAt(el, i); return a ? { value: a, writable: false, enumerable: true, configurable: true } : undefined; }
-          if (named(t, k)) return { value: attrFor(el, infoByName(el, k)), writable: false, enumerable: false, configurable: true };
-          return reflectGetOwnPropertyDescriptor(t, k);
-        },
-        // the indices, the supported names, then the target's own keys
-        ownKeys(t) {
-          const n = el.getAttributeNames().length;
-          return [...Array.from({ length: n }, (_, i) => String(i)), ...supportedNames(el).filter(k => named(t, k)), ...Reflect.ownKeys(t)];
-        },
-      });
-      attrMapElement.set(proxy, el);
-      return proxy;
-    };
-    getter(Element.prototype, "attributes", function () {
-      if (!(this instanceof Element)) throw new TypeError("'get attributes' called on an object that does not implement interface Element.");
-      let map = attrMaps.get(this);
-      if (!map) attrMaps.set(this, (map = makeAttrMap(this)));
-      return map;
-    });
+    global.__mrt.nativeInterface("NamedNodeMap");
+    nativeNodeMember("Element", "attributes");
   }
+  // the Attr at index `i` of `el`'s attributes (XPath's attribute nodes)
+  const attributesOf = isWorker ? null : objectGetOwnPropertyDescriptor(Element.prototype, "attributes").get;
+  const attrAt = (el, i) => reflectApply(attributesOf, el, [])[i] ?? null;
   // innerText and outerText (HTMLElement.webidl, nsGenericHTMLElement): the getters are
   // __mrtInnerText (Host::inner_text: GetInnerText's rendered text over the layout's frames, or
   // textContent when the element is not rendered); the setters make TextToNode's nodes.
@@ -2983,16 +2644,7 @@
     }));
   }
   // DOM #dom-element-toggleattribute: the name checked first, whatever is then done
-  if (!isWorker) define(Element.prototype, "toggleAttribute", function toggleAttribute(name, force) {
-    if (arguments.length < 1) throw new TypeError("Element.toggleAttribute: At least 1 argument required, but only 0 passed");
-    name = String(name);
-    if (!name || /[\0\t\n\f\r >\/=]/.test(name)) throw new DOMException("Element.toggleAttribute: String contains an invalid character", "InvalidCharacterError");
-    const has = this.hasAttribute(name);
-    const want = force === undefined ? !has : !!force;
-    if (want && !has) this.setAttribute(name, "");
-    if (!want && has) this.removeAttribute(name);
-    return want;
-  });
+  if (!isWorker) nativeNodeMember("Element", "toggleAttribute");
   // the URL parts of a link (HTMLHyperlinkElementUtils), from its href
   if (!isWorker) for (const part of ["protocol", "host", "hostname", "port", "pathname", "search", "hash", "origin", "username", "password"]) {
     reflect(part, function () {
@@ -3865,8 +3517,6 @@
   const sameList = (node, key) => listNative(3, node, key);
   // node's list `key`: the one alive, else `make()`'s, kept as node's ([SameObject], GAPS A24)
   const sameObject = (node, key, make) => sameList(node, key) || listNative(4, node, key, make());
-  // (an Attr's childNodes, until stage 5 makes Attr native)
-  if (!isWorker) global.__mrt.emptyNodeList = () => listNative(1, 0, null, []);
   const StyleSheetList = listClass("StyleSheetList");
   // document.styleSheets, read again each time: a sheet's load is not a DOM change of every kind it
   // depends on (the getter is the C++ layer's, which returns the sheets at the time)
@@ -14757,7 +14407,7 @@
   // Web IDL names it, which Function.prototype.toString shows: guardInterface's wrappers by their
   // labels, then prelude.js's nameGlobal for the rest.
   const GUARDED_INTERFACES = [
-    "Attr", "BroadcastChannel", "Location", "Navigator", "CSSRule", "CSSGroupingRule", "CSSConditionRule", "CSSMediaRule", "CSSSupportsRule",
+    "BroadcastChannel", "Location", "Navigator", "CSSRule", "CSSGroupingRule", "CSSConditionRule", "CSSMediaRule", "CSSSupportsRule",
     "CSSContainerRule", "CSSLayerBlockRule", "CSSStyleRule", "CSSImportRule", "CSSNamespaceRule", "CSSKeyframesRule",
     "CSSKeyframeRule", "CSSPageRule", "CSSScopeRule", "CSSStartingStyleRule", "CSSRuleList", "StyleSheet", "CSSStyleSheet",
     "Crypto", "DOMStringList", "FileReader", "FormData", "Headers",
