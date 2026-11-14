@@ -27,16 +27,12 @@ enum class ProtoParent : uint8_t { Object, Error, EventTarget, Node };  // (Node
 // NI_MEMBERS_FIRST: the operations, attributes, constants, then the constructor and @@toStringTag,
 // the order the JS glue gave the interfaces it wrote that way (AbortSignal, AbortController).
 // NI_NO_INTERFACE_OBJECT: [LegacyNoInterfaceObject], the prototype has no constructor (DeviceAcceleration).
-// NI_NO_TO_STRING_TAG: no @@toStringTag on the prototype, as the JS glue's class had none (XMLSerializer;
-// Firefox has one: the key-order fixture pins the JS glue's shape until stage 8 decides).
-// NI_NAME_FIRST: the interface object's `name` before its `length`, the order the key-order fixture
-// pins for the JS glue's function (CSSStyleProperties: its lazily resolved name, then length, as the
-// probe read them; Firefox has length first, stage 8 decides).
+// (Every prototype has @@toStringTag and every interface object length, then name, as Firefox's: the
+// exceptions the key-order fixture pinned for the JS glue's classes went in task c395e.)
 // NI_CALLBACK_INTERFACE: a callback interface with constants (NodeFilter): its interface object is a
 // function that is not a constructor and has no prototype; `ctor` is what calling it does, `consts`
 // its constants, read as unsigned (Web IDL's legacy callback interface object).
-enum NativeInterfaceFlags : uint8_t { NI_MEMBERS_FIRST = 1, NI_NO_INTERFACE_OBJECT = 2, NI_NO_TO_STRING_TAG = 4, NI_NAME_FIRST = 8,
-                                      NI_CALLBACK_INTERFACE = 16 };
+enum NativeInterfaceFlags : uint8_t { NI_MEMBERS_FIRST = 1, NI_NO_INTERFACE_OBJECT = 2, NI_CALLBACK_INTERFACE = 16 };
 
 // Where an interface is exposed (Web IDL [Exposed]). EXPOSED_BY_SCRIPT: named only where the JS glue
 // names it (__mrtNativeInterface), never by the resolve hook (the event interfaces, whose names the
@@ -391,9 +387,9 @@ static const NativeInterface kNativeInterfaces[] = {
     {"DOMImplementation", -1, ProtoParent::Object, EXPOSED_BY_SCRIPT, nullptr, kDOMImplementationFns, nullptr,
      Illegal_constructor, 0, DOMImplementation_implements},
     {"XMLSerializer", -1, ProtoParent::Object, EXPOSED_BY_SCRIPT, nullptr, kXMLSerializerFns, nullptr,
-     XMLSerializer_constructor, 0, XMLSerializer_implements, nullptr, NI_NO_TO_STRING_TAG},
+     XMLSerializer_constructor, 0, XMLSerializer_implements, nullptr, 0},
     {"DOMParser", -1, ProtoParent::Object, EXPOSED_BY_SCRIPT, nullptr, kDOMParserFns, nullptr, DOMParser_constructor, 0,
-     DOMParser_implements, nullptr, NI_NO_TO_STRING_TAG},
+     DOMParser_implements, nullptr, 0},
     // (named where bridge.js's listClass named its JS ones; members in that order, native_lists.h)
     {"NodeList", -1, ProtoParent::Object, EXPOSED_BY_SCRIPT, nullptr, nullptr, nullptr, Illegal_constructor, 0,
      List_implements<IFACE_NODE_LIST>, nullptr, 0, DefineListMembers},
@@ -421,10 +417,10 @@ static const NativeInterface kNativeInterfaces[] = {
     {"CSSStyleDeclaration", -1, ProtoParent::Object, EXPOSED_BY_SCRIPT, nullptr, nullptr, nullptr, Illegal_constructor, 0,
      Declaration_implements, nullptr, 0, DefineDeclarationMembers},
     {"CSSStyleProperties", IFACE_CSS_STYLE_DECLARATION, ProtoParent::Object, EXPOSED_BY_SCRIPT, nullptr, nullptr, nullptr,
-     Illegal_constructor, 0, Declaration_implements, nullptr, NI_NAME_FIRST, DefineCssPropertyAccessors},
+     Illegal_constructor, 0, Declaration_implements, nullptr, 0, DefineCssPropertyAccessors},
     // (stage 6e: named where bridge.js named its JS one; native_html.h)
     {"ValidityState", -1, ProtoParent::Object, EXPOSED_BY_SCRIPT, kValidityStateProps, nullptr, nullptr, Illegal_constructor, 0,
-     ValidityState_implements, nullptr, NI_NO_TO_STRING_TAG},
+     ValidityState_implements, nullptr, 0},
     // (stage 7a: named where bridge.js's traversal piece named its JS ones, on first read; native_ranges.h)
     {"AbstractRange", -1, ProtoParent::Object, EXPOSED_BY_SCRIPT, kAbstractRangeProps, nullptr, nullptr, Illegal_constructor, 0,
      AbstractRange_implements},
@@ -583,15 +579,14 @@ static bool EnsureInterfaceMade(JSContext* cx, JS::HandleObject global, int i, J
     if (!fun) return false;
     JS::RootedObject ctor(cx, JS_GetFunctionObject(fun));
     JS::RootedValue ignored(cx);
-    // (its `name` after the constants: the order the key-order fixture pins for the JS glue's function,
-    // whose name was resolved last; Firefox has length, name, then the constants: stage 8 decides)
-    if (!JS_GetProperty(cx, ctor, "length", &ignored)) return false;
+    // (length, name, then the constants, as Firefox's; the JS glue's function had its name last, which
+    // the key-order fixture pinned until task c395e)
+    if (!JS_GetProperty(cx, ctor, "length", &ignored) || !JS_GetProperty(cx, ctor, "name", &ignored)) return false;
     for (const NativeConst* c = e.consts; c && c->name; c++) {
       if (!JS_DefineProperty(cx, ctor, c->name, double(uint32_t(c->value)), JSPROP_ENUMERATE | JSPROP_READONLY | JSPROP_PERMANENT)) {
         return false;
       }
     }
-    if (!JS_GetProperty(cx, ctor, "name", &ignored)) return false;
     // (the record's prototype slot holds the interface object too: "made")
     r->protos[i] = ctor;
     r->ctors[i] = ctor;
@@ -632,10 +627,8 @@ static bool EnsureInterfaceMade(JSContext* cx, JS::HandleObject global, int i, J
     int slot = kNativeSlotBase + i;
     bool membersFirst = e.flags & NI_MEMBERS_FIRST;
     bool withCtor = !(e.flags & NI_NO_INTERFACE_OBJECT);
-    const char* first = e.flags & NI_NAME_FIRST ? "name" : "length";
-    const char* second = e.flags & NI_NAME_FIRST ? "length" : "name";
-    if (!JS_SetPrototype(cx, ctor, parentCtor) || !JS_GetProperty(cx, ctor, first, &ignored) ||
-        !JS_GetProperty(cx, ctor, second, &ignored) ||
+    if (!JS_SetPrototype(cx, ctor, parentCtor) || !JS_GetProperty(cx, ctor, "length", &ignored) ||
+        !JS_GetProperty(cx, ctor, "name", &ignored) ||
         !JS_DefineProperty(cx, ctor, "prototype", proto, JSPROP_PERMANENT | JSPROP_READONLY) ||
         !DefineNativeConsts(cx, ctor, e.consts) || (e.staticFns && !JS_DefineFunctions(cx, ctor, e.staticFns))) {
       return false;
@@ -651,8 +644,7 @@ static bool EnsureInterfaceMade(JSContext* cx, JS::HandleObject global, int i, J
     }
     JS::RootedId tag(cx, JS::PropertyKey::Symbol(JS::GetWellKnownSymbol(cx, JS::SymbolCode::toStringTag)));
     JS::RootedValue tagValue(cx);
-    if (!(e.flags & NI_NO_TO_STRING_TAG) &&
-        (!NewString(cx, e.name, strlen(e.name), &tagValue) || !JS_DefinePropertyById(cx, proto, tag, tagValue, JSPROP_READONLY))) {
+    if (!NewString(cx, e.name, strlen(e.name), &tagValue) || !JS_DefinePropertyById(cx, proto, tag, tagValue, JSPROP_READONLY)) {
       return false;
     }
     r->protos[i] = proto;

@@ -12,7 +12,7 @@ Own properties of every interface object and prototype, and of the instances and
 
 | destination | native | guard+js | js | data | other | total |
 |---|---:|---:|---:|---:|---:|---:|
-| native-now | 3247 | 0 | 29 | 609 | 0 | 3885 |
+| native-now | 3247 | 0 | 29 | 612 | 0 | 3888 |
 | piece:animations | 0 | 32 | 12 | 8 | 0 | 52 |
 | piece:canvas-webgl | 0 | 0 | 475 | 1776 | 0 | 2251 |
 | piece:crypto | 0 | 3 | 16 | 9 | 0 | 28 |
@@ -41,7 +41,7 @@ Own properties of every interface object and prototype, and of the instances and
 
 | destination | native | guard+js | js | data | other | total |
 |---|---:|---:|---:|---:|---:|---:|
-| native-now | 3247 | 0 | 29 | 609 | 0 | 3885 |
+| native-now | 3247 | 0 | 29 | 612 | 0 | 3888 |
 | piece:animations | 0 | 32 | 12 | 8 | 0 | 52 |
 | piece:canvas-webgl | 0 | 0 | 475 | 1776 | 0 | 2251 |
 | piece:crypto | 0 | 3 | 16 | 9 | 0 | 28 |
@@ -152,7 +152,7 @@ Own properties of every interface object and prototype, and of the instances and
 | CustomEvent | Event | native-now | 6 | 6 | 0 |
 | DOMException |  | native-now | 57 | 57 | 0 |
 | DOMImplementation |  | native-now | 8 | 8 | 0 |
-| DOMParser |  | native-now | 4 | 4 | 0 |
+| DOMParser |  | native-now | 5 | 5 | 0 |
 | DOMPoint | DOMPointReadOnly | piece:geometry | 9 | 1 | 8 |
 | DOMPointReadOnly |  | piece:geometry | 10 | 1 | 9 |
 | DOMQuad |  | piece:geometry | 12 | 1 | 11 |
@@ -369,7 +369,7 @@ Own properties of every interface object and prototype, and of the instances and
 | URL |  | piece:url | 18 | 1 | 17 |
 | URLSearchParams |  | piece:url | 17 | 1 | 16 |
 | VTTCue | TextTrackCue | piece:media | 4 | 1 | 3 |
-| ValidityState |  | native-now | 14 | 14 | 0 |
+| ValidityState |  | native-now | 15 | 15 | 0 |
 | WebGL2RenderingContext |  | piece:canvas-webgl | 1351 | 1 | 1350 |
 | WebGLActiveInfo |  | piece:canvas-webgl | 7 | 1 | 6 |
 | WebGLBuffer |  | piece:canvas-webgl | 4 | 1 | 3 |
@@ -398,7 +398,7 @@ Own properties of every interface object and prototype, and of the instances and
 | XMLHttpRequest | XMLHttpRequestEventTarget | piece:network | 19 | 1 | 18 |
 | XMLHttpRequestEventTarget | EventTarget | piece:network | 11 | 1 | 10 |
 | XMLHttpRequestUpload | XMLHttpRequestEventTarget | piece:network | 4 | 1 | 3 |
-| XMLSerializer |  | native-now | 4 | 4 | 0 |
+| XMLSerializer |  | native-now | 5 | 5 | 0 |
 | XPathEvaluator |  | native-now | 7 | 7 | 0 |
 | XPathExpression |  | native-now | 5 | 5 | 0 |
 | XPathResult |  | native-now | 33 | 33 | 0 |

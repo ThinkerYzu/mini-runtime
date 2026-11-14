@@ -1,0 +1,24 @@
+<!doctype html>
+<!-- The shapes A27's stages kept for the key-order fixture where they may differ from Gecko (task
+     c395e): each interface object's and prototype's own keys in order, and @@toStringTag, against
+     release Firefox: bench/compare_bridge.py binding-shapes. -->
+<html><head><title>binding-shapes</title><meta charset="utf-8"></head>
+<body><form><input required></form>
+<script>
+  window.__log = [];
+  const log = (...a) => window.__log.push(a.join(" "));
+  const keys = o => Reflect.ownKeys(o).map(k => typeof k === "symbol" ? `[${k.description}]` : k).join(",");
+  for (const name of ["XMLSerializer", "DOMParser", "ValidityState", "CSSStyleProperties", "CSSStyleDeclaration", "AbortSignal",
+    "AbortController", "XSLTProcessor", "NodeFilter", "Selection", "Range", "TreeWalker", "XPathResult", "DOMTokenList", "Attr"]) {
+    const C = window[name];
+    if (typeof C !== "function") { log(name, "missing"); continue; }
+    log(name, "static", keys(C));
+    if (C.prototype) {
+      const own = keys(C.prototype);
+      log(name, "proto", own.length > 400 ? own.slice(0, 200) + "..." : own);
+      log(name, "tag", String(Object.getOwnPropertyDescriptor(C.prototype, Symbol.toStringTag) && C.prototype[Symbol.toStringTag]),
+        Object.prototype.toString.call(C.prototype));
+    }
+  }
+  log("validity", Object.prototype.toString.call(document.querySelector("input").validity));
+</script></body></html>

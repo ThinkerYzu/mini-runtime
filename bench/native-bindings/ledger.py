@@ -112,6 +112,8 @@ DONE_IFACES |= {"Selection"}
 # 8i: Lock and LockManager are a lazy group, the piece `locks` (the hub link stays eager); the hub's maker is the piece `lock-hub`.
 # 8j: Document.createEvent is native (native_events.h); REALM_FACTORIES no longer forwards it. Engine functions
 # (self-hosted ones too) count as native.
+# 8k: XMLSerializer, DOMParser and ValidityState have @@toStringTag, CSSStyleProperties' interface object length
+# before name, NodeFilter's name before its constants, as Firefox's (the key-order fixture changed on purpose).
 ADAPTERS = [
     ("__mrt.clickDispatch", "bridge.js (activation)", "click activation around the native dispatchEvent", "stage6 bd9f6 (activation)"),
     ("__mrt.runHandlerEntry, runHandler, placeUnseen", "prelude.js (event handlers)", "native_dispatch.h's invoke", "stage8 c395e (the handler table, still JS)"),

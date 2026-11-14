@@ -2727,8 +2727,8 @@
 },
 "CSSStyleProperties": {
 "statics": [
-"name",
-"length"
+"length",
+"name"
 ],
 "proto": [
 "constructor",
@@ -4015,7 +4015,8 @@
 ],
 "proto": [
 "constructor",
-"parseFromString"
+"parseFromString",
+"@@toStringTag"
 ]
 },
 "ReadableStream": {
@@ -4765,7 +4766,8 @@
 ],
 "proto": [
 "constructor",
-"serializeToString"
+"serializeToString",
+"@@toStringTag"
 ]
 },
 "Attr": {
@@ -6052,7 +6054,8 @@
 "rangeOverflow",
 "stepMismatch",
 "badInput",
-"valid"
+"valid",
+"@@toStringTag"
 ]
 },
 "HTMLOptionElement": {
@@ -13458,8 +13461,8 @@
 },
 "CSSStyleProperties": {
 "statics": [
-"name",
-"length"
+"length",
+"name"
 ],
 "proto": [
 "constructor",
@@ -14746,7 +14749,8 @@
 ],
 "proto": [
 "constructor",
-"parseFromString"
+"parseFromString",
+"@@toStringTag"
 ]
 },
 "ReadableStream": {
@@ -15496,7 +15500,8 @@
 ],
 "proto": [
 "constructor",
-"serializeToString"
+"serializeToString",
+"@@toStringTag"
 ]
 },
 "Attr": {
@@ -16783,7 +16788,8 @@
 "rangeOverflow",
 "stepMismatch",
 "badInput",
-"valid"
+"valid",
+"@@toStringTag"
 ]
 },
 "HTMLOptionElement": {
