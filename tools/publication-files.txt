@@ -425,6 +425,7 @@ mrt-js/glue/native_events.h
 mrt-js/glue/native_html.h
 mrt-js/glue/native_listeners.h
 mrt-js/glue/native_style.h
+mrt-js/glue/native_ranges.h
 mrt-js/glue/native_dispatch.h
 mrt-js/glue/native_interfaces.h
 mrt-js/glue/prelude.js

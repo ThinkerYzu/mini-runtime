@@ -3268,9 +3268,9 @@ static bool Global_mrtReplaceChildren(JSContext* cx, unsigned argc, JS::Value* v
 // ---- the natives of Range and NodeIterator (prelude.js) ----
 
 // A holder owns its record: it is in the table while the holder lives, and the finalizer takes it
-// out (during the context's last GC too, while tJs still points at its MrtJs).
-static void LiveBoundary_finalize(JS::GCContext* gcx, JSObject* obj) {
-  auto* r = JS::GetMaybePtrFromReservedSlot<LiveBoundary>(obj, 0);
+// out (during the context's last GC too, while tJs still points at its MrtJs). A native Range
+// (native_ranges.h) owns its record the same way, without a holder.
+static void DeleteLiveBoundary(LiveBoundary* r) {
   if (!r) return;
   if (tJs) {
     std::vector<LiveBoundary*>& table = tJs->ranges;
@@ -3280,6 +3280,15 @@ static void LiveBoundary_finalize(JS::GCContext* gcx, JSObject* obj) {
     table.pop_back();
   }
   delete r;
+}
+static void LiveBoundary_finalize(JS::GCContext* gcx, JSObject* obj) {
+  DeleteLiveBoundary(JS::GetMaybePtrFromReservedSlot<LiveBoundary>(obj, 0));
+}
+// A new record in the table (its owner deletes it with DeleteLiveBoundary).
+static LiveBoundary* NewLiveBoundary(uint32_t kind, uint32_t node1, uint32_t offset1, uint32_t node2, uint32_t offset2) {
+  auto* r = new LiveBoundary{kind, node1, offset1, node2, offset2, tJs->ranges.size()};
+  tJs->ranges.push_back(r);
+  return r;
 }
 static const JSClassOps kLiveBoundaryOps = {nullptr, nullptr, nullptr, nullptr, nullptr,
                                             nullptr, LiveBoundary_finalize, nullptr, nullptr, nullptr};
@@ -3306,8 +3315,7 @@ static bool Global_mrtLiveBoundary(JSContext* cx, unsigned argc, JS::Value* vp) 
   if (!ArgNode(cx, args, 1, &node1) || !ArgNode(cx, args, 3, &node2)) return false;
   JS::RootedObject obj(cx, JS_NewObject(cx, &kLiveBoundaryClass));
   if (!obj) return false;
-  auto* r = new LiveBoundary{ArgUint32(args, 0), node1, ArgUint32(args, 2), node2, ArgUint32(args, 4), tJs->ranges.size()};
-  tJs->ranges.push_back(r);
+  LiveBoundary* r = NewLiveBoundary(ArgUint32(args, 0), node1, ArgUint32(args, 2), node2, ArgUint32(args, 4));
   JS::SetReservedSlot(obj, 0, JS::PrivateValue(r));
   args.rval().setObject(*obj);
   return true;
@@ -8290,6 +8298,7 @@ static bool InitGlobal(JSContext* cx, JS::HandleObject global, uint32_t doc = 1)
       !JS_DefineFunction(cx, global, "__mrtList", Global_mrtList, 0, 0) ||
       !JS_DefineFunction(cx, global, "__mrtTokenList", Global_mrtTokenList, 3, 0) ||
       !JS_DefineFunction(cx, global, "__mrtAttrState", Global_mrtAttrState, 1, 0) ||
+      !JS_DefineFunction(cx, global, "__mrtRangeBetween", Global_mrtRangeBetween, 4, 0) ||
       !JS_DefineFunction(cx, global, "__mrtSerialize", Global_mrtSerialize, 2, 0) ||
       !JS_DefineFunction(cx, global, "__mrtLazyInterfaceName", Global_mrtLazyInterfaceName, 1, 0) ||
       !JS_DefineFunction(cx, global, "__mrtMakeDeclaration", Global_mrtMakeDeclaration, 1, 0) ||

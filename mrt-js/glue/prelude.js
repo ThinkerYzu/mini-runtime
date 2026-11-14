@@ -1430,11 +1430,13 @@
   // interface's prototype on first use. A computed declaration takes an Element.animate() animation's
   // value through the adapter __mrt.animatedStyle (below).
   const nativeMakeDeclaration = !isWorker ? global.__mrtMakeDeclaration : null;
+  // (and bridge.js's AbstractRange, StaticRange and Range, native_ranges.h)
+  const lazyInterfaceName = !isWorker ? global.__mrtLazyInterfaceName : null;
+  if (!isWorker) delete global.__mrtLazyInterfaceName;
   if (!isWorker) {
     delete global.__mrtMakeDeclaration;
     global.__mrtNativeInterface("CSSStyleDeclaration");
-    global.__mrtLazyInterfaceName("CSSStyleProperties");
-    delete global.__mrtLazyInterfaceName;
+    lazyInterfaceName("CSSStyleProperties");
     nativeNodeMember("HTMLElement", "style");
     nativeNodeMember("SVGElement", "style");
     define(global, "getComputedStyle", global.__mrtGetComputedStyle);
@@ -3281,7 +3283,7 @@
     // the receiver checks (bridge.js registers its objects and guards its interfaces), and the
     // interfaces made on first use (bridge.js's pieces, task 4c904)
     brands: { brand, implementsInterface, guardInterface, nameMembers, nameGlobal, forwardToReceiverRealm, realmMember, supersedeInterface,
-              lazyGlobals, onHTMLInterface, nativeNodeMember, nativeReflect, lazyMember },
+              lazyGlobals, onHTMLInterface, nativeNodeMember, nativeReflect, lazyMember, lazyInterfaceName },
     // the C++ layer's call once it has made an HTML element interface, and bridge.js's finish for one
     // made after it has loaded
     htmlInterfaceMade,

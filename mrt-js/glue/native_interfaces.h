@@ -155,6 +155,9 @@ enum {
   IFACE_CSS_STYLE_DECLARATION,
   IFACE_CSS_STYLE_PROPERTIES,
   IFACE_VALIDITY_STATE,
+  IFACE_ABSTRACT_RANGE,
+  IFACE_STATIC_RANGE,
+  IFACE_RANGE,
 };
 
 // The WeakMap of the exceptions' states, made in the current realm on first use (the page's
@@ -398,6 +401,13 @@ static const NativeInterface kNativeInterfaces[] = {
     // (stage 6e: named where bridge.js named its JS one; native_html.h)
     {"ValidityState", -1, ProtoParent::Object, EXPOSED_BY_SCRIPT, kValidityStateProps, nullptr, nullptr, Illegal_constructor, 0,
      ValidityState_implements, nullptr, NI_NO_TO_STRING_TAG},
+    // (stage 7a: named where bridge.js's traversal piece named its JS ones, on first read; native_ranges.h)
+    {"AbstractRange", -1, ProtoParent::Object, EXPOSED_BY_SCRIPT, kAbstractRangeProps, nullptr, nullptr, Illegal_constructor, 0,
+     AbstractRange_implements},
+    {"StaticRange", IFACE_ABSTRACT_RANGE, ProtoParent::Object, EXPOSED_BY_SCRIPT, nullptr, nullptr, nullptr, StaticRange_constructor, 1,
+     StaticRange_implements},
+    {"Range", IFACE_ABSTRACT_RANGE, ProtoParent::Object, EXPOSED_BY_SCRIPT, nullptr, nullptr, kRangeConsts, Range_constructor, 0,
+     Range_implements, nullptr, 0, DefineRangeMembers},
 };
 static const int kNativeInterfaceCount = int(sizeof(kNativeInterfaces) / sizeof(kNativeInterfaces[0]));
 
@@ -408,12 +418,21 @@ static const int kNativeInterfaceCount = int(sizeof(kNativeInterfaces) / sizeof(
 // or redefined after that is never put back, as a Firefox window's resolve hook defines a name only
 // the first time. The record is a C++ allocation owned by a holder object in the global's
 // SLOT_NATIVE_BINDINGS, which traces it and deletes it when the global dies.
+// A name put as an accessor that makes the interface on first read (__mrtLazyInterfaceName), until
+// it is read, written or its group is made: its interface, its group (0: none) and its getter.
+struct LazyName {
+  int iface;
+  uint8_t group;
+  JS::Heap<JSObject*> getter;
+};
 struct RealmBindings {
   std::vector<JS::Heap<JSObject*>> protos, ctors;
   std::vector<uint8_t> named;
+  std::vector<LazyName> lazyNames;
   explicit RealmBindings(size_t n) : protos(n), ctors(n), named(n) {}
   size_t Bytes() const {
-    return sizeof(*this) + protos.capacity() * sizeof(protos[0]) + ctors.capacity() * sizeof(ctors[0]) + named.capacity();
+    return sizeof(*this) + protos.capacity() * sizeof(protos[0]) + ctors.capacity() * sizeof(ctors[0]) + named.capacity() +
+           lazyNames.capacity() * sizeof(LazyName);
   }
 };
 
@@ -426,6 +445,7 @@ static void RealmBindings_trace(JSTracer* trc, JSObject* obj) {
   if (!r) return;
   for (auto& p : r->protos) JS::TraceEdge(trc, &p, "native interface prototype");
   for (auto& c : r->ctors) JS::TraceEdge(trc, &c, "native interface object");
+  for (auto& l : r->lazyNames) JS::TraceEdge(trc, &l.getter, "lazy interface name");
 }
 static void RealmBindings_finalize(JS::GCContext* gcx, JSObject* obj) {
   auto* r = JS::GetMaybePtrFromReservedSlot<RealmBindings>(obj, 0);
@@ -472,8 +492,37 @@ static bool DefineNativeConsts(JSContext* cx, JS::HandleObject obj, const Native
 // the interface object's length, name, prototype, then its constants; the prototype's constructor,
 // attributes, operations, constants, then @@toStringTag. The members are MemberTrampoline functions
 // whose receiver check is the entry's `implements`.
+static bool ResolveLazyGroupOf(JSContext* cx, JS::HandleObject global, int i);
+static bool EnsureInterfaceMade(JSContext* cx, JS::HandleObject global, int i, JS::MutableHandleObject aProto,
+                                JS::MutableHandleObject aCtor);
+// (an interface of a lazy group made while its parents are made, or they are, has its group's names
+// put once the outermost one is done: putting them makes the group's other interfaces, which must not
+// be made a second time by an EnsureInterface still running)
+static thread_local int sEnsureDepth = 0;
+struct MadeInGroups {
+  JS::RootedObjectVector globals;
+  std::vector<int> ifaces;
+  explicit MadeInGroups(JSContext* cx) : globals(cx) {}
+};
+static thread_local MadeInGroups* sMadeInGroups = nullptr;
 static bool EnsureInterface(JSContext* cx, JS::HandleObject global, int i, JS::MutableHandleObject aProto,
                             JS::MutableHandleObject aCtor) {
+  if (sEnsureDepth) return EnsureInterfaceMade(cx, global, i, aProto, aCtor);
+  MadeInGroups made(cx);
+  sEnsureDepth++;
+  sMadeInGroups = &made;
+  bool ok = EnsureInterfaceMade(cx, global, i, aProto, aCtor);
+  sMadeInGroups = nullptr;
+  sEnsureDepth--;
+  if (!ok) return false;
+  for (size_t k = 0; k < made.ifaces.size(); k++) {
+    JS::RootedObject madeGlobal(cx, made.globals[k]);
+    if (!ResolveLazyGroupOf(cx, madeGlobal, made.ifaces[k])) return false;
+  }
+  return true;
+}
+static bool EnsureInterfaceMade(JSContext* cx, JS::HandleObject global, int i, JS::MutableHandleObject aProto,
+                                JS::MutableHandleObject aCtor) {
   RealmBindings* r = RealmBindingsOf(cx, global);
   if (!r) return false;
   if (!r->protos[i]) {
@@ -533,6 +582,10 @@ static bool EnsureInterface(JSContext* cx, JS::HandleObject global, int i, JS::M
     }
     r->protos[i] = proto;
     r->ctors[i] = ctor;
+    if (sMadeInGroups && !r->lazyNames.empty()) {
+      if (!sMadeInGroups->globals.append(global)) return false;
+      sMadeInGroups->ifaces.push_back(i);
+    }
   }
   aProto.set(r->protos[i]);
   aCtor.set(r->ctors[i]);
@@ -625,12 +678,83 @@ static bool Global_mrtNativeInterface(JSContext* cx, unsigned argc, JS::Value* v
 // object; a write replaces it by the value. CSSStyleDeclaration is named eagerly (__mrtNativeInterface).
 
 enum { LAZY_NAME_INDEX };
+static bool LazyInterfaceName_get(JSContext* cx, unsigned argc, JS::Value* vp);
+
+// Takes interface i's lazy name record out of r (it is read, written or made); its group, 0 for none.
+static uint8_t TakeLazyName(RealmBindings* r, int i) {
+  for (size_t k = 0; k < r->lazyNames.size(); k++) {
+    if (r->lazyNames[k].iface != i) continue;
+    uint8_t group = r->lazyNames[k].group;
+    r->lazyNames.erase(r->lazyNames.begin() + ptrdiff_t(k));
+    return group;
+  }
+  return 0;
+}
+
+// A group's names are put together, as bridge.js's lazyGlobals made a group at once (the traversal
+// piece's, group 1: AbstractRange, StaticRange, Range and the names still JS): when one of them is
+// read or one of the interfaces is made, each name of the group still on the global as its accessor
+// becomes its interface object (a data property, as a Firefox window's names are), then the JS side
+// makes its part of the group (__mrt.lazyGroupMade). A name the page deleted or replaced stays so.
+static bool ResolveLazyGroup(JSContext* cx, JS::HandleObject global, uint8_t group) {
+  RealmBindings* r = RealmBindingsOf(cx, global);
+  if (!r) return false;
+  std::vector<int> members;
+  for (size_t k = 0; k < r->lazyNames.size();) {
+    if (r->lazyNames[k].group == group) {
+      members.push_back(r->lazyNames[k].iface);
+      JS::RootedObject getter(cx, r->lazyNames[k].getter);
+      r->lazyNames.erase(r->lazyNames.begin() + ptrdiff_t(k));
+      // (still the accessor? then the name becomes the interface object)
+      const char* name = kNativeInterfaces[members.back()].name;
+      JS::Rooted<mozilla::Maybe<JS::PropertyDescriptor>> desc(cx);
+      {
+        JSAutoRealm ar(cx, global);
+        if (!JS_GetOwnPropertyDescriptor(cx, global, name, &desc)) return false;
+      }
+      if (!desc.isSome() || !desc->hasGetter() || desc->getter() != getter) members.pop_back();
+    } else {
+      k++;
+    }
+  }
+  for (int m : members) {
+    JS::RootedObject ctor(cx);
+    if (!EnsureInterfaceObject(cx, global, m, &ctor)) return false;
+    r->named[m] = 1;
+    JSAutoRealm ar(cx, global);
+    if (!JS_DefineProperty(cx, global, kNativeInterfaces[m].name, ctor, 0)) return false;
+  }
+  JS::RootedValue g(cx, JS::Int32Value(group));
+  CallWindowHook(cx, global, "lazyGroupMade", JS::HandleValueArray(g));
+  return true;
+}
+// After interface i is made in global's realm: its group's names, when it has one still pending.
+static bool ResolveLazyGroupOf(JSContext* cx, JS::HandleObject global, int i) {
+  RealmBindings* r = RealmBindingsOf(cx, global);
+  if (!r) return false;
+  for (const LazyName& l : r->lazyNames) {
+    if (l.iface == i && l.group) return ResolveLazyGroup(cx, global, l.group);
+  }
+  return true;
+}
+
+// prelude.js and bridge.js put the name where the key-order fixture has it, as an accessor: the
+// interface is made on the first read, which replaces the accessor by the interface object (and its
+// group's names, above); a write replaces it by the value.
 static bool LazyInterfaceName_get(JSContext* cx, unsigned argc, JS::Value* vp) {
   JS::CallArgs args = JS::CallArgsFromVp(argc, vp);
   int i = js::GetFunctionNativeReserved(&args.callee(), LAZY_NAME_INDEX).toInt32();
   JS::RootedObject global(cx, JS::GetNonCCWObjectGlobal(&args.callee())), ctor(cx);
   RealmBindings* r = RealmBindingsOf(cx, global);
-  if (!r || !EnsureInterfaceObject(cx, global, i, &ctor)) return false;
+  if (!r) return false;
+  for (const LazyName& l : r->lazyNames) {
+    if (l.iface == i && l.group) {
+      if (!ResolveLazyGroup(cx, global, l.group)) return false;
+      break;
+    }
+  }
+  if (!EnsureInterfaceObject(cx, global, i, &ctor)) return false;
+  TakeLazyName(r, i);
   r->named[i] = 1;
   {
     JSAutoRealm ar(cx, global);
@@ -645,25 +769,40 @@ static bool LazyInterfaceName_set(JSContext* cx, unsigned argc, JS::Value* vp) {
   JS::RootedObject global(cx, JS::GetNonCCWObjectGlobal(&args.callee()));
   RealmBindings* r = RealmBindingsOf(cx, global);
   if (!r) return false;
+  TakeLazyName(r, i);
   r->named[i] = 1;
   JS::RootedValue v(cx, args.get(0));
   JSAutoRealm ar(cx, global);
   args.rval().setUndefined();
   return JS_WrapValue(cx, &v) && JS_DefineProperty(cx, global, kNativeInterfaces[i].name, v, 0);
 }
-// __mrtLazyInterfaceName(name): puts registry interface `name`'s name on the global as the accessor above
+// __mrtLazyInterfaceName(name, group = 0): puts registry interface `name`'s name on the global as the
+// accessor above, in lazy group `group` (0: none). __mrtLazyInterfaceName(group), a number: the JS side
+// made its part of the group (bridge.js's traversal piece), so the group's names are put now.
 static bool Global_mrtLazyInterfaceName(JSContext* cx, unsigned argc, JS::Value* vp) {
   JS::CallArgs args = JS::CallArgsFromVp(argc, vp);
+  if (args.get(0).isInt32()) {
+    JS::RootedObject global(cx, JS::CurrentGlobalOrNull(cx));
+    args.rval().setUndefined();
+    return ResolveLazyGroup(cx, global, uint8_t(args[0].toInt32()));
+  }
   JSLinearString* name = args.get(0).isString() ? JS_EnsureLinearString(cx, args[0].toString()) : nullptr;
   int i = name ? NativeInterfaceIndex(name, EXPOSED_BY_SCRIPT) : -1;
   if (i < 0) return ThrowTypeError(cx, "no native interface");
   JS::RootedObject global(cx, JS::CurrentGlobalOrNull(cx));
+  RealmBindings* r = RealmBindingsOf(cx, global);
+  if (!r) return false;
   JSFunction* g = js::NewFunctionWithReserved(cx, LazyInterfaceName_get, 0, 0, "get");
   JSFunction* s = g ? js::NewFunctionWithReserved(cx, LazyInterfaceName_set, 1, 0, "set") : nullptr;
   if (!s) return false;
   JS::RootedObject getter(cx, JS_GetFunctionObject(g)), setter(cx, JS_GetFunctionObject(s));
   js::SetFunctionNativeReserved(getter, LAZY_NAME_INDEX, JS::Int32Value(i));
   js::SetFunctionNativeReserved(setter, LAZY_NAME_INDEX, JS::Int32Value(i));
+  size_t before = r->Bytes();
+  LazyName lazy{i, uint8_t(args.get(1).isInt32() ? args[1].toInt32() : 0), {}};
+  lazy.getter = getter;
+  r->lazyNames.push_back(lazy);
+  sRealmBindingsBytes += r->Bytes() - before;
   args.rval().setUndefined();
   return JS_DefineProperty(cx, global, kNativeInterfaces[i].name, getter, setter, 0);
 }

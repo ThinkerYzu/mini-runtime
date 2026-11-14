@@ -665,11 +665,16 @@ NATIVE(CharacterData_replaceData) {
 // Text.splitText(offset) (DOM #concept-text-split, Gecko's Text::SplitText): a new node of this
 // node's kind (a CDATASection's is a CDATASection) with the data after offset, inserted after this
 // one with the live range steps, then this node's data cut.
+static bool SplitText(JSContext* cx, uint32_t self, uint32_t offset, uint32_t* out);
 NATIVE(Text_splitText) {
   THIS_NODE;
   AutoCEReaction ceReaction(cx);
-  uint32_t offset;
-  if (!ArgUnsignedLong(cx, args.get(0), &offset)) return false;
+  uint32_t offset, newNode;
+  if (!ArgUnsignedLong(cx, args.get(0), &offset) || !SplitText(cx, self, offset, &newNode)) return false;
+  return Wrap(cx, newNode, args.rval());
+}
+// (and Range.insertNode's split, native_ranges.h)
+static bool SplitText(JSContext* cx, uint32_t self, uint32_t offset, uint32_t* out) {
   JS::RootedString data(cx, DataString(cx, self));
   if (!data) return false;
   size_t length = JS_GetStringLength(data);
@@ -689,7 +694,8 @@ NATIVE(Text_splitText) {
   }
   JS::RootedString empty(cx, JS_GetEmptyString(cx));
   if (!ReplaceData(cx, self, offset, uint32_t(length - offset), empty)) return false;
-  return Wrap(cx, newNode, args.rval());
+  *out = newNode;
+  return true;
 }
 
 // Text.wholeText: the data of the contiguous Text nodes (CDATASections included), in tree order.
@@ -2063,6 +2069,8 @@ static const JSFunctionSpec kDOMParserFns[] = {JS_FN("parseFromString", DOMParse
 #include "native_style.h"
 // HTML's members on the node interfaces: the event handler IDL attributes (stage 6b)
 #include "native_html.h"
+// AbstractRange, StaticRange, Range and Document.createRange (stage 7a)
+#include "native_ranges.h"
 
 // ---- where the JS glue defined them ----
 
@@ -2134,6 +2142,8 @@ static const NodeMember kNodeMembers[] = {
     // (element.style, native_style.h)
     {SLOT_HTML_ELEMENT, "style", Element_style, Element_set_style, 0, true},
     {SLOT_SVG_ELEMENT, "style", Element_style, Element_set_style, 0, true},
+    // (Document.createRange, native_ranges.h)
+    {SLOT_DOCUMENT, "createRange", Document_createRange, nullptr, 0, false},
 #define MRT_ELEMENTS_BY(slot) {slot, "getElementsByTagName", ParentNode_getElementsByTagName, nullptr, 1, false}, {slot, "getElementsByClassName", ParentNode_getElementsByClassName, nullptr, 1, false}, {slot, "getElementsByTagNameNS", ParentNode_getElementsByTagNameNS, nullptr, 2, false}
     MRT_ELEMENTS_BY(SLOT_ELEMENT), MRT_ELEMENTS_BY(SLOT_DOCUMENT), MRT_ELEMENTS_BY(SLOT_DOCUMENT_FRAGMENT),
 #undef MRT_ELEMENTS_BY
