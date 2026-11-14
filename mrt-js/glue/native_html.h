@@ -162,10 +162,12 @@ struct ReflectSpec {
   bool minFirst = false;                // (long: minLength's check)
 };
 // Every spec once (windows are all on the main thread; workers have no HTML elements), and its key.
-static std::vector<ReflectSpec> sReflectSpecs;
+// (a deque: an accessor keeps a pointer to its spec while it runs, and a window making an HTML
+// interface meanwhile interns more specs)
+static std::deque<ReflectSpec> sReflectSpecs;
 static std::unordered_map<std::string, int> sReflectSpecIndex;
 static size_t ReflectSpecBytes() {
-  size_t n = sReflectSpecs.capacity() * sizeof(ReflectSpec) + sReflectSpecIndex.bucket_count() * sizeof(void*);
+  size_t n = sReflectSpecs.size() * sizeof(ReflectSpec) + sReflectSpecIndex.bucket_count() * sizeof(void*);
   for (const ReflectSpec& s : sReflectSpecs) {
     n += s.attr.capacity() + s.missing.capacity() + s.other.capacity() + s.keywords.capacity() * sizeof(std::string);
   }
