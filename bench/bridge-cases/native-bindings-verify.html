@@ -1,0 +1,136 @@
+<!doctype html>
+<!-- A27's final verification (task 52a65), written apart from the stages that did the conversion:
+     native reflectors and their expandos across collections, [SameObject] identity, realms of
+     results and errors through a frame, the iterable members of native lists, and Web IDL argument
+     conversions with their order, against release Firefox: bench/compare_bridge.py
+     native-bindings-verify. Errors are logged by name only (messages differ between engines). -->
+<html><head><title>native-bindings-verify</title><meta charset="utf-8"></head>
+<body><div id="root"><p class="a b">one</p><p id="two">two</p><span>three</span></div>
+<iframe id="f" srcdoc="<body><div id=fr><i>x</i><i>y</i></div></body>"></iframe>
+<script>
+  window.__log = [];
+  const log = (...a) => window.__log.push(a.join(" "));
+  const err = f => { try { const v = f(); return "ok " + String(v); } catch (e) { return "throws " + (e && e.name); } };
+  const churn = () => { let keep = []; for (let i = 0; i < 200000; i++) keep.push({ i, s: "x" + i }); keep = null; };
+
+  // 1. reflectors: an expando on a node, a list and a token list survives allocation churn
+  const root = document.getElementById("root");
+  root.firstChild.expando = "p1";
+  root.childNodes.expando = "list";
+  root.firstChild.classList.expando = "tokens";
+  root.firstChild.style.expando = "style";
+  root.firstChild.attributes.expando = "attrs";
+  root.firstChild.dataset.expando = "data";
+  churn(); churn();
+  log("expandos", root.firstChild.expando, root.childNodes.expando, root.firstChild.classList.expando,
+      root.firstChild.style.expando, root.firstChild.attributes.expando, root.firstChild.dataset.expando);
+  const p = root.firstChild;
+  log("sameobject", p.classList === p.classList, p.style === p.style, p.attributes === p.attributes,
+      p.dataset === p.dataset, root.childNodes === root.childNodes, root.children === root.children,
+      document.getElementsByTagName("p") === document.getElementsByTagName("p"),
+      document.getElementsByClassName("a") === document.getElementsByClassName("a"));
+  // a detached subtree's reflector keeps its identity and expando
+  const detached = document.createElement("section");
+  detached.appendChild(document.createElement("b")).tag = "kept";
+  churn();
+  log("detached", detached.firstChild.tag, detached.firstChild.parentNode === detached, detached.isConnected);
+
+  // 2. live lists stay live; static lists do not
+  const live = root.getElementsByTagName("p"), stat = root.querySelectorAll("p"), kids = root.childNodes;
+  const before = [live.length, stat.length, kids.length];
+  root.appendChild(document.createElement("p"));
+  log("live", before.join(","), [live.length, stat.length, kids.length].join(","), live[2] === root.lastChild,
+      live.item(5), live.namedItem("two") === document.getElementById("two"), String(live["two"] && live["two"].id));
+  root.lastChild.remove();
+
+  // 3. iterables
+  log("iter fns", NodeList.prototype[Symbol.iterator] === Array.prototype.values,
+      NodeList.prototype.keys === Array.prototype.keys, NodeList.prototype.forEach === Array.prototype.forEach,
+      DOMTokenList.prototype[Symbol.iterator] === Array.prototype.values,
+      typeof HTMLCollection.prototype[Symbol.iterator], HTMLCollection.prototype.forEach);
+  log("iter nodelist", [...root.childNodes].map(n => n.nodeName).join(","),
+      [...root.childNodes.keys()].join(","), [...root.childNodes.entries()].map(([i, n]) => i + n.nodeName).join(","));
+  log("iter tokens", [...p.classList].join(","), [...p.classList.entries()].join(";"));
+  const seen = [];
+  root.childNodes.forEach(function (n, i, l) { seen.push(i + ":" + n.nodeName + ":" + (l === root.childNodes) + ":" + (this && this.t)); }, { t: "T" });
+  log("forEach", seen.join(","));
+  // for-of over a live collection while it changes
+  const grow = [];
+  const host = document.createElement("div");
+  host.innerHTML = "<i></i><i></i>";
+  let n = 0;
+  for (const el of host.getElementsByTagName("i")) { grow.push(el.nodeName); if (n++ < 2) host.appendChild(document.createElement("i")); }
+  log("live for-of", grow.length);
+  // a replaced %ArrayIteratorPrototype%.next is used by the shared iterator
+  const ai = Object.getPrototypeOf([][Symbol.iterator]());
+  const nextSaved = ai.next;
+  let calls = 0;
+  ai.next = function () { calls++; return nextSaved.call(this); };
+  const viaSpread = [...root.childNodes].length;
+  ai.next = nextSaved;
+  log("patched next", viaSpread, calls > 0);
+
+  // 4. conversions
+  const order = [];
+  const tracer = (name, v) => ({ toString() { order.push(name); return v; } });
+  const el = document.createElement("div");
+  el.setAttribute(tracer("name", "data-x"), tracer("value", "v"));
+  log("setAttribute order", order.join(","), el.getAttribute("data-x"));
+  log("symbol arg", err(() => el.setAttribute(Symbol("s"), "v")), err(() => el.setAttribute("a", Symbol("s"))),
+      err(() => document.createTextNode(Symbol())));
+  log("null/undefined", err(() => { el.setAttribute("n", null); return el.getAttribute("n"); }),
+      err(() => { el.setAttribute("u", undefined); return el.getAttribute("u"); }),
+      err(() => { el.textContent = null; return JSON.stringify(el.textContent); }),
+      err(() => { el.id = null; return el.id; }), err(() => document.createElement(undefined).localName));
+  const r = document.createRange();
+  const t = document.createTextNode("hello");
+  log("unsigned long", err(() => r.setStart(t, -1)), err(() => { r.setStart(t, 2.9); return r.startOffset; }),
+      err(() => { r.setStart(t, "3"); return r.startOffset; }), err(() => r.setStart(t, 2 ** 32 + 1) || r.startOffset),
+      err(() => t.substringData(1, -1)), err(() => t.substringData(-1, 1)));
+  const optOrder = [];
+  const opts = new Proxy({}, { get(o, k) { optOrder.push(String(k)); return undefined; } });
+  el.addEventListener("x", () => {}, opts);
+  log("dict order", optOrder.join(","));
+  log("bool/callback", err(() => el.addEventListener("x", null)), err(() => el.addEventListener("x", 5)),
+      err(() => el.addEventListener("x", { handleEvent: 1 })), err(() => el.removeEventListener("x", "f")),
+      err(() => { const o = []; el.addEventListener(tracer("type", "y"), 5, { get capture() { o.push("capture"); } }); }) + " " + order.slice(-1), err(() => document.createTreeWalker(root, 0xFFFFFFFF + 2).whatToShow),
+      err(() => document.createNodeIterator(root, -1).whatToShow));
+  log("arg counts", err(() => el.setAttribute("a")), err(() => document.createElement()), err(() => root.appendChild()),
+      err(() => r.setStart(t)), err(() => p.classList.toggle()));
+  log("receivers", err(() => Node.prototype.appendChild.call({}, el)), err(() => Object.getOwnPropertyDescriptor(Node.prototype, "nodeName").get.call(window)),
+      err(() => NodeList.prototype.item.call(document.getElementsByTagName("p"), 0)), err(() => DOMTokenList.prototype.add.call(p.attributes, "c")));
+
+  // 5. realms, after the frame loads
+  window.addEventListener("load", () => {
+    const fw = document.getElementById("f").contentWindow, fd = fw.document;
+    const fdiv = fd.getElementById("fr");
+    log("frame protos", Object.getPrototypeOf(fdiv) === fw.HTMLDivElement.prototype, Object.getPrototypeOf(fdiv.childNodes) === fw.NodeList.prototype,
+        Object.getPrototypeOf(fdiv.classList) === fw.DOMTokenList.prototype, Object.getPrototypeOf(fd.createRange()) === fw.Range.prototype,
+        Object.getPrototypeOf(fdiv.getElementsByTagName("i")) === fw.HTMLCollection.prototype);
+    // a main-window method on a frame's node: results in the node's realm (its document's), errors in the method's
+    const made = Document.prototype.createElement.call(fd, "p");
+    log("cross call result", Object.getPrototypeOf(made) === fw.HTMLParagraphElement.prototype, made.ownerDocument === fd);
+    let e1 = null; try { Node.prototype.appendChild.call(fdiv, fd); } catch (e) { e1 = e; }
+    log("cross call error", e1 && e1.name, e1 instanceof DOMException, e1 instanceof fw.DOMException);
+    let e2 = null; try { fw.Node.prototype.appendChild.call(root, document); } catch (e) { e2 = e; }
+    log("frame method error", e2 && e2.name, e2 instanceof DOMException, e2 instanceof fw.DOMException);
+    let e3 = null; try { fw.Element.prototype.setAttribute.call(root, Symbol()); } catch (e) { e3 = e; }
+    log("frame TypeError", e3 && e3.name, e3 instanceof TypeError, e3 instanceof fw.TypeError);
+    // adopting moves the reflector to the new document's realm, keeping identity and expando
+    const moving = fd.createElement("em"); moving.mark = "m";
+    document.body.appendChild(moving);
+    log("adopted", moving.ownerDocument === document, moving.mark, Object.getPrototypeOf(moving) === HTMLElement.prototype || Object.getPrototypeOf(moving) === fw.HTMLElement.prototype,
+        Object.getPrototypeOf(moving) === fw.HTMLElement.prototype);
+    moving.remove();
+    // the frame's list iterated with the main window's Array.prototype.values
+    log("cross iter", Array.from(fdiv.childNodes).length, [...Array.prototype.values.call(fdiv.childNodes)].length,
+        Object.getPrototypeOf(fdiv.childNodes[Symbol.iterator]()) === Object.getPrototypeOf(fw.Array.prototype[Symbol.iterator].call([])));
+    // the frame removed: its nodes and lists still work from here
+    const keptList = fdiv.childNodes, keptRange = fd.createRange();
+    keptRange.selectNodeContents(fdiv);
+    document.getElementById("f").remove();
+    churn();
+    log("after frame removal", keptList.length, keptRange.endOffset, err(() => fdiv.appendChild(fd.createElement("u")).nodeName), keptList.length);
+    log("done");
+  });
+</script></body></html>

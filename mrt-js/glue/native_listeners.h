@@ -257,6 +257,13 @@ static bool ListenerReceiver(JSContext* cx, const JS::CallArgs& args, const char
 
 static bool IsDictionaryValue(JS::HandleValue v) { return v.isObject(); }
 
+// Web IDL's conversion of the nullable EventListener callback interface argument (argument 2, after
+// the type and before the options): an object or null/undefined; anything else is a TypeError.
+static bool CheckListenerArgument(JSContext* cx, JS::HandleValue callback, const char* method) {
+  if (callback.isObject() || callback.isNullOrUndefined()) return true;
+  return ThrowTypeError(cx, "EventTarget.%s: Argument 2 is not an object.", method);
+}
+
 // addEventListener(type, callback, options): the options are Web IDL's AddEventListenerOptions or a
 // boolean, the dictionary's members read in its order (capture, then once, passive, signal); a signal
 // that is not an AbortSignal, null too, is the binding's TypeError. The listener remembers the window
@@ -272,6 +279,7 @@ static bool EventTarget_addEventListener(JSContext* cx, unsigned argc, JS::Value
   }
   JS::RootedString typeString(cx, JS::ToString(cx, args[0]));
   if (!typeString) return false;
+  if (!CheckListenerArgument(cx, args[1], "addEventListener")) return false;
   // (the binding converts every argument before the call: the options are read for a null callback)
   bool capture = false, once = false;
   JS::RootedValue passive(cx), signalValue(cx), v(cx);
@@ -360,6 +368,7 @@ static bool EventTarget_removeEventListener(JSContext* cx, unsigned argc, JS::Va
   }
   JS::RootedString typeString(cx, JS::ToString(cx, args[0]));
   if (!typeString) return false;
+  if (!CheckListenerArgument(cx, args[1], "removeEventListener")) return false;
   bool capture;
   JS::HandleValue options = args.get(2);
   if (IsDictionaryValue(options)) {
