@@ -15,6 +15,10 @@
 // (the piece would change its copy, not the binding), and a `let` or `var` binding of the scopes
 // around, whose later changes the piece would not see.
 //
+// Not seen: a declaration in the maker's own body before the piece (task c395e: a box declared
+// there was not passed, and the piece threw a ReferenceError). Declare what a piece shares with its
+// maker at the file's top level.
+//
 // Prints one JSON object: {pieces: [{name, line, params, errors}]}.
 "use strict";
 const src = os.file.readFile(scriptArgs[0]);

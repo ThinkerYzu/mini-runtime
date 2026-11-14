@@ -7797,7 +7797,10 @@
   // page's thread as for ports (the hub): a window's messages reach it in a microtask, a worker's go
   // out with its task's items ({locks}) and its answers come back as worker messages. A worker that
   // ends drops its locks and requests (LockManagerParent::ActorDestroy).
+  // (the hub is made once, by the first window that loads: a piece, so other windows do not instantiate it)
+  const lockHubBox = { __proto__: null, hub: null };
   const lockHub = share("lockHub", () => {
+    // @PIECE lock-hub
     const origins = new Map();  // origin -> {held: [request], queues: Map name -> [request]}
     const managed = origin => {
       if (!origins.has(origin)) origins.set(origin, { held: [], queues: new Map() });
@@ -7814,7 +7817,7 @@
     };
     const removeIfEmpty = (m, name) => { const q = m.queues.get(name); if (q && !q.length) m.queues.delete(name); };
     const info = r => ({ clientId: r.client.id, mode: r.mode, name: r.name });
-    return {
+    lockHubBox.hub = {
       // LockManagerParent::RecvPLockRequestConstructor, RecvQuery, LockRequestParent::Recv__delete__
       handle(msg, client, at) {
         const m = managed(msg.origin);
@@ -7869,165 +7872,175 @@
         }
       },
     };
+    // @END lock-hub
+    return lockHubBox.hub;
   });
-  // this global's side: its client id (Gecko's ClientInfo id), its requests by id, how its messages
-  // reach the hub (a worker's set in its section below)
+  // this global's side: its client id (Gecko's ClientInfo id), and its link to the hub: how its
+  // messages reach the hub (a worker's sender is set in its section below) and what answers it
+  // (`fromHub`, set by the piece "locks": a global that never made its LockManager has nothing to answer)
   let lockClientId = null;
   const lockClient = () => lockClientId || (lockClientId = crypto.randomUUID());
-  const lockRequests = new Map();
-  const lockQueries = new Map();
-  let lockNextId = 1;
-  let locksToHub = msg => {
+  const lockLink = { __proto__: null, toHub: null, fromHub: null, manager: null };
+  const locksFromHub = msg => { if (lockLink.fromHub !== null) lockLink.fromHub(msg); };
+  lockLink.toHub = msg => {
     const client = { id: lockClient(), deliver: (m, at) => global.__mrt.queueAt(() => locksFromHub(m), at) };
     promiseResolve().then(() => lockHub.handle(msg, client, clockNow()));
   };
-  // LockRequestChild::RecvResolve, Recv__delete__, and a query's answer
-  const locksFromHub = msg => {
-    if ("snapshot" in msg) {
-      const resolve = lockQueries.get(msg.snapshot);
-      lockQueries.delete(msg.snapshot);
-      if (resolve) resolve({ held: msg.held, pending: msg.pending });
-      return;
-    }
-    if ("aborted" in msg) {
-      const req = lockRequests.get(msg.aborted);
+  const locksToHub = msg => lockLink.toHub(msg);
+  // Lock, LockManager and the global's LockManager, made on first use (task c395e): the maker is the
+  // piece "locks"; navigator.locks makes them too. [SecureContext]: neither interface nor
+  // navigator.locks elsewhere.
+  const makeLocks = !global.isSecureContext ? () => {} : lazyGlobals(["Lock", "LockManager"], () => {
+    // @PIECE locks
+    const lockRequests = new Map();
+    const lockQueries = new Map();
+    let lockNextId = 1;
+    // LockRequestChild::RecvResolve, Recv__delete__, and a query's answer
+    lockLink.fromHub = msg => {
+      if ("snapshot" in msg) {
+        const resolve = lockQueries.get(msg.snapshot);
+        lockQueries.delete(msg.snapshot);
+        if (resolve) resolve({ held: msg.held, pending: msg.pending });
+        return;
+      }
+      if ("aborted" in msg) {
+        const req = lockRequests.get(msg.aborted);
+        if (!req) return;
+        lockRequests.delete(msg.aborted);
+        req.dead = true;
+        req.reject(new DOMException("The lock request is aborted", "AbortError"));
+        return;
+      }
+      const req = lockRequests.get(msg.grant);
       if (!req) return;
-      lockRequests.delete(msg.aborted);
-      req.dead = true;
-      req.reject(new DOMException("The lock request is aborted", "AbortError"));
-      return;
-    }
-    const req = lockRequests.get(msg.grant);
-    if (!req) return;
-    req.unfollow();
-    let settle;
-    if (msg.available) {
-      // the lock's waiting promise: when it settles the lock is released and the request's promise
-      // takes its value (Lock::ResolvedCallback, RejectedCallback)
-      const lock = objectCreate(Lock.prototype);
-      lockData.set(lock, { name: req.name, mode: msg.mode });
-      let resolveW, rejectW;
-      const waiting = new Promise((res, rej) => { resolveW = res; rejectW = rej; });
-      const release = () => {
+      req.unfollow();
+      let settle;
+      if (msg.available) {
+        // the lock's waiting promise: when it settles the lock is released and the request's promise
+        // takes its value (Lock::ResolvedCallback, RejectedCallback)
+        const lock = objectCreate(Lock.prototype);
+        lockData.set(lock, { name: req.name, mode: msg.mode });
+        let resolveW, rejectW;
+        const waiting = new Promise((res, rej) => { resolveW = res; rejectW = rej; });
+        const release = () => {
+          lockRequests.delete(req.id);
+          if (!req.dead) locksToHub({ op: "release", id: req.id, name: req.name, origin: global.origin });
+        };
+        waiting.then(v => { release(); req.resolve(v); }, e => { release(); req.reject(e); });
+        settle = [resolveW, rejectW];
+        runLockCallback(req.callback, lock, settle);
+      } else {
+        // ifAvailable and not available: no lock, the request's promise settled by the callback
         lockRequests.delete(req.id);
-        if (!req.dead) locksToHub({ op: "release", id: req.id, name: req.name, origin: global.origin });
-      };
-      waiting.then(v => { release(); req.resolve(v); }, e => { release(); req.reject(e); });
-      settle = [resolveW, rejectW];
-      runLockCallback(req.callback, lock, settle);
-    } else {
-      // ifAvailable and not available: no lock, the request's promise settled by the callback
-      lockRequests.delete(req.id);
-      runLockCallback(req.callback, null, [req.resolve, req.reject]);
-    }
-  };
-  // RunCallbackAndSettlePromise
-  const runLockCallback = (callback, lock, [resolve, reject]) => {
-    let result;
-    try { result = global.__mrt.callPage(callback, undefined, [lock]); } catch (e) { reject(e); return; }
-    resolve(result);
-  };
-  const lockData = new WeakMap();
-  const illegalLockClass = name => ({ [name]: function () { throw new TypeError("Illegal constructor."); } })[name];
-  const Lock = illegalLockClass("Lock");
-  for (const member of ["name", "mode"]) {
-    defineOwn(Lock.prototype, member, {
-      get() {
-        const d = this !== null && typeof this === "object" ? lockData.get(this) : undefined;
-        if (!d) throw new TypeError(`'get ${member}' called on an object that does not implement interface Lock.`);
-        return d[member];
-      },
-      configurable: true, enumerable: true,
-    });
-  }
-  defineOwn(Lock.prototype, Symbol.toStringTag, { value: "Lock", configurable: true });
-  const LockManager = illegalLockClass("LockManager");
-  // a principal Gecko makes no lock manager actor for (an opaque origin): its methods throw
-  const lockManagerWorks = () => global.origin !== "null";
-  const lockError = (method, message, name) => new DOMException(`LockManager.${method}: ${message}`, name);
-  // LockManager::Request, with the WebIDL overloads' argument conversion
-  const lockRequest = function (args) {
-    const fail = e => promiseReject(e);
-    const n = args.length;
-    if (n < 2) return fail(new TypeError(`LockManager.request: ${n} is not a valid argument count for any overload.`));
-    let name, options = {}, callback;
-    try {
-      name = String(args[0]);
-      if (n >= 3) {
-        const o = args[1];
-        if (o !== undefined && o !== null && typeof o !== "object" && typeof o !== "function") throw new TypeError("LockManager.request: Argument 2 can't be converted to a dictionary.");
-        if (o !== undefined && o !== null) {
-          // LockOptions' members, in WebIDL's (alphabetical) order
-          const ifAvailable = o.ifAvailable, mode = o.mode, signal = o.signal, steal = o.steal;
-          options.ifAvailable = !!ifAvailable;
-          if (mode !== undefined) {
-            const m = String(mode);
-            if (m !== "shared" && m !== "exclusive") throw new TypeError(`LockManager.request: '${m}' (value of 'mode' member of LockOptions) is not a valid value for enumeration LockMode.`);
-            options.mode = m;
-          }
-          if (signal !== undefined) {
-            if (!isAbortSignal(signal)) throw new TypeError("LockManager.request: 'signal' member of LockOptions does not implement interface AbortSignal.");
-            options.signal = signal;
-          }
-          options.steal = !!steal;
-        }
+        runLockCallback(req.callback, null, [req.resolve, req.reject]);
       }
-      callback = args[n >= 3 ? 2 : 1];
-      const which = n >= 3 ? 3 : 2;
-      if (callback === null || (typeof callback !== "object" && typeof callback !== "function")) throw new TypeError(`LockManager.request: Argument ${which} is not an object.`);
-      if (typeof callback !== "function") throw new TypeError(`LockManager.request: Argument ${which} is not callable.`);
-    } catch (e) {
-      return fail(e);
-    }
-    const mode = options.mode || "exclusive";
-    if (!lockManagerWorks()) return fail(lockError("request", "Web Locks API is not enabled for this kind of document", "NotSupportedError"));
-    // ValidateRequestArguments
-    if (name.length > 0 && name[0] === "-") return fail(lockError("request", "Names starting with `-` are reserved", "NotSupportedError"));
-    if (options.steal) {
-      if (options.ifAvailable) return fail(lockError("request", "`steal` and `ifAvailable` cannot be used together", "NotSupportedError"));
-      if (mode !== "exclusive") return fail(lockError("request", "`steal` is only supported for exclusive lock requests", "NotSupportedError"));
-    }
-    if (options.signal) {
-      if (options.steal) return fail(lockError("request", "`steal` and `signal` cannot be used together", "NotSupportedError"));
-      if (options.ifAvailable) return fail(lockError("request", "`ifAvailable` and `signal` cannot be used together", "NotSupportedError"));
-      if (abortNative.aborted(options.signal)) return fail(abortNative.reason(options.signal));
-    }
-    const id = lockNextId++;
-    return new Promise((resolve, reject) => {
-      const req = { id, name, callback, resolve, reject, dead: false, unfollow: () => {} };
-      // LockRequestChild::RunAbortAlgorithm: a pending request aborted by its signal
-      if (options.signal) {
-        const signal = options.signal;
-        req.unfollow = followAbort(signal, () => {
-          lockRequests.delete(id);
-          req.dead = true;
-          reject(abortNative.reason(signal));
-          locksToHub({ op: "abort", id, name, origin: global.origin });
-        });
-      }
-      lockRequests.set(id, req);
-      locksToHub({ op: "request", id, name, mode, ifAvailable: !!options.ifAvailable, steal: !!options.steal, origin: global.origin });
-    });
-  };
-  for (const [key, desc] of objectEntries(objectGetOwnPropertyDescriptors({
-    request(name, callback) { return lockRequest(arguments); },
-    query() {
-      if (!lockManagerWorks()) return promiseReject(lockError("query", "Web Locks API is not enabled for this kind of document", "NotSupportedError"));
-      const id = lockNextId++;
-      return new Promise(resolve => {
-        lockQueries.set(id, resolve);
-        locksToHub({ op: "query", id, origin: global.origin });
+    };
+    // RunCallbackAndSettlePromise
+    const runLockCallback = (callback, lock, [resolve, reject]) => {
+      let result;
+      try { result = global.__mrt.callPage(callback, undefined, [lock]); } catch (e) { reject(e); return; }
+      resolve(result);
+    };
+    const lockData = new WeakMap();
+    const illegalLockClass = name => ({ [name]: function () { throw new TypeError("Illegal constructor."); } })[name];
+    const Lock = illegalLockClass("Lock");
+    for (const member of ["name", "mode"]) {
+      defineOwn(Lock.prototype, member, {
+        get() {
+          const d = this !== null && typeof this === "object" ? lockData.get(this) : undefined;
+          if (!d) throw new TypeError(`'get ${member}' called on an object that does not implement interface Lock.`);
+          return d[member];
+        },
+        configurable: true, enumerable: true,
       });
-    },
-  }))) defineOwn(LockManager.prototype, key, { ...desc, enumerable: true });
-  defineOwn(LockManager.prototype, Symbol.toStringTag, { value: "LockManager", configurable: true });
-  // [SecureContext]: neither interface nor navigator.locks elsewhere
-  const lockManager = brand(objectCreate(LockManager.prototype));
-  if (global.isSecureContext) {
+    }
+    defineOwn(Lock.prototype, Symbol.toStringTag, { value: "Lock", configurable: true });
+    const LockManager = illegalLockClass("LockManager");
+    // a principal Gecko makes no lock manager actor for (an opaque origin): its methods throw
+    const lockManagerWorks = () => global.origin !== "null";
+    const lockError = (method, message, name) => new DOMException(`LockManager.${method}: ${message}`, name);
+    // LockManager::Request, with the WebIDL overloads' argument conversion
+    const lockRequest = function (args) {
+      const fail = e => promiseReject(e);
+      const n = args.length;
+      if (n < 2) return fail(new TypeError(`LockManager.request: ${n} is not a valid argument count for any overload.`));
+      let name, options = {}, callback;
+      try {
+        name = String(args[0]);
+        if (n >= 3) {
+          const o = args[1];
+          if (o !== undefined && o !== null && typeof o !== "object" && typeof o !== "function") throw new TypeError("LockManager.request: Argument 2 can't be converted to a dictionary.");
+          if (o !== undefined && o !== null) {
+            // LockOptions' members, in WebIDL's (alphabetical) order
+            const ifAvailable = o.ifAvailable, mode = o.mode, signal = o.signal, steal = o.steal;
+            options.ifAvailable = !!ifAvailable;
+            if (mode !== undefined) {
+              const m = String(mode);
+              if (m !== "shared" && m !== "exclusive") throw new TypeError(`LockManager.request: '${m}' (value of 'mode' member of LockOptions) is not a valid value for enumeration LockMode.`);
+              options.mode = m;
+            }
+            if (signal !== undefined) {
+              if (!isAbortSignal(signal)) throw new TypeError("LockManager.request: 'signal' member of LockOptions does not implement interface AbortSignal.");
+              options.signal = signal;
+            }
+            options.steal = !!steal;
+          }
+        }
+        callback = args[n >= 3 ? 2 : 1];
+        const which = n >= 3 ? 3 : 2;
+        if (callback === null || (typeof callback !== "object" && typeof callback !== "function")) throw new TypeError(`LockManager.request: Argument ${which} is not an object.`);
+        if (typeof callback !== "function") throw new TypeError(`LockManager.request: Argument ${which} is not callable.`);
+      } catch (e) {
+        return fail(e);
+      }
+      const mode = options.mode || "exclusive";
+      if (!lockManagerWorks()) return fail(lockError("request", "Web Locks API is not enabled for this kind of document", "NotSupportedError"));
+      // ValidateRequestArguments
+      if (name.length > 0 && name[0] === "-") return fail(lockError("request", "Names starting with `-` are reserved", "NotSupportedError"));
+      if (options.steal) {
+        if (options.ifAvailable) return fail(lockError("request", "`steal` and `ifAvailable` cannot be used together", "NotSupportedError"));
+        if (mode !== "exclusive") return fail(lockError("request", "`steal` is only supported for exclusive lock requests", "NotSupportedError"));
+      }
+      if (options.signal) {
+        if (options.steal) return fail(lockError("request", "`steal` and `signal` cannot be used together", "NotSupportedError"));
+        if (options.ifAvailable) return fail(lockError("request", "`ifAvailable` and `signal` cannot be used together", "NotSupportedError"));
+        if (abortNative.aborted(options.signal)) return fail(abortNative.reason(options.signal));
+      }
+      const id = lockNextId++;
+      return new Promise((resolve, reject) => {
+        const req = { id, name, callback, resolve, reject, dead: false, unfollow: () => {} };
+        // LockRequestChild::RunAbortAlgorithm: a pending request aborted by its signal
+        if (options.signal) {
+          const signal = options.signal;
+          req.unfollow = followAbort(signal, () => {
+            lockRequests.delete(id);
+            req.dead = true;
+            reject(abortNative.reason(signal));
+            locksToHub({ op: "abort", id, name, origin: global.origin });
+          });
+        }
+        lockRequests.set(id, req);
+        locksToHub({ op: "request", id, name, mode, ifAvailable: !!options.ifAvailable, steal: !!options.steal, origin: global.origin });
+      });
+    };
+    for (const [key, desc] of objectEntries(objectGetOwnPropertyDescriptors({
+      request(name, callback) { return lockRequest(arguments); },
+      query() {
+        if (!lockManagerWorks()) return promiseReject(lockError("query", "Web Locks API is not enabled for this kind of document", "NotSupportedError"));
+        const id = lockNextId++;
+        return new Promise(resolve => {
+          lockQueries.set(id, resolve);
+          locksToHub({ op: "query", id, origin: global.origin });
+        });
+      },
+    }))) defineOwn(LockManager.prototype, key, { ...desc, enumerable: true });
+    defineOwn(LockManager.prototype, Symbol.toStringTag, { value: "LockManager", configurable: true });
+    lockLink.manager = brand(objectCreate(LockManager.prototype));
     define(global, "Lock", Lock);
     define(global, "LockManager", LockManager);
-    if (!isWorker) getter(navigator, "locks", () => lockManager);
-  }
+    // @END locks
+  }, ["LockManager"]);
+  if (global.isSecureContext && !isWorker) getter(navigator, "locks", () => { makeLocks(); return lockLink.manager; });
   // ---- navigator.permissions (Gecko's dom/permission) and navigator.storage (dom/quota's StorageManager) ----
   //
   // What a permission's state is and what the origin's storage holds are Firefox's (its permission
@@ -12938,7 +12951,7 @@
     const runEarly = () => { for (const task of early.splice(0)) global.__mrt.queueTask(task); };
     const out = item => __mrtWorkerOut(jsonStringify(objectAssign(item, { at: clockNow() })));
     // Web Locks: this worker's requests go to the hub with the task's items
-    locksToHub = msg => out({ locks: objectAssign(msg, { client: lockClient() }) });
+    lockLink.toHub = msg => out({ locks: objectAssign(msg, { client: lockClient() }) });
     const scope = global.__mrtWorkerScope;
     // the worker ends after this task (close(), or a script that did not load); a shared worker's page
     // forgets it, so that a SharedWorker made after this starts another
@@ -12986,7 +12999,7 @@
     for (const member of isShared ? SHARED_WORKER_NAVIGATOR_MEMBERS : WORKER_NAVIGATOR_MEMBERS) {
       if (member in env.navigator) defineOwn(WorkerNavigator.prototype, member, { get() { return env.navigator[member]; }, configurable: true, enumerable: true });
     }
-    if (global.isSecureContext) defineOwn(WorkerNavigator.prototype, "locks", { get() { return lockManager; }, configurable: true, enumerable: true });
+    if (global.isSecureContext) defineOwn(WorkerNavigator.prototype, "locks", { get() { makeLocks(); return lockLink.manager; }, configurable: true, enumerable: true });
     defineOwn(WorkerNavigator.prototype, "permissions", { get() { return permissions; }, configurable: true, enumerable: true });
     if (global.isSecureContext) defineOwn(WorkerNavigator.prototype, "storage", { get() { return storageManager; }, configurable: true, enumerable: true });
     defineOwn(WorkerNavigator.prototype, Symbol.toStringTag, { value: "WorkerNavigator", configurable: true });
