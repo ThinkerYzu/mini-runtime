@@ -1,7 +1,9 @@
-<!-- A27 stage 8 (c395e) lifetime stress: every native binding table used and dropped, per round. ?mode=page
+<!-- A27 stage 8 (c395e) lifetime stress: every native binding table used and dropped, per round. ?mode=page, ?mode=docs (detached documents and a frame navigated each round)
      (20 uses in this window) or ?mode=frames (5 frames, each used once, removed), &r=rounds, &nl (no
      listeners or pending timeouts), &skip=a,b (leave parts out: range trav xpath lists attr style sel
-     xslt ce ev). Read the native_bindings records of the report; README "Lifetime stress". -->
+     xslt ce ev; docs mode: nav drange diter dxp dlist). The docs block keeps its range in a block of
+     its own: step() has a direct eval, which makes every binding of its scopes captured, so a
+     listener's closure would keep the loop's range (and the listener lives as long as its node, B10). Read the native_bindings records of the report; README "Lifetime stress". -->
 <!doctype html><body><script>
 "use strict";
 const q = new URLSearchParams(location.search), NL = q.has("nl"), SKIP = (q.get("skip") || "").split(","), mode = q.get("mode") || "page", rounds = +(q.get("r") || 5);
@@ -29,6 +31,23 @@ const use = `((NL, SKIP) => {
 let round = 0;
 function step() {
   if (mode === "page") { for (let i = 0; i < 20; i++) eval(use); }
+  else if (mode === "docs") {
+    // detached documents (each with its own nodes, listeners, a range, an iterator, an XPath result),
+    // dropped; and one frame navigated to a new same-origin document each round
+    for (let i = 0; i < 20; i++) {
+      const doc = i % 2 ? document.implementation.createHTMLDocument("d") : new DOMParser().parseFromString("<p>x</p><p>y</p>", "text/html");
+      const p = doc.body.appendChild(doc.createElement("p")); p.addEventListener("click", () => {}); p.textContent = "z";
+      if (!SKIP.includes("drange")) { const r = doc.createRange(); r.selectNodeContents(doc.body); }
+      if (!SKIP.includes("diter")) doc.createNodeIterator(doc.body).nextNode();
+      if (!SKIP.includes("dxp")) doc.evaluate("//p", doc, null, XPathResult.ORDERED_NODE_ITERATOR_TYPE, null).iterateNext();
+      if (!SKIP.includes("dlist")) doc.body.getElementsByTagName("p").length;
+    }
+    if (!SKIP.includes("nav")) {
+    let f = document.getElementById("nav");
+    if (!f) { f = document.createElement("iframe"); f.id = "nav"; document.body.appendChild(f); }
+    f.srcdoc = "<p>round " + round + "</p><script>addEventListener('x', () => {}); document.createRange();<\/script>";
+    }
+  }
   else {
     const made = [];
     for (let i = 0; i < 5; i++) { const f = document.createElement("iframe"); document.body.appendChild(f); made.push(f); }

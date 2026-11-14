@@ -72,7 +72,9 @@ On `f6cd511`: in page mode only the listener lists of detached elements (B10: no
 freed, and a listener preserves its node's reflector) and the pending `AbortSignal.timeout` signals
 grow, and with `&nl&skip=ce` (no listeners, timeouts or new custom element definitions) the records
 and the JS heap are flat; in frames mode each removed frame keeps its window (A28), a constant
-amount per frame.
+amount per frame; in docs mode (`?mode=docs`: detached documents, and a frame navigated each round) the
+realm and window records stay flat (a navigated frame's old window is freed) and only the detached
+documents' listener lists grow (B10).
 
 ## Regenerating
 
