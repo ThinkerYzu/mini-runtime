@@ -89,6 +89,8 @@ DONE_IFACES |= {"CSSStyleDeclaration", "CSSStyleProperties"}
 ADAPTERS = [
     ("__mrt.clickDispatch", "bridge.js (activation)", "click activation around the native dispatchEvent", "stage6 bd9f6 (activation)"),
     ("__mrt.runHandlerEntry, runHandler, placeUnseen", "prelude.js (event handlers)", "native_dispatch.h's invoke", "stage8 c395e (the handler table, still JS)"),
+    ("__mrt.reflectURL", "bridge.js (reflected attributes)", "native_html.h's URL attributes (6c): resolving against the page's URL (bridge.js's pageURL and the JS URL resolver)",
+     "piece:window (the page's URL and the URL parser stay JS)"),
     ("__mrt.handlerAccess", "prelude.js (event handlers)", "native_html.h's event handler accessors of the node interfaces (6b): the target (body/frameset forwarding) and the handler table",
      "stage8 c395e (the handler table, still JS)"),
     ("__mrt.now, warnPassive, isEventTarget, listenerAdding", "prelude.js", "native_events.h, native_listeners.h", "stage8 c395e"),

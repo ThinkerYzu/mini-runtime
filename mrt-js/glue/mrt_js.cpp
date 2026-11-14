@@ -8294,6 +8294,7 @@ static bool InitGlobal(JSContext* cx, JS::HandleObject global, uint32_t doc = 1)
       !JS_DefineFunction(cx, global, "__mrtLazyInterfaceName", Global_mrtLazyInterfaceName, 1, 0) ||
       !JS_DefineFunction(cx, global, "__mrtMakeDeclaration", Global_mrtMakeDeclaration, 1, 0) ||
       !JS_DefineFunction(cx, global, "__mrtEventHandlers", Global_mrtEventHandlers, 3, 0) ||
+      !JS_DefineFunction(cx, global, "__mrtReflect", Global_mrtReflect, 3, 0) ||
       !DefineAbortAdapters(cx, global) || !DefineEventAdapters(cx, global)) {
     return false;
   }
@@ -10945,6 +10946,9 @@ size_t mrt_js_memory_detail(MrtJs* js, char* out, size_t cap) {
       field("list_table", bytes);
       field("list_table_entries", js->lists.size());
     }
+    // the reflected attributes' specs (native_html.h), the process's
+    field("reflect_specs", ReflectSpecBytes());
+    field("reflect_spec_records", sReflectSpecs.size());
     j += "}}";
   }
   if (cap) {

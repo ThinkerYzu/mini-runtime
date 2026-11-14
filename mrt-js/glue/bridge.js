@@ -36,7 +36,7 @@
   const trustEvent = global.__mrt.events.trust;
   // Registers a platform object this file makes with the interfaces of its prototype, for the members'
   // receiver checks (prelude.js, "receiver checks"; guarded at the end of this file)
-  const { brand, implementsInterface, guardInterface, nameMembers, nameGlobal, forwardToReceiverRealm, realmMember, supersedeInterface, lazyGlobals, onHTMLInterface, nativeNodeMember } = global.__mrt.brands;
+  const { brand, implementsInterface, guardInterface, nameMembers, nameGlobal, forwardToReceiverRealm, realmMember, supersedeInterface, lazyGlobals, onHTMLInterface, nativeNodeMember, nativeReflect } = global.__mrt.brands;
   // A piece of this file made on first use (task 4c904; DESIGN "Bindings made on first use"): the
   // text between a "// @PIECE name" line and its "// @END name" line is compiled once as a function
   // of the names of this scope it uses (glue/pieces.txt, tools/gen_pieces.py), and
@@ -2020,6 +2020,11 @@
   const reflect = (name, get, set) => forOwners(name, proto => {
     if (!Object.prototype.hasOwnProperty.call(proto, name)) getter(proto, name, get, set);
   });
+  // The same for a reflected attribute the C++ layer writes (native_html.h, task bd9f6): `spec` is
+  // [kind, content attribute, ...], what its native accessors reflect
+  const reflectAs = (name, spec) => forOwners(name, proto => {
+    if (!Object.prototype.hasOwnProperty.call(proto, name)) nativeReflect(proto, name, spec);
+  });
 
   // Event handler IDL attributes (GlobalEventHandlers and the others): HTMLElement's on its
   // prototype, from Gecko's WebIDL (html_interfaces.js); the window's on the window itself (it is
@@ -2051,21 +2056,18 @@
     const prefix = (URL_PREFIX.exec(url) || [""])[0];
     return prefix + arrayFrom(url.slice(prefix.length).toWellFormed(), c => (c.codePointAt(0) > 0x7f ? encodeURIComponent(c) : c)).join("");
   };
-  if (!isWorker) for (const name of URL_ATTRS) {
-    reflect(name, function () {
-      const v = this.getAttribute(name);
-      if (v === null) return "";
-      try { return encodeNonASCII(resolve(v, pageURL.href)); } catch (e) { return v; }
-    }, function (v) { this.setAttribute(name, String(v)); });
-  }
+  // the native URL attributes' resolution (native_html.h's adapter): `v` against the page's URL,
+  // non-ASCII percent-encoded with `encode`; `v` itself when it does not resolve
+  global.__mrt.reflectURL = (v, encode) => {
+    try { const r = resolve(v, pageURL.href); return encode ? encodeNonASCII(r) : r; } catch (e) { return v; }
+  };
+  if (!isWorker) for (const name of URL_ATTRS) reflectAs(name, ["url", name, "true"]);
   const STRING_ATTRS = { type: "type", rel: "rel", charset: "charset", crossOrigin: "crossorigin", integrity: "integrity",
     nonce: "nonce", name: "name", content: "content", media: "media", alt: "alt", title: "title", lang: "lang",
     target: "target", value: "value", placeholder: "placeholder", width: "width", height: "height", as: "as", referrerPolicy: "referrerpolicy",
     loading: "loading", dir: "dir", slot: "slot", srcdoc: "srcdoc" };
-  if (!isWorker) for (const [prop, attr] of objectEntries(STRING_ATTRS)) {
-    reflect(prop, function () { const v = this.getAttribute(attr); return v === null ? (prop === "crossOrigin" ? null : "") : v; },
-      function (v) { if (v === null && prop === "crossOrigin") this.removeAttribute(attr); else this.setAttribute(attr, String(v)); });
-  }
+  // (crossOrigin: null without the attribute, removed when set to null)
+  if (!isWorker) for (const [prop, attr] of objectEntries(STRING_ATTRS)) reflectAs(prop, [prop === "crossOrigin" ? "nullable" : "string", attr]);
   // Numeric reflected attributes (GAPS B11), as Gecko's getters read the attribute its element's
   // ParseAttribute stored: an integer (nsContentUtils::ParseHTMLInteger: whitespace, a sign, digits,
   // anything after them ignored), a non-negative or positive one, a clamped one, a dimension (the
@@ -2090,38 +2092,23 @@
       positive: v => { const n = parseInteger(v); return n !== null && n > 0 ? n : null; },
       dimension: v => { const m = v === null ? null : /^[\t\n\f\r ]*(\d+)/.exec(v); return m && Number(m[1]) <= 2147483647 ? Number(m[1]) : null; },
     };
-    const indexSize = () => new DOMException("Index or size is negative or greater than the allowed amount", "IndexSizeError");
     const attrOf = (el, name) => reflectApply(getAttribute, el, [name]);
     const getAttribute = Element.prototype.getAttribute, setAttribute = Element.prototype.setAttribute;
     const writeAttr = (el, name, v) => reflectApply(setAttribute, el, [name, `${v}`]);
     const toInt32 = v => Number(v) | 0, toUint32 = v => Number(v) >>> 0;
     const toDouble = (v, what) => { const n = Number(v); if (!numberIsFinite(n)) throw new TypeError(`${what} is not a finite floating-point value.`); return n; };
-    // long: parse, default; setter ToInt32
-    const longAttr = (C, prop, attr, parse, dflt, check) => getter(C.prototype, prop, function () {
-      const n = PARSE[parse](attrOf(this, attr)); return n === null ? dflt : n;
-    }, function (v) { const n = toInt32(v); if (check) check(this, n); writeAttr(this, attr, n); });
-    // unsigned long: parse, default; setter ToUint32, above 2^31 - 1 the default
-    const unsignedAttr = (C, prop, attr, parse, dflt, { clamp, onZero } = {}) => getter(C.prototype, prop, function () {
-      let n = PARSE[parse](attrOf(this, attr));
-      if (n === null) return dflt;
-      if (clamp) n = mathMin(mathMax(n, clamp[0]), clamp[1]);
-      return n;
-    }, function (v) {
-      let n = toUint32(v);
-      if (n === 0 && onZero === "throw") throw indexSize();
-      if (n === 0 && onZero === "default") n = dflt;
-      writeAttr(this, attr, n > 2147483647 ? dflt : n);
-    });
+    // long: parse, default; setter ToInt32, with the limited length check against `limited`
+    // ([other attribute, min first]); native (native_html.h)
+    const longAttr = (C, prop, attr, parse, dflt, limited) =>
+      nativeReflect(C.prototype, prop, ["long", attr, parse, `${dflt}`, ...(limited ? [limited[0], `${limited[1]}`] : [])]);
+    // unsigned long: parse, default, clamped; setter ToUint32, above 2^31 - 1 the default; native
+    const unsignedAttr = (C, prop, attr, parse, dflt, { clamp, onZero } = {}) =>
+      nativeReflect(C.prototype, prop, ["unsigned", attr, parse, `${dflt}`, clamp ? `${clamp[0]}` : "", clamp ? `${clamp[1]}` : "", onZero || ""]);
     // fn(C) once the window makes HTML element interface `name`
     const H = (name, fn) => onHTMLInterface(name, fn);
-    const limitedLength = (other, minFirst) => (el, n) => {
-      if (n < 0) throw indexSize();
-      const o = PARSE.nonneg(attrOf(el, other));
-      if (o !== null && (minFirst ? n > o : n < o)) throw indexSize();
-    };
     for (const name of ["HTMLInputElement", "HTMLTextAreaElement"]) H(name, C => {
-      longAttr(C, "maxLength", "maxlength", "nonneg", -1, limitedLength("minlength", false));
-      longAttr(C, "minLength", "minlength", "nonneg", -1, limitedLength("maxlength", true));
+      longAttr(C, "maxLength", "maxlength", "nonneg", -1, ["minlength", false]);
+      longAttr(C, "minLength", "minlength", "nonneg", -1, ["maxlength", true]);
     });
     H("HTMLInputElement", I => {
       unsignedAttr(I, "size", "size", "positive", 20, { onZero: "throw" });
@@ -2205,8 +2192,7 @@
       });
     });
     // HTMLLabelElement.htmlFor reflects for
-    H("HTMLLabelElement", C => getter(C.prototype, "htmlFor", function () { return attrOf(this, "for") ?? ""; },
-      function (v) { writeAttr(this, "for", v); }));
+    H("HTMLLabelElement", C => nativeReflect(C.prototype, "htmlFor", ["string", "for"]));
   }
   // The image's legacy and newer attributes (HTMLImageElement.h): plain strings (GetHTMLAttr), URLs
   // (GetURIAttr: resolved, "" when absent), the enumerated ones (GetEnumAttr: the keyword in its
@@ -2214,39 +2200,15 @@
   // leading digits of "10px", "50%", "+100"; 0 when there are none). Each on the interfaces that
   // declare it, except sizes, which is a DOMTokenList on <link>. x and y need the layout (GAPS B139).
   if (!isWorker) {
-    for (const [prop, attr] of objectEntries({ align: "align", border: "border", useMap: "usemap", srcset: "srcset" })) {
-      reflect(prop, function () { return this.getAttribute(attr) ?? ""; }, function (v) { this.setAttribute(attr, String(v)); });
-    }
+    for (const [prop, attr] of objectEntries({ align: "align", border: "border", useMap: "usemap", srcset: "srcset" })) reflectAs(prop, ["string", attr]);
     for (const name of ["HTMLImageElement", "HTMLSourceElement"]) onHTMLInterface(name, C => {
-      if (!Object.prototype.hasOwnProperty.call(C.prototype, "sizes")) {
-        getter(C.prototype, "sizes", function () { return this.getAttribute("sizes") ?? ""; }, function (v) { this.setAttribute("sizes", String(v)); });
-      }
+      if (!Object.prototype.hasOwnProperty.call(C.prototype, "sizes")) nativeReflect(C.prototype, "sizes", ["string", "sizes"]);
     });
-    for (const [prop, attr] of objectEntries({ longDesc: "longdesc", lowsrc: "lowsrc" })) {
-      reflect(prop, function () {
-        const v = this.getAttribute(attr);
-        if (v === null) return "";
-        try { return resolve(v, pageURL.href); } catch (e) { return v; }
-      }, function (v) { this.setAttribute(attr, String(v)); });
-    }
-    const enumerated = (prop, attr, keywords, missing) => reflect(prop, function () {
-      const v = this.getAttribute(attr);
-      const k = v === null ? null : keywords.find(k => k === v.toLowerCase());
-      return k ?? missing;
-    }, function (v) { this.setAttribute(attr, String(v)); });
-    enumerated("decoding", "decoding", ["sync", "async", "auto"], "auto");
-    enumerated("fetchPriority", "fetchpriority", ["high", "low", "auto"], "auto");
+    for (const [prop, attr] of objectEntries({ longDesc: "longdesc", lowsrc: "lowsrc" })) reflectAs(prop, ["url", attr, "false"]);
+    reflectAs("decoding", ["enum", "decoding", "sync async auto", "auto"]);
+    reflectAs("fetchPriority", ["enum", "fetchpriority", "high low auto", "auto"]);
     onHTMLInterface("HTMLImageElement", ({ prototype: proto }) => {
-      for (const name of ["hspace", "vspace"]) {
-        getter(proto, name, function () {
-          const m = /^[\t\n\f\r ]*\+?([0-9]+)/.exec(this.getAttribute(name) ?? "");
-          const n = m ? Number(m[1]) : 0;
-          return n <= 2147483647 ? n : 0;
-        }, function (v) {
-          const n = Number(v) >>> 0;
-          this.setAttribute(name, String(n > 2147483647 ? 0 : n));
-        });
-      }
+      for (const name of ["hspace", "vspace"]) nativeReflect(proto, name, ["imgdim", name]);
     });
   }
   if (!isWorker) for (const [prop, attr] of objectEntries({ async: "async", defer: "defer", noModule: "nomodule", hidden: "hidden", disabled: "disabled",
@@ -2254,8 +2216,7 @@
     open: "open", inert: "inert", reversed: "reversed", noValidate: "novalidate", formNoValidate: "formnovalidate",
     allowFullscreen: "allowfullscreen", isMap: "ismap", default: "default",
     loop: "loop", autoplay: "autoplay", controls: "controls", defaultMuted: "muted" })) {
-    reflect(prop, function () { return this.hasAttribute(attr); },
-      function (v) { if (v) this.setAttribute(attr, ""); else this.removeAttribute(attr); });
+    reflectAs(prop, ["bool", attr]);
   }
   // The rest of HTMLElement's and Element's members that release Firefox has (B237: YouTube's
   // BotGuard samples members of an element it makes and folds their typeof into its key; a member
@@ -2318,7 +2279,7 @@
       function (v) { this.setAttribute("spellcheck", v ? "true" : "false"); });
     getter(HE, "autocorrect", function () { return (this.getAttribute("autocorrect") || "").toLowerCase() !== "off"; },
       function (v) { this.setAttribute("autocorrect", v ? "on" : "off"); });
-    getter(HE, "accessKey", function () { return this.getAttribute("accesskey") ?? ""; }, function (v) { this.setAttribute("accesskey", String(v)); });
+    nativeReflect(HE, "accessKey", ["string", "accesskey"]);
     getter(HE, "accessKeyLabel", function () { const k = this.getAttribute("accesskey"); return k ? "Alt+Shift+" + k : ""; });
     const enumAttr = (prop, attr, map, missing, nullable) => getter(HE, prop, function () {
       const v = this.getAttribute(attr);
@@ -2326,9 +2287,8 @@
       const k = map[v.toLowerCase()];
       return k === undefined ? (nullable ? "manual" : missing) : k;
     }, function (v) { if (v === null && nullable) this.removeAttribute(attr); else this.setAttribute(attr, String(v)); });
-    const same = list => objectFromEntries(list.map(k => [k, k]));
-    enumAttr("inputMode", "inputmode", same(["none", "text", "decimal", "numeric", "tel", "search", "email", "url"]), "");
-    enumAttr("enterKeyHint", "enterkeyhint", same(["enter", "done", "go", "next", "previous", "search", "send"]), "");
+    nativeReflect(HE, "inputMode", ["enum", "inputmode", "none text decimal numeric tel search email url", ""]);
+    nativeReflect(HE, "enterKeyHint", ["enum", "enterkeyhint", "enter done go next previous search send", ""]);
     // (an invalid autocapitalize keyword is "sentences": Gecko's default for a present attribute)
     getter(HE, "autocapitalize", function () {
       const v = this.getAttribute("autocapitalize");
@@ -2469,8 +2429,7 @@
       "Current", "Description", "Disabled", "Expanded", "HasPopup", "Hidden", "Invalid", "KeyShortcuts", "Label", "Level", "Live", "Modal", "MultiLine",
       "MultiSelectable", "Orientation", "Placeholder", "PosInSet", "Pressed", "ReadOnly", "Relevant", "Required", "RoleDescription", "RowCount",
       "RowIndex", "RowIndexText", "RowSpan", "Selected", "SetSize", "Sort", "ValueMax", "ValueMin", "ValueNow", "ValueText"];
-    const nullableString = (prop, attr) => getter(EP, prop, function () { return this.getAttribute(attr); },
-      function (v) { if (v === null) this.removeAttribute(attr); else this.setAttribute(attr, String(v)); });
+    const nullableString = (prop, attr) => nativeReflect(EP, prop, ["nullable", attr]);
     nullableString("role", "role");
     for (const n of ARIA) if (!Object.prototype.hasOwnProperty.call(EP, "aria" + n)) nullableString("aria" + n, "aria-" + n.toLowerCase());
     const refs = new WeakMap();

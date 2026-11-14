@@ -1,6 +1,7 @@
 // HTML's members on the node interfaces in C++ (A27 native bindings stage 6, task bd9f6,
 // NATIVE-DOM-BINDINGS.md "Stage 6"). Included once, by native_nodes.h, after native_style.h; not a
-// header of its own.
+// header of its own. Checkpoint 6b: the event handler attributes; 6c: reflected content attributes
+// (below).
 //
 // Checkpoint 6b: the event handler IDL attributes of the node interfaces (GlobalEventHandlers on
 // HTMLElement and Document, WindowEventHandlers on <body> and <frameset>, ShadowRoot's onslotchange,
@@ -113,6 +114,335 @@ static bool Global_mrtEventHandlers(JSContext* cx, unsigned argc, JS::Value* vp)
         !JS_SetElement(cx, out, k++, setter)) {
       return false;
     }
+  }
+  args.rval().setObject(*out);
+  return true;
+}
+
+// ---- checkpoint 6c: reflected content attributes (HTML #reflecting-content-attributes-in-idl-attributes) ----
+//
+// The simple reflected attributes of the HTML element interfaces, ARIAMixin's strings and role: a
+// native getter and setter per prototype, as Gecko's binding makes them, over the element's
+// attribute in the arena (SetAttr and RemoveAttr, with CE reactions and mutation records). What each
+// reflects is a spec bridge.js gives where it defined its JS accessors (so each prototype keeps its
+// key order), interned once per process; an accessor's reserved slots hold the spec's index and the
+// prototype's slot. The kinds, with the JS rules they replace (bridge.js's reflected attributes):
+//
+//   string    the attribute, "" when absent; the setter sets ToString(v)
+//   nullable  the attribute or null; the setter removes it for null (crossOrigin, role, aria-*)
+//   url       "" when absent, else resolved against the page's URL by the adapter __mrt.reflectURL
+//             (with encode: non-ASCII percent-encoded as the URL serializer gives it); the setter sets
+//   bool      whether the attribute is present; the setter sets "" or removes it
+//   enum      the keyword the value matches ASCII case-insensitively, else `missing`
+//   long      Gecko's integer parse (ParseHTMLInteger and its non-negative, positive and dimension
+//             forms), else the default; the setter writes ToInt32(v), with the limited length checks
+//             (maxLength/minLength against `other`: IndexSizeError)
+//   unsigned  the same parse, clamped to [lo, hi] when given; the setter writes ToUint32(v), the
+//             default above 2^31 - 1, with Gecko's zero handling (IndexSizeError, or the default)
+//   imgdim    HTMLImageElement's hspace/vspace: the leading digits ("+10px" is 10), 0 when none
+
+enum ReflectKind : uint8_t { RK_STRING, RK_NULLABLE, RK_URL, RK_BOOL, RK_ENUM, RK_LONG, RK_UNSIGNED, RK_IMGDIM };
+enum ReflectParse : uint8_t { RP_INT, RP_NONNEG, RP_POSITIVE, RP_DIMENSION };
+enum ReflectZero : uint8_t { RZ_KEEP, RZ_THROW, RZ_DEFAULT };
+struct ReflectSpec {
+  ReflectKind kind = RK_STRING;
+  std::string attr;
+  bool encode = false;                  // (url)
+  std::vector<std::string> keywords;    // (enum, lowercase)
+  std::string missing;                  // (enum)
+  ReflectParse parse = RP_INT;          // (long, unsigned)
+  int32_t dflt = 0;
+  bool clamp = false;
+  int32_t lo = 0, hi = 0;               // (unsigned, when clamp)
+  ReflectZero onZero = RZ_KEEP;         // (unsigned)
+  std::string other;                    // (long: the limited-length partner, "" for none)
+  bool minFirst = false;                // (long: minLength's check)
+};
+// Every spec once (windows are all on the main thread; workers have no HTML elements), and its key.
+static std::vector<ReflectSpec> sReflectSpecs;
+static std::unordered_map<std::string, int> sReflectSpecIndex;
+static size_t ReflectSpecBytes() {
+  size_t n = sReflectSpecs.capacity() * sizeof(ReflectSpec) + sReflectSpecIndex.bucket_count() * sizeof(void*);
+  for (const ReflectSpec& s : sReflectSpecs) {
+    n += s.attr.capacity() + s.missing.capacity() + s.other.capacity() + s.keywords.capacity() * sizeof(std::string);
+  }
+  for (auto& [k, v] : sReflectSpecIndex) n += k.capacity() + sizeof(v) + 2 * sizeof(void*);
+  return n;
+}
+
+// Gecko's parses of a stored attribute (nsAttrValue::ParseIntValue and friends, as bridge.js's PARSE
+// had them): whitespace, then an optional sign, then ASCII digits, anything after them ignored.
+static bool IsHTMLSpace(char c) { return c == ' ' || c == '\t' || c == '\n' || c == '\f' || c == '\r'; }
+static std::optional<int32_t> ParseReflectedInt(const std::optional<std::string>& v, ReflectParse parse) {
+  if (!v) return std::nullopt;
+  size_t i = 0, n = v->size();
+  while (i < n && IsHTMLSpace((*v)[i])) i++;
+  bool negative = false;
+  if (parse != RP_DIMENSION && i < n && ((*v)[i] == '-' || (*v)[i] == '+')) negative = (*v)[i++] == '-';
+  if (i >= n || !isdigit(static_cast<unsigned char>((*v)[i]))) return std::nullopt;
+  double d = 0;
+  for (; i < n && isdigit(static_cast<unsigned char>((*v)[i])); i++) d = d * 10 + ((*v)[i] - '0');
+  if (negative) d = -d;
+  if (d > 2147483647.0 || d < -2147483648.0) return std::nullopt;
+  int32_t r = int32_t(d);
+  if ((parse == RP_NONNEG && r < 0) || (parse == RP_POSITIVE && r <= 0)) return std::nullopt;
+  return r;
+}
+
+static bool ReflectedString(JSContext* cx, const std::optional<std::string>& v, JS::MutableHandleValue rval) {
+  if (!v) {
+    rval.set(JS_GetEmptyStringValue(cx));
+    return true;
+  }
+  return NewString(cx, v->data(), v->size(), rval);
+}
+static void ReflectWrite(JSContext* cx, uint32_t el, const std::string& attr, const std::string& value) {
+  AutoCEReaction ceReaction(cx);
+  SetAttr(el, attr, value);
+}
+static void ReflectRemove(JSContext* cx, uint32_t el, const std::string& attr) {
+  AutoCEReaction ceReaction(cx);
+  RemoveAttr(cx, el, attr);
+}
+
+enum { RF_SPEC, RF_CHECK };
+// The accessor's spec and element, `this` checked against its prototype's interface; null spec
+// (and the TypeError thrown) when `this` is not one.
+static const ReflectSpec* ReflectReceiver(JSContext* cx, const JS::CallArgs& args, uint32_t* el) {
+  JSObject* callee = &args.callee();
+  int slot = js::GetFunctionNativeReserved(callee, RF_CHECK).toInt32();
+  *el = NodeOf(args.thisv());
+  if (!*el || !NodeImplementsSlot(*el, slot)) {
+    JSAutoRealm ar(cx, callee);
+    JS::RootedString fid(cx, JS_GetMaybePartialFunctionId(JS_GetObjectFunction(callee)));
+    JS::UniqueChars member = fid ? JS_EncodeStringToUTF8(cx, fid) : nullptr;
+    ThrowTypeError(cx, "'%s' called on an object that does not implement interface %s.", member ? member.get() : "",
+                   TrampolineInterface(slot));
+    return nullptr;
+  }
+  return &sReflectSpecs[js::GetFunctionNativeReserved(callee, RF_SPEC).toInt32()];
+}
+
+static bool Reflected_get(JSContext* cx, unsigned argc, JS::Value* vp) {
+  JS::CallArgs args = JS::CallArgsFromVp(argc, vp);
+  uint32_t el;
+  const ReflectSpec* spec = ReflectReceiver(cx, args, &el);
+  if (!spec) return false;
+  std::optional<std::string> v = NodeAttr(el, spec->attr.c_str());
+  switch (spec->kind) {
+    case RK_STRING:
+      return ReflectedString(cx, v, args.rval());
+    case RK_NULLABLE:
+      if (!v) {
+        args.rval().setNull();
+        return true;
+      }
+      return NewString(cx, v->data(), v->size(), args.rval());
+    case RK_URL: {
+      if (!v) return ReflectedString(cx, v, args.rval());
+      // (the page's URL is bridge.js's: the adapter of the member's window)
+      JSAutoRealm ar(cx, &args.callee());
+      JS::RootedValueArray<2> argv(cx);
+      if (!NewString(cx, v->data(), v->size(), argv[0])) return false;
+      argv[1].setBoolean(spec->encode);
+      if (!CallMrtHook(cx, "reflectURL", argv, args.rval())) {
+        if (JS_IsExceptionPending(cx)) return false;
+        args.rval().set(argv[0]);
+      }
+      return JS_WrapValue(cx, args.rval());
+    }
+    case RK_BOOL:
+      args.rval().setBoolean(v.has_value());
+      return true;
+    case RK_ENUM: {
+      if (v) {
+        std::string lower = *v;
+        for (char& c : lower) c = char(tolower(static_cast<unsigned char>(c)));
+        for (const std::string& k : spec->keywords) {
+          if (k == lower) return NewString(cx, k.data(), k.size(), args.rval());
+        }
+      }
+      return NewString(cx, spec->missing.data(), spec->missing.size(), args.rval());
+    }
+    case RK_LONG: {
+      std::optional<int32_t> n = ParseReflectedInt(v, spec->parse);
+      args.rval().setInt32(n ? *n : spec->dflt);
+      return true;
+    }
+    case RK_UNSIGNED: {
+      std::optional<int32_t> n = ParseReflectedInt(v, spec->parse);
+      int32_t r = n ? *n : spec->dflt;
+      if (n && spec->clamp) r = std::min(std::max(r, spec->lo), spec->hi);
+      args.rval().setNumber(uint32_t(r));
+      return true;
+    }
+    case RK_IMGDIM: {
+      int32_t r = 0;
+      if (v) {
+        size_t i = 0;
+        while (i < v->size() && IsHTMLSpace((*v)[i])) i++;
+        if (i < v->size() && (*v)[i] == '+') i++;
+        double d = 0;
+        bool any = false;
+        for (; i < v->size() && isdigit(static_cast<unsigned char>((*v)[i])); i++, any = true) d = d * 10 + ((*v)[i] - '0');
+        r = any && d <= 2147483647.0 ? int32_t(d) : 0;
+      }
+      args.rval().setNumber(uint32_t(r));
+      return true;
+    }
+  }
+  return false;
+}
+
+static bool IndexSizeError(JSContext* cx) {
+  return ThrowNativeDOMException(cx, "IndexSizeError", "Index or size is negative or greater than the allowed amount");
+}
+static bool Reflected_set(JSContext* cx, unsigned argc, JS::Value* vp) {
+  JS::CallArgs args = JS::CallArgsFromVp(argc, vp);
+  uint32_t el;
+  const ReflectSpec* spec = ReflectReceiver(cx, args, &el);
+  if (!spec) return false;
+  args.rval().setUndefined();
+  JS::HandleValue v = args.get(0);
+  switch (spec->kind) {
+    case RK_NULLABLE:
+      if (v.isNull()) {
+        ReflectRemove(cx, el, spec->attr);
+        return true;
+      }
+      [[fallthrough]];
+    case RK_STRING:
+    case RK_URL:
+    case RK_ENUM: {
+      std::string s;
+      if (!ArgDOMString(cx, v, s)) return false;
+      ReflectWrite(cx, el, spec->attr, s);
+      return true;
+    }
+    case RK_BOOL:
+      if (JS::ToBoolean(v)) ReflectWrite(cx, el, spec->attr, std::string());
+      else ReflectRemove(cx, el, spec->attr);
+      return true;
+    case RK_LONG: {
+      int32_t n;
+      if (!JS::ToInt32(cx, v, &n)) return false;
+      if (!spec->other.empty()) {
+        // (HTMLInputElement's and HTMLTextAreaElement's SetMaxLength and SetMinLength)
+        if (n < 0) return IndexSizeError(cx);
+        std::optional<int32_t> o = ParseReflectedInt(NodeAttr(el, spec->other.c_str()), RP_NONNEG);
+        if (o && (spec->minFirst ? n > *o : n < *o)) return IndexSizeError(cx);
+      }
+      ReflectWrite(cx, el, spec->attr, std::to_string(n));
+      return true;
+    }
+    case RK_UNSIGNED: {
+      uint32_t n;
+      if (!JS::ToUint32(cx, v, &n)) return false;
+      if (n == 0 && spec->onZero == RZ_THROW) return IndexSizeError(cx);
+      if (n == 0 && spec->onZero == RZ_DEFAULT) n = uint32_t(spec->dflt);
+      ReflectWrite(cx, el, spec->attr, std::to_string(n > 2147483647u ? uint32_t(spec->dflt) : n));
+      return true;
+    }
+    case RK_IMGDIM: {
+      uint32_t n;
+      if (!JS::ToUint32(cx, v, &n)) return false;
+      ReflectWrite(cx, el, spec->attr, std::to_string(n > 2147483647u ? 0 : n));
+      return true;
+    }
+  }
+  return false;
+}
+
+// The spec `arr` describes ([kind, attr, ...], bridge.js's call), interned: its index, or -1 (and a
+// TypeError) when it is not one.
+static int InternReflectSpec(JSContext* cx, JS::HandleObject arr) {
+  uint32_t n;
+  if (!JS::GetArrayLength(cx, arr, &n)) return -1;
+  std::vector<std::string> parts;
+  JS::RootedValue v(cx);
+  std::string key;
+  for (uint32_t i = 0; i < n; i++) {
+    std::string s;
+    if (!JS_GetElement(cx, arr, i, &v)) return -1;
+    if (!v.isUndefined() && !v.isNull() && !ArgUTF8(cx, v, s)) return -1;
+    key += s;
+    key += '\0';
+    parts.push_back(std::move(s));
+  }
+  auto it = sReflectSpecIndex.find(key);
+  if (it != sReflectSpecIndex.end()) return it->second;
+  auto part = [&](size_t i) { return i < parts.size() ? parts[i] : std::string(); };
+  auto number = [&](size_t i, int32_t d) { return part(i).empty() ? d : int32_t(strtol(part(i).c_str(), nullptr, 10)); };
+  ReflectSpec s;
+  const std::string kind = part(0);
+  s.attr = part(1);
+  if (kind == "string") s.kind = RK_STRING;
+  else if (kind == "nullable") s.kind = RK_NULLABLE;
+  else if (kind == "url") s.kind = RK_URL, s.encode = part(2) == "true";
+  else if (kind == "bool") s.kind = RK_BOOL;
+  else if (kind == "imgdim") s.kind = RK_IMGDIM;
+  else if (kind == "enum") {
+    s.kind = RK_ENUM;
+    std::string k = part(2);
+    for (size_t at = 0; at <= k.size();) {
+      size_t sp = k.find(' ', at);
+      if (sp == std::string::npos) sp = k.size();
+      if (sp > at) s.keywords.push_back(k.substr(at, sp - at));
+      at = sp + 1;
+    }
+    s.missing = part(3);
+  } else if (kind == "long" || kind == "unsigned") {
+    s.kind = kind == "long" ? RK_LONG : RK_UNSIGNED;
+    const std::string p = part(2);
+    s.parse = p == "nonneg" ? RP_NONNEG : p == "positive" ? RP_POSITIVE : p == "dimension" ? RP_DIMENSION : RP_INT;
+    s.dflt = number(3, 0);
+    if (s.kind == RK_LONG) {
+      s.other = part(4);
+      s.minFirst = part(5) == "true";
+    } else {
+      s.clamp = !part(4).empty();
+      s.lo = number(4, 0);
+      s.hi = number(5, 0);
+      s.onZero = part(6) == "throw" ? RZ_THROW : part(6) == "default" ? RZ_DEFAULT : RZ_KEEP;
+    }
+  } else {
+    ThrowTypeError(cx, "__mrtReflect: no kind %s", kind.c_str());
+    return -1;
+  }
+  sReflectSpecs.push_back(std::move(s));
+  int index = int(sReflectSpecs.size() - 1);
+  sReflectSpecIndex[key] = index;
+  return index;
+}
+
+// __mrtReflect(proto, prop, spec): puts a native reflected attribute `prop` (spec: [kind, attr, ...],
+// above) on node interface prototype `proto`, {enumerable, configurable}, and returns its getter and
+// setter, which prelude.js records as native members.
+static bool Global_mrtReflect(JSContext* cx, unsigned argc, JS::Value* vp) {
+  JS::CallArgs args = JS::CallArgsFromVp(argc, vp);
+  JS::RootedObject global(cx, JS::CurrentGlobalOrNull(cx));
+  int slot = args.get(0).isObject() ? NodePrototypeSlot(global, &args[0].toObject()) : -1;
+  std::string prop;
+  if (slot < 0 || !args.get(2).isObject() || !ArgUTF8(cx, args.get(1), prop)) {
+    return JS_IsExceptionPending(cx) ? false : ThrowTypeError(cx, "__mrtReflect: (node interface prototype, name, spec)");
+  }
+  JS::RootedObject proto(cx, &args[0].toObject()), spec(cx, &args[2].toObject());
+  int index = InternReflectSpec(cx, spec);
+  if (index < 0) return false;
+  std::string label = "get " + prop;
+  JSFunction* g = js::NewFunctionWithReserved(cx, Reflected_get, 0, 0, label.c_str());
+  label[0] = 's';
+  JSFunction* f = g ? js::NewFunctionWithReserved(cx, Reflected_set, 1, 0, label.c_str()) : nullptr;
+  if (!f) return false;
+  JS::RootedObject getter(cx, JS_GetFunctionObject(g)), setter(cx, JS_GetFunctionObject(f));
+  for (JSObject* fn : {getter.get(), setter.get()}) {
+    js::SetFunctionNativeReserved(fn, RF_SPEC, JS::Int32Value(index));
+    js::SetFunctionNativeReserved(fn, RF_CHECK, JS::Int32Value(slot));
+  }
+  JS::RootedObject out(cx, JS::NewArrayObject(cx, 2));
+  if (!out || !JS_DefineProperty(cx, proto, prop.c_str(), getter, setter, JSPROP_ENUMERATE) ||
+      !JS_SetElement(cx, out, 0, getter) || !JS_SetElement(cx, out, 1, setter)) {
+    return false;
   }
   args.rval().setObject(*out);
   return true;

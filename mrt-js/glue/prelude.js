@@ -216,6 +216,11 @@
   // (not one of the window's names)
   delete global.__mrtNodeMember;
   const nativeNodeMember = (iface, name) => { for (const f of nodeMember(iface, name)) nativeMembers.add(f); };
+  // A reflected content attribute the C++ layer writes (native_html.h, task bd9f6): `spec` is
+  // [kind, attr, ...]; put on `proto` here, where bridge.js defined its JS accessors, and recorded as native.
+  const reflectNative = !isWorker ? global.__mrtReflect : null;
+  if (!isWorker) delete global.__mrtReflect;
+  const nativeReflect = (proto, prop, spec) => { for (const f of reflectNative(proto, prop, spec)) nativeMembers.add(f); };
 
   // CSS animations and transitions (B81, ca52c) run in the style engine on the documents' animation
   // timeline, which moves at each refresh tick (refreshTick); their events come back from the
@@ -3282,7 +3287,7 @@
     // the receiver checks (bridge.js registers its objects and guards its interfaces), and the
     // interfaces made on first use (bridge.js's pieces, task 4c904)
     brands: { brand, implementsInterface, guardInterface, nameMembers, nameGlobal, forwardToReceiverRealm, realmMember, supersedeInterface,
-              lazyGlobals, onHTMLInterface, nativeNodeMember },
+              lazyGlobals, onHTMLInterface, nativeNodeMember, nativeReflect },
     // the C++ layer's call once it has made an HTML element interface, and bridge.js's finish for one
     // made after it has loaded
     htmlInterfaceMade,
