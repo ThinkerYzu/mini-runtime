@@ -407,7 +407,7 @@ Own properties of every interface object and prototype, and of the instances and
 
 ## What a bare frame window instantiates, by section
 
-2495 JS functions of prelude.js and bridge.js, from the frame realm's coverage on the baseline build. Every one is a JSFunction and a (lazy) BaseScript per window; `ran` ran during the window's setup.
+2450 JS functions of prelude.js and bridge.js, from the frame realm's coverage on the baseline build. Every one is a JSFunction and a (lazy) BaseScript per window; `ran` ran during the window's setup.
 
 | file | section | group | destination | functions | ran | why |
 |---|---|---|---|---:|---:|---|
@@ -479,7 +479,7 @@ Own properties of every interface object and prototype, and of the instances and
 | bridge.js | the missing-API log | driver | piece:driver | 6 | 0 | in the file's eager stencil; none runs in a bare frame |
 | bridge.js | The bridge tab as the page's screen (realsite --interactive, SPEC deci | interactive | piece:interactive | 66 | 1 | in the file's eager stencil; part runs during the window's setup |
 | bridge.js | Media in the bridge tab (realsite --interactive, SPEC decision 26, tas | interactive | piece:interactive | 67 | 1 | in the file's eager stencil; part runs during the window's setup |
-| bridge.js | WebDriver input for the WPT runner (DESIGN "WebDriver input for the WP | webdriver | piece:webdriver | 101 | 0 | in the file's eager stencil; none runs in a bare frame |
+| bridge.js | WebDriver input for the WPT runner (DESIGN "WebDriver input for the WP | webdriver | piece:webdriver | 56 | 0 | in the file's eager stencil; none runs in a bare frame |
 | bridge.js | cross-origin frames, each in a mini runtime of its own (SPEC decisions | frames | piece:frames | 16 | 0 | in the file's eager stencil; none runs in a bare frame |
 | bridge.js | top-level windows of other runtimes (DESIGN "Top-level windows in the  | frames | piece:frames | 39 | 2 | in the file's eager stencil; part runs during the window's setup |
 | bridge.js | frames by name (window[name], HTML's document-tree child navigable tar | window | piece:window | 55 | 2 | in the file's eager stencil; part runs during the window's setup |
@@ -559,23 +559,23 @@ Top-level Maps and Sets of the assembled files: state with one owner per window.
 | bridge.js:12337 | `MEDIA_RANGES` | Set | Media in the bridge tab (realsite --interactive, S | piece:interactive |  |
 | bridge.js:12415 | `INPUT_INTERFACES` | Set | Media in the bridge tab (realsite --interactive, S | piece:interactive | The owner's input, caught in the bridge tab (mini_realsites.py's INPUT_CAPTURE): each event as the tab's Firefox dispatched it, {type, iface, target, related, s |
 | bridge.js:12758 | `DRIVER_INTERFACES` | Set | WebDriver input for the WPT runner (DESIGN "WebDri | piece:webdriver |  |
-| bridge.js:13369 | `CROSS_ORIGIN_ALLOWED` | Set | cross-origin frames, each in a mini runtime of its | piece:frames | ---- cross-origin frames, each in a mini runtime of its own (SPEC decisions 15 and 16) ----  A frame whose src is of another origin is loaded by the driver in a |
-| bridge.js:13371 | `crossOriginWindows` | Map | cross-origin frames, each in a mini runtime of its | piece:frames |  |
-| bridge.js:13373 | `crossOriginWindowsHeld` | WeakSet | cross-origin frames, each in a mini runtime of its | piece:frames | (the proxies above: windows of other runtimes) |
-| bridge.js:13378 | `crossOriginFaces` | Map | cross-origin frames, each in a mini runtime of its | piece:frames | (B260) the frame element's WindowProxy of each one whose frame has one in this runtime, by the driver's id: what this window's script gets for that frame (conte |
-| bridge.js:13380 | `crossOriginTargets` | WeakMap | cross-origin frames, each in a mini runtime of its | piece:frames | each proxy's target (an id, or "parent") |
-| bridge.js:13464 | `auxWindows` | Map | top-level windows of other runtimes (DESIGN "Top-l | piece:frames | ---- top-level windows of other runtimes (DESIGN "Top-level windows in the HTTP viewer", GAPS B188) ----  A new window runs in a runtime, driver and browser tab |
-| bridge.js:13673 | `inProcessViews` | WeakMap | top-level windows of other runtimes (DESIGN "Top-l | piece:frames | Another window of this runtime, of another origin, as this window sees it (ViewOfWindow in the C++ layer asks for it): Gecko's cross-origin WindowProxy over a w |
-| bridge.js:13675 | `viewTargets` | WeakMap | top-level windows of other runtimes (DESIGN "Top-l | piece:frames | each view's window, for this window's own code (frames by name, the viewer's mirror) |
-| bridge.js:13892 | `crossFrames` | Map | frames by name (window[name], HTML's document-tree | piece:window | the frame elements of the cross-origin frames this runtime opened, by the driver's id |
-| bridge.js:13896 | `crossFrameSizes` | Map | frames by name (window[name], HTML's document-tree | piece:window | (HTTP viewer, B201) each one's size as its runtime last had it: a frame element laid out anew (Google's video panel sizes its YouTube embed after inserting it)  |
-| bridge.js:13907 | `crossFrameOf` | WeakMap | frames by name (window[name], HTML's document-tree | piece:window |  |
-| bridge.js:13912 | `crossFrameUnblocks` | Map | frames by name (window[name], HTML's document-tree | piece:window | the unblocking of this window's load for each cross-origin frame still loading, by the driver's id |
-| bridge.js:13915 | `crossFrameLoads` | WeakMap | frames by name (window[name], HTML's document-tree | piece:window | each frame element's count of document loads, so that an open queued for the refresh tick is dropped when the element loaded another document meanwhile |
-| bridge.js:14801 | `ES_GLOBALS` | Set | the window's own members (Web IDL #dfn-attribute-g | piece:window |  |
-| bridge.js:14803 | `WINDOW_REPLACEABLE` | Set | the window's own members (Web IDL #dfn-attribute-g | piece:window |  |
-| bridge.js:14807 | `WINDOW_READONLY` | Set | the window's own members (Web IDL #dfn-attribute-g | piece:window |  |
-| bridge.js:14811 | `WINDOW_STRINGS` | Set | the window's own members (Web IDL #dfn-attribute-g | piece:window | (plain DOMString attributes kept in windowValues: status, which Gecko keeps and does not show) |
+| bridge.js:13372 | `CROSS_ORIGIN_ALLOWED` | Set | cross-origin frames, each in a mini runtime of its | piece:frames | ---- cross-origin frames, each in a mini runtime of its own (SPEC decisions 15 and 16) ----  A frame whose src is of another origin is loaded by the driver in a |
+| bridge.js:13374 | `crossOriginWindows` | Map | cross-origin frames, each in a mini runtime of its | piece:frames |  |
+| bridge.js:13376 | `crossOriginWindowsHeld` | WeakSet | cross-origin frames, each in a mini runtime of its | piece:frames | (the proxies above: windows of other runtimes) |
+| bridge.js:13381 | `crossOriginFaces` | Map | cross-origin frames, each in a mini runtime of its | piece:frames | (B260) the frame element's WindowProxy of each one whose frame has one in this runtime, by the driver's id: what this window's script gets for that frame (conte |
+| bridge.js:13383 | `crossOriginTargets` | WeakMap | cross-origin frames, each in a mini runtime of its | piece:frames | each proxy's target (an id, or "parent") |
+| bridge.js:13467 | `auxWindows` | Map | top-level windows of other runtimes (DESIGN "Top-l | piece:frames | ---- top-level windows of other runtimes (DESIGN "Top-level windows in the HTTP viewer", GAPS B188) ----  A new window runs in a runtime, driver and browser tab |
+| bridge.js:13676 | `inProcessViews` | WeakMap | top-level windows of other runtimes (DESIGN "Top-l | piece:frames | Another window of this runtime, of another origin, as this window sees it (ViewOfWindow in the C++ layer asks for it): Gecko's cross-origin WindowProxy over a w |
+| bridge.js:13678 | `viewTargets` | WeakMap | top-level windows of other runtimes (DESIGN "Top-l | piece:frames | each view's window, for this window's own code (frames by name, the viewer's mirror) |
+| bridge.js:13895 | `crossFrames` | Map | frames by name (window[name], HTML's document-tree | piece:window | the frame elements of the cross-origin frames this runtime opened, by the driver's id |
+| bridge.js:13899 | `crossFrameSizes` | Map | frames by name (window[name], HTML's document-tree | piece:window | (HTTP viewer, B201) each one's size as its runtime last had it: a frame element laid out anew (Google's video panel sizes its YouTube embed after inserting it)  |
+| bridge.js:13910 | `crossFrameOf` | WeakMap | frames by name (window[name], HTML's document-tree | piece:window |  |
+| bridge.js:13915 | `crossFrameUnblocks` | Map | frames by name (window[name], HTML's document-tree | piece:window | the unblocking of this window's load for each cross-origin frame still loading, by the driver's id |
+| bridge.js:13918 | `crossFrameLoads` | WeakMap | frames by name (window[name], HTML's document-tree | piece:window | each frame element's count of document loads, so that an open queued for the refresh tick is dropped when the element loaded another document meanwhile |
+| bridge.js:14804 | `ES_GLOBALS` | Set | the window's own members (Web IDL #dfn-attribute-g | piece:window |  |
+| bridge.js:14806 | `WINDOW_REPLACEABLE` | Set | the window's own members (Web IDL #dfn-attribute-g | piece:window |  |
+| bridge.js:14810 | `WINDOW_READONLY` | Set | the window's own members (Web IDL #dfn-attribute-g | piece:window |  |
+| bridge.js:14814 | `WINDOW_STRINGS` | Set | the window's own members (Web IDL #dfn-attribute-g | piece:window | (plain DOMString attributes kept in windowValues: status, which Gecko keeps and does not show) |
 
 ## Temporary adapters
 

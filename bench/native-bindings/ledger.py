@@ -104,6 +104,7 @@ DONE_IFACES |= {"Selection"}
 # frame's window no longer has __mrtShared (GAPS B345); the key-order fixture lost those names.
 # 8c: the receiver checks and names find native members by the function's flags
 # (__mrtIsNativeFunction), not a per-window WeakSet of them; dispatchEvent checks its receiver natively.
+# 8d: the WebDriver input block (bridge.js, made only with env.testDriver) is the piece `webdriver`.
 ADAPTERS = [
     ("__mrt.clickDispatch", "bridge.js (activation)", "click activation around the native dispatchEvent", "stage6 bd9f6 (activation)"),
     ("__mrt.runHandlerEntry, runHandler, placeUnseen", "prelude.js (event handlers)", "native_dispatch.h's invoke", "stage8 c395e (the handler table, still JS)"),

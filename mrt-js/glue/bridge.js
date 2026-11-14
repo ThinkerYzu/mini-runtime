@@ -11319,7 +11319,9 @@
   const DRIVER_KEYS = { "": "Backspace", "": "Tab", "": "Enter", "": "Enter", "": "Shift",
     "": "Control", "": "Alt", "": "Escape", "": " ", "": "ArrowLeft", "": "ArrowUp",
     "": "ArrowRight", "": "ArrowDown", "": "Delete", "": "Meta" };
+  // (a piece of its own, made only in a window the driver gives testDriver: the WPT runner's; task c395e)
   if (!isWorker && env.testDriver) {
+    // @PIECE webdriver
     let driverTask = 0;
     const pointers = new Map();   // input source id -> pointer state
     const doc = () => global.document;
@@ -11571,6 +11573,7 @@
     const click = (element, coords) => actions([{ type: "pointer", id: "\0click", parameters: { pointerType: "mouse" },
       actions: [{ type: "pointerMove", x: coords.x, y: coords.y }, { type: "pointerDown", button: 0 }, { type: "pointerUp", button: 0 }] }]);
     defineOwn(global, "__mrtTestDriver", { value: objectFreeze({ actions, click, sendKeys }), writable: false, enumerable: false, configurable: true });
+    // @END webdriver
   }
 
   // the document as the tab should have it, one line a node, for the driver to compare with the tab
