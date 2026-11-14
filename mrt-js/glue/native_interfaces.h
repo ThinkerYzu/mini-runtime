@@ -169,6 +169,7 @@ enum {
   IFACE_XPATH_EXPRESSION,
   IFACE_XPATH_EVALUATOR,
   IFACE_XSLT_PROCESSOR,
+  IFACE_SELECTION,
 };
 // (native_xpath.h, which mrt_js.cpp includes after the XPath engine's glue)
 static bool XPathResult_implements(JSContext* cx, JS::HandleObject obj, bool* yes);
@@ -448,6 +449,9 @@ static const NativeInterface kNativeInterfaces[] = {
     // (stage 7d; native_xslt.h)
     {"XSLTProcessor", -1, ProtoParent::Object, EXPOSED_BY_SCRIPT, nullptr, nullptr, nullptr, XSLTProcessor_constructor, 0,
      XSLTProcessor_implements, nullptr, 0, DefineXSLTProcessorMembers},
+    // (stage 7e: named where bridge.js named its JS class; native_selection.h)
+    {"Selection", -1, ProtoParent::Object, EXPOSED_BY_SCRIPT, nullptr, nullptr, nullptr, Illegal_constructor, 0, Selection_implements,
+     nullptr, 0, DefineSelectionMembers},
 };
 static const int kNativeInterfaceCount = int(sizeof(kNativeInterfaces) / sizeof(kNativeInterfaces[0]));
 

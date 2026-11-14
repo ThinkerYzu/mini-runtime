@@ -4150,55 +4150,12 @@
   // no input, nothing selected ("None"). Its range is a live Range from the anchor to the focus,
   // and toString() is the tab's text. What the page does to it stays here: the tab's selection
   // does not follow (GAPS B152).
-  // (a live Range over two boundary points in tree order: native_ranges.h, task 5bd41)
-  const rangeBetween = global.__mrtRangeBetween;
-  delete global.__mrtRangeBetween;
-  class Selection {
-    constructor(token = undefined) {
-      brand(this, Selection);
-      if (token !== selectionToken) throw new TypeError("Illegal constructor.");
-      this._s = { type: "None", text: "", anchor: null, anchorOffset: 0, focus: null, focusOffset: 0 };
-      this._range = null;
-    }
-    get type() { return this._s.type; }
-    get anchorNode() { return this._s.anchor; }
-    get anchorOffset() { return this._s.anchorOffset; }
-    get focusNode() { return this._s.focus; }
-    get focusOffset() { return this._s.focusOffset; }
-    get isCollapsed() { return this._s.type !== "Range"; }
-    get rangeCount() { return this._s.type === "None" ? 0 : 1; }
-    get direction() { return this._s.type === "Range" ? "forward" : "none"; }
-    getRangeAt(index) {
-      if (Number(index) !== 0 || this._s.type === "None") throw new DOMException("The index is not in the allowed range.", "IndexSizeError");
-      if (!this._range) {
-        this._range = rangeBetween(this._s.anchor, this._s.anchorOffset, this._s.focus, this._s.focusOffset);
-      }
-      return this._range;
-    }
-    _set(type, anchor, anchorOffset, focus, focusOffset, text) {
-      this._s = { type, text, anchor, anchorOffset, focus, focusOffset };
-      this._range = null;
-    }
-    addRange(r) { if (this._s.type === "None") { this._set(r.collapsed ? "Caret" : "Range", r.startContainer, r.startOffset, r.endContainer, r.endOffset, ""); this._range = r; } }
-    removeRange() { this._set("None", null, 0, null, 0, ""); }
-    removeAllRanges() { this._set("None", null, 0, null, 0, ""); }
-    empty() { this.removeAllRanges(); }
-    collapse(node, offset = 0) { if (node === null) this.removeAllRanges(); else this._set("Caret", node, Number(offset) | 0, node, Number(offset) | 0, ""); }
-    setPosition(node, offset = 0) { this.collapse(node, offset); }
-    collapseToStart() { if (this._s.type !== "None") this.collapse(this._s.anchor, this._s.anchorOffset); }
-    collapseToEnd() { if (this._s.type !== "None") this.collapse(this._s.focus, this._s.focusOffset); }
-    extend(node, offset = 0) { if (this._s.type !== "None") this._set("Range", this._s.anchor, this._s.anchorOffset, node, Number(offset) | 0, ""); }
-    setBaseAndExtent(a, ao, f, fo) { this._set(a === f && ao === fo ? "Caret" : "Range", a, Number(ao) | 0, f, Number(fo) | 0, ""); }
-    selectAllChildren(node) { this._set("Range", node, 0, node, node.childNodes.length, node.textContent); }
-    containsNode() { return false; }
-    deleteFromDocument() {}
-    modify() {}
-    toString() { return this._s.text; }
-  }
-  const selectionToken = Symbol("selection");
-  defineOwn(Selection.prototype, Symbol.toStringTag, { value: "Selection", configurable: true });
-  define(global, "Selection", Selection);
-  const selection = isWorker ? null : new Selection(selectionToken);
+  // (native_selection.h, task 5bd41: a registry interface, named here where the class was; the
+  // window's object made now)
+  const newSelection = global.__mrtNewSelection;
+  delete global.__mrtNewSelection;
+  if (!isWorker) global.__mrt.nativeInterface("Selection");
+  const selection = isWorker ? null : newSelection();
   if (!isWorker) define(Document.prototype, "getSelection", function getSelection() { return this === global.document ? selection : null; });
   if (!isWorker) define(global, "getSelection", function getSelection() { return selection; });
 
@@ -5304,6 +5261,8 @@
     for (const name of ["createExpression", "createNSResolver", "evaluate"]) nativeNodeMember("Document", name);
   }
 
+  // ---- TextMetrics and <canvas> (CanvasRenderingContext2D.webidl, HTMLCanvasElement.webidl) ----
+  //
   // TextMetrics (CanvasRenderingContext2D.webidl), its members in Gecko's order, all of them on in
   // release Firefox: measureText's answer is the stub's guess (a 6 px advance a character, 8 px up and
   // 2 down; 0 for the rest). Google Maps draws with WebGL only when TextMetrics has the
@@ -13273,7 +13232,7 @@
     "Crypto", "DOMStringList", "FileReader", "FormData", "Headers",
     "IDBCursor", "IDBCursorWithValue", "IDBDatabase", "IDBFactory", "IDBIndex", "IDBKeyRange", "IDBObjectStore", "IDBRequest",
     "IDBOpenDBRequest", "IDBTransaction", "LockManager", "MediaError", "MediaSource", "MessagePort", "MimeType", "MimeTypeArray",
-    "PerformanceObserver", "PermissionStatus", "Plugin", "PluginArray", "Request", "Response", "Selection",
+    "PerformanceObserver", "PermissionStatus", "Plugin", "PluginArray", "Request", "Response",
     "SharedWorker", "SourceBuffer", "SourceBufferList", "TextTrack", "TextTrackCue", "VTTCue", "TextTrackCueList",
     "TextTrackList", "TimeRanges", "URL", "URLSearchParams", "WebSocket", "Worker",
     "XMLHttpRequestEventTarget", "XMLHttpRequest", "XMLHttpRequestUpload",

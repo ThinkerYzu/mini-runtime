@@ -967,18 +967,19 @@ NATIVE(Document_createRange) {
   return JS_WrapValue(cx, args.rval());
 }
 
-// __mrtRangeBetween(anchor, anchorOffset, focus, focusOffset): bridge.js's Selection's range, a live
-// range of the current window from the anchor to the focus in tree order (taken by bridge.js and
-// deleted from the window). Two points in different trees give a range collapsed at the anchor: a
-// live range's boundaries always share a root (the JS gave this one boundaries in two trees).
-static bool Global_mrtRangeBetween(JSContext* cx, unsigned argc, JS::Value* vp) {
-  JS::CallArgs args = JS::CallArgsFromVp(argc, vp);
+// The Selection's range (native_selection.h): a live range of `global`'s window from the anchor to the
+// focus, in tree order. Two points in different trees give a range collapsed at the anchor: a live
+// range's boundaries always share a root (the JS gave this one boundaries in two trees).
+static bool RangeBetween(JSContext* cx, JS::HandleObject global, JS::HandleValue anchorValue, JS::HandleValue anchorOffsetValue,
+                         JS::HandleValue focusValue, JS::HandleValue focusOffsetValue, JS::MutableHandleValue rval) {
   RangeAttrs attrs(cx);
   RNode anchor, focus;
   uint32_t anchorOffset, focusOffset;
-  if (!ValueRNode(args.get(0), attrs, &anchor) || !ValueRNode(args.get(2), attrs, &focus)) return ThrowTypeError(cx, "__mrtRangeBetween: (node)");
-  if (!JS::ToUint32(cx, args.get(1), &anchorOffset) || !JS::ToUint32(cx, args.get(3), &focusOffset)) return false;
-  JS::RootedObject global(cx, JS::CurrentGlobalOrNull(cx)), proto(cx);
+  // (the JS's live boundary refused a value that is not a node so)
+  if (!ValueRNode(anchorValue, attrs, &anchor)) return ThrowTypeError(cx, "argument 2 is not a Node");
+  if (!ValueRNode(focusValue, attrs, &focus)) return ThrowTypeError(cx, "argument 4 is not a Node");
+  if (!JS::ToUint32(cx, anchorOffsetValue, &anchorOffset) || !JS::ToUint32(cx, focusOffsetValue, &focusOffset)) return false;
+  JS::RootedObject proto(cx);
   if (!RangePrototype(cx, global, &proto)) return false;
   JS::RootedObject range(cx, NewLiveRange(cx, proto, attrs, anchor, anchorOffset));
   if (!range) return false;
@@ -986,6 +987,6 @@ static bool Global_mrtRangeBetween(JSContext* cx, unsigned argc, JS::Value* vp) 
     if (RPosition(focus, focusOffset, anchor, anchorOffset) == -1) WriteBounds(range, attrs, focus, focusOffset, anchor, anchorOffset);
     else WriteBounds(range, attrs, anchor, anchorOffset, focus, focusOffset);
   }
-  args.rval().setObject(*range);
-  return true;
+  rval.setObject(*range);
+  return JS_WrapValue(cx, rval);
 }

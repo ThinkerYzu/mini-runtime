@@ -7,6 +7,7 @@
 #include <js/Array.h>
 #include <js/ArrayBuffer.h>
 #include <js/CallAndConstruct.h>
+#include <js/Equality.h>
 #include <js/ForOfIterator.h>
 #include <js/CharacterEncoding.h>
 #include <js/CompilationAndEvaluation.h>
@@ -8309,7 +8310,7 @@ static bool InitGlobal(JSContext* cx, JS::HandleObject global, uint32_t doc = 1)
       !JS_DefineFunction(cx, global, "__mrtList", Global_mrtList, 0, 0) ||
       !JS_DefineFunction(cx, global, "__mrtTokenList", Global_mrtTokenList, 3, 0) ||
       !JS_DefineFunction(cx, global, "__mrtAttrState", Global_mrtAttrState, 1, 0) ||
-      !JS_DefineFunction(cx, global, "__mrtRangeBetween", Global_mrtRangeBetween, 4, 0) ||
+      !JS_DefineFunction(cx, global, "__mrtNewSelection", Global_mrtNewSelection, 0, 0) ||
       !JS_DefineFunction(cx, global, "__mrtSerialize", Global_mrtSerialize, 2, 0) ||
       !JS_DefineFunction(cx, global, "__mrtLazyInterfaceName", Global_mrtLazyInterfaceName, 1, 0) ||
       !JS_DefineFunction(cx, global, "__mrtMakeDeclaration", Global_mrtMakeDeclaration, 1, 0) ||

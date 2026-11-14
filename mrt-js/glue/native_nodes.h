@@ -2073,6 +2073,8 @@ static const JSFunctionSpec kDOMParserFns[] = {JS_FN("parseFromString", DOMParse
 #include "native_ranges.h"
 // NodeFilter, NodeIterator, TreeWalker, createNodeIterator and createTreeWalker (stage 7b)
 #include "native_traversal.h"
+// Selection (stage 7e)
+#include "native_selection.h"
 
 // (native_xpath.h, included later by mrt_js.cpp)
 static bool Document_createExpression(JSContext* cx, unsigned argc, JS::Value* vp);

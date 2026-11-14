@@ -48,7 +48,7 @@ IFACE_STAGE = [
 # Stages done: an interface of one whose constructor and members are all native now is "native-now",
 # with its data members (constants, length, name); one with JS left keeps its stage, which then fails
 # the stage's own check.
-DONE_STAGES = {"2", "4", "5", "6"}  # stage 4 13f40: its members native, or with another destination (MEMBER_DEST); stage 5 e9dce; stage 6 bd9f6
+DONE_STAGES = {"2", "4", "5", "6", "7"}  # stage 4 13f40: its members native, or with another destination (MEMBER_DEST); stage 5 e9dce; stage 6 bd9f6; stage 7 5bd41
 # The interfaces a stage still in progress has moved, by checkpoint (stage 3 c925a runs as ordered
 # checkpoints): each is native-now on the same terms as a done stage's.
 DONE_IFACES = {"AbortSignal", "AbortController"}  # stage 3a
@@ -93,6 +93,8 @@ DONE_IFACES |= {"NodeFilter", "TreeWalker", "NodeIterator"}
 DONE_IFACES |= {"XPathResult", "XPathExpression", "XPathEvaluator"}
 # 7d: XSLTProcessor (native_xslt.h; the engine's host stays JS, the piece xslt-host)
 DONE_IFACES |= {"XSLTProcessor"}
+# 7e: Selection (native_selection.h); stage 7 is done (DONE_STAGES)
+DONE_IFACES |= {"Selection"}
 
 # The temporary adapters: JS a native member still calls (or C++ that JS calls) until the stage that
 # owns the code on the other side moves it. (hook, where, used by, owner: the stage that removes it)
@@ -132,7 +134,7 @@ ADAPTERS = [
     ("__mrt.xsltHost (bridge.js's piece xslt-host)", "bridge.js", "native_xslt.h: the XSLT engine's calls back (xsl:import/include's synchronous load through XMLHttpRequest, EXSLT's regular expressions, URL resolution, xsl:sort's collation) and a compile's two URIs (the page's URL, the document's)", "stays JS (made on a window's first compile, charged to it)"),
     ("__mrtXSLTCompile, __mrtXSLTTransform, __mrtXPathWatch, __mrtXPathInvalid", "C++ natives, unused by the glue since 7d", "nothing (the window's key order pins its own keys)", "stage8 c395e"),
     ("__mrtXPathCompile, __mrtXPathEvaluate", "C++ natives, unused by the glue since 7c", "nothing (the window's key order pins its own keys)", "stage8 c395e"),
-    ("__mrtRangeBetween", "C++ native, taken by bridge.js", "bridge.js's Selection (getRangeAt: a live range from the anchor to the focus)", "stage7 5bd41 (Selection)"),
+    ("__mrtNewSelection", "C++ native, taken by bridge.js", "bridge.js's window's Selection object, made at setup (the input code sets it through Selection.prototype._set)", "stays (stage 8 decides _set's place)"),
     ("__mrtSetAttrNS", "C++ native, unused since 5e (the JS Attr's value and setAttributeNode)", "nothing (the window's key order pins its own keys)", "stage8 c395e"),
     ("Attr in a worker", "bridge.js (a JS stub)", "nothing (a worker's global keeps the name where the key-order fixture pins it; Gecko's workers have none)", "stage8 c395e"),
     ("__mrtTokenList", "C++ native, unused since 6d (the HTML token-list attributes are native_html.h's 'tokens' kind)", "nothing (the window's key order pins its own keys)", "stage8 c395e"),
@@ -221,7 +223,7 @@ SECTIONS = [
     ("DOM APIs written in JS", "dom"), ("document.all", "collections"), ("window.external", "window"),
     ("screenX, screenY", "window"), ("reportError", "window"), ("tables:", "reflection"),
     ("editing commands", "editing"), ("MessagePort and MessageChannel", "workers-messaging"),
-    ("form constraint validation", "forms"), ("text tracks", "media"), ("ranges and traversal", "ranges"),
+    ("form constraint validation", "forms"), ("text tracks", "media"), ("ranges and traversal", "ranges"), ("TextMetrics and <canvas>", "canvas-webgl"),
     ("DOMRectReadOnly", "geometry"), ("DOMPointReadOnly", "geometry"), ("ResizeObserver", "observers"),
     ("IntersectionObserver", "observers"), ("Media Source Extensions", "media"),
     ("navigation of the top-level document", "navigation"), ("hyperlinks and form submission", "forms"),
