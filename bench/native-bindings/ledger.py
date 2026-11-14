@@ -108,6 +108,7 @@ DONE_IFACES |= {"Selection"}
 # 8e: prelude.js has pieces too (glue/prelude_pieces.txt); the streams group's maker is the piece `streams`.
 # 8f: the animations and Trusted Types groups' makers are the pieces `animations` and `trusted-types`.
 # 8g: the scheduler's interfaces are a lazy group whose maker is the piece `scheduler`.
+# 8h: SubtleCrypto and CryptoKey (secure contexts) are a lazy group, the piece `subtle-crypto`; crypto.subtle makes it.
 ADAPTERS = [
     ("__mrt.clickDispatch", "bridge.js (activation)", "click activation around the native dispatchEvent", "stage6 bd9f6 (activation)"),
     ("__mrt.runHandlerEntry, runHandler, placeUnseen", "prelude.js (event handlers)", "native_dispatch.h's invoke", "stage8 c395e (the handler table, still JS)"),

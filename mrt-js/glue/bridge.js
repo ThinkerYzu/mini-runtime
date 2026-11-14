@@ -7204,235 +7204,241 @@
   // Not built: a CryptoKey through the structured clone (postMessage, IndexedDB: DataCloneError, GAPS
   // B68), and the private copies of non-extractable keys read from IndexedDB, written at hibernate.
   const keyStates = new WeakMap();
-  let cryptoToken = null;
-  const newKeyId = () => {
-    // ids unique to this runtime: the bridge tab's sandbox may serve several
-    if (cryptoToken === null) cryptoToken = share("cryptoToken", () => bridge("crypto", { call: "token" }));
-    const n = shared.cryptoNextKey = (shared.cryptoNextKey || 0) + 1;
-    return `${cryptoToken}-${n}`;
-  };
   const Crypto = { Crypto: function () { throw new TypeError("Illegal constructor."); } }.Crypto;
-  const SubtleCrypto = { SubtleCrypto: function () { throw new TypeError("Illegal constructor."); } }.SubtleCrypto;
-  const CryptoKey = { CryptoKey: function () { throw new TypeError("Illegal constructor."); } }.CryptoKey;
-  const keyState = (k, member) => {
-    const st = keyStates.get(k);
-    if (!st) throw new TypeError(`'${member}' called on an object that does not implement interface CryptoKey.`);
-    return st;
-  };
-  for (const [key, desc] of objectEntries(objectGetOwnPropertyDescriptors({
-    get type() { return keyState(this, "get type").type; },
-    get extractable() { return keyState(this, "get extractable").extractable; },
-    // [Cached]: the same object every time; usages also [Frozen]
-    get algorithm() { return keyState(this, "get algorithm").algorithm; },
-    get usages() { return keyState(this, "get usages").usages; },
-  }))) defineOwn(CryptoKey.prototype, key, { ...desc, enumerable: true });
-  defineOwn(CryptoKey.prototype, Symbol.toStringTag, { value: "CryptoKey", configurable: true });
-
-  // A value for the bridge (crypto_bridge.js has the other half). An object crosses as the members a
-  // dictionary of SubtleCrypto.webidl may read, in order; `ids` collects the keys it refers to.
-  const DICT_MEMBERS = ["additionalData", "alg", "counter", "crv", "d", "dp", "dq", "e", "ext", "generator", "hash", "info",
-    "iterations", "iv", "k", "key_ops", "kty", "label", "length", "modulusLength", "n", "name", "namedCurve", "oth", "p",
-    "prime", "public", "publicExponent", "q", "qi", "r", "salt", "saltLength", "t", "tagLength", "use", "x", "y"];
-  const isBufferSource = v => v instanceof ArrayBuffer || ArrayBuffer.isView(v);
-  const encodeBytes = v => {
-    const u8 = v instanceof ArrayBuffer ? new Uint8Array(v) : new Uint8Array(v.buffer, v.byteOffset, v.byteLength);
-    return { $b: toBase64(u8), $t: v instanceof ArrayBuffer ? "ArrayBuffer" : Object.prototype.toString.call(v).slice(8, -1) };
-  };
-  function encodeCryptoValue(v, ids) {
-    if (v === undefined) return { $u: 1 };
-    if (typeof v === "symbol") throw new TypeError("can't convert symbol to string");
-    if (typeof v === "bigint") return String(v);
-    if (v === null || (typeof v !== "object" && typeof v !== "function")) return v;
-    if (keyStates.has(v)) { const st = keyStates.get(v); ids.push(st); return { $k: st.id }; }
-    if (isBufferSource(v)) return encodeBytes(v);
-    if (arrayIsArray(v)) return arrayFrom(v, x => encodeCryptoValue(x, ids));
-    const members = [];
-    for (const name of DICT_MEMBERS) {
-      const x = v[name];
-      if (x !== undefined) members.push([name, encodeCryptoValue(x, ids)]);
-    }
-    return { $o: members };
-  }
-  function decodeCryptoValue(v, extractable) {
-    if (v === null || typeof v !== "object") return v;
-    if (arrayIsArray(v)) return v.map(x => decodeCryptoValue(x, extractable));
-    if ("$u" in v) return undefined;
-    if ("$b" in v) {
-      const u8 = fromBase64(v.$b);
-      if (v.$t === "ArrayBuffer") return u8.buffer;
-      if (v.$t === "DataView") return new DataView(u8.buffer);
-      return new global[v.$t](u8.buffer, 0, u8.byteLength / global[v.$t].BYTES_PER_ELEMENT);
-    }
-    if ("$key" in v) return makeCryptoKey(v.$key, extractable);
-    const o = {};
-    for (const [k, x] of v.$o) o[k] = decodeCryptoValue(x, extractable);
-    return o;
-  }
-  // a CryptoKey for a key Firefox holds; `extractable(type)` is what the page asked for (undefined:
-  // Firefox's own answer, for an imported key)
-  function makeCryptoKey(d, extractable) {
-    const k = objectCreate(CryptoKey.prototype);
-    const own = extractable && extractable(d.type);
-    keyStates.set(k, { id: d.id, type: d.type, extractable: own === undefined ? d.extractable : own,
-                       algorithm: decodeCryptoValue(d.algorithm), usages: objectFreeze(d.usages.slice()), material: d.material });
-    return k;
-  }
-
-  // One operation by the bridge tab: its reply, sending the material of the keys it lacks (`keys`:
-  // the states of the keys the request uses)
-  function cryptoBridge(call, args, keys, newIds) {
-    const req = { call, args, keys: keys.map(st => st.id), newIds };
-    let r = bridge("crypto", req);
-    if (r && r.missing) {
-      // counted in the report: keys imported again from their material
-      calls["crypto-reimport"] = (calls["crypto-reimport"] || 0) + r.missing.length;
-      req.materials = {};
-      for (const st of keys) if (r.missing.includes(st.id)) req.materials[st.id] = st.material;
-      r = bridge("crypto", req);
-    }
-    return r;
-  }
-
-  // WebIDL's conversions, as Gecko's generated binding for a Promise-returning method does them: a
-  // failure rejects the promise
-  const SUBTLE_BRAND = new WeakSet();
-  const argError = (method, msg) => new TypeError(`SubtleCrypto.${method}: ${msg}`);
-  const toKey = (method, i, v) => {
-    if (!keyStates.has(v)) throw argError(method, `Argument ${i} does not implement interface CryptoKey.`);
-    return v;
-  };
-  const toBufferSource = (method, i, v) => {
-    if (!isBufferSource(v)) throw argError(method, `Argument ${i} could not be converted to any of: ArrayBufferView, ArrayBuffer.`);
-    return v;
-  };
-  const toUsages = (method, i, v) => {
-    if (v === null || (typeof v !== "object" && typeof v !== "function") || typeof v[Symbol.iterator] !== "function")
-      throw argError(method, `Argument ${i} can't be converted to a sequence.`);
-    return arrayFrom(v, String);
-  };
-  const toAlgorithm = v => (v !== null && (typeof v === "object" || typeof v === "function") ? v : String(v));
-  const toUnsignedLong = v => { const n = Number(v); return numberIsFinite(n) ? ((mathTrunc(n) % 2 ** 32) + 2 ** 32) % 2 ** 32 : 0; };
-  // Gecko's FailureTask: rejected at once, with the error's default message
-  const MESSAGES = {
-    SyntaxError: "An invalid or illegal string was specified",
-    InvalidAccessError: "A parameter or an operation is not supported by the underlying object",
-  };
-  const failure = name => ({ early: true, reject: { name, message: MESSAGES[name] } });
-  const KEY_FORMATS = ["raw", "spki", "pkcs8", "jwk"];
-
-  // `convert(args, keys)` gives the request's arguments (`args`, or `encoded` already encoded), or a
-  // local failure (`fail`); how many keys it may make (`newKeys`), the page's extractable for each by
-  // its type (`extractable`) and an imported key's material (`material`). The operation runs at the call,
-  // as Gecko starts its task there, and settles as Firefox's promise did: at once if Firefox settled it
-  // at the call (a FailureTask, a binding error, a symmetric key's import), else as a task (the result
-  // of the crypto thread)
-  function subtleMethod(name, required, convert) {
-    const f = {
-      [name](...args) {
-        return new Promise((resolve, reject) => {
-          const settle = r => {
-            const run = () => {
-              if (r.reject) reject(r.reject.name === "TypeError" ? new TypeError(r.reject.message) : new DOMException(r.reject.message, r.reject.name));
-              else resolve(r.value);
-            };
-            if (r.early) run(); else global.__mrt.queueAt(run, clockNow());
-          };
-          try {
-            if (!SUBTLE_BRAND.has(this)) throw new TypeError(`'${name}' called on an object that does not implement interface SubtleCrypto.`);
-            if (args.length < required)
-              throw argError(name, `At least ${required} argument${required > 1 ? "s" : ""} required, but only ${args.length} passed`);
-            const keys = [];
-            const c = convert(args, keys);
-            if (c.fail) return settle(c.fail);
-            const encoded = c.encoded || c.args.map(a => encodeCryptoValue(a, keys));
-            const newIds = arrayFrom({ length: c.newKeys || 0 }, newKeyId);
-            const r = cryptoBridge(name, encoded, keys, newIds);
-            if (r.reject) return settle(r);
-            const value = decodeCryptoValue(r.result, c.extractable);
-            // an imported key's material is what the page imported (Firefox's export for a key it made)
-            if (c.material && keyStates.has(value)) keyStates.get(value).material = c.material;
-            settle({ early: !!r.early, value });
-          } catch (e) {
-            settle({ early: true, reject: { name: e.name === "TypeError" ? "TypeError" : e.name, message: e.message } });
-          }
-        });
-      },
-    }[name];
-    defineOwn(f, "length", { value: required });
-    return f;
-  }
-  const subtleProto = {
-    encrypt: subtleMethod("encrypt", 3, a => ({ args: [toAlgorithm(a[0]), toKey("encrypt", 2, a[1]), toBufferSource("encrypt", 3, a[2])] })),
-    decrypt: subtleMethod("decrypt", 3, a => ({ args: [toAlgorithm(a[0]), toKey("decrypt", 2, a[1]), toBufferSource("decrypt", 3, a[2])] })),
-    sign: subtleMethod("sign", 3, a => ({ args: [toAlgorithm(a[0]), toKey("sign", 2, a[1]), toBufferSource("sign", 3, a[2])] })),
-    verify: subtleMethod("verify", 4, a => ({ args: [toAlgorithm(a[0]), toKey("verify", 2, a[1]), toBufferSource("verify", 3, a[2]), toBufferSource("verify", 4, a[3])] })),
-    digest: subtleMethod("digest", 2, a => ({ args: [toAlgorithm(a[0]), toBufferSource("digest", 2, a[1])] })),
-    generateKey: subtleMethod("generateKey", 3, a => {
-      const extractable = !!a[1];
-      // a key pair's public key is always extractable (GenerateAsymmetricKeyTask)
-      return { args: [toAlgorithm(a[0]), extractable, toUsages("generateKey", 3, a[2])], newKeys: 2,
-               extractable: type => (type === "public" ? true : extractable) };
-    }),
-    deriveKey: subtleMethod("deriveKey", 5, a => {
-      const extractable = !!a[3];
-      return { args: [toAlgorithm(a[0]), toKey("deriveKey", 2, a[1]), toAlgorithm(a[2]), extractable, toUsages("deriveKey", 5, a[4])],
-               newKeys: 1, extractable: () => extractable };
-    }),
-    deriveBits: subtleMethod("deriveBits", 2, a => ({
-      args: [toAlgorithm(a[0]), toKey("deriveBits", 2, a[1]), a[2] === undefined || a[2] === null ? null : toUnsignedLong(a[2])],
-    })),
-    importKey: subtleMethod("importKey", 5, (a, keys) => {
-      const format = String(a[0]);
-      if (a[1] === null || (typeof a[1] !== "object" && typeof a[1] !== "function")) throw argError("importKey", "Argument 2 is not an object.");
-      const keyData = a[1], algorithm = toAlgorithm(a[2]), extractable = !!a[3], usages = toUsages("importKey", 5, a[4]);
-      // the runtime keeps what the page imported (DESIGN: keys the runtime can hold the material of)
-      const data = encodeCryptoValue(keyData, keys), alg = encodeCryptoValue(algorithm, keys);
-      return { encoded: [format, data, alg, extractable, usages], newKeys: 1, material: { format, data, algorithm: alg, extractable, usages } };
-    }),
-    exportKey: subtleMethod("exportKey", 2, a => {
-      const format = String(a[0]), key = toKey("exportKey", 2, a[1]);
-      // CreateExportKeyTask: the format, then the key's extractable, before anything Firefox checks
-      if (!KEY_FORMATS.includes(format)) return { fail: failure("SyntaxError") };
-      if (!keyStates.get(key).extractable) return { fail: failure("InvalidAccessError") };
-      return { args: [format, key] };
-    }),
-    wrapKey: subtleMethod("wrapKey", 4, a => {
-      const format = String(a[0]), key = toKey("wrapKey", 2, a[1]), wrappingKey = toKey("wrapKey", 3, a[2]), alg = toAlgorithm(a[3]);
-      // CreateWrapKeyTask: the format, the wrapping key's usage, then the key's extractable
-      if (!KEY_FORMATS.includes(format)) return { fail: failure("SyntaxError") };
-      if (!keyStates.get(wrappingKey).usages.includes("wrapKey")) return { fail: failure("InvalidAccessError") };
-      if (!keyStates.get(key).extractable) return { fail: failure("InvalidAccessError") };
-      return { args: [format, key, wrappingKey, alg] };
-    }),
-    unwrapKey: subtleMethod("unwrapKey", 7, a => {
-      const extractable = !!a[5];
-      return { args: [String(a[0]), toBufferSource("unwrapKey", 2, a[1]), toKey("unwrapKey", 3, a[2]), toAlgorithm(a[3]), toAlgorithm(a[4]),
-                      extractable, toUsages("unwrapKey", 7, a[6])], newKeys: 1, extractable: () => extractable };
-    }),
-  };
-  for (const [key, value] of objectEntries(subtleProto))
-    defineOwn(SubtleCrypto.prototype, key, { value, writable: true, enumerable: true, configurable: true });
-  defineOwn(SubtleCrypto.prototype, Symbol.toStringTag, { value: "SubtleCrypto", configurable: true });
-  const subtle = objectCreate(SubtleCrypto.prototype);
-  SUBTLE_BRAND.add(subtle);
-
   for (const [key, desc] of objectEntries(objectGetOwnPropertyDescriptors({
     getRandomValues(a) { for (let i = 0; i < a.length; i++) a[i] = mathFloor(mathRandom() * 2 ** (a.BYTES_PER_ELEMENT * 8)); return a; },
     // a version 4 UUID with the RFC 4122 variant (nsID::GenerateUUID): "4" at 14, one of 8, 9, a, b at 19
     randomUUID() { const h = "0123456789abcdef"; let s = ""; for (let i = 0; i < 36; i++) s += [8, 13, 18, 23].includes(i) ? "-" : i === 14 ? "4" : i === 19 ? h[8 + (mathRandom() * 4 | 0)] : h[mathRandom() * 16 | 0]; return s; },
     // [SecureContext, SameObject]
-    get subtle() { return subtle; },
+    get subtle() { makeSubtle(); return cryptoBox.subtle; },
   }))) {
     if (key === "subtle" && !global.isSecureContext) continue;
     defineOwn(Crypto.prototype, key, { ...desc, enumerable: true });
   }
   defineOwn(Crypto.prototype, Symbol.toStringTag, { value: "Crypto", configurable: true });
   define(global, "Crypto", Crypto);
-  // SubtleCrypto and CryptoKey are [SecureContext]
-  if (global.isSecureContext) {
+  // SubtleCrypto and CryptoKey are [SecureContext]. They, the window's subtle and the conversions
+  // their operations need are made on first use (task c395e): the maker is the piece "subtle-crypto";
+  // crypto.subtle makes them too.
+  const cryptoBox = { __proto__: null, subtle: null };
+  const makeSubtle = !global.isSecureContext ? () => {} : lazyGlobals(["SubtleCrypto", "CryptoKey"], () => {
+    // @PIECE subtle-crypto
+    let cryptoToken = null;
+    const newKeyId = () => {
+      // ids unique to this runtime: the bridge tab's sandbox may serve several
+      if (cryptoToken === null) cryptoToken = share("cryptoToken", () => bridge("crypto", { call: "token" }));
+      const n = shared.cryptoNextKey = (shared.cryptoNextKey || 0) + 1;
+      return `${cryptoToken}-${n}`;
+    };
+    const SubtleCrypto = { SubtleCrypto: function () { throw new TypeError("Illegal constructor."); } }.SubtleCrypto;
+    const CryptoKey = { CryptoKey: function () { throw new TypeError("Illegal constructor."); } }.CryptoKey;
+    const keyState = (k, member) => {
+      const st = keyStates.get(k);
+      if (!st) throw new TypeError(`'${member}' called on an object that does not implement interface CryptoKey.`);
+      return st;
+    };
+    for (const [key, desc] of objectEntries(objectGetOwnPropertyDescriptors({
+      get type() { return keyState(this, "get type").type; },
+      get extractable() { return keyState(this, "get extractable").extractable; },
+      // [Cached]: the same object every time; usages also [Frozen]
+      get algorithm() { return keyState(this, "get algorithm").algorithm; },
+      get usages() { return keyState(this, "get usages").usages; },
+    }))) defineOwn(CryptoKey.prototype, key, { ...desc, enumerable: true });
+    defineOwn(CryptoKey.prototype, Symbol.toStringTag, { value: "CryptoKey", configurable: true });
+
+    // A value for the bridge (crypto_bridge.js has the other half). An object crosses as the members a
+    // dictionary of SubtleCrypto.webidl may read, in order; `ids` collects the keys it refers to.
+    const DICT_MEMBERS = ["additionalData", "alg", "counter", "crv", "d", "dp", "dq", "e", "ext", "generator", "hash", "info",
+      "iterations", "iv", "k", "key_ops", "kty", "label", "length", "modulusLength", "n", "name", "namedCurve", "oth", "p",
+      "prime", "public", "publicExponent", "q", "qi", "r", "salt", "saltLength", "t", "tagLength", "use", "x", "y"];
+    const isBufferSource = v => v instanceof ArrayBuffer || ArrayBuffer.isView(v);
+    const encodeBytes = v => {
+      const u8 = v instanceof ArrayBuffer ? new Uint8Array(v) : new Uint8Array(v.buffer, v.byteOffset, v.byteLength);
+      return { $b: toBase64(u8), $t: v instanceof ArrayBuffer ? "ArrayBuffer" : Object.prototype.toString.call(v).slice(8, -1) };
+    };
+    function encodeCryptoValue(v, ids) {
+      if (v === undefined) return { $u: 1 };
+      if (typeof v === "symbol") throw new TypeError("can't convert symbol to string");
+      if (typeof v === "bigint") return String(v);
+      if (v === null || (typeof v !== "object" && typeof v !== "function")) return v;
+      if (keyStates.has(v)) { const st = keyStates.get(v); ids.push(st); return { $k: st.id }; }
+      if (isBufferSource(v)) return encodeBytes(v);
+      if (arrayIsArray(v)) return arrayFrom(v, x => encodeCryptoValue(x, ids));
+      const members = [];
+      for (const name of DICT_MEMBERS) {
+        const x = v[name];
+        if (x !== undefined) members.push([name, encodeCryptoValue(x, ids)]);
+      }
+      return { $o: members };
+    }
+    function decodeCryptoValue(v, extractable) {
+      if (v === null || typeof v !== "object") return v;
+      if (arrayIsArray(v)) return v.map(x => decodeCryptoValue(x, extractable));
+      if ("$u" in v) return undefined;
+      if ("$b" in v) {
+        const u8 = fromBase64(v.$b);
+        if (v.$t === "ArrayBuffer") return u8.buffer;
+        if (v.$t === "DataView") return new DataView(u8.buffer);
+        return new global[v.$t](u8.buffer, 0, u8.byteLength / global[v.$t].BYTES_PER_ELEMENT);
+      }
+      if ("$key" in v) return makeCryptoKey(v.$key, extractable);
+      const o = {};
+      for (const [k, x] of v.$o) o[k] = decodeCryptoValue(x, extractable);
+      return o;
+    }
+    // a CryptoKey for a key Firefox holds; `extractable(type)` is what the page asked for (undefined:
+    // Firefox's own answer, for an imported key)
+    function makeCryptoKey(d, extractable) {
+      const k = objectCreate(CryptoKey.prototype);
+      const own = extractable && extractable(d.type);
+      keyStates.set(k, { id: d.id, type: d.type, extractable: own === undefined ? d.extractable : own,
+                         algorithm: decodeCryptoValue(d.algorithm), usages: objectFreeze(d.usages.slice()), material: d.material });
+      return k;
+    }
+
+    // One operation by the bridge tab: its reply, sending the material of the keys it lacks (`keys`:
+    // the states of the keys the request uses)
+    function cryptoBridge(call, args, keys, newIds) {
+      const req = { call, args, keys: keys.map(st => st.id), newIds };
+      let r = bridge("crypto", req);
+      if (r && r.missing) {
+        // counted in the report: keys imported again from their material
+        calls["crypto-reimport"] = (calls["crypto-reimport"] || 0) + r.missing.length;
+        req.materials = {};
+        for (const st of keys) if (r.missing.includes(st.id)) req.materials[st.id] = st.material;
+        r = bridge("crypto", req);
+      }
+      return r;
+    }
+
+    // WebIDL's conversions, as Gecko's generated binding for a Promise-returning method does them: a
+    // failure rejects the promise
+    const SUBTLE_BRAND = new WeakSet();
+    const argError = (method, msg) => new TypeError(`SubtleCrypto.${method}: ${msg}`);
+    const toKey = (method, i, v) => {
+      if (!keyStates.has(v)) throw argError(method, `Argument ${i} does not implement interface CryptoKey.`);
+      return v;
+    };
+    const toBufferSource = (method, i, v) => {
+      if (!isBufferSource(v)) throw argError(method, `Argument ${i} could not be converted to any of: ArrayBufferView, ArrayBuffer.`);
+      return v;
+    };
+    const toUsages = (method, i, v) => {
+      if (v === null || (typeof v !== "object" && typeof v !== "function") || typeof v[Symbol.iterator] !== "function")
+        throw argError(method, `Argument ${i} can't be converted to a sequence.`);
+      return arrayFrom(v, String);
+    };
+    const toAlgorithm = v => (v !== null && (typeof v === "object" || typeof v === "function") ? v : String(v));
+    const toUnsignedLong = v => { const n = Number(v); return numberIsFinite(n) ? ((mathTrunc(n) % 2 ** 32) + 2 ** 32) % 2 ** 32 : 0; };
+    // Gecko's FailureTask: rejected at once, with the error's default message
+    const MESSAGES = {
+      SyntaxError: "An invalid or illegal string was specified",
+      InvalidAccessError: "A parameter or an operation is not supported by the underlying object",
+    };
+    const failure = name => ({ early: true, reject: { name, message: MESSAGES[name] } });
+    const KEY_FORMATS = ["raw", "spki", "pkcs8", "jwk"];
+
+    // `convert(args, keys)` gives the request's arguments (`args`, or `encoded` already encoded), or a
+    // local failure (`fail`); how many keys it may make (`newKeys`), the page's extractable for each by
+    // its type (`extractable`) and an imported key's material (`material`). The operation runs at the call,
+    // as Gecko starts its task there, and settles as Firefox's promise did: at once if Firefox settled it
+    // at the call (a FailureTask, a binding error, a symmetric key's import), else as a task (the result
+    // of the crypto thread)
+    function subtleMethod(name, required, convert) {
+      const f = {
+        [name](...args) {
+          return new Promise((resolve, reject) => {
+            const settle = r => {
+              const run = () => {
+                if (r.reject) reject(r.reject.name === "TypeError" ? new TypeError(r.reject.message) : new DOMException(r.reject.message, r.reject.name));
+                else resolve(r.value);
+              };
+              if (r.early) run(); else global.__mrt.queueAt(run, clockNow());
+            };
+            try {
+              if (!SUBTLE_BRAND.has(this)) throw new TypeError(`'${name}' called on an object that does not implement interface SubtleCrypto.`);
+              if (args.length < required)
+                throw argError(name, `At least ${required} argument${required > 1 ? "s" : ""} required, but only ${args.length} passed`);
+              const keys = [];
+              const c = convert(args, keys);
+              if (c.fail) return settle(c.fail);
+              const encoded = c.encoded || c.args.map(a => encodeCryptoValue(a, keys));
+              const newIds = arrayFrom({ length: c.newKeys || 0 }, newKeyId);
+              const r = cryptoBridge(name, encoded, keys, newIds);
+              if (r.reject) return settle(r);
+              const value = decodeCryptoValue(r.result, c.extractable);
+              // an imported key's material is what the page imported (Firefox's export for a key it made)
+              if (c.material && keyStates.has(value)) keyStates.get(value).material = c.material;
+              settle({ early: !!r.early, value });
+            } catch (e) {
+              settle({ early: true, reject: { name: e.name === "TypeError" ? "TypeError" : e.name, message: e.message } });
+            }
+          });
+        },
+      }[name];
+      defineOwn(f, "length", { value: required });
+      return f;
+    }
+    const subtleProto = {
+      encrypt: subtleMethod("encrypt", 3, a => ({ args: [toAlgorithm(a[0]), toKey("encrypt", 2, a[1]), toBufferSource("encrypt", 3, a[2])] })),
+      decrypt: subtleMethod("decrypt", 3, a => ({ args: [toAlgorithm(a[0]), toKey("decrypt", 2, a[1]), toBufferSource("decrypt", 3, a[2])] })),
+      sign: subtleMethod("sign", 3, a => ({ args: [toAlgorithm(a[0]), toKey("sign", 2, a[1]), toBufferSource("sign", 3, a[2])] })),
+      verify: subtleMethod("verify", 4, a => ({ args: [toAlgorithm(a[0]), toKey("verify", 2, a[1]), toBufferSource("verify", 3, a[2]), toBufferSource("verify", 4, a[3])] })),
+      digest: subtleMethod("digest", 2, a => ({ args: [toAlgorithm(a[0]), toBufferSource("digest", 2, a[1])] })),
+      generateKey: subtleMethod("generateKey", 3, a => {
+        const extractable = !!a[1];
+        // a key pair's public key is always extractable (GenerateAsymmetricKeyTask)
+        return { args: [toAlgorithm(a[0]), extractable, toUsages("generateKey", 3, a[2])], newKeys: 2,
+                 extractable: type => (type === "public" ? true : extractable) };
+      }),
+      deriveKey: subtleMethod("deriveKey", 5, a => {
+        const extractable = !!a[3];
+        return { args: [toAlgorithm(a[0]), toKey("deriveKey", 2, a[1]), toAlgorithm(a[2]), extractable, toUsages("deriveKey", 5, a[4])],
+                 newKeys: 1, extractable: () => extractable };
+      }),
+      deriveBits: subtleMethod("deriveBits", 2, a => ({
+        args: [toAlgorithm(a[0]), toKey("deriveBits", 2, a[1]), a[2] === undefined || a[2] === null ? null : toUnsignedLong(a[2])],
+      })),
+      importKey: subtleMethod("importKey", 5, (a, keys) => {
+        const format = String(a[0]);
+        if (a[1] === null || (typeof a[1] !== "object" && typeof a[1] !== "function")) throw argError("importKey", "Argument 2 is not an object.");
+        const keyData = a[1], algorithm = toAlgorithm(a[2]), extractable = !!a[3], usages = toUsages("importKey", 5, a[4]);
+        // the runtime keeps what the page imported (DESIGN: keys the runtime can hold the material of)
+        const data = encodeCryptoValue(keyData, keys), alg = encodeCryptoValue(algorithm, keys);
+        return { encoded: [format, data, alg, extractable, usages], newKeys: 1, material: { format, data, algorithm: alg, extractable, usages } };
+      }),
+      exportKey: subtleMethod("exportKey", 2, a => {
+        const format = String(a[0]), key = toKey("exportKey", 2, a[1]);
+        // CreateExportKeyTask: the format, then the key's extractable, before anything Firefox checks
+        if (!KEY_FORMATS.includes(format)) return { fail: failure("SyntaxError") };
+        if (!keyStates.get(key).extractable) return { fail: failure("InvalidAccessError") };
+        return { args: [format, key] };
+      }),
+      wrapKey: subtleMethod("wrapKey", 4, a => {
+        const format = String(a[0]), key = toKey("wrapKey", 2, a[1]), wrappingKey = toKey("wrapKey", 3, a[2]), alg = toAlgorithm(a[3]);
+        // CreateWrapKeyTask: the format, the wrapping key's usage, then the key's extractable
+        if (!KEY_FORMATS.includes(format)) return { fail: failure("SyntaxError") };
+        if (!keyStates.get(wrappingKey).usages.includes("wrapKey")) return { fail: failure("InvalidAccessError") };
+        if (!keyStates.get(key).extractable) return { fail: failure("InvalidAccessError") };
+        return { args: [format, key, wrappingKey, alg] };
+      }),
+      unwrapKey: subtleMethod("unwrapKey", 7, a => {
+        const extractable = !!a[5];
+        return { args: [String(a[0]), toBufferSource("unwrapKey", 2, a[1]), toKey("unwrapKey", 3, a[2]), toAlgorithm(a[3]), toAlgorithm(a[4]),
+                        extractable, toUsages("unwrapKey", 7, a[6])], newKeys: 1, extractable: () => extractable };
+      }),
+    };
+    for (const [key, value] of objectEntries(subtleProto))
+      defineOwn(SubtleCrypto.prototype, key, { value, writable: true, enumerable: true, configurable: true });
+    defineOwn(SubtleCrypto.prototype, Symbol.toStringTag, { value: "SubtleCrypto", configurable: true });
+    const subtle = objectCreate(SubtleCrypto.prototype);
+    SUBTLE_BRAND.add(subtle);
+
     define(global, "SubtleCrypto", SubtleCrypto);
     define(global, "CryptoKey", CryptoKey);
-  }
+    cryptoBox.subtle = subtle;
+    // @END subtle-crypto
+  });
   define(global, "crypto", brand(objectCreate(Crypto.prototype)));
   // for the crypto bridge case: the bridge tab forgets every key, as when the bridge is dropped
   global.__mrt.forgetBridgeKeys = () => bridge("crypto", { call: "forget" });
