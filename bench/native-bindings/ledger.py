@@ -48,7 +48,7 @@ IFACE_STAGE = [
 # Stages done: an interface of one whose constructor and members are all native now is "native-now",
 # with its data members (constants, length, name); one with JS left keeps its stage, which then fails
 # the stage's own check.
-DONE_STAGES = {"2", "4", "5"}  # stage 4 13f40: its members native, or with another destination (MEMBER_DEST); stage 5 e9dce
+DONE_STAGES = {"2", "4", "5", "6"}  # stage 4 13f40: its members native, or with another destination (MEMBER_DEST); stage 5 e9dce; stage 6 bd9f6
 # The interfaces a stage still in progress has moved, by checkpoint (stage 3 c925a runs as ordered
 # checkpoints): each is native-now on the same terms as a done stage's.
 DONE_IFACES = {"AbortSignal", "AbortController"}  # stage 3a
@@ -128,6 +128,7 @@ ADAPTERS = [
      "the animations piece (stays JS)"),
     ("__mrt.makeDeclaration (C++ native, __mrtMakeDeclaration)", "bridge.js (CSSOM of sheets)", "a CSS rule's style: a native declaration over the CSSOM piece's JS backend object",
      "piece:cssom (stays JS)"),
+    ("REALM_FACTORIES' wrapper of HTMLCanvasElement.getContext", "bridge.js (prelude.js's forwardToReceiverRealm)", "a frame's getContext call on another window's canvas: that window's native stand-in", "stage8 c395e"),
     ("WeakRef resolved in bridge.js's lists section", "bridge.js", "nothing (the window's key order pins where the engine puts WeakRef)", "stage8 c395e"),
 ]
 
@@ -136,6 +137,8 @@ ADAPTERS = [
 # destination instead of its interface's stage, with the service as its adapter; an interface whose
 # JS members all have one counts as done for its own stage (with its data members).
 MEMBER_DEST = [
+    (r"HTMLCanvasElement", r"getContext", "stage8",
+     "realm forwarding (bridge.js's REALM_FACTORIES wraps the native stand-in so a frame's call reaches the canvas's window; stage 8 removes the forwarding)"),
     (r"Document|Element|ShadowRoot", r"on[a-z]+", "stage6", "event handler IDL attributes: the handler table stage 3 kept as JS (HTML's)"),
     (r"Element|Document|ShadowRoot", r"role|aria[A-Za-z]+|slot|requestFullscreen|mozRequestFullScreen|requestPointerLock|setCapture|"
      r"releaseCapture|hasPointerCapture|checkVisibility|mozMatchesSelector|getHTML|setHTMLUnsafe|setHTML|ariaNotify|scrollTopMax|"

@@ -43,6 +43,8 @@
   // loadPiece(name) gives this window's instance of it; the build puts the call in its place.
   const loadPiece = global.__mrtPiece;
   delete global.__mrtPiece;
+  const legacyFactoryNative = global.__mrtLegacyFactory;
+  delete global.__mrtLegacyFactory;
   // The members whose implementations are pieces (native_html.h, task bd9f6): a native stand-in per
   // member per prototype calls __mrt.pieceMember(piece, key) once, which makes the piece (lazyPieces:
   // its maker by index) and gives the implementation the piece put in lazyImpls under the member's
@@ -4977,21 +4979,8 @@
     LZ(HTMLDataListElement.prototype, "options", "getter");
     // the legacy factory function Option (HTMLOptionElement::Option); its selectedness is the
     // `selected` argument, kept here as if script had set it
-    const Option = function Option(text = "", value, defaultSelected = false, selected = false) {
-      if (!new.target) throw new TypeError("Option constructor: 'new' is required");
-      if (new.target !== Option) return objectSetPrototypeOf(reflectConstruct(Option, arguments), new.target.prototype);
-      const option = document.createElement("option");
-      text = String(text);
-      if (text !== "") option.appendChild(document.createTextNode(text));
-      if (value !== undefined) option.setAttribute("value", String(value));
-      if (defaultSelected) option.setAttribute("selected", "");
-      setRawSelected(option, !!selected);
-      return option;
-    };
-    defineOwn(Option, "length", { value: 0, configurable: true });
-    defineOwn(Option, "name", { value: "Option", configurable: true });
-    defineOwn(Option, "prototype", { value: HTMLOptionElement.prototype, writable: false, enumerable: false, configurable: false });
-    define(global, "Option", Option);
+    // (a native constructor over the piece html-misc's make function: native_html.h, task bd9f6)
+    define(global, "Option", legacyFactoryNative("Option", HTMLOptionElement.prototype, LAZY_MISC));
     lazyPieces[LAZY_OPTIONS] = () => {
       // @PIECE forms-options
       const def = lazyDef, defM = lazyDefM;
@@ -10121,23 +10110,10 @@
   // A legacy factory function (Web IDL #legacy-factory-functions): own "length", "name" and a
   // non-writable "prototype", in that order, and an object whose prototype is new.target's, so a
   // class may extend it
-  const legacyFactory = (name, iface, make, F = function (...args) {
-    if (!new.target) throw new TypeError(`${name} constructor: 'new' is required`);
-    const o = make(...args);
-    if (new.target !== F) objectSetPrototypeOf(o, new.target.prototype);
-    return o;
-  }) => {
-    defineOwn(F, "length", { value: 0, configurable: true });
-    defineOwn(F, "name", { value: name, configurable: true });
-    defineOwn(F, "prototype", { value: global[iface].prototype, writable: false, enumerable: false, configurable: false });
-    define(global, name, F);
-  };
-  if (!isWorker) legacyFactory("Image", "HTMLImageElement", (w, h) => {
-    const img = document.createElement("img");
-    if (w !== undefined) img.setAttribute("width", w);
-    if (h !== undefined) img.setAttribute("height", h);
-    return img;
-  });
+  // HTML's legacy factory functions (Image, Audio, Option) are native constructors (native_html.h,
+  // task bd9f6) over the "make" functions of the piece html-misc, put on the window here
+  const legacyFactory = (name, iface) => define(global, name, legacyFactoryNative(name, global[iface].prototype, LAZY_MISC));
+  if (!isWorker) legacyFactory("Image", "HTMLImageElement");
   // ---- Images (Gecko's nsImageLoadingContent and HTMLImageElement; GAPS B128, task 09c9) ----
   //
   // An <img> whose src is set (by script, the parser or innerHTML) loads in Firefox: the bridge tab
@@ -10349,12 +10325,7 @@
   }
   // YouTube's voice search makes one when the masthead's data arrives; without it the navigation
   // that applies the watch page's data threw before the page was built
-  if (!isWorker) legacyFactory("Audio", "HTMLAudioElement", src => {
-    const audio = document.createElement("audio");
-    audio.setAttribute("preload", "auto");
-    if (src !== undefined) audio.src = String(src);
-    return audio;
-  });
+  if (!isWorker) legacyFactory("Audio", "HTMLAudioElement");
   // Gecko's CSS::Supports: two arguments, a property and a value (Servo_CSSSupports2); one, a
   // condition such as "(display: grid) and selector(:has(a))" or a bare declaration (Servo_CSSSupports).
   // Instagram reveals its server-rendered app by removing `content-visibility: hidden` only when
@@ -14589,6 +14560,30 @@
   // a script's async; their native stand-ins are where the JS members were.
   if (!isWorker) lazyPieces[LAZY_MISC] = () => {
     // @PIECE html-misc
+    // the legacy factory functions' make functions (HTMLImageElement::Image, HTMLAudioElement::Audio,
+    // HTMLOptionElement::Option: the option's selectedness is the `selected` argument, kept as if
+    // script had set it)
+    lazyImpls["Window.Image"] = (w, h) => {
+      const img = document.createElement("img");
+      if (w !== undefined) img.setAttribute("width", w);
+      if (h !== undefined) img.setAttribute("height", h);
+      return img;
+    };
+    lazyImpls["Window.Audio"] = src => {
+      const audio = document.createElement("audio");
+      audio.setAttribute("preload", "auto");
+      if (src !== undefined) audio.src = String(src);
+      return audio;
+    };
+    lazyImpls["Window.Option"] = (text = "", value, defaultSelected = false, selected = false) => {
+      const option = document.createElement("option");
+      text = String(text);
+      if (text !== "") option.appendChild(document.createTextNode(text));
+      if (value !== undefined) option.setAttribute("value", String(value));
+      if (defaultSelected) option.setAttribute("selected", "");
+      setRawSelected(option, !!selected);
+      return option;
+    };
     lazyDefM("HTMLElement", "click", function click() {
       if (handlingClick.has(this) || (isHTMLElement(this) && this.localName !== "fieldset" && isDisabledControl(this))) return;
       const e = newClick();

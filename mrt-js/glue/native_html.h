@@ -626,3 +626,73 @@ static const JSPropertySpec kValidityStateProps[] = {
 
 // __mrtValidity(control): a new ValidityState over `control`, made in the current window
 static bool Global_mrtValidity(JSContext* cx, unsigned argc, JS::Value* vp);
+
+// ---- HTML's legacy factory functions: Image, Audio, Option (6f) ----
+//
+// A native constructor per window, as Gecko's [LegacyFactoryFunction] (its `prototype` the element
+// interface's): called without `new` it throws; constructed, it calls its "make" function, which the
+// piece html-misc registers as "Window.<name>" (the element it makes, its state set as the JS had
+// it), and gives the result the prototype of a subclass's new.target. Reserved slots: the make
+// function once found; the piece.
+enum { LF_IMPL, LF_PIECE };
+static bool LegacyFactory_call(JSContext* cx, unsigned argc, JS::Value* vp) {
+  JS::CallArgs args = JS::CallArgsFromVp(argc, vp);
+  JS::RootedString fid(cx, JS_GetMaybePartialFunctionId(JS_GetObjectFunction(&args.callee())));
+  JS::UniqueChars name = fid ? JS_EncodeStringToUTF8(cx, fid) : nullptr;
+  if (!name) return false;
+  if (!args.isConstructing()) return ThrowTypeError(cx, "%s constructor: 'new' is required", name.get());
+  JS::RootedValue impl(cx, js::GetFunctionNativeReserved(&args.callee(), LF_IMPL));
+  if (!impl.isObject()) {
+    JSAutoRealm ar(cx, &args.callee());
+    std::string key = std::string("Window.") + name.get();
+    JS::RootedValueArray<2> argv(cx);
+    argv[0].set(js::GetFunctionNativeReserved(&args.callee(), LF_PIECE));
+    if (!NewString(cx, key.data(), key.size(), argv[1])) return false;
+    if (!CallMrtHook(cx, "pieceMember", argv, &impl)) {
+      return JS_IsExceptionPending(cx) ? false : ThrowTypeError(cx, "no piece for %s", key.c_str());
+    }
+    if (!impl.isObject() || !JS::IsCallable(&impl.toObject())) return ThrowTypeError(cx, "no implementation of %s", key.c_str());
+    js::SetFunctionNativeReserved(&args.callee(), LF_IMPL, impl);
+  }
+  JS::RootedValueVector argv(cx);
+  if (!argv.append(args.array(), args.length())) return false;
+  JS::RootedValue made(cx);
+  if (!JS::Call(cx, JS::UndefinedHandleValue, impl, JS::HandleValueArray(argv), &made)) return false;
+  if (!made.isObject()) return ThrowTypeError(cx, "%s constructor: no element", name.get());
+  JS::RootedObject obj(cx, &made.toObject());
+  JS::RootedObject newTarget(cx, &args.newTarget().toObject());
+  if (newTarget != &args.callee()) {
+    // (a subclass: new.target's prototype, as the JS's objectSetPrototypeOf)
+    JS::RootedValue proto(cx);
+    if (!JS_GetProperty(cx, newTarget, "prototype", &proto)) return false;
+    if (proto.isObject()) {
+      JS::RootedObject p(cx, &proto.toObject());
+      if (!JS_WrapObject(cx, &p) || !JS_SetPrototype(cx, obj, p)) return false;
+    }
+  }
+  args.rval().setObject(*obj);
+  return true;
+}
+
+// __mrtLegacyFactory(name, proto, piece): the native legacy factory function `name` of this window,
+// its prototype `proto` ({writable: false, enumerable: false, configurable: false}); its own keys
+// length, name, prototype, as the JS one had them
+static bool Global_mrtLegacyFactory(JSContext* cx, unsigned argc, JS::Value* vp) {
+  JS::CallArgs args = JS::CallArgsFromVp(argc, vp);
+  std::string name;
+  int32_t piece = 0;
+  if (!ArgUTF8(cx, args.get(0), name) || !args.get(1).isObject() || !JS::ToInt32(cx, args.get(2), &piece)) {
+    return JS_IsExceptionPending(cx) ? false : ThrowTypeError(cx, "__mrtLegacyFactory: (name, prototype, piece)");
+  }
+  JSFunction* f = js::NewFunctionWithReserved(cx, LegacyFactory_call, 0, JSFUN_CONSTRUCTOR, name.c_str());
+  if (!f) return false;
+  JS::RootedObject fn(cx, JS_GetFunctionObject(f)), proto(cx, &args[1].toObject());
+  js::SetFunctionNativeReserved(fn, LF_PIECE, JS::Int32Value(piece));
+  JS::RootedValue ignored(cx);
+  if (!JS_GetProperty(cx, fn, "length", &ignored) || !JS_GetProperty(cx, fn, "name", &ignored) ||
+      !JS_DefineProperty(cx, fn, "prototype", proto, JSPROP_PERMANENT | JSPROP_READONLY)) {
+    return false;
+  }
+  args.rval().setObject(*fn);
+  return true;
+}
