@@ -1420,16 +1420,14 @@ static bool EventsDefineAttributes(JSContext* cx, unsigned argc, JS::Value* vp) 
   }
   return true;
 }
-static bool EventsCreate(JSContext* cx, unsigned argc, JS::Value* vp) {
-  JS::CallArgs args = JS::CallArgsFromVp(argc, vp);
-  JSLinearString* name = args.get(0).isString() ? JS_EnsureLinearString(cx, args[0].toString()) : nullptr;
-  int i = name ? EventIfaceIndex(name) : -1;
-  if (i < 0) return ThrowTypeError(cx, "create: no event interface");
-  JS::RootedString type(cx, args.get(1).isUndefined() ? JS_GetEmptyString(cx) : JS::ToString(cx, args.get(1)));
-  JS::RootedObject init(cx), global(cx, JS::CurrentGlobalOrNull(cx)), proto(cx), ctor(cx), event(cx);
+// An event of interface i in the current realm, as its constructor makes it, with what createEvent
+// gives the interfaces without one (BeforeUnloadEvent's returnValue, DeviceMotionEvent's null members).
+static bool MakeEvent(JSContext* cx, int i, JS::HandleValue typeValue, JS::HandleValue initValue, JS::MutableHandleObject event) {
+  JS::RootedString type(cx, typeValue.isUndefined() ? JS_GetEmptyString(cx) : JS::ToString(cx, typeValue));
+  JS::RootedObject init(cx), global(cx, JS::CurrentGlobalOrNull(cx)), proto(cx), ctor(cx);
   std::string what = std::string(kEventNames[i - IFACE_Event]) + " constructor";
-  if (!type || !EventInitDict(cx, args.get(2), what.c_str(), &init) || !EnsureInterface(cx, global, i, &proto, &ctor) ||
-      !ConstructEvent(cx, i, what.c_str(), type, init, proto, &event)) {
+  if (!type || !EventInitDict(cx, initValue, what.c_str(), &init) || !EnsureInterface(cx, global, i, &proto, &ctor) ||
+      !ConstructEvent(cx, i, what.c_str(), type, init, proto, event)) {
     return false;
   }
   JS::RootedObject record(cx, EventRecord(event));
@@ -1446,8 +1444,70 @@ static bool EventsCreate(JSContext* cx, unsigned argc, JS::Value* vp) {
       if (!JS_DefineProperty(cx, record, key, JS::NullHandleValue, JSPROP_ENUMERATE)) return false;
     }
   }
+  return true;
+}
+static bool EventsCreate(JSContext* cx, unsigned argc, JS::Value* vp) {
+  JS::CallArgs args = JS::CallArgsFromVp(argc, vp);
+  JSLinearString* name = args.get(0).isString() ? JS_EnsureLinearString(cx, args[0].toString()) : nullptr;
+  int i = name ? EventIfaceIndex(name) : -1;
+  if (i < 0) return ThrowTypeError(cx, "create: no event interface");
+  JS::RootedObject event(cx);
+  if (!MakeEvent(cx, i, args.get(1), args.get(2), &event)) return false;
   args.rval().setObject(*event);
   return true;
+}
+
+// Document.createEvent(interface) (Document::CreateEvent over EventDispatcher::CreateEvent's table):
+// an uninitialized event of the interface the name stands for, compared ASCII case-insensitively, in
+// the document's window's realm (no longer forwarded there by bridge.js, task c395e); dispatching it
+// before an init*Event call throws. A UIEvent's view is the document's defaultView. TextEvent is a
+// TextEvent (dom.events.textevent.enabled is on in release); "touchevent" only where the window has
+// touch events (bridge.js names TouchEvent only then). NotSupportedError for any other name.
+// (native_interfaces.h: whether the glue named interface i on `global`)
+static bool InterfaceNamed(JSContext* cx, JS::HandleObject global, int i);
+static const struct { const char* name; int iface; } kCreateEventNames[] = {
+    {"mouseevent", IFACE_MouseEvent}, {"mouseevents", IFACE_MouseEvent}, {"dragevent", IFACE_DragEvent},
+    {"keyboardevent", IFACE_KeyboardEvent}, {"compositionevent", IFACE_CompositionEvent}, {"textevent", IFACE_TextEvent},
+    {"deviceorientationevent", IFACE_DeviceOrientationEvent}, {"devicemotionevent", IFACE_DeviceMotionEvent},
+    {"uievent", IFACE_UIEvent}, {"uievents", IFACE_UIEvent}, {"event", IFACE_Event}, {"events", IFACE_Event},
+    {"htmlevents", IFACE_Event}, {"svgevents", IFACE_Event}, {"messageevent", IFACE_MessageEvent},
+    {"beforeunloadevent", IFACE_BeforeUnloadEvent}, {"hashchangeevent", IFACE_HashChangeEvent},
+    {"customevent", IFACE_CustomEvent}, {"storageevent", IFACE_StorageEvent}, {"focusevent", IFACE_FocusEvent},
+    {"touchevent", IFACE_TouchEvent}};
+NATIVE(Document_createEvent) {
+  THIS_NODE;
+  if (args.length() < 1) return ThrowTypeError(cx, "Document.createEvent: At least 1 argument required, but only 0 passed");
+  JS::RootedString nameStr(cx, JS::ToString(cx, args[0]));
+  JS::UniqueChars name = nameStr ? JS_EncodeStringToUTF8(cx, nameStr) : nullptr;
+  if (!name) return false;
+  std::string lower(name.get());
+  for (char& c : lower) if (c >= 'A' && c <= 'Z') c = char(c - 'A' + 'a');
+  JSObject* self_ = js::CheckedUnwrapStatic(&args.thisv().toObject());
+  JS::RootedObject global(cx, JS::GetNonCCWObjectGlobal(self_));
+  int i = -1;
+  for (const auto& e : kCreateEventNames) {
+    if (lower != e.name) continue;
+    if (e.iface == IFACE_TouchEvent && !InterfaceNamed(cx, global, IFACE_TouchEvent)) break;
+    i = e.iface;
+    break;
+  }
+  if (i < 0) return ThrowNativeDOMException(cx, "NotSupportedError", "Operation is not supported");
+  JS::RootedObject event(cx);
+  {
+    JSAutoRealm ar(cx, global);
+    if (!MakeEvent(cx, i, JS::UndefinedHandleValue, JS::UndefinedHandleValue, &event)) return false;
+    JS::RootedObject record(cx, EventRecord(event));
+    if (!RecordSetBool(cx, record, "_initialized", false)) return false;
+    if (i != IFACE_Event && EventIfaceInherits(i, IFACE_UIEvent)) {
+      JS::RootedValue view(cx);
+      JS::RootedObject docObj(cx, self_);
+      if (!JS_GetProperty(cx, docObj, "defaultView", &view)) return false;
+      if (view.isUndefined()) view.setNull();
+      if (!JS_WrapValue(cx, &view) || !RecordSet(cx, record, "view", view)) return false;
+    }
+  }
+  args.rval().setObject(*event);
+  return JS_WrapValue(cx, args.rval());
 }
 
 static const JSFunctionSpec kEventAdapters[] = {

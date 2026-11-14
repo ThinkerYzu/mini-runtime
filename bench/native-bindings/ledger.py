@@ -110,6 +110,8 @@ DONE_IFACES |= {"Selection"}
 # 8g: the scheduler's interfaces are a lazy group whose maker is the piece `scheduler`.
 # 8h: SubtleCrypto and CryptoKey (secure contexts) are a lazy group, the piece `subtle-crypto`; crypto.subtle makes it.
 # 8i: Lock and LockManager are a lazy group, the piece `locks` (the hub link stays eager); the hub's maker is the piece `lock-hub`.
+# 8j: Document.createEvent is native (native_events.h); REALM_FACTORIES no longer forwards it. Engine functions
+# (self-hosted ones too) count as native.
 ADAPTERS = [
     ("__mrt.clickDispatch", "bridge.js (activation)", "click activation around the native dispatchEvent", "stage6 bd9f6 (activation)"),
     ("__mrt.runHandlerEntry, runHandler, placeUnseen", "prelude.js (event handlers)", "native_dispatch.h's invoke", "stage8 c395e (the handler table, still JS)"),
@@ -495,7 +497,8 @@ def main():
                     mem["dest"] = ov
                     if svc:
                         mem["adapter"] = svc
-                elif mem["impl"] == ["native"] or dest == "native-now":
+                elif mem["impl"] == ["native"] or dest == "native-now" or is_engine(mem):
+                    # (an engine function, self-hosted ones too: Object.prototype's valueOf, __proto__)
                     mem["dest"] = "native-now"
                 elif dest and dest.startswith("stage"):
                     mem["dest"] = dest

@@ -3418,30 +3418,9 @@
   }
 
   // document
-  // Document::CreateEvent over EventDispatcher::CreateEvent's table: the interface each name (any
-  // case) stands for, an uninitialized event of it (type "", bubbles and cancelable false), and
-  // NotSupportedError for any other name (TextEvent is a TextEvent: dom.events.textevent.enabled is
-  // on in release). The interfaces without a constructor, and DeviceMotionEvent, whose members
-  // createEvent leaves null, are made as Gecko makes them (native_events.h's create).
-  if (!isWorker) {
-    const CREATE_EVENT = { mouseevent: "MouseEvent", mouseevents: "MouseEvent", dragevent: "DragEvent", keyboardevent: "KeyboardEvent",
-      compositionevent: "CompositionEvent", textevent: "TextEvent", deviceorientationevent: "DeviceOrientationEvent", devicemotionevent: "DeviceMotionEvent", uievent: "UIEvent",
-      uievents: "UIEvent", event: "Event", events: "Event", htmlevents: "Event", svgevents: "Event", messageevent: "MessageEvent",
-      beforeunloadevent: "BeforeUnloadEvent", hashchangeevent: "HashChangeEvent", customevent: "CustomEvent", storageevent: "StorageEvent",
-      focusevent: "FocusEvent" };
-    if (touchEnabled) CREATE_EVENT.touchevent = "TouchEvent";
-    define(Document.prototype, "createEvent", function createEvent(name) {
-      if (arguments.length < 1) throw new TypeError("Document.createEvent: At least 1 argument required, but only 0 passed");
-      const C = CREATE_EVENT[String(name).toLowerCase()];
-      if (!C) throw new DOMException("Operation is not supported", "NotSupportedError");
-      const e = events.create(C);
-      // (not initialized: dispatching it before an init*Event call throws, EventDispatcher::Dispatch)
-      events.recordOf(e)._initialized = false;
-      // a UIEvent's view is the window of the document's pres context (UIEvent::UIEvent)
-      if (C !== "Event" && events.implements(e, "UIEvent")) events.recordOf(e).view = this.defaultView ?? null;
-      return e;
-    });
-  }
+  // Document.createEvent is the C++ layer's (native_events.h, task c395e), made in the document's
+  // window; its name goes on Document.prototype here, where the prototype's key order has it
+  if (!isWorker) nativeNodeMember("Document", "createEvent");
   // getElementsByName and the document's collections are the C++ layer's live lists (native_lists.h)
   if (!isWorker) nativeNodeMember("Document", "getElementsByName");
   if (!isWorker) for (const p of ["forms", "images", "links", "scripts", "embeds", "plugins"]) nativeNodeMember("Document", p);
@@ -13269,7 +13248,6 @@
   // own factories (createElement, cloneNode, ...) make their reflectors in the node's window already.
   // (the lists are the C++ layer's, made in their receiver's window: native_lists.h)
   const REALM_FACTORIES = [
-    ["Document", ["createEvent"]],
     ["HTMLCanvasElement", ["getContext"]], ["CanvasRenderingContext2D", ["createImageData", "getImageData"]],
   ];
   // The piece "html-misc" (native_html.h, task bd9f6): click, contentEditable, isContentEditable,

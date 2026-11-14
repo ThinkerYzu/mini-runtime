@@ -2152,6 +2152,7 @@ static const NodeMember kNodeMembers[] = {
     {SLOT_HTML_ELEMENT, "style", Element_style, Element_set_style, 0, true},
     {SLOT_SVG_ELEMENT, "style", Element_style, Element_set_style, 0, true},
     // (Document.createRange, native_ranges.h)
+    {SLOT_DOCUMENT, "createEvent", Document_createEvent, nullptr, 1, false},
     {SLOT_DOCUMENT, "createRange", Document_createRange, nullptr, 0, false},
     // (native_traversal.h)
     {SLOT_DOCUMENT, "createNodeIterator", Document_createTraversal<true>, nullptr, 1, false},

@@ -518,6 +518,13 @@ static RealmBindings* RealmBindingsOf(JSContext* cx, JS::HandleObject global) {
   return r;
 }
 
+// Whether the glue named interface i on `global` (__mrtNativeInterface): the event interfaces it
+// names only under a condition (TouchEvent with touch events).
+static bool InterfaceNamed(JSContext* cx, JS::HandleObject global, int i) {
+  RealmBindings* r = RealmBindingsOf(cx, global);
+  return r && r->named[i];
+}
+
 // ---- making an interface ----
 
 // Constants with Web IDL's descriptor: {writable: false, enumerable: true, configurable: false}.
