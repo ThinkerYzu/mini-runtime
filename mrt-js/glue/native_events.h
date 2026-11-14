@@ -60,6 +60,17 @@ static JSObject* EventFromValue(JSContext* cx, JS::HandleValue v) {
   return JS::GetCompartment(obj) == js::GetContextCompartment(cx) ? obj : nullptr;
 }
 static JSObject* EventRecord(JSObject* event) { return &JS::GetReservedSlot(event, EVENT_RECORD).toObject(); }
+
+// The event `v` is when it belongs to another compartment whose objects `cx`'s may use (a frame of
+// another origin that is same origin-domain with this one, through document.domain): unwrapped, so
+// its record must be wrapped into `cx`'s compartment before it is read. Null otherwise (also when the
+// wrapper refuses access: a cross-origin frame's event is not an Event here, as in Gecko).
+static JSObject* EventOfOtherCompartment(JSContext* cx, JS::HandleValue v) {
+  if (!v.isObject() || !js::IsCrossCompartmentWrapper(&v.toObject())) return nullptr;
+  JSObject* obj = js::CheckedUnwrapStatic(&v.toObject());
+  if (!obj || JS::GetClass(obj) != &kEventClass) return nullptr;
+  return JS::GetCompartment(obj) == js::GetContextCompartment(cx) ? nullptr : obj;
+}
 static int EventLeaf(JSObject* event) { return JS::GetReservedSlot(event, EVENT_IFACE).toInt32(); }
 
 // The registry index of event interface `name`, or -1 for a name the JS adds (IDBVersionChangeEvent).
@@ -221,6 +232,9 @@ static bool EventClockNow(JSContext* cx, JS::MutableHandleValue rval) {
 }
 
 // The WeakMap of the isTrusted getters by interface prototype, made in the page's realm on first use.
+// It serves every compartment of the page: the prototype of a frame of another origin (its own
+// compartment) is a key through its wrapper, and its getter a value through one (task 52a65; before,
+// such a frame's events had no isTrusted).
 static JSObject* EventTrustedGetters(JSContext* cx) {
   MrtJs* js = tJs;
   if (!js->eventTrustedGetters) {
@@ -231,14 +245,19 @@ static JSObject* EventTrustedGetters(JSContext* cx) {
   }
   return *js->eventTrustedGetters;
 }
+// Prototype `proto`'s isTrusted getter, in the current compartment, or undefined.
 static bool TrustedGetterOf(JSContext* cx, JS::HandleObject proto, JS::MutableHandleValue rval) {
   rval.setUndefined();
   JS::RootedObject map(cx, EventTrustedGetters(cx));
   if (!map) return false;
-  if (JS::GetCompartment(map) != JS::GetCompartment(proto)) return true;
-  JS::RootedValue key(cx, JS::ObjectValue(*proto));
-  JSAutoRealm ar(cx, map);
-  return JS::GetWeakMapEntry(cx, map, key, rval);
+  {
+    JSAutoRealm ar(cx, map);
+    JS::RootedObject keyObj(cx, proto);
+    if (!JS_WrapObject(cx, &keyObj)) return false;
+    JS::RootedValue key(cx, JS::ObjectValue(*keyObj));
+    if (!JS::GetWeakMapEntry(cx, map, key, rval)) return false;
+  }
+  return JS_WrapValue(cx, rval);
 }
 
 static bool EventIsTrusted_get(JSContext* cx, unsigned argc, JS::Value* vp);
@@ -254,9 +273,12 @@ static bool EnsureTrustedGetter(JSContext* cx, JS::HandleObject proto, JS::Handl
   JS::RootedObject getter(cx, JS_GetFunctionObject(fun));
   js::SetFunctionNativeReserved(getter, 0, iface);
   JS::RootedObject map(cx, EventTrustedGetters(cx));
-  if (JS::GetCompartment(map) != JS::GetCompartment(proto)) return true;
-  JS::RootedValue key(cx, JS::ObjectValue(*proto)), value(cx, JS::ObjectValue(*getter));
+  if (!map) return false;
   JSAutoRealm ar(cx, map);
+  JS::RootedObject keyObj(cx, proto);
+  JS::RootedValue value(cx, JS::ObjectValue(*getter));
+  if (!JS_WrapObject(cx, &keyObj) || !JS_WrapValue(cx, &value)) return false;
+  JS::RootedValue key(cx, JS::ObjectValue(*keyObj));
   return JS::SetWeakMapEntry(cx, map, key, value);
 }
 
@@ -1482,7 +1504,9 @@ NATIVE(Document_createEvent) {
   if (!name) return false;
   std::string lower(name.get());
   for (char& c : lower) if (c >= 'A' && c <= 'Z') c = char(c - 'A' + 'a');
-  JSObject* self_ = js::CheckedUnwrapStatic(&args.thisv().toObject());
+  // (rooted: MakeEvent allocates, and a compacting GC may move the document's reflector before its
+  // defaultView is read below; task 52a65 found the unrooted pointer crashing under GC pressure)
+  JS::RootedObject self_(cx, js::CheckedUnwrapStatic(&args.thisv().toObject()));
   JS::RootedObject global(cx, JS::GetNonCCWObjectGlobal(self_));
   int i = -1;
   for (const auto& e : kCreateEventNames) {
@@ -1500,8 +1524,7 @@ NATIVE(Document_createEvent) {
     if (!RecordSetBool(cx, record, "_initialized", false)) return false;
     if (i != IFACE_Event && EventIfaceInherits(i, IFACE_UIEvent)) {
       JS::RootedValue view(cx);
-      JS::RootedObject docObj(cx, self_);
-      if (!JS_GetProperty(cx, docObj, "defaultView", &view)) return false;
+      if (!JS_GetProperty(cx, self_, "defaultView", &view)) return false;
       if (view.isUndefined()) view.setNull();
       if (!JS_WrapValue(cx, &view) || !RecordSet(cx, record, "view", view)) return false;
     }

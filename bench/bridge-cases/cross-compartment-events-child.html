@@ -1,0 +1,10 @@
+<!doctype html>
+<!-- The frame of bench/compare_bridge.py cross-compartment-events: another origin of the page's site
+     that relaxes document.domain, so the page may use its objects. -->
+<html><head><meta charset="utf-8"></head><body><p id="c">child</p>
+<script>
+  document.domain = document.domain;
+  window.childLog = [];
+  window.addEventListener("own", e => childLog.push("child window got own " + (e.target === window)));
+  parent.postMessage("ready", "*");
+</script></body></html>

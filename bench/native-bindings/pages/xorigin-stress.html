@@ -1,0 +1,44 @@
+<!doctype html>
+<!-- A27 stage 9 (task 52a65): frames of another origin of the page's site (each its own compartment), with
+     document.domain relaxed, used and removed round after round: their events and DOMExceptions made by
+     the page with their constructors and by themselves, createEvent, dispatch across compartments, a
+     HierarchyRequestError, with allocation churn. Serve this directory on two ports and open
+     xorigin-stress.html?other=<second port>&r=16; it logs "STRESS done rounds=16 made=16000 bad=0".
+     Before 52a65 the frame could not make a DOMException, its events had no isTrusted, and
+     createEvent read an unrooted document pointer (a crash in about 2 of 7 runs). -->
+<html><body><script>
+const other = new URLSearchParams(location.search).get("other"), rounds = +new URLSearchParams(location.search).get("r");
+document.domain = document.domain;
+let round = 0, bad = 0, made = 0;
+function churn() { let k = []; for (let i = 0; i < 300000; i++) k.push({ i }); k = null; }
+function next() {
+  if (round++ >= rounds) { console.log("STRESS done rounds=" + rounds + " made=" + made + " bad=" + bad); return; }
+  const fs = [];
+  let ready = 0;
+  for (let i = 0; i < 4; i++) {
+    const f = document.createElement("iframe");
+    f.src = `http://localhost:${other}/xorigin-stress-child.html?${round}-${i}`;
+    fs.push(f); document.body.appendChild(f);
+  }
+  window.onmessage = () => {
+    if (++ready < 4) return;
+    for (const f of fs) {
+      const fw = f.contentWindow;
+      for (let j = 0; j < 50; j++) {
+        const e = new fw.Event("e" + j, { cancelable: true }), d = new fw.DOMException("m", "NotFoundError");
+        const inner = fw.eval("[new Event('i'), new DOMException('x','SyntaxError'), document.createEvent('MouseEvent')]");
+        made += 5;
+        if (e.isTrusted !== false || inner[0].isTrusted !== false || inner[2].isTrusted !== false || d.code !== 8 || inner[1].code !== 12) bad++;
+        let hit = false; f.addEventListener("e" + j, ev => { hit = ev === e && ev.isTrusted === false; }, { once: true });
+        f.dispatchEvent(e); if (!hit) bad++;
+        try { fw.document.createElement("p").appendChild(fw.document); } catch (x) { if (x.name !== "HierarchyRequestError" || x.code !== 3) bad++; }
+      }
+      if (round % 2) churn();
+    }
+    for (const f of fs) f.remove();
+    churn();
+    setTimeout(next, 0);
+  };
+}
+next();
+</script></body></html>

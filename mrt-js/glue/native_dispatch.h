@@ -550,13 +550,21 @@ static bool EventTarget_dispatchEvent(JSContext* cx, unsigned argc, JS::Value* v
   // null, else an EventTarget; a worker's dispatchEvent had it from prelude.js's guard until c395e)
   JS::RootedValue targetValue(cx);
   if (!ListenerReceiver(cx, args, "dispatchEvent", &targetValue)) return false;
-  JS::RootedObject eventObj(cx, EventFromValue(cx, args.get(0)));
-  if (!eventObj) {
+  // An event of another compartment that this one may use (document.domain) is dispatched too, as
+  // Gecko's binding unwraps it: its record is read and written through a wrapper (task 52a65: Gmail
+  // dispatches a frame's load event at the frame element).
+  JS::RootedObject record(cx);
+  if (JSObject* eventObj = EventFromValue(cx, args.get(0))) {
+    record = EventRecord(eventObj);
+  } else if (JSObject* other = EventOfOtherCompartment(cx, args.get(0))) {
+    record = EventRecord(other);
+    if (!JS_WrapObject(cx, &record)) return false;
+  } else {
     if (args.length() < 1) return ThrowTypeError(cx, "EventTarget.dispatchEvent: At least 1 argument required, but only 0 passed");
     return ThrowTypeError(cx, "EventTarget.dispatchEvent: Argument 1 does not implement interface Event.");
   }
   JS::RootedValue event(cx, args[0]);
-  JS::RootedObject record(cx, EventRecord(eventObj));
+  if (!JS_WrapValue(cx, &event)) return false;
   bool dispatching, initialized, trustedDispatch;
   if (!RecordBool(cx, record, "_dispatching", &dispatching) || !RecordBool(cx, record, "_initialized", &initialized)) return false;
   // (NS_ERROR_DOM_INVALID_STATE_ERR, domerr.msg's text)

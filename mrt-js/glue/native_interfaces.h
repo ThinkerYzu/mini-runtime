@@ -199,13 +199,17 @@ static bool ExceptionStateOf(JSContext* cx, JS::HandleObject obj, JS::MutableHan
   state.set(nullptr);
   if (!tJs->exceptionStates) return true;
   JS::RootedObject map(cx, *tJs->exceptionStates);
-  if (JS::GetCompartment(map) != JS::GetCompartment(obj)) return true;
-  JS::RootedValue key(cx, JS::ObjectValue(*obj)), v(cx);
+  JS::RootedValue v(cx);
   {
+    // (an exception of a frame of another origin, its own compartment, is a key through its wrapper)
     JSAutoRealm ar(cx, map);
+    JS::RootedObject keyObj(cx, obj);
+    if (!JS_WrapObject(cx, &keyObj)) return false;
+    JS::RootedValue key(cx, JS::ObjectValue(*keyObj));
     if (!JS::GetWeakMapEntry(cx, map, key, &v)) return false;
   }
-  if (v.isObject()) state.set(&v.toObject());
+  // (the state is the exception's compartment's; the map holds it through a wrapper then)
+  if (v.isObject()) state.set(js::UncheckedUnwrap(&v.toObject()));
   return true;
 }
 
@@ -252,9 +256,13 @@ static bool NewException(JSContext* cx, JS::HandleObject newTarget, JS::HandleSt
   JS::SetReservedSlot(state, EXC_CODE, JS::Int32Value(code));
   JS::SetReservedSlot(state, EXC_QUOTA, quota);
   JS::SetReservedSlot(state, EXC_REQUESTED, requested);
-  if (JS::GetCompartment(map) != JS::GetCompartment(rval)) return ThrowTypeError(cx, "DOMException made outside the page's compartment");
-  JS::RootedValue key(cx, JS::ObjectValue(*rval)), value(cx, JS::ObjectValue(*state));
+  // (one map for every compartment of the page: a frame of another origin's exception and state are
+  // a key and a value through wrappers; task 52a65, such a frame could not make one before)
   JSAutoRealm ar(cx, map);
+  JS::RootedObject keyObj(cx, rval);
+  JS::RootedValue value(cx, JS::ObjectValue(*state));
+  if (!JS_WrapObject(cx, &keyObj) || !JS_WrapValue(cx, &value)) return false;
+  JS::RootedValue key(cx, JS::ObjectValue(*keyObj));
   return JS::SetWeakMapEntry(cx, map, key, value);
 }
 

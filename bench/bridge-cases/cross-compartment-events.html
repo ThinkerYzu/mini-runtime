@@ -1,0 +1,77 @@
+<!doctype html>
+<!-- Events dispatched across compartments (task 52a65; Gmail dispatches its frame's load event at the
+     frame element): the page and a frame of another origin of its site, both with document.domain
+     set, so each may use the other's objects. The frame's events dispatched at the page's targets
+     and the page's at the frame's, with the listeners' view of them; then a frame that does not
+     relax document.domain, whose events the page cannot reach. Against release Firefox:
+     bench/compare_bridge.py cross-compartment-events. -->
+<html><head><title>cross-compartment-events</title><meta charset="utf-8"></head>
+<body><div id="d"></div>
+<script>
+  window.__log = [];
+  const log = (...a) => window.__log.push(a.join(" "));
+  const err = f => { try { return "ok " + String(f()); } catch (e) { return "throws " + (e && e.name); } };
+  const other = new URLSearchParams(location.search).get("other");
+  document.domain = document.domain;
+  const f = document.createElement("iframe");
+  f.src = `http://localhost:${other}/cross-compartment-events-child.html`;
+  window.addEventListener("message", function onReady(m) {
+    if (m.data !== "ready") return;
+    window.removeEventListener("message", onReady);
+    const fw = f.contentWindow;
+    const div = document.getElementById("d");
+    // the frame's event at the page's frame element and at a page element
+    const e1 = new fw.Event("load", { bubbles: true, cancelable: true });
+    let seen = null;
+    f.addEventListener("load", function h(e) { f.removeEventListener("load", h); seen = [e === e1, e.target === f, e.currentTarget === f, e.eventPhase, e.isTrusted, e.cancelable]; e.preventDefault(); });
+    log("frame event at frame element", err(() => f.dispatchEvent(e1)), JSON.stringify(seen), e1.target === f, e1.eventPhase, e1.defaultPrevented);
+    // isTrusted of the frame's events: made by the frame, and made by the page with the frame's constructor
+    const inFrame = fw.eval("new Event('t')"), byPage = new fw.Event("t");
+    const own = e => err(() => Object.getOwnPropertyNames(e).join(","));
+    log("isTrusted of frame events", own(inFrame), own(byPage), err(() => inFrame.isTrusted), err(() => byPage.isTrusted),
+        err(() => fw.eval("(e) => Object.getOwnPropertyNames(e).join(',') + ' ' + e.isTrusted")(byPage)));
+    // the frame's own native bindings, run by the frame (its compartment is not the page's)
+    log("frame's own bindings", err(() => fw.eval(`(() => {
+      const d = new DOMException("m", "NotFoundError"), c = new AbortController(); c.abort("r");
+      const p = document.getElementById("c"), l = document.getElementsByTagName("p"), r = document.createRange();
+      r.selectNodeContents(p); p.classList.add("k"); p.setAttribute("data-a", "1");
+      const ev = new CustomEvent("z", { detail: 3 }); let got = 0; p.addEventListener("z", e => { got = e.detail + (e.isTrusted ? 10 : 0); });
+      p.dispatchEvent(ev);
+      return [d.name, d.code, d instanceof Error, c.signal.aborted, c.signal.reason, l.length, l[0] === p, l === document.getElementsByTagName("p"),
+        r.endOffset, p.classList.value, p.attributes[1].name, p.dataset.a, got, Object.getOwnPropertyNames(ev).join(), ev.isTrusted,
+        document.createEvent("MouseEvent").isTrusted, Object.prototype.toString.call(ev)].join(" ");
+    })()`)));
+    const tr = [];
+    f.addEventListener("t", e => tr.push(e.isTrusted, fw.eval("(e) => e.isTrusted")(e)));
+    f.dispatchEvent(inFrame);
+    tr.push(inFrame.isTrusted);
+    log("isTrusted around dispatch", JSON.stringify(tr.map(String)));
+    log("dispatch again", err(() => div.dispatchEvent(e1)), e1.target === div);
+    const e2 = new fw.CustomEvent("x", { detail: 7, bubbles: true });
+    const path = [];
+    document.body.addEventListener("x", e => path.push("body " + e.detail + " " + (e.composedPath()[0] === div)));
+    div.addEventListener("x", e => path.push("div " + e.detail));
+    log("frame CustomEvent bubbles", err(() => div.dispatchEvent(e2)), path.join(","));
+    // the page's event at the frame's window, through the frame's own dispatchEvent and the page's
+    log("page event at frame window", err(() => fw.dispatchEvent(new Event("own"))), err(() => EventTarget.prototype.dispatchEvent.call(fw, new fw.Event("own"))),
+        JSON.stringify(Array.from(fw.childLog)));
+    // the frame's event dispatched by the frame's dispatchEvent at a page element
+    let got = null;
+    div.addEventListener("y", e => { got = [e.type, e.target === div]; });
+    log("frame dispatch at page element", err(() => fw.EventTarget.prototype.dispatchEvent.call(div, new fw.Event("y"))), JSON.stringify(got));
+    // one being dispatched, and an uninitialized one, are still refused
+    const e3 = fw.document.createEvent("Event");
+    log("uninitialized", err(() => div.dispatchEvent(e3)));
+    // a plain object from the frame is not an Event
+    log("not an event", err(() => div.dispatchEvent(new fw.Object())), err(() => div.dispatchEvent(Object.create(fw.Event.prototype))));
+    // a frame of another origin that keeps its origin: its objects are out of reach
+    const g = document.createElement("iframe");
+    g.src = `http://localhost:${other}/cross-compartment-events-plain-child.html`;
+    g.onload = () => {
+      log("cross-origin frame", err(() => new g.contentWindow.Event("load")));
+      log("done");
+    };
+    document.body.appendChild(g);
+  });
+  document.body.appendChild(f);
+</script></body></html>
