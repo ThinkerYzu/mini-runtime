@@ -1492,6 +1492,8 @@
       return e;
     };
   })();
+  // (and the C++ layer's, for the natives that throw one: native_xpath.h)
+  global.__mrt.geckoException = geckoException;
   // the rest is a piece (task 4c904), made when the page first names WebSocket: until then no
   // socket is open, so nothing polls or is lost with the bridge tab
   lazyGlobals(["WebSocket"], () => {
@@ -5236,30 +5238,30 @@
   // AbstractRange, StaticRange, Range, NodeFilter, TreeWalker, NodeIterator and Document's
   // createRange, createNodeIterator and createTreeWalker are the C++ layer's (native_ranges.h,
   // native_traversal.h, task 5bd41): their names go on the global here, where its key order has
-  // them, made on first read. XPath and XSLT, below, are still a JS piece.
+  // them, made on first read; so are XPathEvaluator, XPathExpression, XPathResult and Document's
+  // XPathEvaluatorMixin (native_xpath.h). XSLTProcessor, below, is still a JS piece.
   if (!isWorker) {
     // (lazy group 1: made with the piece below, as one lazyGlobals group made all ten names)
-    for (const name of ["AbstractRange", "StaticRange", "Range", "NodeFilter", "TreeWalker", "NodeIterator"]) lazyInterfaceName(name, 1);
-    // The rest is a piece (task 4c904), made when the page first names one of the interfaces, makes
-    // one of the native group's, or calls one of Document's members below. Document's members are
-    // stand-ins from the start, in their order, with the members' names and lengths: the receiver
-    // checks at the end of this file wrap them, and they call the piece's implementation (`traversal`).
-    const traversal = { __proto__: null };
+    for (const name of ["AbstractRange", "StaticRange", "Range", "NodeFilter", "TreeWalker", "NodeIterator", "XPathResult", "XPathExpression",
+                        "XPathEvaluator"]) lazyInterfaceName(name, 1);
+    // XSLTProcessor is still a piece (task 4c904), made when the page first names it or makes one of
+    // the native group's interfaces.
     for (const name of ["createRange", "createNodeIterator", "createTreeWalker"]) nativeNodeMember("Document", name);
     global.__mrt.lazyGroupMade = group => { if (group === 1) ensureTraversal(); };
-    const ensureTraversal = lazyGlobals(["XPathResult", "XPathExpression", "XPathEvaluator", "XSLTProcessor"], () => {
+    // (bridge.js's XSLTProcessor reads native XPathResults through these, deleted from the window)
+    const xpathResultState = global.__mrtXPathResultState, xpathResultClone = global.__mrtXPathResultClone;
+    delete global.__mrtXPathResultState;
+    delete global.__mrtXPathResultClone;
+    const ensureTraversal = lazyGlobals(["XSLTProcessor"], () => {
     // @PIECE traversal
     lazyInterfaceName(1);
     const ownerGet = objectGetOwnPropertyDescriptor(Node.prototype, "ownerDocument").get;
-    const dataGet = objectGetOwnPropertyDescriptor(CharacterData.prototype, "data").get;
     const { createDocumentFragment: createFragmentOf } = Document.prototype;
     // the node type of any window's node or Attr, 0 for anything else
     const typeOf = n => (isAttr(n) ? 2 : nodeTypeOf(n));
     const isNode = n => typeOf(n) !== 0;
-    const dataOf = n => reflectApply(dataGet, n, []);
     const documentOf = n => (typeOf(n) === 9 ? n : isAttr(n) ? attrDocument(attrStates.get(n)) : reflectApply(ownerGet, n, []));
     const domError = (name, message) => new DOMException(message, name);
-    const wrongDocument = () => domError("WrongDocumentError", "Node cannot be used in a document other than the one in which it was created");
     const requireArgs = (n, have, what) => {
       if (have < n) throw new TypeError(`${what}: At least ${n} argument${n > 1 ? "s" : ""} required, but only ${have} passed`);
     };
@@ -5267,26 +5269,12 @@
       if (!isNode(v)) throw new TypeError(`${what}: Argument ${i} does not implement interface Node.`);
       return v;
     };
-    // Web IDL unsigned long and unsigned short
-    const toUint32 = v => Number(v) >>> 0;
-    const toUint16 = v => (Number(v) >>> 0) & 0xFFFF;
     // an interface member on a prototype, as Web IDL defines it: enumerable, named, of a length
     const op = (proto, name, f, length) => {
       defineOwn(f, "name", { __proto__: null, value: name, configurable: true });
       defineOwn(f, "length", { __proto__: null, value: length, configurable: true });
       defineOwn(proto, name, { __proto__: null, value: f, writable: true, configurable: true, enumerable: true });
     };
-    const attribute = (proto, name, get, set) => {
-      defineOwn(get, "name", { __proto__: null, value: `get ${name}`, configurable: true });
-      if (set) defineOwn(set, "name", { __proto__: null, value: `set ${name}`, configurable: true });
-      defineOwn(proto, name, { __proto__: null, get, set, configurable: true, enumerable: true });
-    };
-    const constants = (targets, table) => {
-      for (const name of reflectOwnKeys(table)) {
-        for (const t of targets) defineOwn(t, name, { __proto__: null, value: table[name], writable: false, configurable: false, enumerable: true });
-      }
-    };
-    const illegalConstructor = name => ({ [name]: function () { throw new TypeError("Illegal constructor."); } })[name];
     const finishInterface = (C, name, parent) => {
       if (parent) { objectSetPrototypeOf(C, parent); objectSetPrototypeOf(C.prototype, parent.prototype); }
       defineOwn(C.prototype, Symbol.toStringTag, { __proto__: null, value: name, configurable: true });
@@ -5294,221 +5282,12 @@
       define(global, name, C);
     };
 
-    // ---- XPath (DOM #xpath; DESIGN "XPath") ----
-    //
-    // XPathEvaluator, XPathExpression and XPathResult as Gecko's dom/xslt/xpath bindings. Gecko's
-    // engine itself parses and evaluates, in the runtime (glue/xpath: __mrtXPathCompile,
-    // __mrtXPathEvaluate); here are the bindings' argument conversions and checks, XPathNSResolver as
-    // a callback interface, and XPathResult's state. An iterator result watches its first node's
-    // document in the runtime (__mrtXPathWatch), as Gecko's XPathResult is that document's mutation
-    // observer. The states are shared by the windows, so one window's XPathResult can be reused by
-    // another's evaluate.
-    const xpathCompile = __mrtXPathCompile, xpathEvaluate = __mrtXPathEvaluate;
-    const xpathWatch = __mrtXPathWatch, xpathInvalid = __mrtXPathInvalid, reportXPathException = __mrtReportException;
-    const xpathEvaluators = share("xpathEvaluators", () => new WeakMap());    // XPathEvaluator -> true
-    const xpathExpressions = share("xpathExpressions", () => new WeakMap());  // XPathExpression -> { holder, document }
-    const xpathResults = share("xpathResults", () => new WeakMap());          // XPathResult -> its state
+    // XPathEvaluator, XPathExpression, XPathResult and Document's XPathEvaluatorMixin are the C++
+    // layer's (native_xpath.h, task 5bd41); XSLTProcessor below reads a native XPathResult through
+    // __mrtXPathResultState and copies one through __mrtXPathResultClone (taken before the piece).
+    const xpathWatch = __mrtXPathWatch, xpathInvalid = __mrtXPathInvalid;
     const toDOMString = v => `${v}`;
-    const isHTMLDocument = doc => !(__mrtNodeFlags(doc) & 1);
-    const notSupported = () => domError("NotSupportedError", "Operation is not supported");
-    // Web IDL's conversion to a callback interface (XPathNSResolver?) and to object?
-    const toResolver = (v, what, i) => {
-      if (v === undefined || v === null) return null;
-      if (typeof v !== "object" && typeof v !== "function") throw new TypeError(`${what}: Argument ${i} is not an object.`);
-      return v;
-    };
-    const toObjectOrNull = (v, what, i) => {
-      if (v === undefined || v === null) return null;
-      if (typeof v !== "object" && typeof v !== "function") throw new TypeError(`${what}: Argument ${i} is not an object.`);
-      return v;
-    };
-    // XPathNSResolver.lookupNamespaceURI as the parser calls it (Web IDL's call a user object's
-    // operation, Gecko's CallbackInterface with eReportExceptions): a callable resolver is called,
-    // otherwise its lookupNamespaceURI, read at each call; what it throws is reported at the
-    // resolver's window and the prefix is unknown (null).
-    const nsResolve = resolver => resolver === null ? null : prefix => {
-      try {
-        let f = resolver, thisArg;
-        if (typeof resolver !== "function") {
-          f = resolver.lookupNamespaceURI;
-          if (typeof f !== "function") throw new TypeError("'lookupNamespaceURI' member of XPathNSResolver is not callable.");
-          thisArg = resolver;
-        }
-        const uri = reflectApply(f, thisArg, [prefix]);
-        return uri === null || uri === undefined ? null : toDOMString(uri);
-      } catch (e) {
-        reportXPathException(resolver, e, "uncaught exception in an XPathNSResolver:");
-        return null;
-      }
-    };
-    // XPathEvaluator::CreateExpression: `document` is the evaluator's (null for a constructed one)
-    const createXPathExpression = (expression, resolver, document) => {
-      const holder = xpathCompile(expression, nsResolve(resolver), document === null || !isHTMLDocument(document));
-      if (holder === 1) throw domError("SyntaxError", "The expression is not a legal expression");
-      if (holder === 2) throw domError("NamespaceError", "An attempt was made to create or change an object in a way which is incorrect with regard to namespaces");
-      const e = objectCreate(XPathExpression.prototype);
-      xpathExpressions.set(e, { holder, document: document === null ? null : new WeakRef(document) });
-      return e;
-    };
-    const isSnapshotType = t => t === 6 || t === 7, isIteratorType = t => t === 4 || t === 5, isNodeType = t => t === 8 || t === 9;
-    // XPathExpression::EvaluateWithContext, and XPathResult::SetExprResult on a new or reused result
-    const evaluateXPathExpression = (st, contextNode, type, inResult, what) => {
-      const reused = inResult !== null && xpathResults.has(inResult) ? inResult : null;
-      if (type > 9) throw notSupported();
-      if (st.document !== null && st.document.deref() !== documentOf(contextNode)) throw wrongDocument();
-      const nodeType = typeOf(contextNode);
-      if (nodeType === 3 || nodeType === 4) {
-        if (dataOf(contextNode).length === 0) throw notSupported();
-      } else if (nodeType !== 9 && nodeType !== 1 && nodeType !== 2 && nodeType !== 8 && nodeType !== 7) {
-        throw notSupported();
-      }
-      // txXPathNativeNode::createXPathNode: an Attr is its element and its index there
-      let node = contextNode, attrIndex = -1;
-      if (nodeType === 2) {
-        const a = attrStates.get(contextNode);
-        if (a.element) attrIndex = attrInfos(a.element).findIndex(i => i[0] === a.namespace && i[2] === a.localName);
-        if (attrIndex < 0) throw geckoException("NS_ERROR_FAILURE", 0x80004005, "Failure");
-        node = a.element;
-      }
-      const r = xpathEvaluate(st.holder, node, attrIndex, type);
-      if (r[0] === -2) throw new TypeError(`${what}: Result type mismatch`);
-      if (r[0] === -1) throw geckoException(r[1] === 0x80004005 ? "NS_ERROR_FAILURE" : "", r[1], r[1] === 0x80004005 ? "Failure" : "<unknown>");
-      const result = reused ?? objectCreate(XPathResult.prototype);
-      const resultType = r[0];
-      let nodes = [];
-      if (r[1] !== null && typeof r[1] === "object") {
-        nodes = r[1];
-        const indexes = r[2];
-        if (indexes !== null) for (let i = 0; i < nodes.length; i++) if (indexes[i] !== undefined) nodes[i] = attrAt(nodes[i], indexes[i]);
-      }
-      const res = { resultType, booleanResult: resultType === 3 ? r[1] : false, numberResult: resultType === 1 ? r[1] : 0,
-                    stringResult: resultType === 2 ? r[1] : "", nodes, currentPos: 0, watch: null };
-      if (isIteratorType(resultType) && nodes.length > 0) {
-        // If we support the document() function in DOM-XPath we need to observe all documents that
-        // we have resultnodes in (Gecko's comment).
-        res.watch = xpathWatch(documentOf(nodes[0]), nodeType === 2 ? null : contextNode);
-      }
-      xpathResults.set(result, res);
-      return result;
-    };
-
-    // XPathResult (XPathResult.webidl)
-    const XPathResult = illegalConstructor("XPathResult");
-    {
-      const P = XPathResult.prototype;
-      constants([XPathResult, P], { ANY_TYPE: 0, NUMBER_TYPE: 1, STRING_TYPE: 2, BOOLEAN_TYPE: 3, UNORDERED_NODE_ITERATOR_TYPE: 4,
-        ORDERED_NODE_ITERATOR_TYPE: 5, UNORDERED_NODE_SNAPSHOT_TYPE: 6, ORDERED_NODE_SNAPSHOT_TYPE: 7, ANY_UNORDERED_NODE_TYPE: 8,
-        FIRST_ORDERED_NODE_TYPE: 9 });
-      const rs = (o, what) => {
-        const st = xpathResults.get(o);
-        if (st === undefined) throw new TypeError(`'${what}' called on an object that does not implement interface XPathResult.`);
-        return st;
-      };
-      const invalid = st => st.watch !== null && xpathInvalid(st.watch);
-      attribute(P, "resultType", function () { return rs(this, "get resultType").resultType; });
-      attribute(P, "numberValue", function () {
-        const st = rs(this, "get numberValue");
-        if (st.resultType !== 1) throw new TypeError("XPathResult.numberValue getter: Result is not a number");
-        return st.numberResult;
-      });
-      attribute(P, "stringValue", function () {
-        const st = rs(this, "get stringValue");
-        if (st.resultType !== 2) throw new TypeError("XPathResult.stringValue getter: Result is not a string");
-        return st.stringResult;
-      });
-      attribute(P, "booleanValue", function () {
-        const st = rs(this, "get booleanValue");
-        if (st.resultType !== 3) throw new TypeError("XPathResult.booleanValue getter: Result is not a boolean");
-        return st.booleanResult;
-      });
-      attribute(P, "singleNodeValue", function () {
-        const st = rs(this, "get singleNodeValue");
-        if (!isNodeType(st.resultType)) throw new TypeError("XPathResult.singleNodeValue getter: Result is not a node");
-        return st.nodes[0] ?? null;
-      });
-      attribute(P, "invalidIteratorState", function () {
-        const st = rs(this, "get invalidIteratorState");
-        return isIteratorType(st.resultType) && invalid(st);
-      });
-      attribute(P, "snapshotLength", function () {
-        const st = rs(this, "get snapshotLength");
-        if (!isSnapshotType(st.resultType)) throw new TypeError("XPathResult.snapshotLength getter: Result is not a snapshot");
-        return st.nodes.length;
-      });
-      op(P, "iterateNext", function iterateNext() {
-        const st = rs(this, "iterateNext");
-        if (!isIteratorType(st.resultType)) throw new TypeError("XPathResult.iterateNext: Result is not an iterator");
-        if (invalid(st)) throw domError("InvalidStateError", "The document has been mutated since the result was returned");
-        return st.nodes[st.currentPos++] ?? null;
-      }, 0);
-      op(P, "snapshotItem", function snapshotItem(index) {
-        const st = rs(this, "snapshotItem");
-        requireArgs(1, arguments.length, "XPathResult.snapshotItem");
-        index = toUint32(index);
-        if (!isSnapshotType(st.resultType)) throw new TypeError("XPathResult.snapshotItem: Result is not a snapshot");
-        return st.nodes[index] ?? null;
-      }, 1);
-    }
-    finishInterface(XPathResult, "XPathResult", null);
-
-    // XPathExpression (XPathExpression.webidl; evaluateWithContext is ChromeOnly)
-    const XPathExpression = illegalConstructor("XPathExpression");
-    op(XPathExpression.prototype, "evaluate", function evaluate(contextNode, type = 0, result = null) {
-      const st = xpathExpressions.get(this);
-      if (st === undefined) throw new TypeError("'evaluate' called on an object that does not implement interface XPathExpression.");
-      requireArgs(1, arguments.length, "XPathExpression.evaluate");
-      toNode(contextNode, "XPathExpression.evaluate", 1);
-      type = toUint16(type);
-      result = toObjectOrNull(result, "XPathExpression.evaluate", 3);
-      return evaluateXPathExpression(st, contextNode, type, result, "XPathExpression.evaluate");
-    }, 1);
-    finishInterface(XPathExpression, "XPathExpression", null);
-
-    // XPathEvaluatorMixin, on XPathEvaluator and on Document (Document::XPathEvaluator: the
-    // document's own evaluator, which checks that the context node is in it)
-    const xpathMixin = (proto, iface, evaluatorDocument) => {
-      op(proto, "createExpression", function createExpression(expression, resolver = null) {
-        const document = evaluatorDocument(this, "createExpression");
-        requireArgs(1, arguments.length, `${iface}.createExpression`);
-        expression = toDOMString(expression);
-        resolver = toResolver(resolver, `${iface}.createExpression`, 2);
-        return createXPathExpression(expression, resolver, document);
-      }, 1);
-      op(proto, "createNSResolver", function createNSResolver(nodeResolver) {
-        evaluatorDocument(this, "createNSResolver");
-        requireArgs(1, arguments.length, `${iface}.createNSResolver`);
-        return toNode(nodeResolver, `${iface}.createNSResolver`, 1);
-      }, 1);
-      op(proto, "evaluate", function evaluate(expression, contextNode, resolver = null, type = 0, result = null) {
-        const document = evaluatorDocument(this, "evaluate");
-        requireArgs(2, arguments.length, `${iface}.evaluate`);
-        expression = toDOMString(expression);
-        toNode(contextNode, `${iface}.evaluate`, 2);
-        resolver = toResolver(resolver, `${iface}.evaluate`, 3);
-        type = toUint16(type);
-        result = toObjectOrNull(result, `${iface}.evaluate`, 5);
-        const e = createXPathExpression(expression, resolver, document);
-        return evaluateXPathExpression(xpathExpressions.get(e), contextNode, type, result, `${iface}.evaluate`);
-      }, 2);
-    };
-
-    // XPathEvaluator (XPathEvaluator.webidl)
-    const XPathEvaluator = { XPathEvaluator: function () {
-      if (new.target === undefined) throw new TypeError("XPathEvaluator constructor: 'new' is required");
-      const proto = new.target.prototype;
-      const o = objectCreate(proto !== null && (typeof proto === "object" || typeof proto === "function") ? proto : XPathEvaluator.prototype);
-      xpathEvaluators.set(o, true);
-      return o;
-    } }.XPathEvaluator;
-    xpathMixin(XPathEvaluator.prototype, "XPathEvaluator", (o, what) => {
-      if (!xpathEvaluators.has(o)) throw new TypeError(`'${what}' called on an object that does not implement interface XPathEvaluator.`);
-      return null;
-    });
-    finishInterface(XPathEvaluator, "XPathEvaluator", null);
-    xpathMixin(traversal, "Document", (o, what) => {
-      if (nodeTypeOf(o) !== 9) throw new TypeError(`'${what}' called on an object that does not implement interface Document.`);
-      return o;
-    });
+    const isIteratorType = t => t === 4 || t === 5;
 
     // ---- XSLTProcessor (XSLTProcessor.webidl; DESIGN "XSLT") ----
     //
@@ -5662,11 +5441,11 @@
         case "sequence": return nodesParam(v.value);
       }
       // an XPathResult (its clone): its value by its type, else its nodes (GetExprResult)
-      const r = xpathResults.get(v.value);
+      const r = xpathResultState(v.value);
       if (r.resultType === 1) return [key.ns, key.local, 0, r.numberResult];
       if (r.resultType === 3) return [key.ns, key.local, 1, r.booleanResult];
       if (r.resultType === 2) return [key.ns, key.local, 2, r.stringResult];
-      if (isIteratorType(r.resultType) && r.watch !== null && xpathInvalid(r.watch)) return [key.ns, key.local, 4, NS_ERROR_DOM_INVALID_STATE_ERR];
+      if (isIteratorType(r.resultType) && r.invalid) return [key.ns, key.local, 4, NS_ERROR_DOM_INVALID_STATE_ERR];
       return nodesParam(r.nodes);
     };
     // the shared part of transformToFragment and transformToDocument
@@ -5696,7 +5475,7 @@
     const toParameterValue = (v, what) => {
       if (v !== null && (typeof v === "object" || typeof v === "function")) {
         if (isNode(v)) return { kind: "node", value: v };
-        if (xpathResults.has(v)) return { kind: "xpathResult", value: v };
+        if (xpathResultState(v) !== undefined) return { kind: "xpathResult", value: v };
         const iter = v[Symbol.iterator];
         if (iter !== undefined && iter !== null) {
           if (typeof iter !== "function") throw new TypeError(`${what}: Argument 3 is not iterable.`);
@@ -5777,11 +5556,9 @@
         if (value.kind === "xpathResult") {
           // XPathResult::GetExprResult's check, then Clone: the copy observes no document (Gecko's
           // copy constructor does not add it as a mutation observer), so it stays valid
-          const r = xpathResults.get(value.value);
-          if (isIteratorType(r.resultType) && r.watch !== null && xpathInvalid(r.watch)) throw xsltError(NS_ERROR_DOM_INVALID_STATE_ERR);
-          const clone = objectCreate(XPathResult.prototype);
-          xpathResults.set(clone, { ...r, nodes: [...r.nodes], watch: null });
-          value = { kind: "xpathResult", value: clone };
+          const r = xpathResultState(value.value);
+          if (isIteratorType(r.resultType) && r.invalid) throw xsltError(NS_ERROR_DOM_INVALID_STATE_ERR);
+          value = { kind: "xpathResult", value: xpathResultClone(value.value) };
         }
         const key = paramKey(namespaceURI, localName);
         st.params.set(key.id, { key, value });
@@ -5824,12 +5601,8 @@
     finishInterface(XSLTProcessor, "XSLTProcessor", null);
     // @END traversal
     });
-    for (const [name, length] of [["createExpression", 1],
-                                  ["createNSResolver", 1], ["evaluate", 2]]) {
-      const f = { [name](...args) { ensureTraversal(); return reflectApply(traversal[name], this, args); } }[name];
-      defineOwn(f, "length", { __proto__: null, value: length, configurable: true });
-      defineOwn(Document.prototype, name, { __proto__: null, value: f, writable: true, configurable: true, enumerable: true });
-    }
+    // (Document's XPathEvaluatorMixin, native_xpath.h: where the JS stand-ins were)
+    for (const name of ["createExpression", "createNSResolver", "evaluate"]) nativeNodeMember("Document", name);
   }
 
   // TextMetrics (CanvasRenderingContext2D.webidl), its members in Gecko's order, all of them on in

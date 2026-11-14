@@ -2074,6 +2074,11 @@ static const JSFunctionSpec kDOMParserFns[] = {JS_FN("parseFromString", DOMParse
 // NodeFilter, NodeIterator, TreeWalker, createNodeIterator and createTreeWalker (stage 7b)
 #include "native_traversal.h"
 
+// (native_xpath.h, included later by mrt_js.cpp)
+static bool Document_createExpression(JSContext* cx, unsigned argc, JS::Value* vp);
+static bool Document_createNSResolver(JSContext* cx, unsigned argc, JS::Value* vp);
+static bool Document_evaluate(JSContext* cx, unsigned argc, JS::Value* vp);
+
 // ---- where the JS glue defined them ----
 
 // The members above, by interface and name: what __mrtNodeMember puts on the interface's prototype.
@@ -2149,6 +2154,10 @@ static const NodeMember kNodeMembers[] = {
     // (native_traversal.h)
     {SLOT_DOCUMENT, "createNodeIterator", Document_createTraversal<true>, nullptr, 1, false},
     {SLOT_DOCUMENT, "createTreeWalker", Document_createTraversal<false>, nullptr, 1, false},
+    // (XPathEvaluatorMixin, native_xpath.h)
+    {SLOT_DOCUMENT, "createExpression", Document_createExpression, nullptr, 1, false},
+    {SLOT_DOCUMENT, "createNSResolver", Document_createNSResolver, nullptr, 1, false},
+    {SLOT_DOCUMENT, "evaluate", Document_evaluate, nullptr, 2, false},
 #define MRT_ELEMENTS_BY(slot) {slot, "getElementsByTagName", ParentNode_getElementsByTagName, nullptr, 1, false}, {slot, "getElementsByClassName", ParentNode_getElementsByClassName, nullptr, 1, false}, {slot, "getElementsByTagNameNS", ParentNode_getElementsByTagNameNS, nullptr, 2, false}
     MRT_ELEMENTS_BY(SLOT_ELEMENT), MRT_ELEMENTS_BY(SLOT_DOCUMENT), MRT_ELEMENTS_BY(SLOT_DOCUMENT_FRAGMENT),
 #undef MRT_ELEMENTS_BY

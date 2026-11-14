@@ -89,6 +89,8 @@ DONE_IFACES |= {"ValidityState"}
 DONE_IFACES |= {"AbstractRange", "StaticRange", "Range"}
 # 7b: NodeFilter (a callback interface object), TreeWalker and NodeIterator (native_traversal.h)
 DONE_IFACES |= {"NodeFilter", "TreeWalker", "NodeIterator"}
+# 7c: XPathResult, XPathExpression and XPathEvaluator, and Document's XPathEvaluatorMixin (native_xpath.h)
+DONE_IFACES |= {"XPathResult", "XPathExpression", "XPathEvaluator"}
 
 # The temporary adapters: JS a native member still calls (or C++ that JS calls) until the stage that
 # owns the code on the other side moves it. (hook, where, used by, owner: the stage that removes it)
@@ -122,9 +124,12 @@ ADAPTERS = [
     ("__mrtList op 0 (bridge.js's liveList)", "C++ native, taken by bridge.js",
      "the lists whose query is still JS: a form's elements, a select's options and selectedOptions, labels, a table's rows and cells, "
      "a datalist's options, radio lists, the window's named elements, styleSheets; since 5b the form controls' and options' queries and the form's named controls (formControlNamed) for the native HTMLFormControlsCollection, RadioNodeList and HTMLOptionsCollection", "stage6 bd9f6 (forms, selects, tables, labels), piece:window, piece:cssom"),
-    ("__mrtAttrState", "C++ native, taken by bridge.js", "bridge.js's XPath reading an Attr's element, document and names (the ranges' moved to native_ranges.h in 7a)", "stage7 5bd41"),
-    ("__mrt.lazyGroupMade (bridge.js's traversal piece)", "bridge.js", "native_interfaces.h's lazy name group 1: when one of its native interfaces (the ranges, NodeFilter, the iterators) is made or named, the JS part of the group (XPath, XSLT) is made with it, as one lazyGlobals group made all ten (7a)", "stage7 5bd41 (the group's last JS interface)"),
+    ("__mrtAttrState", "C++ native, taken by bridge.js", "bridge.js's XSLTProcessor reading an Attr's element and names (the ranges' moved to native_ranges.h in 7a, XPath's to native_xpath.h in 7c)", "stage7 5bd41"),
+    ("__mrt.lazyGroupMade (bridge.js's traversal piece)", "bridge.js", "native_interfaces.h's lazy name group 1: when one of its native interfaces (the ranges, NodeFilter, the iterators, XPath's) is made or named, the JS part of the group (XSLTProcessor) is made with it, as one lazyGlobals group made all ten (7a)", "stage7 5bd41 (the group's last JS interface)"),
     ("__mrtLiveBoundary, __mrtBoundarySet, __mrtBoundaryGet, __mrtCheckPreInsert, __mrtCallFilter", "C++ natives, unused by the glue since 7a/7b (the bindings test drives the boundary table through them)", "nothing (the window's key order pins its own keys)", "stage8 c395e"),
+    ("__mrt.geckoException (bridge.js's geckoException)", "bridge.js", "native_xpath.h's XPCOM Exceptions (an Attr context without its element, the engine's failures)", "stage8 c395e (Exception as a native class)"),
+    ("__mrtXPathResultState, __mrtXPathResultClone", "C++ natives, taken by bridge.js", "bridge.js's XSLTProcessor (setParameter and the transform's parameters read a native XPathResult, and copy one)", "stage7 5bd41 (7d: XSLTProcessor native)"),
+    ("__mrtXPathCompile, __mrtXPathEvaluate", "C++ natives, unused by the glue since 7c", "nothing (the window's key order pins its own keys)", "stage8 c395e"),
     ("__mrtRangeBetween", "C++ native, taken by bridge.js", "bridge.js's Selection (getRangeAt: a live range from the anchor to the focus)", "stage7 5bd41 (Selection)"),
     ("__mrtSetAttrNS", "C++ native, unused since 5e (the JS Attr's value and setAttributeNode)", "nothing (the window's key order pins its own keys)", "stage8 c395e"),
     ("Attr in a worker", "bridge.js (a JS stub)", "nothing (a worker's global keeps the name where the key-order fixture pins it; Gecko's workers have none)", "stage8 c395e"),

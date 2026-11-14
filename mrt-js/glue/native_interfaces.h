@@ -165,7 +165,18 @@ enum {
   IFACE_NODE_FILTER,
   IFACE_TREE_WALKER,
   IFACE_NODE_ITERATOR,
+  IFACE_XPATH_RESULT,
+  IFACE_XPATH_EXPRESSION,
+  IFACE_XPATH_EVALUATOR,
 };
+// (native_xpath.h, which mrt_js.cpp includes after the XPath engine's glue)
+static bool XPathResult_implements(JSContext* cx, JS::HandleObject obj, bool* yes);
+static bool XPathExpression_implements(JSContext* cx, JS::HandleObject obj, bool* yes);
+static bool XPathEvaluator_implements(JSContext* cx, JS::HandleObject obj, bool* yes);
+static bool XPathEvaluator_constructor(JSContext* cx, unsigned argc, JS::Value* vp);
+static bool DefineXPathResultMembers(JSContext* cx, JS::HandleObject proto, int i);
+static bool DefineXPathExpressionMembers(JSContext* cx, JS::HandleObject proto, int i);
+static bool DefineXPathEvaluatorMembers(JSContext* cx, JS::HandleObject proto, int i);
 
 // The WeakMap of the exceptions' states, made in the current realm on first use (the page's
 // windows share one compartment, so the page's window and its frames all use it).
@@ -422,6 +433,13 @@ static const NativeInterface kNativeInterfaces[] = {
      TreeWalker_implements, nullptr, 0, DefineTreeWalkerMembers},
     {"NodeIterator", -1, ProtoParent::Object, EXPOSED_BY_SCRIPT, nullptr, nullptr, nullptr, Illegal_constructor, 0,
      NodeIterator_implements, nullptr, 0, DefineNodeIteratorMembers},
+    // (stage 7c; native_xpath.h)
+    {"XPathResult", -1, ProtoParent::Object, EXPOSED_BY_SCRIPT, nullptr, nullptr, nullptr, Illegal_constructor, 0,
+     XPathResult_implements, nullptr, 0, DefineXPathResultMembers},
+    {"XPathExpression", -1, ProtoParent::Object, EXPOSED_BY_SCRIPT, nullptr, nullptr, nullptr, Illegal_constructor, 0,
+     XPathExpression_implements, nullptr, 0, DefineXPathExpressionMembers},
+    {"XPathEvaluator", -1, ProtoParent::Object, EXPOSED_BY_SCRIPT, nullptr, nullptr, nullptr, XPathEvaluator_constructor, 0,
+     XPathEvaluator_implements, nullptr, 0, DefineXPathEvaluatorMembers},
 };
 static const int kNativeInterfaceCount = int(sizeof(kNativeInterfaces) / sizeof(kNativeInterfaces[0]));
 
