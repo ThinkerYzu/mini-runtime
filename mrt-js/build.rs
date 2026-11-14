@@ -33,6 +33,7 @@ fn main() {
     println!("cargo:rerun-if-changed=glue/native_lists.h");
     println!("cargo:rerun-if-changed=glue/native_attrs.h");
     println!("cargo:rerun-if-changed=glue/native_style.h");
+    println!("cargo:rerun-if-changed=glue/native_html.h");
     println!("cargo:rerun-if-changed=glue/css_properties.h");
     println!("cargo:rerun-if-env-changed=MRT_JS_OBJDIR");
     println!("cargo:rerun-if-env-changed=CXX");

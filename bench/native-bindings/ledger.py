@@ -88,7 +88,9 @@ DONE_IFACES |= {"CSSStyleDeclaration", "CSSStyleProperties"}
 # owns the code on the other side moves it. (hook, where, used by, owner: the stage that removes it)
 ADAPTERS = [
     ("__mrt.clickDispatch", "bridge.js (activation)", "click activation around the native dispatchEvent", "stage6 bd9f6 (activation)"),
-    ("__mrt.runHandlerEntry, runHandler, placeUnseen", "prelude.js (event handlers)", "native_dispatch.h's invoke", "stage6 bd9f6 (handler attributes)"),
+    ("__mrt.runHandlerEntry, runHandler, placeUnseen", "prelude.js (event handlers)", "native_dispatch.h's invoke", "stage8 c395e (the handler table, still JS)"),
+    ("__mrt.handlerAccess", "prelude.js (event handlers)", "native_html.h's event handler accessors of the node interfaces (6b): the target (body/frameset forwarding) and the handler table",
+     "stage8 c395e (the handler table, still JS)"),
     ("__mrt.now, warnPassive, isEventTarget, listenerAdding", "prelude.js", "native_events.h, native_listeners.h", "stage8 c395e"),
     ("__mrt.fireAbort, handlerGet, handlerSet", "prelude.js", "native_abort.h (abort event, onabort)", "stage8 c395e"),
     ("__mrt.events.setFields, trust", "prelude.js (event record)", "bridge.js's event readers", "stage8 c395e"),

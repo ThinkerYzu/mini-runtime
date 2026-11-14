@@ -402,8 +402,16 @@
   // for "all") to its document's window, or to nothing when the document has none: the getter
   // returns null and the setter does nothing (nsGenericHTMLElement's FORWARDED_EVENT accessors,
   // HTMLBodyElement's WindowEventHandlers).
+  // The node interfaces' handlers are the C++ layer's (native_html.h, task bd9f6): native accessors
+  // over the adapter __mrt.handlerAccess (below); __mrtEventHandlers gives null for any other object.
+  const nativeEventHandlers = !isWorker ? global.__mrtEventHandlers : null;
+  if (!isWorker) delete global.__mrtEventHandlers;
   function defineEventHandlers(obj, names, forwardBody = false) {
     const onGlobal = obj === global;
+    if (nativeEventHandlers && !onGlobal) {
+      const fns = nativeEventHandlers(obj, names, forwardBody === "all" ? 2 : forwardBody ? 1 : 0);
+      if (fns) { for (const f of fns) nativeMembers.add(f); return; }
+    }
     const globalInterface = isWorker ? "WorkerGlobalScope" : "Window";
     const targetOf = (self, label) => {
       if (forwardBody && self !== null && typeof self === "object" && nativeImplements(self, "HTMLElement") &&
@@ -3422,6 +3430,20 @@
     },
     runHandler(target, event, handler, passive, shadow) { runHandler(target, event, recordOf(event), handler, passive, shadow); },
     handlerGet(target, name) { return eventHandlerOf(target, name) ?? null; },
+    // the node interfaces' native handler accessors (native_html.h): `self` checked already; with
+    // mode 1 (the forwarded names) or 2 (all), an HTML <body> or <frameset> forwards to its document's
+    // window, or to nothing when it has none (the getter gives null, the setter does nothing)
+    handlerAccess(self, name, mode, value, set) {
+      let target = self;
+      if (mode === 2 || (mode === 1 && BODY_FORWARDED_EVENT_NAMES.has(name.slice(2)))) {
+        const local = reflectApply(localNameOf, self, []);
+        if (local === "body" || local === "frameset") target = reflectApply(ownerDocumentOf, self, []).defaultView ?? null;
+      }
+      if (!set) return target === null ? null : eventHandlerOf(target, name) ?? null;
+      if (target === null) return;
+      if (value !== null && value !== undefined) { watchResize(target, name.slice(2)); observeTransitions(name.slice(2)); }
+      setEventHandlerOf(target, name, (typeof value === "object" || typeof value === "function") && value !== null ? value : null);
+    },
     handlerSet(target, name, value) {
       if (value !== null && value !== undefined) { watchResize(target, name.slice(2)); observeTransitions(name.slice(2)); }
       setEventHandlerOf(target, name, (typeof value === "object" || typeof value === "function") && value !== null ? value : null);

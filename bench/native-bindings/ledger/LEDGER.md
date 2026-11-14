@@ -12,7 +12,7 @@ Own properties of every interface object and prototype, and of the instances and
 
 | destination | native | guard+js | js | data | other | total |
 |---|---:|---:|---:|---:|---:|---:|
-| native-now | 2376 | 0 | 13 | 321 | 0 | 2710 |
+| native-now | 2619 | 0 | 13 | 321 | 0 | 2953 |
 | piece:animations | 0 | 32 | 12 | 8 | 0 | 52 |
 | piece:canvas-webgl | 0 | 0 | 475 | 1776 | 0 | 2251 |
 | piece:crypto | 0 | 3 | 16 | 9 | 0 | 28 |
@@ -35,7 +35,7 @@ Own properties of every interface object and prototype, and of the instances and
 | piece:window | 0 | 70 | 226 | 49 | 0 | 345 |
 | piece:workers-messaging | 0 | 14 | 2 | 14 | 0 | 30 |
 | stage3 | 0 | 2 | 1 | 11 | 0 | 14 |
-| stage6 | 0 | 790 | 1 | 230 | 1 | 1022 |
+| stage6 | 0 | 547 | 1 | 230 | 1 | 779 |
 | stage7 | 0 | 27 | 74 | 58 | 0 | 159 |
 | stage8 | 0 | 0 | 9 | 0 | 0 | 9 |
 
@@ -43,7 +43,7 @@ Own properties of every interface object and prototype, and of the instances and
 
 | destination | native | guard+js | js | data | other | total |
 |---|---:|---:|---:|---:|---:|---:|
-| native-now | 2376 | 0 | 13 | 321 | 0 | 2710 |
+| native-now | 2619 | 0 | 13 | 321 | 0 | 2953 |
 | piece:animations | 0 | 32 | 12 | 8 | 0 | 52 |
 | piece:canvas-webgl | 0 | 0 | 475 | 1776 | 0 | 2251 |
 | piece:crypto | 0 | 3 | 16 | 9 | 0 | 28 |
@@ -66,7 +66,7 @@ Own properties of every interface object and prototype, and of the instances and
 | piece:window | 0 | 70 | 227 | 49 | 0 | 346 |
 | piece:workers-messaging | 0 | 14 | 2 | 14 | 0 | 30 |
 | stage3 | 0 | 2 | 1 | 11 | 0 | 14 |
-| stage6 | 0 | 790 | 1 | 230 | 1 | 1022 |
+| stage6 | 0 | 547 | 1 | 230 | 1 | 779 |
 | stage7 | 0 | 27 | 74 | 58 | 0 | 159 |
 | stage8 | 0 | 0 | 9 | 0 | 0 | 9 |
 
@@ -170,11 +170,11 @@ Own properties of every interface object and prototype, and of the instances and
 | DecompressionStream |  | piece:encoding-streams | 6 | 1 | 5 |
 | DeviceMotionEvent | Event | native-now | 9 | 9 | 0 |
 | DeviceOrientationEvent | Event | native-now | 9 | 9 | 0 |
-| Document | Node | native-now | 192 | 52 | 140 |
+| Document | Node | native-now | 192 | 153 | 39 |
 | DocumentFragment | Node | native-now | 19 | 19 | 0 |
 | DocumentType | Node | native-now | 12 | 12 | 0 |
 | DragEvent | MouseEvent | native-now | 6 | 6 | 0 |
-| Element | Node | native-now | 151 | 61 | 90 |
+| Element | Node | native-now | 151 | 63 | 88 |
 | ErrorEvent | Event | native-now | 9 | 9 | 0 |
 | Event |  | native-now | 39 | 39 | 0 |
 | EventTarget |  | stage3 | 7 | 3 | 4 |
@@ -192,7 +192,7 @@ Own properties of every interface object and prototype, and of the instances and
 | HTMLAudioElement | HTMLMediaElement | stage6 | 4 | 1 | 3 |
 | HTMLBRElement | HTMLElement | stage6 | 4 | 1 | 3 |
 | HTMLBaseElement | HTMLElement | stage6 | 6 | 1 | 5 |
-| HTMLBodyElement | HTMLElement | stage6 | 23 | 1 | 22 |
+| HTMLBodyElement | HTMLElement | stage6 | 23 | 20 | 3 |
 | HTMLButtonElement | HTMLElement | stage6 | 16 | 1 | 15 |
 | HTMLCanvasElement | HTMLElement | stage6 | 9 | 1 | 8 |
 | HTMLCollection |  | native-now | 8 | 8 | 0 |
@@ -204,14 +204,14 @@ Own properties of every interface object and prototype, and of the instances and
 | HTMLDirectoryElement | HTMLElement | stage6 | 4 | 1 | 3 |
 | HTMLDivElement | HTMLElement | stage6 | 5 | 1 | 4 |
 | HTMLDocument | Document | native-now | 4 | 4 | 0 |
-| HTMLElement | Element | stage6 | 139 | 8 | 131 |
+| HTMLElement | Element | stage6 | 139 | 109 | 30 |
 | HTMLEmbedElement | HTMLElement | stage6 | 10 | 1 | 9 |
 | HTMLFieldSetElement | HTMLElement | stage6 | 13 | 1 | 12 |
 | HTMLFontElement | HTMLElement | stage6 | 4 | 1 | 3 |
 | HTMLFormControlsCollection | HTMLCollection | native-now | 5 | 5 | 0 |
 | HTMLFormElement | HTMLElement | stage6 | 20 | 1 | 19 |
 | HTMLFrameElement | HTMLElement | stage6 | 7 | 1 | 6 |
-| HTMLFrameSetElement | HTMLElement | stage6 | 23 | 1 | 22 |
+| HTMLFrameSetElement | HTMLElement | stage6 | 23 | 20 | 3 |
 | HTMLHRElement | HTMLElement | stage6 | 6 | 1 | 5 |
 | HTMLHeadElement | HTMLElement | stage6 | 4 | 1 | 3 |
 | HTMLHeadingElement | HTMLElement | stage6 | 5 | 1 | 4 |
@@ -332,7 +332,7 @@ Own properties of every interface object and prototype, and of the instances and
 | Scheduler |  | piece:scheduler | 6 | 1 | 5 |
 | SecurityPolicyViolationEvent | Event | native-now | 16 | 16 | 0 |
 | Selection |  | stage7 | 29 | 1 | 28 |
-| ShadowRoot | DocumentFragment | native-now | 17 | 12 | 5 |
+| ShadowRoot | DocumentFragment | native-now | 17 | 13 | 4 |
 | SharedWorker | EventTarget | piece:workers-messaging | 6 | 1 | 5 |
 | SourceBuffer | EventTarget | piece:media | 15 | 1 | 14 |
 | SourceBufferList | EventTarget | piece:media | 7 | 1 | 6 |
@@ -411,7 +411,7 @@ Own properties of every interface object and prototype, and of the instances and
 
 ## What a bare frame window instantiates, by section
 
-2803 JS functions of prelude.js and bridge.js, from the frame realm's coverage on the baseline build. Every one is a JSFunction and a (lazy) BaseScript per window; `ran` ran during the window's setup.
+2804 JS functions of prelude.js and bridge.js, from the frame realm's coverage on the baseline build. Every one is a JSFunction and a (lazy) BaseScript per window; `ran` ran during the window's setup.
 
 | file | section | group | destination | functions | ran | why |
 |---|---|---|---|---:|---:|---|
@@ -431,7 +431,7 @@ Own properties of every interface object and prototype, and of the instances and
 | prelude.js | module scripts: the script element's side (Gecko's ScriptLoader for ty | scripts | piece:scripts | 10 | 0 | in the file's eager stencil; none runs in a bare frame |
 | prelude.js | windows and frames (DESIGN, "Same-origin frames: the build plan") | window | piece:window | 30 | 8 | in the file's eager stencil; part runs during the window's setup |
 | prelude.js | Trusted Types (Gecko's dom/security/trusted-types) | trusted-types | piece:trusted-types | 42 | 6 | in the file's eager stencil; part runs during the window's setup |
-| prelude.js | what the driver calls | driver | piece:driver | 54 | 3 | in the file's eager stencil; part runs during the window's setup |
+| prelude.js | what the driver calls | driver | piece:driver | 55 | 3 | in the file's eager stencil; part runs during the window's setup |
 | bridge.js | (top of file) | bootstrap | stage8 | 8 | 6 | in the file's eager stencil; part runs during the window's setup |
 | bridge.js | the bridge | driver | piece:driver | 10 | 0 | in the file's eager stencil; none runs in a bare frame |
 | bridge.js | URL and URLSearchParams (enough for resolving and reading URLs) | url | piece:url | 60 | 5 | in the file's eager stencil; part runs during the window's setup |
@@ -498,13 +498,13 @@ Top-level Maps and Sets of the assembled files: state with one owner per window.
 |---|---|---|---|---|---|
 | prelude.js:197 | `nativeMembers` | WeakSet | realms (Web IDL #internally-create-a-new-object-im | stage8 | The functions the C++ layer put on its interface prototypes before this file ran, and the few of this file's that check `this` themselves: they are never wrappe |
 | prelude.js:280 | `FORM_SCOPE_ELEMENTS` | Set | event handler content attributes (`onclick="..."`, | stage3 | The HTML elements whose form owner is on a handler's scope chain (GetScopeChainParent: nsGenericHTMLFormControlElement, HTMLImageElement, and HTMLLegendElement  |
-| prelude.js:482 | `guards` | WeakSet | events | stage3 |  |
-| prelude.js:503 | `guardSpecs` | Map | events | stage3 | the specs, by `has` and then by "iface flags" |
-| prelude.js:897 | `DEFAULT_PASSIVE_TYPES` | Set | interface objects (Web IDL #interface-object, #int | stage8 | Gecko's MaybeMarkPassive (IsDefaultPassiveWhenOnRoot, IsRootEventTarget; DOM's "default passive value"): a listener of these types without the passive option, a |
-| prelude.js:898 | `TOUCH_PASSIVE_TYPES` | Set | interface objects (Web IDL #interface-object, #int | stage8 |  |
-| prelude.js:2457 | `ANIMATED` | Set | classList, and the ChildNode and ParentNode helper | piece:animations | An animation's value of a property at its current time, as Gecko's KeyframeEffect composes it (dom/animation: the active phase and the fill, iterations, directi |
-| prelude.js:2761 | `JS_MIME_TYPES` | Set | module scripts: the script element's side (Gecko's | piece:scripts | nsContentUtils::IsJavascriptMIMEType and IsJsonMimeType, on the type's essence |
-| prelude.js:3076 | `ttPolicyOptions` | WeakMap | Trusted Types (Gecko's dom/security/trusted-types) | piece:trusted-types |  |
+| prelude.js:490 | `guards` | WeakSet | events | stage3 |  |
+| prelude.js:511 | `guardSpecs` | Map | events | stage3 | the specs, by `has` and then by "iface flags" |
+| prelude.js:905 | `DEFAULT_PASSIVE_TYPES` | Set | interface objects (Web IDL #interface-object, #int | stage8 | Gecko's MaybeMarkPassive (IsDefaultPassiveWhenOnRoot, IsRootEventTarget; DOM's "default passive value"): a listener of these types without the passive option, a |
+| prelude.js:906 | `TOUCH_PASSIVE_TYPES` | Set | interface objects (Web IDL #interface-object, #int | stage8 |  |
+| prelude.js:2465 | `ANIMATED` | Set | classList, and the ChildNode and ParentNode helper | piece:animations | An animation's value of a property at its current time, as Gecko's KeyframeEffect composes it (dom/animation: the active phase and the fill, iterations, directi |
+| prelude.js:2769 | `JS_MIME_TYPES` | Set | module scripts: the script element's side (Gecko's | piece:scripts | nsContentUtils::IsJavascriptMIMEType and IsJsonMimeType, on the type's essence |
+| prelude.js:3084 | `ttPolicyOptions` | WeakMap | Trusted Types (Gecko's dom/security/trusted-types) | piece:trusted-types |  |
 | bridge.js:591 | `onloadBlockers` | Set | the load event: what blocks it (Gecko's Document:: | stage4 | what blocks it now, by what it is (__mrt.onloadBlockers, for looking into a site) |
 | bridge.js:1033 | `encodingOfLabel` | Map | the encodings XMLHttpRequest decodes its text with | piece:network |  |
 | bridge.js:1480 | `wsStates` | WeakMap | WebSocket, forwarded to Firefox (GAPS B70; DESIGN  | piece:network |  |
@@ -587,7 +587,8 @@ JS that a native member still calls, or natives kept for JS, until the stage tha
 | hook | where | used by | removed by |
 |---|---|---|---|
 | `__mrt.clickDispatch` | bridge.js (activation) | click activation around the native dispatchEvent | stage6 bd9f6 (activation) |
-| `__mrt.runHandlerEntry, runHandler, placeUnseen` | prelude.js (event handlers) | native_dispatch.h's invoke | stage6 bd9f6 (handler attributes) |
+| `__mrt.runHandlerEntry, runHandler, placeUnseen` | prelude.js (event handlers) | native_dispatch.h's invoke | stage8 c395e (the handler table, still JS) |
+| `__mrt.handlerAccess` | prelude.js (event handlers) | native_html.h's event handler accessors of the node interfaces (6b): the target (body/frameset forwarding) and the handler table | stage8 c395e (the handler table, still JS) |
 | `__mrt.now, warnPassive, isEventTarget, listenerAdding` | prelude.js | native_events.h, native_listeners.h | stage8 c395e |
 | `__mrt.fireAbort, handlerGet, handlerSet` | prelude.js | native_abort.h (abort event, onabort) | stage8 c395e |
 | `__mrt.events.setFields, trust` | prelude.js (event record) | bridge.js's event readers | stage8 c395e |

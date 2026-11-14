@@ -2061,6 +2061,8 @@ static const JSFunctionSpec kDOMParserFns[] = {JS_FN("parseFromString", DOMParse
 #include "native_attrs.h"
 // CSSStyleDeclaration, CSSStyleProperties, element.style and getComputedStyle (stage 6a)
 #include "native_style.h"
+// HTML's members on the node interfaces: the event handler IDL attributes (stage 6b)
+#include "native_html.h"
 
 // ---- where the JS glue defined them ----
 
