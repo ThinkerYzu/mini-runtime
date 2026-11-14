@@ -407,7 +407,7 @@ Own properties of every interface object and prototype, and of the instances and
 
 ## What a bare frame window instantiates, by section
 
-2450 JS functions of prelude.js and bridge.js, from the frame realm's coverage on the baseline build. Every one is a JSFunction and a (lazy) BaseScript per window; `ran` ran during the window's setup.
+2308 JS functions of prelude.js and bridge.js, from the frame realm's coverage on the baseline build. Every one is a JSFunction and a (lazy) BaseScript per window; `ran` ran during the window's setup.
 
 | file | section | group | destination | functions | ran | why |
 |---|---|---|---|---:|---:|---|
@@ -420,7 +420,7 @@ Own properties of every interface object and prototype, and of the instances and
 | prelude.js | interface objects (Web IDL #interface-object, #interface-prototype-obj | bootstrap | stage8 | 29 | 9 | in the file's eager stencil; part runs during the window's setup |
 | prelude.js | dispatch (the C++ layer's, native_dispatch.h) | events | stage3 | 3 | 0 | in the file's eager stencil; none runs in a bare frame |
 | prelude.js | timers, on the real clock (the driver runs them as they come due) | timers | piece:timers | 50 | 9 | in the file's eager stencil; part runs during the window's setup |
-| prelude.js | classList, and the ChildNode and ParentNode helpers / lazy globals (st | lazy-globals | piece:lazy-globals | 147 | 6 | in the file's eager stencil; part runs during the window's setup |
+| prelude.js | classList, and the ChildNode and ParentNode helpers / lazy globals (st | lazy-globals | piece:lazy-globals | 5 | 2 | in the file's eager stencil; part runs during the window's setup |
 | prelude.js | classList, and the ChildNode and ParentNode helpers / Web Animations | animations | piece:animations | 118 | 8 | in the file's eager stencil; part runs during the window's setup |
 | prelude.js | URLs: one resolved against a base (bridge.js's URL class is built on t | url | piece:url | 2 | 0 | in the file's eager stencil; none runs in a bare frame |
 | prelude.js | module scripts: the script element's side (Gecko's ScriptLoader for ty | scripts | piece:scripts | 10 | 2 | in the file's eager stencil; part runs during the window's setup |
@@ -493,15 +493,15 @@ Top-level Maps and Sets of the assembled files: state with one owner per window.
 
 | file:line | name | type | section | owner | holds |
 |---|---|---|---|---|---|
-| prelude.js:203 | `selfChecking` | WeakSet | realms (Web IDL #internally-create-a-new-object-im | stage8 |  |
-| prelude.js:290 | `FORM_SCOPE_ELEMENTS` | Set | event handler content attributes (`onclick="..."`, | stage3 | The HTML elements whose form owner is on a handler's scope chain (GetScopeChainParent: nsGenericHTMLFormControlElement, HTMLImageElement, and HTMLLegendElement  |
-| prelude.js:500 | `guards` | WeakSet | events | stage3 |  |
-| prelude.js:521 | `guardSpecs` | Map | events | stage3 | the specs, by `has` and then by "iface flags" |
-| prelude.js:915 | `DEFAULT_PASSIVE_TYPES` | Set | interface objects (Web IDL #interface-object, #int | stage8 | Gecko's MaybeMarkPassive (IsDefaultPassiveWhenOnRoot, IsRootEventTarget; DOM's "default passive value"): a listener of these types without the passive option, a |
-| prelude.js:916 | `TOUCH_PASSIVE_TYPES` | Set | interface objects (Web IDL #interface-object, #int | stage8 |  |
-| prelude.js:2463 | `ANIMATED` | Set | classList, and the ChildNode and ParentNode helper | piece:animations | An animation's value of a property at its current time, as Gecko's KeyframeEffect composes it (dom/animation: the active phase and the fill, iterations, directi |
-| prelude.js:2767 | `JS_MIME_TYPES` | Set | module scripts: the script element's side (Gecko's | piece:scripts | nsContentUtils::IsJavascriptMIMEType and IsJsonMimeType, on the type's essence |
-| prelude.js:3082 | `ttPolicyOptions` | WeakMap | Trusted Types (Gecko's dom/security/trusted-types) | piece:trusted-types |  |
+| prelude.js:208 | `selfChecking` | WeakSet | realms (Web IDL #internally-create-a-new-object-im | stage8 |  |
+| prelude.js:295 | `FORM_SCOPE_ELEMENTS` | Set | event handler content attributes (`onclick="..."`, | stage3 | The HTML elements whose form owner is on a handler's scope chain (GetScopeChainParent: nsGenericHTMLFormControlElement, HTMLImageElement, and HTMLLegendElement  |
+| prelude.js:505 | `guards` | WeakSet | events | stage3 |  |
+| prelude.js:526 | `guardSpecs` | Map | events | stage3 | the specs, by `has` and then by "iface flags" |
+| prelude.js:920 | `DEFAULT_PASSIVE_TYPES` | Set | interface objects (Web IDL #interface-object, #int | stage8 | Gecko's MaybeMarkPassive (IsDefaultPassiveWhenOnRoot, IsRootEventTarget; DOM's "default passive value"): a listener of these types without the passive option, a |
+| prelude.js:921 | `TOUCH_PASSIVE_TYPES` | Set | interface objects (Web IDL #interface-object, #int | stage8 |  |
+| prelude.js:2470 | `ANIMATED` | Set | classList, and the ChildNode and ParentNode helper | piece:animations | An animation's value of a property at its current time, as Gecko's KeyframeEffect composes it (dom/animation: the active phase and the fill, iterations, directi |
+| prelude.js:2774 | `JS_MIME_TYPES` | Set | module scripts: the script element's side (Gecko's | piece:scripts | nsContentUtils::IsJavascriptMIMEType and IsJsonMimeType, on the type's essence |
+| prelude.js:3089 | `ttPolicyOptions` | WeakMap | Trusted Types (Gecko's dom/security/trusted-types) | piece:trusted-types |  |
 | bridge.js:612 | `onloadBlockers` | Set | the load event: what blocks it (Gecko's Document:: | stage4 | what blocks it now, by what it is (__mrt.onloadBlockers, for looking into a site) |
 | bridge.js:1054 | `encodingOfLabel` | Map | the encodings XMLHttpRequest decodes its text with | piece:network |  |
 | bridge.js:1503 | `wsStates` | WeakMap | WebSocket, forwarded to Firefox (GAPS B70; DESIGN  | piece:network |  |

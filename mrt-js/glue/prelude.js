@@ -58,6 +58,11 @@
   // defines __mrtWorkerScope. What is [Exposed=Window] only is not defined there; the statements that
   // define it are guarded by `if (!isWorker)`.
   const isWorker = typeof __mrtWorkerScope === "object";
+  // This file's pieces (lib.rs's split_pieces, as bridge.js's; task c395e): code that a window runs
+  // only when it first needs it, compiled once for all windows and made per window by
+  // loadPiece(name), whose call the build puts in the piece's place. (bridge.js takes __mrtPiece
+  // off the global.)
+  const loadPiece = global.__mrtPiece;
   const share = (name, make) => (Object.prototype.hasOwnProperty.call(shared, name) ? shared[name] : (shared[name] = make()));
 
   // ---- receiver checks (Web IDL #dfn-create-operation-function and #dfn-attribute-getter, GAPS B147) ----
@@ -1513,6 +1518,7 @@
     "WritableStreamDefaultWriter", "WritableStreamDefaultController", "TransformStream", "TransformStreamDefaultController",
     "CountQueuingStrategy", "ByteLengthQueuingStrategy", "TextEncoder", "TextDecoder", "TextDecoderStream", "TextEncoderStream",
     "CompressionStream", "DecompressionStream"], () => {
+    // @PIECE streams
     // ---- streams (dom/streams, the WHATWG Streams standard) ----
     //
     // ReadableStream with its default controller and reader, WritableStream, TransformStream, pipes,
@@ -1521,7 +1527,7 @@
     // and backpressure between a transform's two sides (a write goes straight to the transform).
     const streamError = msg => new TypeError(msg);
     const settled = p => { p.catch(() => {}); return p; };
-    const newPromise = () => { let resolve, reject; const promise = new Promise((a, b) => { resolve = a; reject = b; }); return { promise, resolve, reject }; };
+    const newPromise = () => { let onResolve, onReject; const promise = new Promise((a, b) => { onResolve = a; onReject = b; }); return { promise, resolve: onResolve, reject: onReject }; };
     const sizeOf = strategy => (strategy && typeof strategy.size === "function" ? strategy.size : () => 1);
     const highWaterMark = (strategy, d) => {
       const h = strategy && strategy.highWaterMark !== undefined ? Number(strategy.highWaterMark) : d;
@@ -2189,6 +2195,7 @@
     };
     compressionInterface("CompressionStream", false);
     compressionInterface("DecompressionStream", true);
+    // @END streams
   });
 
   // The runtime's own KeyframeEffect and Animation, for Element.animate: a page may replace the

@@ -7540,10 +7540,11 @@ static bool Global_mrtImmutablePrototype(JSContext* cx, unsigned argc, JS::Value
   return JS_SetImmutablePrototype(cx, obj, &succeeded);
 }
 
-// __mrtPiece(name): this window's instance of bridge.js's piece `name` (task 4c904; DESIGN "Bindings
-// made on first use"): the function lib.rs made of the piece's text, compiled once per runtime as the
-// window scripts are (their stencils are shared between globals) and instantiated in the caller's
-// realm. Its functions are bridge.js's (the filename and line numbers are the piece's place in it),
+// __mrtPiece(name): this window's instance of the piece `name` of bridge.js (task 4c904; DESIGN
+// "Bindings made on first use") or prelude.js (task c395e): the function lib.rs made of the piece's
+// text, compiled once per runtime as the window scripts are (their stencils are shared between
+// globals) and instantiated in the caller's realm. Its functions are its file's (the filename and
+// line numbers are the piece's place in it),
 // so they stringify as native (IsRuntimeFunction). Throws for a name the build does not know.
 static bool Global_mrtPiece(JSContext* cx, unsigned argc, JS::Value* vp) {
   JS::CallArgs args = JS::CallArgsFromVp(argc, vp);
@@ -7553,13 +7554,14 @@ static bool Global_mrtPiece(JSContext* cx, unsigned argc, JS::Value* vp) {
   if (!name) return false;
   size_t len = 0;
   uint32_t line = 1;
-  const char* src = mrt_js_piece_source(name.get(), strlen(name.get()), &len, &line);
+  int32_t inPrelude = 0;
+  const char* src = mrt_js_piece_source(name.get(), strlen(name.get()), &len, &line, &inPrelude);
   if (!src) {
-    JS_ReportErrorUTF8(cx, "bridge.js has no piece %s", name.get());
+    JS_ReportErrorUTF8(cx, "bridge.js and prelude.js have no piece %s", name.get());
     return false;
   }
   JS::CompileOptions options(cx);
-  options.setFileAndLine("bridge.js", line);
+  options.setFileAndLine(inPrelude ? "prelude.js" : "bridge.js", line);
   RefPtr<JS::Stencil>& stencil = tJs->pieceStencils[name.get()];
   if (!stencil) {
     JS::SourceText<mozilla::Utf8Unit> text;
