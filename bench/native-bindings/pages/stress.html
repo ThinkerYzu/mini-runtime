@@ -1,0 +1,41 @@
+<!-- A27 stage 8 (c395e) lifetime stress: every native binding table used and dropped, per round. ?mode=page
+     (20 uses in this window) or ?mode=frames (5 frames, each used once, removed), &r=rounds, &nl (no
+     listeners or pending timeouts), &skip=a,b (leave parts out: range trav xpath lists attr style sel
+     xslt ce ev). Read the native_bindings records of the report; README "Lifetime stress". -->
+<!doctype html><body><script>
+"use strict";
+const q = new URLSearchParams(location.search), NL = q.has("nl"), SKIP = (q.get("skip") || "").split(","), mode = q.get("mode") || "page", rounds = +(q.get("r") || 5);
+const use = `((NL, SKIP) => {
+  const d = document.createElement("div"); document.body.appendChild(d);
+  for (let i = 0; i < 50; i++) d.appendChild(document.createElement("p")).textContent = "t" + i;
+  const ac = new AbortController(); AbortSignal.any([ac.signal]);
+  if (!NL) { const h = () => {}; d.addEventListener("click", h); d.onclick = () => 1; d.addEventListener("x", { handleEvent() {} });
+    d.addEventListener("y", () => {}, { signal: ac.signal }); AbortSignal.timeout(100000); }
+  if (!SKIP.includes("range")) { const r = document.createRange(); r.selectNodeContents(d); r.setStart(d.firstChild.firstChild, 1); }
+  if (!SKIP.includes("trav")) { const it = document.createNodeIterator(d); it.nextNode(); it.nextNode(); const tw = document.createTreeWalker(d); tw.firstChild(); }
+  if (!SKIP.includes("xpath")) { const xr = document.evaluate("//p", document, null, XPathResult.UNORDERED_NODE_ITERATOR_TYPE, null); xr.iterateNext(); }
+  const xe = document.createExpression("count(//p)"); xe.evaluate(document, 1, null);
+  const mo = new MutationObserver(() => {}); mo.observe(d, { childList: true, subtree: true, attributes: true });
+  d.firstChild.remove(); d.setAttribute("data-a", "1");
+  if (!SKIP.includes("lists")) { const l1 = d.getElementsByTagName("p"), l2 = d.childNodes, l3 = document.getElementsByClassName("z"); l1.length; l2.length; l3.length; }
+  if (!SKIP.includes("attr")) { d.classList.add("z"); d.dataset.k = "v"; const at = d.getAttributeNode("data-a"); d.attributes.length; }
+  if (!SKIP.includes("style")) { d.style.color = "red"; getComputedStyle(d).color; }
+  if (!SKIP.includes("sel")) { getSelection().selectAllChildren(d); getSelection().getRangeAt(0); }
+  if (!SKIP.includes("xslt")) { try { const x = new XSLTProcessor(); x.importStylesheet(new DOMParser().parseFromString('<xsl:stylesheet version="1.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform"><xsl:template match="/"><o/></xsl:template></xsl:stylesheet>', "application/xml")); x.transformToDocument(new DOMParser().parseFromString("<a/>", "application/xml")); } catch (e) {} }
+  if (!SKIP.includes("ce")) { const nm = "x-e" + Math.random().toString(36).slice(2, 8); customElements.define(nm, class extends HTMLElement { connectedCallback() {} }); d.appendChild(document.createElement(nm)); }
+  if (!SKIP.includes("ev")) { new Event("q"); new CustomEvent("c", { detail: d }); try { throw new DOMException("m", "SyntaxError"); } catch (e) {} }
+  mo.disconnect(); ac.abort(); getSelection().removeAllRanges(); d.remove();
+})(${NL}, ${JSON.stringify(SKIP)})`;
+let round = 0;
+function step() {
+  if (mode === "page") { for (let i = 0; i < 20; i++) eval(use); }
+  else {
+    const made = [];
+    for (let i = 0; i < 5; i++) { const f = document.createElement("iframe"); document.body.appendChild(f); made.push(f); }
+    for (const f of made) f.contentWindow.eval(use);
+    for (const f of made) f.remove();
+  }
+  if (++round < rounds) setTimeout(step, 20); else console.log("stress done " + mode + " " + round);
+}
+addEventListener("load", () => setTimeout(step, 0));
+</script>

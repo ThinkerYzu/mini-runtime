@@ -62,6 +62,18 @@ owners. The C++ tables (wrapper cache, custom elements, mutation observers, live
 windows) and what save, restore and compaction do with them are DESIGN's "Page state outside the
 arena"; `mrt_js_memory_detail` now reports their allocated sizes as `native_bindings`, with the registry's per-realm records (`realm_bindings` bytes and `realm_binding_records`, every thread's; one per window or worker global, freed with it) since stage 2, the AbortSignal states (`abort_signals` bytes and `abort_signal_records`) since stage 3a, the targets' listener lists (`listener_lists` bytes and `listener_list_records`) since 3c, and the native lists' states (`lists` bytes and `list_records`, every thread's) with the table that finds [SameObject] and getElementsBy* lists again (`list_table` bytes and `list_table_entries`) since 5a. Since stage 8b (`c395e`) the malloc group has `window_stencils`: the stencils of prelude.js, bridge.js and the pieces, compiled once for the page's frames and kept for the next one (1.25 MB with one frame or more); `realsite` drops them at the memory-pressure measurement (`uss_pressure_mb`), so a frame page's live and pressure numbers differ by about 1 MiB more than before.
 
+## Lifetime stress
+
+`pages/stress.html` (stage 8, `c395e`) uses every native binding table and drops what it made, round
+after round: `?mode=page&r=N` in the page's own window, `?mode=frames&r=N` in frames it removes.
+Run it as the probe is run (`ONLY=s EXTRA_SITES='{"s":"http://127.0.0.1:8931/pages/stress.html?mode=page&r=8"}'`)
+for a few round counts and compare the report's `memory.js.native_bindings` records and `js_mb`.
+On `f6cd511`: in page mode only the listener lists of detached elements (B10: nodes are never
+freed, and a listener preserves its node's reflector) and the pending `AbortSignal.timeout` signals
+grow, and with `&nl&skip=ce` (no listeners, timeouts or new custom element definitions) the records
+and the JS heap are flat; in frames mode each removed frame keeps its window (A28), a constant
+amount per frame.
+
 ## Regenerating
 
 From the runtime checkout, with a build of `realsite` (the probe and the reporting fields need a
