@@ -268,6 +268,41 @@ INCLUDES = {"html_interfaces.js": "reflection", "clone_codec.js": "clone", "work
 CORE = {"exception": "2", "bootstrap": "8", "events": "3", "abort": "3", "dom": "4", "document-load": "4", "editing": "4",
         "collections": "5", "reflection": "6", "style": "6", "forms": "6", "images": "6", "ranges": "7"}
 
+# The eager code of the core groups that stays JS after its stage (stage 8 c395e): by file and the
+# start of its section's title, where it goes and why it stays. A core section a bare frame
+# instantiates that has no entry here is unexplained, and the ledger fails.
+KEPT_SECTIONS = [
+    ("prelude.js", "(top of file)", "kept:bootstrap",
+     "the file's own setup: the built-ins it captured, the state the windows share, its define helpers"),
+    ("prelude.js", "receiver checks", "kept:bootstrap",
+     "the receiver checks of the interfaces still written in JS (the pieces' and services')"),
+    ("prelude.js", "realms", "kept:bootstrap",
+     "the realm records of the JS interfaces: their prototypes by name, the brands, the lazy groups' makers"),
+    ("prelude.js", "function names", "kept:bootstrap", "the Web IDL names of the JS interfaces' members"),
+    ("prelude.js", "interface objects", "kept:bootstrap", "the Web IDL shape of the JS interfaces' objects"),
+    ("prelude.js", "event handler content attributes", "kept:handlers",
+     "the event handler table (stage 8 decision: one table for all windows, about 7 KB a window)"),
+    ("prelude.js", "events", "kept:handlers", "the event handler accessors over the table, and the runtime's own events"),
+    ("prelude.js", "dispatch", "kept:handlers", "a handler's call from the native dispatch (runHandler)"),
+    ("bridge.js", "(top of file)", "kept:bootstrap", "the file's own setup: the bridge, its captured built-ins and helpers"),
+    ("bridge.js", "function names", "kept:bootstrap", "the end of the file: the JS interfaces guarded, forwarded and named"),
+    ("bridge.js", "the load event", "kept:window", "the document's load: what blocks it, the load events, readyState"),
+    ("bridge.js", "reflected attributes", "kept:reflection",
+     "the reflection specs native_html.h takes where they are defined, and the loaders of its pieces"),
+    ("bridge.js", "DOM APIs written in JS over the native ones", "kept:scripts",
+     "the hooks the native members call (ceReactions, the missing-API log, the html-text piece's loader)"),
+    ("bridge.js", "tables:", "kept:reflection", "the tables piece's loader"),
+    ("bridge.js", "editing commands", "kept:editing", "execCommand and the other editing commands: no editor yet (GAPS B55)"),
+    ("bridge.js", "form constraint validation", "kept:forms", "the forms service the native form members call"),
+    ("bridge.js", "ranges and traversal", "kept:xslt-host", "the XSLT engine host's piece loader"),
+    ("bridge.js", "hyperlinks and form submission", "kept:navigation", "following links and submitting forms"),
+    ("bridge.js", "a click's activation target", "kept:activation", "a click's activation behavior around the native dispatch"),
+    ("bridge.js", "AbortSignal, AbortController", "kept:scheduler", "a signal's follow for the scheduler and Web Locks"),
+    ("bridge.js", "Images", "kept:images", "image loading: the images piece's state and decode"),
+    ("bridge.js", "Trusted Types at the sinks", "kept:trusted-types", "the policies' checks at the sinks"),
+]
+
+
 # The generated inputs: what reads each now, and where its data goes
 GENERATED = {
     "dom_arity.js": ("tools/gen_dom_arity.py from WPT's pinned dom.idl; prelude.js shapeInterface",
@@ -445,7 +480,7 @@ def main():
             return "piece:" + next(iter(js_groups))
         return None
 
-    ledger = {"interfaces": {}, "objects": {}, "globals": {}, "unclassified": []}
+    ledger = {"interfaces": {}, "objects": {}, "globals": {}, "unclassified": [], "unexplained": []}
     keyorder = {}
     for r in recs:
         w = r.get("where")
@@ -570,6 +605,9 @@ def main():
         ran = run_at.get((f, name), 0)
         group = sec[1]
         dest = ("stage" + CORE[group]) if group in CORE else "piece:" + group
+        kept = next((k for k in KEPT_SECTIONS if k[0] == f and sec[0].startswith(k[1])), None) if group in CORE else None
+        if kept:
+            dest = kept[2]
         key = (f, sec[0])
         e = by_section.setdefault(key, {"file": f, "section": sec[0], "group": group, "dest": dest,
                                         "first_line": ln, "instantiated": 0, "ran_at_load": 0, "pieces_inside": set()})
@@ -582,8 +620,11 @@ def main():
     sec_rows = []
     for e in sorted(by_section.values(), key=lambda e: (e["file"] != "prelude.js", e["first_line"])):
         e["pieces_inside"] = sorted(e["pieces_inside"])
-        e["why"] = ("in the file's eager stencil; part runs during the window's setup" if e["ran_at_load"]
+        kept = next((k for k in KEPT_SECTIONS if k[0] == e["file"] and e["section"].startswith(k[1])), None)
+        e["why"] = (kept[3] + "; " if kept else "") + ("in the file's eager stencil; part runs during the window's setup" if e["ran_at_load"]
                     else "in the file's eager stencil; none runs in a bare frame")
+        if e["dest"].startswith("stage"):
+            ledger["unexplained"].append([e["file"], e["section"]])
         sec_rows.append(e)
 
     # what a bare frame window instantiates and is not in any piece: the eager code
@@ -665,7 +706,11 @@ def main():
     print(f"interfaces: " + ", ".join(f"{w} {len(v)}" for w, v in ledger["interfaces"].items()))
     print(f"bare frame: {eager} JS functions instantiated in {len(sec_rows)} sections")
     print(f"unclassified: {len(ledger['unclassified'])}")
-    if ledger["unclassified"]:
+    # (stage 8: the core sections a bare frame instantiates whose stage is done have a KEPT_SECTIONS entry)
+    print(f"unexplained eager core sections: {len(ledger['unexplained'])}")
+    for u in ledger["unexplained"]:
+        print("  ", u)
+    if ledger["unclassified"] or ledger["unexplained"]:
         for u in ledger["unclassified"][:40]:
             print("  ", u)
         sys.exit(1)

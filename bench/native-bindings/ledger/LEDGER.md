@@ -410,14 +410,14 @@ Own properties of every interface object and prototype, and of the instances and
 
 | file | section | group | destination | functions | ran | why |
 |---|---|---|---|---:|---:|---|
-| prelude.js | (top of file) | bootstrap | stage8 | 5 | 5 | in the file's eager stencil; part runs during the window's setup |
-| prelude.js | receiver checks (Web IDL #dfn-create-operation-function and #dfn-attri | bootstrap | stage8 | 2 | 0 | in the file's eager stencil; none runs in a bare frame |
-| prelude.js | realms (Web IDL #internally-create-a-new-object-implementing-the-inter | bootstrap | stage8 | 23 | 11 | in the file's eager stencil; part runs during the window's setup |
-| prelude.js | event handler content attributes (`onclick="..."`, GAPS B40) | events | stage3 | 16 | 1 | in the file's eager stencil; part runs during the window's setup |
-| prelude.js | events | events | stage3 | 8 | 4 | in the file's eager stencil; part runs during the window's setup |
-| prelude.js | function names (Web IDL #dfn-create-operation-function, #dfn-attribute | bootstrap | stage8 | 10 | 10 | in the file's eager stencil; part runs during the window's setup |
-| prelude.js | interface objects (Web IDL #interface-object, #interface-prototype-obj | bootstrap | stage8 | 29 | 9 | in the file's eager stencil; part runs during the window's setup |
-| prelude.js | dispatch (the C++ layer's, native_dispatch.h) | events | stage3 | 3 | 0 | in the file's eager stencil; none runs in a bare frame |
+| prelude.js | (top of file) | bootstrap | kept:bootstrap | 5 | 5 | the file's own setup: the built-ins it captured, the state the windows share, its define helpers; in the file's eager stencil; part runs during the window's setup |
+| prelude.js | receiver checks (Web IDL #dfn-create-operation-function and #dfn-attri | bootstrap | kept:bootstrap | 2 | 0 | the receiver checks of the interfaces still written in JS (the pieces' and services'); in the file's eager stencil; none runs in a bare frame |
+| prelude.js | realms (Web IDL #internally-create-a-new-object-implementing-the-inter | bootstrap | kept:bootstrap | 23 | 11 | the realm records of the JS interfaces: their prototypes by name, the brands, the lazy groups' makers; in the file's eager stencil; part runs during the window's setup |
+| prelude.js | event handler content attributes (`onclick="..."`, GAPS B40) | events | kept:handlers | 16 | 1 | the event handler table (stage 8 decision: one table for all windows, about 7 KB a window); in the file's eager stencil; part runs during the window's setup |
+| prelude.js | events | events | kept:handlers | 8 | 4 | the event handler accessors over the table, and the runtime's own events; in the file's eager stencil; part runs during the window's setup |
+| prelude.js | function names (Web IDL #dfn-create-operation-function, #dfn-attribute | bootstrap | kept:bootstrap | 10 | 10 | the Web IDL names of the JS interfaces' members; in the file's eager stencil; part runs during the window's setup |
+| prelude.js | interface objects (Web IDL #interface-object, #interface-prototype-obj | bootstrap | kept:bootstrap | 29 | 9 | the Web IDL shape of the JS interfaces' objects; in the file's eager stencil; part runs during the window's setup |
+| prelude.js | dispatch (the C++ layer's, native_dispatch.h) | events | kept:handlers | 3 | 0 | a handler's call from the native dispatch (runHandler); in the file's eager stencil; none runs in a bare frame |
 | prelude.js | timers, on the real clock (the driver runs them as they come due) | timers | piece:timers | 50 | 9 | in the file's eager stencil; part runs during the window's setup |
 | prelude.js | classList, and the ChildNode and ParentNode helpers / lazy globals (st | lazy-globals | piece:lazy-globals | 5 | 2 | in the file's eager stencil; part runs during the window's setup |
 | prelude.js | classList, and the ChildNode and ParentNode helpers / Web Animations | animations | piece:animations | 56 | 8 | in the file's eager stencil; part runs during the window's setup |
@@ -426,30 +426,30 @@ Own properties of every interface object and prototype, and of the instances and
 | prelude.js | windows and frames (DESIGN, "Same-origin frames: the build plan") | window | piece:window | 30 | 8 | in the file's eager stencil; part runs during the window's setup |
 | prelude.js | Trusted Types (Gecko's dom/security/trusted-types) | trusted-types | piece:trusted-types | 21 | 2 | in the file's eager stencil; part runs during the window's setup |
 | prelude.js | what the driver calls | driver | piece:driver | 55 | 3 | in the file's eager stencil; part runs during the window's setup |
-| bridge.js | (top of file) | bootstrap | stage8 | 11 | 6 | in the file's eager stencil; part runs during the window's setup |
+| bridge.js | (top of file) | bootstrap | kept:bootstrap | 11 | 6 | the file's own setup: the bridge, its captured built-ins and helpers; in the file's eager stencil; part runs during the window's setup |
 | bridge.js | the bridge | driver | piece:driver | 10 | 0 | in the file's eager stencil; none runs in a bare frame |
 | bridge.js | URL and URLSearchParams (enough for resolving and reading URLs) | url | piece:url | 60 | 5 | in the file's eager stencil; part runs during the window's setup |
 | bridge.js | the page's address, the browser's identity | window | piece:window | 42 | 13 | in the file's eager stencil; part runs during the window's setup |
-| bridge.js | the load event: what blocks it (Gecko's Document::BlockOnload and the  | document-load | stage4 | 79 | 22 | in the file's eager stencil; part runs during the window's setup |
+| bridge.js | the load event: what blocks it (Gecko's Document::BlockOnload and the  | document-load | kept:window | 79 | 22 | the document's load: what blocks it, the load events, readyState; in the file's eager stencil; part runs during the window's setup |
 | bridge.js | base64 and text encoding | encoding-streams | piece:encoding-streams | 2 | 2 | in the file's eager stencil; part runs during the window's setup |
 | bridge.js | fetch and XMLHttpRequest | network | piece:network | 20 | 1 | in the file's eager stencil; part runs during the window's setup |
 | bridge.js | the encodings XMLHttpRequest decodes its text with (Encoding::ForLabel | network | piece:network | 85 | 4 | in the file's eager stencil; part runs during the window's setup |
 | bridge.js | WebSocket, forwarded to Firefox (GAPS B70; DESIGN "WebSocket, forwarde | network | piece:network | 9 | 2 | in the file's eager stencil; part runs during the window's setup |
 | bridge.js | storage | storage | piece:storage | 48 | 5 | in the file's eager stencil; part runs during the window's setup |
 | bridge.js | script loading | scripts | piece:scripts | 17 | 0 | in the file's eager stencil; none runs in a bare frame |
-| bridge.js | reflected attributes (Firefox's bindings reflect these; the mini ones  | reflection | stage6 | 44 | 36 | in the file's eager stencil; part runs during the window's setup |
-| bridge.js | DOM APIs written in JS over the native ones (DESIGN "The DOM APIs"; ph | dom | stage4 | 6 | 1 | in the file's eager stencil; part runs during the window's setup |
-| bridge.js | DOM APIs written in JS over the native ones (DESIGN "The DOM APIs"; ph | dom | stage4 | 1 | 1 | in the file's eager stencil; part runs during the window's setup |
-| bridge.js | DOM APIs written in JS over the native ones (DESIGN "The DOM APIs"; ph | cssom | piece:cssom | 199 | 26 | in the file's eager stencil; part runs during the window's setup |
+| bridge.js | reflected attributes (Firefox's bindings reflect these; the mini ones  | reflection | kept:reflection | 44 | 36 | the reflection specs native_html.h takes where they are defined, and the loaders of its pieces; in the file's eager stencil; part runs during the window's setup |
+| bridge.js | DOM APIs written in JS over the native ones (DESIGN "The DOM APIs"; ph | dom | kept:scripts | 6 | 1 | the hooks the native members call (ceReactions, the missing-API log, the html-text piece's loader); in the file's eager stencil; part runs during the window's setup |
+| bridge.js | DOM APIs written in JS over the native ones (DESIGN "The DOM APIs"; ph | dom | kept:scripts | 1 | 1 | the hooks the native members call (ceReactions, the missing-API log, the html-text piece's loader); in the file's eager stencil; part runs during the window's setup |
+| bridge.js | DOM APIs written in JS over the native ones (DESIGN "The DOM APIs"; ph | cssom | piece:cssom | 199 | 26 | the hooks the native members call (ceReactions, the missing-API log, the html-text piece's loader); in the file's eager stencil; part runs during the window's setup |
 | bridge.js | window.external: Gecko's External (dom/base/External.cpp), one per win | window | piece:window | 6 | 2 | in the file's eager stencil; part runs during the window's setup |
 | bridge.js | screenX, screenY and their aliases screenLeft, screenTop (Window.webid | window | piece:window | 4 | 2 | in the file's eager stencil; part runs during the window's setup |
 | bridge.js | reportError (WindowOrWorkerGlobalScope.webidl) | window | piece:window | 7 | 2 | in the file's eager stencil; part runs during the window's setup |
-| bridge.js | tables: HTMLTableElement, HTMLTableSectionElement, HTMLTableRowElement | reflection | stage6 | 2 | 1 | in the file's eager stencil; part runs during the window's setup |
-| bridge.js | editing commands (Document::QueryCommandSupported and the others, dom/ | editing | stage4 | 31 | 14 | in the file's eager stencil; part runs during the window's setup |
+| bridge.js | tables: HTMLTableElement, HTMLTableSectionElement, HTMLTableRowElement | reflection | kept:reflection | 2 | 1 | the tables piece's loader; in the file's eager stencil; part runs during the window's setup |
+| bridge.js | editing commands (Document::QueryCommandSupported and the others, dom/ | editing | kept:editing | 31 | 14 | execCommand and the other editing commands: no editor yet (GAPS B55); in the file's eager stencil; part runs during the window's setup |
 | bridge.js | MessagePort and MessageChannel (GAPS B61, B82; Gecko's dom/messagechan | workers-messaging | piece:workers-messaging | 59 | 1 | in the file's eager stencil; part runs during the window's setup |
-| bridge.js | form constraint validation (dom/html/ConstraintValidation.cpp), reduce | forms | stage6 | 56 | 5 | in the file's eager stencil; part runs during the window's setup |
+| bridge.js | form constraint validation (dom/html/ConstraintValidation.cpp), reduce | forms | kept:forms | 56 | 5 | the forms service the native form members call; in the file's eager stencil; part runs during the window's setup |
 | bridge.js | text tracks: the cue classes and tracks as data (dom/media/webvtt); no | media | piece:media | 32 | 2 | in the file's eager stencil; part runs during the window's setup |
-| bridge.js | ranges and traversal (DOM #ranges, #traversal; DESIGN "Ranges and trav | ranges | stage7 | 2 | 0 | in the file's eager stencil; none runs in a bare frame |
+| bridge.js | ranges and traversal (DOM #ranges, #traversal; DESIGN "Ranges and trav | ranges | kept:xslt-host | 2 | 0 | the XSLT engine host's piece loader; in the file's eager stencil; none runs in a bare frame |
 | bridge.js | TextMetrics and <canvas> (CanvasRenderingContext2D.webidl, HTMLCanvasE | canvas-webgl | piece:canvas-webgl | 6 | 2 | in the file's eager stencil; part runs during the window's setup |
 | bridge.js | [canvas2d.js] | canvas-webgl | piece:canvas-webgl | 87 | 39 | in the file's eager stencil; part runs during the window's setup |
 | bridge.js | [webgl.js] | canvas-webgl | piece:canvas-webgl | 7 | 3 | in the file's eager stencil; part runs during the window's setup |
@@ -459,10 +459,10 @@ Own properties of every interface object and prototype, and of the instances and
 | bridge.js | IntersectionObserver (Gecko's dom/base/DOMIntersectionObserver.cpp) | observers | piece:observers | 50 | 3 | in the file's eager stencil; part runs during the window's setup |
 | bridge.js | Media Source Extensions (dom/media/mediasource), SPEC decisions 11 and | media | piece:media | 99 | 6 | in the file's eager stencil; part runs during the window's setup |
 | bridge.js | navigation of the top-level document (DESIGN "Top-level navigation in  | navigation | piece:navigation | 19 | 1 | in the file's eager stencil; part runs during the window's setup |
-| bridge.js | hyperlinks and form submission (HTMLAnchorElement's and HTMLFormElemen | forms | stage6 | 12 | 0 | in the file's eager stencil; none runs in a bare frame |
-| bridge.js | a click's activation target and its activation behavior (DOM #concept- | events | stage3 | 35 | 1 | in the file's eager stencil; part runs during the window's setup |
+| bridge.js | hyperlinks and form submission (HTMLAnchorElement's and HTMLFormElemen | forms | kept:navigation | 12 | 0 | following links and submitting forms; in the file's eager stencil; none runs in a bare frame |
+| bridge.js | a click's activation target and its activation behavior (DOM #concept- | events | kept:activation | 35 | 1 | a click's activation behavior around the native dispatch; in the file's eager stencil; part runs during the window's setup |
 | bridge.js | Web Crypto, forwarded to Firefox (SPEC decision 21; DESIGN "Web Crypto | crypto | piece:crypto | 8 | 0 | in the file's eager stencil; none runs in a bare frame |
-| bridge.js | AbortSignal, AbortController (Gecko's dom/abort) | abort | stage3 | 2 | 0 | in the file's eager stencil; none runs in a bare frame |
+| bridge.js | AbortSignal, AbortController (Gecko's dom/abort) | abort | kept:scheduler | 2 | 0 | a signal's follow for the scheduler and Web Locks; in the file's eager stencil; none runs in a bare frame |
 | bridge.js | Prioritized task scheduling: scheduler, TaskController, TaskSignal (Ge | scheduler | piece:scheduler | 6 | 1 | in the file's eager stencil; part runs during the window's setup |
 | bridge.js | Web Locks (Gecko's dom/locks) | locks | piece:locks | 11 | 1 | in the file's eager stencil; part runs during the window's setup |
 | bridge.js | navigator.permissions (Gecko's dom/permission) and navigator.storage ( | permissions | piece:permissions | 13 | 3 | in the file's eager stencil; part runs during the window's setup |
@@ -470,10 +470,10 @@ Own properties of every interface object and prototype, and of the instances and
 | bridge.js | Notification (Gecko's dom/notification), windows and workers | notification | piece:notification | 1 | 1 | in the file's eager stencil; part runs during the window's setup |
 | bridge.js | Blob and File (dom/file), their bytes kept in the runtime (GAPS B69) | files | piece:files | 72 | 6 | in the file's eager stencil; part runs during the window's setup |
 | bridge.js | FileReader and FileReaderSync (Gecko's dom/file/FileReader.cpp, FileRe | files | piece:files | 23 | 3 | in the file's eager stencil; part runs during the window's setup |
-| bridge.js | Images (Gecko's nsImageLoadingContent and HTMLImageElement; GAPS B128, | images | stage6 | 32 | 5 | in the file's eager stencil; part runs during the window's setup |
+| bridge.js | Images (Gecko's nsImageLoadingContent and HTMLImageElement; GAPS B128, | images | kept:images | 32 | 5 | image loading: the images piece's state and decode; in the file's eager stencil; part runs during the window's setup |
 | bridge.js | [clone_codec.js] | clone | piece:clone | 19 | 1 | in the file's eager stencil; part runs during the window's setup |
 | bridge.js | IndexedDB (dom/indexedDB), forwarded to Firefox (SPEC decision 12) | storage | piece:storage | 10 | 3 | in the file's eager stencil; part runs during the window's setup |
-| bridge.js | Trusted Types at the sinks (GAPS B91; Gecko's TrustedTypeUtils.cpp) | reflection | stage6 | 15 | 3 | in the file's eager stencil; part runs during the window's setup |
+| bridge.js | Trusted Types at the sinks (GAPS B91; Gecko's TrustedTypeUtils.cpp) | reflection | kept:trusted-types | 15 | 3 | the policies' checks at the sinks; in the file's eager stencil; part runs during the window's setup |
 | bridge.js | the missing-API log | driver | piece:driver | 6 | 0 | in the file's eager stencil; none runs in a bare frame |
 | bridge.js | The bridge tab as the page's screen (realsite --interactive, SPEC deci | interactive | piece:interactive | 66 | 1 | in the file's eager stencil; part runs during the window's setup |
 | bridge.js | Media in the bridge tab (realsite --interactive, SPEC decision 26, tas | interactive | piece:interactive | 67 | 1 | in the file's eager stencil; part runs during the window's setup |
@@ -482,7 +482,7 @@ Own properties of every interface object and prototype, and of the instances and
 | bridge.js | top-level windows of other runtimes (DESIGN "Top-level windows in the  | frames | piece:frames | 39 | 2 | in the file's eager stencil; part runs during the window's setup |
 | bridge.js | frames by name (window[name], HTML's document-tree child navigable tar | window | piece:window | 55 | 2 | in the file's eager stencil; part runs during the window's setup |
 | bridge.js | dedicated workers (DESIGN, "Workers: the build plan"; Gecko's dom/work | workers-messaging | piece:workers-messaging | 52 | 4 | in the file's eager stencil; part runs during the window's setup |
-| bridge.js | function names (GAPS B148) and receiver checks (GAPS B147) | bootstrap | stage8 | 1 | 0 | in the file's eager stencil; none runs in a bare frame |
+| bridge.js | function names (GAPS B148) and receiver checks (GAPS B147) | bootstrap | kept:bootstrap | 1 | 0 | the end of the file: the JS interfaces guarded, forwarded and named; in the file's eager stencil; none runs in a bare frame |
 | bridge.js | the window's own members (Web IDL #dfn-attribute-getter, #dfn-attribut | window | piece:window | 26 | 21 | in the file's eager stencil; part runs during the window's setup |
 
 ## Per-window JS side tables
