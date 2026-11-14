@@ -622,10 +622,13 @@ static const JSFunctionSpec kDispatchAdapters[] = {
 
 // window.event's accessors for prelude.js, named as Web IDL names them
 static bool DefineWindowEventAccessors(JSContext* cx, JS::HandleObject adapters) {
+  // (each rooted before the next allocation, which may move it)
   JSFunction* get = JS_NewFunction(cx, Window_getEvent, 0, 0, "get event");
-  JSFunction* set = get ? JS_NewFunction(cx, Window_setEvent, 1, 0, "set event") : nullptr;
+  if (!get) return false;
+  JS::RootedValue g(cx, JS::ObjectValue(*JS_GetFunctionObject(get)));
+  JSFunction* set = JS_NewFunction(cx, Window_setEvent, 1, 0, "set event");
   if (!set) return false;
-  JS::RootedValue g(cx, JS::ObjectValue(*JS_GetFunctionObject(get))), s(cx, JS::ObjectValue(*JS_GetFunctionObject(set)));
+  JS::RootedValue s(cx, JS::ObjectValue(*JS_GetFunctionObject(set)));
   return JS_DefineProperty(cx, adapters, "eventGetter", g, 0) && JS_DefineProperty(cx, adapters, "eventSetter", s, 0);
 }
 

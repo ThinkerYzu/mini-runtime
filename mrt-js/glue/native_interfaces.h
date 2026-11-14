@@ -32,7 +32,11 @@ enum class ProtoParent : uint8_t { Object, Error, EventTarget, Node };  // (Node
 // NI_NAME_FIRST: the interface object's `name` before its `length`, the order the key-order fixture
 // pins for the JS glue's function (CSSStyleProperties: its lazily resolved name, then length, as the
 // probe read them; Firefox has length first, stage 8 decides).
-enum NativeInterfaceFlags : uint8_t { NI_MEMBERS_FIRST = 1, NI_NO_INTERFACE_OBJECT = 2, NI_NO_TO_STRING_TAG = 4, NI_NAME_FIRST = 8 };
+// NI_CALLBACK_INTERFACE: a callback interface with constants (NodeFilter): its interface object is a
+// function that is not a constructor and has no prototype; `ctor` is what calling it does, `consts`
+// its constants, read as unsigned (Web IDL's legacy callback interface object).
+enum NativeInterfaceFlags : uint8_t { NI_MEMBERS_FIRST = 1, NI_NO_INTERFACE_OBJECT = 2, NI_NO_TO_STRING_TAG = 4, NI_NAME_FIRST = 8,
+                                      NI_CALLBACK_INTERFACE = 16 };
 
 // Where an interface is exposed (Web IDL [Exposed]). EXPOSED_BY_SCRIPT: named only where the JS glue
 // names it (__mrtNativeInterface), never by the resolve hook (the event interfaces, whose names the
@@ -158,6 +162,9 @@ enum {
   IFACE_ABSTRACT_RANGE,
   IFACE_STATIC_RANGE,
   IFACE_RANGE,
+  IFACE_NODE_FILTER,
+  IFACE_TREE_WALKER,
+  IFACE_NODE_ITERATOR,
 };
 
 // The WeakMap of the exceptions' states, made in the current realm on first use (the page's
@@ -408,6 +415,13 @@ static const NativeInterface kNativeInterfaces[] = {
      StaticRange_implements},
     {"Range", IFACE_ABSTRACT_RANGE, ProtoParent::Object, EXPOSED_BY_SCRIPT, nullptr, nullptr, kRangeConsts, Range_constructor, 0,
      Range_implements, nullptr, 0, DefineRangeMembers},
+    // (stage 7b; native_traversal.h)
+    {"NodeFilter", -1, ProtoParent::Object, EXPOSED_BY_SCRIPT, nullptr, nullptr, kNodeFilterConsts, NodeFilter_call, 0,
+     NodeFilter_implements, nullptr, NI_CALLBACK_INTERFACE},
+    {"TreeWalker", -1, ProtoParent::Object, EXPOSED_BY_SCRIPT, nullptr, nullptr, nullptr, Illegal_constructor, 0,
+     TreeWalker_implements, nullptr, 0, DefineTreeWalkerMembers},
+    {"NodeIterator", -1, ProtoParent::Object, EXPOSED_BY_SCRIPT, nullptr, nullptr, nullptr, Illegal_constructor, 0,
+     NodeIterator_implements, nullptr, 0, DefineNodeIteratorMembers},
 };
 static const int kNativeInterfaceCount = int(sizeof(kNativeInterfaces) / sizeof(kNativeInterfaces[0]));
 
@@ -525,6 +539,30 @@ static bool EnsureInterfaceMade(JSContext* cx, JS::HandleObject global, int i, J
                                 JS::MutableHandleObject aCtor) {
   RealmBindings* r = RealmBindingsOf(cx, global);
   if (!r) return false;
+  if (!r->protos[i] && (kNativeInterfaces[i].flags & NI_CALLBACK_INTERFACE)) {
+    const NativeInterface& e = kNativeInterfaces[i];
+    JSAutoRealm ar(cx, global);
+    JSFunction* fun = JS_NewFunction(cx, e.ctor, e.ctorLength, 0, e.name);
+    if (!fun) return false;
+    JS::RootedObject ctor(cx, JS_GetFunctionObject(fun));
+    JS::RootedValue ignored(cx);
+    // (its `name` after the constants: the order the key-order fixture pins for the JS glue's function,
+    // whose name was resolved last; Firefox has length, name, then the constants: stage 8 decides)
+    if (!JS_GetProperty(cx, ctor, "length", &ignored)) return false;
+    for (const NativeConst* c = e.consts; c && c->name; c++) {
+      if (!JS_DefineProperty(cx, ctor, c->name, double(uint32_t(c->value)), JSPROP_ENUMERATE | JSPROP_READONLY | JSPROP_PERMANENT)) {
+        return false;
+      }
+    }
+    if (!JS_GetProperty(cx, ctor, "name", &ignored)) return false;
+    // (the record's prototype slot holds the interface object too: "made")
+    r->protos[i] = ctor;
+    r->ctors[i] = ctor;
+    if (sMadeInGroups && !r->lazyNames.empty()) {
+      if (!sMadeInGroups->globals.append(global)) return false;
+      sMadeInGroups->ifaces.push_back(i);
+    }
+  }
   if (!r->protos[i]) {
     const NativeInterface& e = kNativeInterfaces[i];
     JSAutoRealm ar(cx, global);
@@ -792,10 +830,13 @@ static bool Global_mrtLazyInterfaceName(JSContext* cx, unsigned argc, JS::Value*
   JS::RootedObject global(cx, JS::CurrentGlobalOrNull(cx));
   RealmBindings* r = RealmBindingsOf(cx, global);
   if (!r) return false;
+  // (each rooted before the next allocation: a GC there may move the first)
   JSFunction* g = js::NewFunctionWithReserved(cx, LazyInterfaceName_get, 0, 0, "get");
-  JSFunction* s = g ? js::NewFunctionWithReserved(cx, LazyInterfaceName_set, 1, 0, "set") : nullptr;
+  if (!g) return false;
+  JS::RootedObject getter(cx, JS_GetFunctionObject(g));
+  JSFunction* s = js::NewFunctionWithReserved(cx, LazyInterfaceName_set, 1, 0, "set");
   if (!s) return false;
-  JS::RootedObject getter(cx, JS_GetFunctionObject(g)), setter(cx, JS_GetFunctionObject(s));
+  JS::RootedObject setter(cx, JS_GetFunctionObject(s));
   js::SetFunctionNativeReserved(getter, LAZY_NAME_INDEX, JS::Int32Value(i));
   js::SetFunctionNativeReserved(setter, LAZY_NAME_INDEX, JS::Int32Value(i));
   size_t before = r->Bytes();

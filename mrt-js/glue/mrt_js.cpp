@@ -3363,10 +3363,15 @@ static bool Global_mrtCheckPreInsert(JSContext* cx, unsigned argc, JS::Value* vp
 // operation (#call-a-user-objects-operation), in the realm of the filter object, so that the
 // TypeErrors of a missing or uncallable acceptNode, or of a revoked proxy, are that realm's. A
 // filter of a closed frame window is not called (Gecko's CallSetup: NotSupportedError).
+static bool CallNodeFilter(JSContext* cx, JS::HandleValue filterValue, JS::HandleValue nodeValue, JS::MutableHandleValue result);
 static bool Global_mrtCallFilter(JSContext* cx, unsigned argc, JS::Value* vp) {
   JS::CallArgs args = JS::CallArgsFromVp(argc, vp);
-  if (!args.get(0).isObject()) return ThrowTypeError(cx, "NodeFilter: not an object");
-  JS::RootedObject filter(cx, &args[0].toObject());
+  return CallNodeFilter(cx, args.get(0), args.get(1), args.rval());
+}
+// (and the native NodeIterator and TreeWalker, native_traversal.h)
+static bool CallNodeFilter(JSContext* cx, JS::HandleValue filterValue, JS::HandleValue nodeValue, JS::MutableHandleValue result) {
+  if (!filterValue.isObject()) return ThrowTypeError(cx, "NodeFilter: not an object");
+  JS::RootedObject filter(cx, &filterValue.toObject());
   JSObject* target = js::IsCrossCompartmentWrapper(filter) ? js::UncheckedUnwrap(filter) : filter.get();
   JS::RootedObject global(cx, JS::GetNonCCWObjectGlobal(target));
   if (MrtJs::FrameWindow* w = FrameWindowOf(global); w && w->closed) {
@@ -3375,7 +3380,7 @@ static bool Global_mrtCallFilter(JSContext* cx, unsigned argc, JS::Value* vp) {
   JS::RootedValue rval(cx);
   {
     JSAutoRealm ar(cx, global);
-    JS::RootedValue f(cx, JS::ObjectValue(*filter)), node(cx, args.get(1));
+    JS::RootedValue f(cx, JS::ObjectValue(*filter)), node(cx, nodeValue);
     if (!JS_WrapValue(cx, &f) || !JS_WrapValue(cx, &node)) return false;
     if (JS::IsCallable(&f.toObject())) {
       if (!JS::Call(cx, JS::UndefinedHandleValue, f, JS::HandleValueArray(node), &rval)) return false;
@@ -3390,7 +3395,7 @@ static bool Global_mrtCallFilter(JSContext* cx, unsigned argc, JS::Value* vp) {
     }
   }
   if (!JS_WrapValue(cx, &rval)) return false;
-  args.rval().set(rval);
+  result.set(rval);
   return true;
 }
 

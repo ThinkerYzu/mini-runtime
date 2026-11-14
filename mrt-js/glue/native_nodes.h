@@ -2071,6 +2071,8 @@ static const JSFunctionSpec kDOMParserFns[] = {JS_FN("parseFromString", DOMParse
 #include "native_html.h"
 // AbstractRange, StaticRange, Range and Document.createRange (stage 7a)
 #include "native_ranges.h"
+// NodeFilter, NodeIterator, TreeWalker, createNodeIterator and createTreeWalker (stage 7b)
+#include "native_traversal.h"
 
 // ---- where the JS glue defined them ----
 
@@ -2144,6 +2146,9 @@ static const NodeMember kNodeMembers[] = {
     {SLOT_SVG_ELEMENT, "style", Element_style, Element_set_style, 0, true},
     // (Document.createRange, native_ranges.h)
     {SLOT_DOCUMENT, "createRange", Document_createRange, nullptr, 0, false},
+    // (native_traversal.h)
+    {SLOT_DOCUMENT, "createNodeIterator", Document_createTraversal<true>, nullptr, 1, false},
+    {SLOT_DOCUMENT, "createTreeWalker", Document_createTraversal<false>, nullptr, 1, false},
 #define MRT_ELEMENTS_BY(slot) {slot, "getElementsByTagName", ParentNode_getElementsByTagName, nullptr, 1, false}, {slot, "getElementsByClassName", ParentNode_getElementsByClassName, nullptr, 1, false}, {slot, "getElementsByTagNameNS", ParentNode_getElementsByTagNameNS, nullptr, 2, false}
     MRT_ELEMENTS_BY(SLOT_ELEMENT), MRT_ELEMENTS_BY(SLOT_DOCUMENT), MRT_ELEMENTS_BY(SLOT_DOCUMENT_FRAGMENT),
 #undef MRT_ELEMENTS_BY

@@ -562,11 +562,14 @@ static bool DefineCssPropertyAccessors(JSContext* cx, JS::HandleObject proto, in
   std::string label;
   for (int k = 0; k < kCssPropertyCount; k++) {
     label = std::string("get ") + kCssProperties[k].attr;
+    // (each rooted before the next allocation, which may move it)
     JSFunction* g = js::NewFunctionWithReserved(cx, CssProperty_get, 0, 0, label.c_str());
+    if (!g) return false;
+    JS::RootedObject getter(cx, JS_GetFunctionObject(g));
     label[0] = 's';
-    JSFunction* s = g ? js::NewFunctionWithReserved(cx, CssProperty_set, 1, 0, label.c_str()) : nullptr;
+    JSFunction* s = js::NewFunctionWithReserved(cx, CssProperty_set, 1, 0, label.c_str());
     if (!s) return false;
-    JS::RootedObject getter(cx, JS_GetFunctionObject(g)), setter(cx, JS_GetFunctionObject(s));
+    JS::RootedObject setter(cx, JS_GetFunctionObject(s));
     js::SetFunctionNativeReserved(getter, CSS_ACCESSOR_INDEX, JS::Int32Value(k));
     js::SetFunctionNativeReserved(setter, CSS_ACCESSOR_INDEX, JS::Int32Value(k));
     if (!JS_DefineProperty(cx, proto, kCssProperties[k].attr, getter, setter, JSPROP_ENUMERATE)) return false;

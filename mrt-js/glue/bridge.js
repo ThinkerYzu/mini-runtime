@@ -5233,57 +5233,31 @@
 
   // ---- ranges and traversal (DOM #ranges, #traversal; DESIGN "Ranges and traversal") ----
   //
-  // AbstractRange, StaticRange, Range and Document.createRange are the C++ layer's (native_ranges.h,
-  // task 5bd41): their names go on the global here, where its key order has them, made on first read.
-  // NodeFilter, NodeIterator and TreeWalker, by the DOM's algorithms: a node iterator's reference is
-  // in the runtime's table (__mrtLiveBoundary), which the native mutations move; the objects' other
-  // state is in maps the windows share, so an iterator of one window works on another window's nodes.
-  // The tree is read through the native accessors taken here, never through what the page put on the
-  // prototypes. An Attr (not an arena node) can be a root: it has no parent and no children.
+  // AbstractRange, StaticRange, Range, NodeFilter, TreeWalker, NodeIterator and Document's
+  // createRange, createNodeIterator and createTreeWalker are the C++ layer's (native_ranges.h,
+  // native_traversal.h, task 5bd41): their names go on the global here, where its key order has
+  // them, made on first read. XPath and XSLT, below, are still a JS piece.
   if (!isWorker) {
     // (lazy group 1: made with the piece below, as one lazyGlobals group made all ten names)
-    for (const name of ["AbstractRange", "StaticRange", "Range"]) lazyInterfaceName(name, 1);
-    // The rest is a piece (task 4c904), made when the page first names one of the interfaces or calls
-    // one of Document's members below. Document's members are stand-ins from the start, in their
-    // order, with the members' names and lengths: the receiver checks and realm forwarding at the end
-    // of this file wrap them, and they call the piece's implementation (`traversal`).
+    for (const name of ["AbstractRange", "StaticRange", "Range", "NodeFilter", "TreeWalker", "NodeIterator"]) lazyInterfaceName(name, 1);
+    // The rest is a piece (task 4c904), made when the page first names one of the interfaces, makes
+    // one of the native group's, or calls one of Document's members below. Document's members are
+    // stand-ins from the start, in their order, with the members' names and lengths: the receiver
+    // checks at the end of this file wrap them, and they call the piece's implementation (`traversal`).
     const traversal = { __proto__: null };
-    nativeNodeMember("Document", "createRange");
+    for (const name of ["createRange", "createNodeIterator", "createTreeWalker"]) nativeNodeMember("Document", name);
     global.__mrt.lazyGroupMade = group => { if (group === 1) ensureTraversal(); };
-    const ensureTraversal = lazyGlobals(["NodeFilter", "TreeWalker", "NodeIterator", "XPathResult", "XPathExpression", "XPathEvaluator", "XSLTProcessor"], () => {
+    const ensureTraversal = lazyGlobals(["XPathResult", "XPathExpression", "XPathEvaluator", "XSLTProcessor"], () => {
     // @PIECE traversal
     lazyInterfaceName(1);
-    const nodeGet = name => objectGetOwnPropertyDescriptor(Node.prototype, name).get;
-    const parentGet = nodeGet("parentNode"), firstGet = nodeGet("firstChild"), lastGet = nodeGet("lastChild");
-    const nextGet = nodeGet("nextSibling"), prevGet = nodeGet("previousSibling"), ownerGet = nodeGet("ownerDocument");
+    const ownerGet = objectGetOwnPropertyDescriptor(Node.prototype, "ownerDocument").get;
     const dataGet = objectGetOwnPropertyDescriptor(CharacterData.prototype, "data").get;
     const { createDocumentFragment: createFragmentOf } = Document.prototype;
-    const liveBoundary = __mrtLiveBoundary, boundarySet = __mrtBoundarySet, boundaryGet = __mrtBoundaryGet;
-    const callFilter = __mrtCallFilter;
     // the node type of any window's node or Attr, 0 for anything else
     const typeOf = n => (isAttr(n) ? 2 : nodeTypeOf(n));
     const isNode = n => typeOf(n) !== 0;
-    const parentOf = n => (isAttr(n) ? null : reflectApply(parentGet, n, []));
-    const firstChildOf = n => (isAttr(n) ? null : reflectApply(firstGet, n, []));
-    const lastChildOf = n => (isAttr(n) ? null : reflectApply(lastGet, n, []));
-    const nextOf = n => (isAttr(n) ? null : reflectApply(nextGet, n, []));
-    const prevOf = n => (isAttr(n) ? null : reflectApply(prevGet, n, []));
     const dataOf = n => reflectApply(dataGet, n, []);
     const documentOf = n => (typeOf(n) === 9 ? n : isAttr(n) ? attrDocument(attrStates.get(n)) : reflectApply(ownerGet, n, []));
-    // the next node in tree order after n, inside root (null past its end)
-    const following = (n, root) => {
-      const first = firstChildOf(n);
-      if (first !== null) return first;
-      for (; n !== null && n !== root; n = parentOf(n)) { const next = nextOf(n); if (next !== null) return next; }
-      return null;
-    };
-    const preceding = (n, root) => {
-      if (n === root) return null;
-      let p = prevOf(n);
-      if (p === null) return parentOf(n);
-      for (let last = lastChildOf(p); last !== null; last = lastChildOf(p)) p = last;
-      return p;
-    };
     const domError = (name, message) => new DOMException(message, name);
     const wrongDocument = () => domError("WrongDocumentError", "Node cannot be used in a document other than the one in which it was created");
     const requireArgs = (n, have, what) => {
@@ -5319,211 +5293,6 @@
       defineOwn(C, "prototype", { __proto__: null, writable: false, enumerable: false, configurable: false });
       define(global, name, C);
     };
-
-    // NodeFilter (DOM #interface-nodefilter): a callback interface with constants, so its interface
-    // object is a function that throws, as Web IDL's legacy callback interface object
-    const NodeFilter = { NodeFilter() { throw new TypeError("NodeFilter is not a constructor"); } }.NodeFilter;
-    defineOwn(NodeFilter, "length", { __proto__: null, value: 0, configurable: true });
-    constants([NodeFilter], { FILTER_ACCEPT: 1, FILTER_REJECT: 2, FILTER_SKIP: 3, SHOW_ALL: 0xFFFFFFFF, SHOW_ELEMENT: 0x1,
-      SHOW_ATTRIBUTE: 0x2, SHOW_TEXT: 0x4, SHOW_CDATA_SECTION: 0x8, SHOW_ENTITY_REFERENCE: 0x10, SHOW_ENTITY: 0x20,
-      SHOW_PROCESSING_INSTRUCTION: 0x40, SHOW_COMMENT: 0x80, SHOW_DOCUMENT: 0x100, SHOW_DOCUMENT_TYPE: 0x200,
-      SHOW_DOCUMENT_FRAGMENT: 0x400, SHOW_NOTATION: 0x800 });
-    define(global, "NodeFilter", NodeFilter);
-
-    // A traversal object's state: { root, whatToShow, filter, active, and a TreeWalker's current
-    // node or a NodeIterator's holder (its reference and pointerBeforeReference in the runtime's
-    // table; kept here for an Attr root, which nothing can move) }
-    const traversalStates = share("traversalStates", () => new WeakMap());
-    const traversalState = (o, what, iface) => {
-      const st = traversalStates.get(o);
-      if (st === undefined || st.kind !== iface) throw new TypeError(`'${what}' called on an object that does not implement interface ${iface}.`);
-      return st;
-    };
-    // DOM #concept-node-filter, with Web IDL's call of a callback interface's operation
-    const filterNode = (st, node) => {
-      if (st.active) throw domError("InvalidStateError", "The filter is already running");
-      const n = typeOf(node) - 1;
-      if (!((st.whatToShow >>> n) & 1)) return 3;
-      const f = st.filter;
-      if (f === null) return 1;
-      st.active = true;
-      try {
-        return toUint16(callFilter(f, node));
-      } finally {
-        st.active = false;
-      }
-    };
-    const toFilter = (filter, what) => {
-      if (filter === undefined || filter === null) return null;
-      if (typeof filter !== "object" && typeof filter !== "function") throw new TypeError(`${what}: Argument 3 is not an object.`);
-      return filter;
-    };
-
-    // TreeWalker (DOM #interface-treewalker)
-    const TreeWalker = illegalConstructor("TreeWalker");
-    {
-      const P = TreeWalker.prototype;
-      const tw = (o, what) => traversalState(o, what, "TreeWalker");
-      attribute(P, "root", function () { return tw(this, "get root").root; });
-      attribute(P, "whatToShow", function () { return tw(this, "get whatToShow").whatToShow; });
-      attribute(P, "filter", function () { return tw(this, "get filter").filter; });
-      attribute(P, "currentNode", function () { return tw(this, "get currentNode").current; }, function (node) {
-        const st = tw(this, "set currentNode");
-        st.current = toNode(node, "TreeWalker.currentNode setter", 1);
-      });
-      const traverseChildren = (st, first) => {
-        let node = first ? firstChildOf(st.current) : lastChildOf(st.current);
-        while (node !== null) {
-          const result = filterNode(st, node);
-          if (result === 1) { st.current = node; return node; }
-          if (result === 3) {
-            const child = first ? firstChildOf(node) : lastChildOf(node);
-            if (child !== null) { node = child; continue; }
-          }
-          for (;;) {
-            const sibling = first ? nextOf(node) : prevOf(node);
-            if (sibling !== null) { node = sibling; break; }
-            const parent = parentOf(node);
-            if (parent === null || parent === st.root || parent === st.current) return null;
-            node = parent;
-          }
-        }
-        return null;
-      };
-      const traverseSiblings = (st, next) => {
-        let node = st.current;
-        if (node === st.root) return null;
-        for (;;) {
-          let sibling = next ? nextOf(node) : prevOf(node);
-          while (sibling !== null) {
-            node = sibling;
-            const result = filterNode(st, node);
-            if (result === 1) { st.current = node; return node; }
-            sibling = next ? firstChildOf(node) : lastChildOf(node);
-            if (result === 2 || sibling === null) sibling = next ? nextOf(node) : prevOf(node);
-          }
-          node = parentOf(node);
-          if (node === null || node === st.root) return null;
-          if (filterNode(st, node) === 1) return null;
-        }
-      };
-      const ops = {
-        parentNode() {
-          const st = tw(this, "parentNode");
-          let node = st.current;
-          while (node !== null && node !== st.root) {
-            node = parentOf(node);
-            if (node !== null && filterNode(st, node) === 1) { st.current = node; return node; }
-          }
-          return null;
-        },
-        firstChild() { return traverseChildren(tw(this, "firstChild"), true); },
-        lastChild() { return traverseChildren(tw(this, "lastChild"), false); },
-        previousSibling() { return traverseSiblings(tw(this, "previousSibling"), false); },
-        nextSibling() { return traverseSiblings(tw(this, "nextSibling"), true); },
-        previousNode() {
-          const st = tw(this, "previousNode");
-          let node = st.current;
-          while (node !== st.root) {
-            let sibling = prevOf(node);
-            while (sibling !== null) {
-              node = sibling;
-              let result = filterNode(st, node);
-              while (result !== 2 && lastChildOf(node) !== null) { node = lastChildOf(node); result = filterNode(st, node); }
-              if (result === 1) { st.current = node; return node; }
-              sibling = prevOf(node);
-            }
-            if (node === st.root || parentOf(node) === null) return null;
-            node = parentOf(node);
-            if (filterNode(st, node) === 1) { st.current = node; return node; }
-          }
-          return null;
-        },
-        nextNode() {
-          const st = tw(this, "nextNode");
-          let node = st.current, result = 1;
-          for (;;) {
-            while (result !== 2 && firstChildOf(node) !== null) {
-              node = firstChildOf(node);
-              result = filterNode(st, node);
-              if (result === 1) { st.current = node; return node; }
-            }
-            let sibling = null;
-            for (let temporary = node; temporary !== null; temporary = parentOf(temporary)) {
-              if (temporary === st.root) return null;
-              sibling = nextOf(temporary);
-              if (sibling !== null) { node = sibling; break; }
-            }
-            if (sibling === null) return null;
-            result = filterNode(st, node);
-            if (result === 1) { st.current = node; return node; }
-          }
-        },
-      };
-      for (const name of reflectOwnKeys(ops)) op(P, name, ops[name], 0);
-    }
-    finishInterface(TreeWalker, "TreeWalker", null);
-
-    // NodeIterator (DOM #interface-nodeiterator); its pre-removing steps run in the runtime
-    const NodeIterator = illegalConstructor("NodeIterator");
-    {
-      const P = NodeIterator.prototype;
-      const ni = (o, what) => traversalState(o, what, "NodeIterator");
-      const reference = st => (st.live === null ? st.reference : boundaryGet(st.live, 0));
-      const beforeReference = st => (st.live === null ? st.before : boundaryGet(st.live, 1) === 1);
-      attribute(P, "root", function () { return ni(this, "get root").root; });
-      attribute(P, "referenceNode", function () { return reference(ni(this, "get referenceNode")); });
-      attribute(P, "pointerBeforeReferenceNode", function () { return beforeReference(ni(this, "get pointerBeforeReferenceNode")); });
-      attribute(P, "whatToShow", function () { return ni(this, "get whatToShow").whatToShow; });
-      attribute(P, "filter", function () { return ni(this, "get filter").filter; });
-      // DOM #concept-nodeiterator-traverse
-      const traverse = (st, next) => {
-        let node = reference(st), before = beforeReference(st);
-        for (;;) {
-          if (next) {
-            if (!before) { node = following(node, st.root); if (node === null) return null; } else before = false;
-          } else if (before) {
-            node = preceding(node, st.root);
-            if (node === null) return null;
-          } else {
-            before = true;
-          }
-          if (filterNode(st, node) === 1) break;
-        }
-        if (st.live === null) { st.reference = node; st.before = before; }
-        else boundarySet(st.live, node, before ? 1 : 0, st.root, 0);
-        return node;
-      };
-      op(P, "nextNode", function () { return traverse(ni(this, "nextNode"), true); }, 0);
-      op(P, "previousNode", function () { return traverse(ni(this, "previousNode"), false); }, 0);
-      op(P, "detach", function () { ni(this, "detach"); }, 0);
-    }
-    finishInterface(NodeIterator, "NodeIterator", null);
-
-    const docOps = {
-      createNodeIterator(root, whatToShow = 0xFFFFFFFF, filter = null) {
-        if (nodeTypeOf(this) !== 9) throw new TypeError("'createNodeIterator' called on an object that does not implement interface Document.");
-        requireArgs(1, arguments.length, "Document.createNodeIterator");
-        toNode(root, "Document.createNodeIterator", 1);
-        const st = { kind: "NodeIterator", root, whatToShow: toUint32(whatToShow), filter: toFilter(filter, "Document.createNodeIterator"), active: false,
-          live: null, reference: root, before: true };
-        if (!isAttr(root)) st.live = liveBoundary(1, root, 1, root, 0);
-        const it = objectCreate(NodeIterator.prototype);
-        traversalStates.set(it, st);
-        return it;
-      },
-      createTreeWalker(root, whatToShow = 0xFFFFFFFF, filter = null) {
-        if (nodeTypeOf(this) !== 9) throw new TypeError("'createTreeWalker' called on an object that does not implement interface Document.");
-        requireArgs(1, arguments.length, "Document.createTreeWalker");
-        toNode(root, "Document.createTreeWalker", 1);
-        const st = { kind: "TreeWalker", root, whatToShow: toUint32(whatToShow), filter: toFilter(filter, "Document.createTreeWalker"), active: false, current: root };
-        const w = objectCreate(TreeWalker.prototype);
-        traversalStates.set(w, st);
-        return w;
-      },
-    };
-    traversal.createNodeIterator = docOps.createNodeIterator;
-    traversal.createTreeWalker = docOps.createTreeWalker;
 
     // ---- XPath (DOM #xpath; DESIGN "XPath") ----
     //
@@ -6055,7 +5824,7 @@
     finishInterface(XSLTProcessor, "XSLTProcessor", null);
     // @END traversal
     });
-    for (const [name, length] of [["createNodeIterator", 1], ["createTreeWalker", 1], ["createExpression", 1],
+    for (const [name, length] of [["createExpression", 1],
                                   ["createNSResolver", 1], ["evaluate", 2]]) {
       const f = { [name](...args) { ensureTraversal(); return reflectApply(traversal[name], this, args); } }[name];
       defineOwn(f, "length", { __proto__: null, value: length, configurable: true });
@@ -14043,7 +13812,7 @@
   // own factories (createElement, cloneNode, ...) make their reflectors in the node's window already.
   // (the lists are the C++ layer's, made in their receiver's window: native_lists.h)
   const REALM_FACTORIES = [
-    ["Document", ["createEvent", "createNodeIterator", "createTreeWalker"]],
+    ["Document", ["createEvent"]],
     ["HTMLCanvasElement", ["getContext"]], ["CanvasRenderingContext2D", ["createImageData", "getImageData"]],
   ];
   // The piece "html-misc" (native_html.h, task bd9f6): click, contentEditable, isContentEditable,

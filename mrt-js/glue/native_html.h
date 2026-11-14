@@ -100,11 +100,14 @@ static bool Global_mrtEventHandlers(JSContext* cx, unsigned argc, JS::Value* vp)
     JSString* atom = JS_AtomizeAndPinString(cx, s.c_str());
     if (!atom) return false;
     std::string label = "get " + s;
+    // (each rooted before the next allocation, which may move it)
     JSFunction* g = js::NewFunctionWithReserved(cx, EventHandler_get, 0, 0, label.c_str());
+    if (!g) return false;
+    JS::RootedObject getter(cx, JS_GetFunctionObject(g));
     label[0] = 's';
-    JSFunction* f = g ? js::NewFunctionWithReserved(cx, EventHandler_set, 1, 0, label.c_str()) : nullptr;
+    JSFunction* f = js::NewFunctionWithReserved(cx, EventHandler_set, 1, 0, label.c_str());
     if (!f) return false;
-    JS::RootedObject getter(cx, JS_GetFunctionObject(g)), setter(cx, JS_GetFunctionObject(f));
+    JS::RootedObject setter(cx, JS_GetFunctionObject(f));
     for (JSObject* fn : {getter.get(), setter.get()}) {
       js::SetFunctionNativeReserved(fn, EH_NAME, JS::StringValue(atom));
       js::SetFunctionNativeReserved(fn, EH_CHECK, JS::Int32Value(int32_t(slot | (mode << 16)) | (IsLenientHandler(slot, s) ? EH_LENIENT : 0)));
@@ -459,11 +462,14 @@ static bool Global_mrtReflect(JSContext* cx, unsigned argc, JS::Value* vp) {
   int index = InternReflectSpec(cx, spec);
   if (index < 0) return false;
   std::string label = "get " + prop;
+  // (each rooted before the next allocation, which may move it)
   JSFunction* g = js::NewFunctionWithReserved(cx, Reflected_get, 0, 0, label.c_str());
+  if (!g) return false;
+  JS::RootedObject getter(cx, JS_GetFunctionObject(g));
   label[0] = 's';
-  JSFunction* f = g ? js::NewFunctionWithReserved(cx, Reflected_set, 1, 0, label.c_str()) : nullptr;
+  JSFunction* f = js::NewFunctionWithReserved(cx, Reflected_set, 1, 0, label.c_str());
   if (!f) return false;
-  JS::RootedObject getter(cx, JS_GetFunctionObject(g)), setter(cx, JS_GetFunctionObject(f));
+  JS::RootedObject setter(cx, JS_GetFunctionObject(f));
   for (JSObject* fn : {getter.get(), setter.get()}) {
     js::SetFunctionNativeReserved(fn, RF_SPEC, JS::Int32Value(index));
     js::SetFunctionNativeReserved(fn, RF_CHECK, JS::Int32Value(slot));
