@@ -98,6 +98,10 @@ DONE_IFACES |= {"Selection"}
 
 # The temporary adapters: JS a native member still calls (or C++ that JS calls) until the stage that
 # owns the code on the other side moves it. (hook, where, used by, owner: the stage that removes it)
+# Stage 8 c395e, 8a: the natives kept only for the window's key order (unused since stages 4-7:
+# __mrtSetDataRanged, __mrtMoveBefore, __mrtLiveBoundary, the XPath and XSLT engine natives, ...),
+# __mrtAttrState, __mrtTokenList, __mrtNamedSetterObject and the worker's Attr stub are removed, and a
+# frame's window no longer has __mrtShared (GAPS B345); the key-order fixture lost those names.
 ADAPTERS = [
     ("__mrt.clickDispatch", "bridge.js (activation)", "click activation around the native dispatchEvent", "stage6 bd9f6 (activation)"),
     ("__mrt.runHandlerEntry, runHandler, placeUnseen", "prelude.js (event handlers)", "native_dispatch.h's invoke", "stage8 c395e (the handler table, still JS)"),
@@ -112,15 +116,9 @@ ADAPTERS = [
     ("__mrt.fireAbort, handlerGet, handlerSet", "prelude.js", "native_abort.h (abort event, onabort)", "stage8 c395e"),
     ("__mrt.events.setFields, trust", "prelude.js (event record)", "bridge.js's event readers", "stage8 c395e"),
     ("__mrtAbort, __mrtEvents", "C++ natives", "the scheduler's TaskSignal, Web Locks, IDBVersionChangeEvent", "their pieces"),
-    ("__mrtSetDataRanged, __mrtRangesSplitText, __mrtRangesMergeText", "C++ natives, unused since 4a",
-     "nothing (the window's key order pins its own keys)", "stage8 c395e"),
     ("__mrt.insertedScript, insertedLink", "prelude.js, bridge.js (scripts, link sheets)",
      "native_nodes.h's insertion steps (WithInsertionSteps), the textContent setter", "the scripts and sheets services' pieces (stay JS)"),
-    ("__mrtMoveBefore, __mrtReplaceChild, __mrtDeferFrames, __mrtFrameInserted, __mrtFlushFrames", "C++ natives, unused since 4b",
-     "nothing (the window's key order pins its own keys)", "stage8 c395e"),
-    ("__mrtCreateDocumentType, __mrtNewDocument, __mrtCreateHTMLDocument, __mrtValidateAttrName", "C++ natives, unused since 4c", "nothing (the window's key order pins its own keys)", "stage8 c395e"),
     ("__mrt.preventExecution", "prelude.js (scripts)", "native_nodes.h's fragment parsing (innerHTML, outerHTML, insertAdjacentHTML)", "the scripts service (stays JS)"),
-    ("__mrtSetInnerHTML", "C++ native, unused since 4d", "nothing (the window's key order pins its own keys)", "stage8 c395e"),
     ("__mrt.parserScript, writtenDocumentClosed", "bridge.js, prelude.js (scripts, the load events)",
      "native_nodes.h's document.write (a written script) and close (the written document's end)", "the scripts and window services (stay JS)"),
     ("__mrt.scriptNesting, ignoreWrites", "prelude.js (two lines over __mrtWriteParser ops 6 and 7)",
@@ -128,24 +126,16 @@ ADAPTERS = [
     ("__mrtList op 0 (bridge.js's liveList)", "C++ native, taken by bridge.js",
      "the lists whose query is still JS: a form's elements, a select's options and selectedOptions, labels, a table's rows and cells, "
      "a datalist's options, radio lists, the window's named elements, styleSheets; since 5b the form controls' and options' queries and the form's named controls (formControlNamed) for the native HTMLFormControlsCollection, RadioNodeList and HTMLOptionsCollection", "stage6 bd9f6 (forms, selects, tables, labels), piece:window, piece:cssom"),
-    ("__mrtAttrState", "C++ native, taken by bridge.js", "nothing since 7d (ranges, XPath and XSLT read an Attr natively); the window's key order pins its own keys", "stage8 c395e"),
-    ("__mrtLiveBoundary, __mrtBoundarySet, __mrtBoundaryGet, __mrtCheckPreInsert, __mrtCallFilter", "C++ natives, unused by the glue since 7a/7b (the bindings test drives the boundary table through them)", "nothing (the window's key order pins its own keys)", "stage8 c395e"),
     ("__mrt.geckoException (bridge.js's geckoException)", "bridge.js", "native_xpath.h's XPCOM Exceptions (an Attr context without its element, the engine's failures)", "stage8 c395e (Exception as a native class)"),
     ("__mrt.xsltHost (bridge.js's piece xslt-host)", "bridge.js", "native_xslt.h: the XSLT engine's calls back (xsl:import/include's synchronous load through XMLHttpRequest, EXSLT's regular expressions, URL resolution, xsl:sort's collation) and a compile's two URIs (the page's URL, the document's)", "stays JS (made on a window's first compile, charged to it)"),
-    ("__mrtXSLTCompile, __mrtXSLTTransform, __mrtXPathWatch, __mrtXPathInvalid", "C++ natives, unused by the glue since 7d", "nothing (the window's key order pins its own keys)", "stage8 c395e"),
-    ("__mrtXPathCompile, __mrtXPathEvaluate", "C++ natives, unused by the glue since 7c", "nothing (the window's key order pins its own keys)", "stage8 c395e"),
     ("__mrtNewSelection", "C++ native, taken by bridge.js", "bridge.js's window's Selection object, made at setup (the input code sets it through Selection.prototype._set)", "stays (stage 8 decides _set's place)"),
-    ("__mrtSetAttrNS", "C++ native, unused since 5e (the JS Attr's value and setAttributeNode)", "nothing (the window's key order pins its own keys)", "stage8 c395e"),
-    ("Attr in a worker", "bridge.js (a JS stub)", "nothing (a worker's global keeps the name where the key-order fixture pins it; Gecko's workers have none)", "stage8 c395e"),
-    ("__mrtTokenList", "C++ native, unused since 6d (the HTML token-list attributes are native_html.h's 'tokens' kind)", "nothing (the window's key order pins its own keys)", "stage8 c395e"),
-    ("__mrtEmulateUndefined", "C++ native, unused since 5c (the JS document.all's proxy)", "nothing (the window's key order pins its own keys)", "stage8 c395e"),
-    ("__mrtNamedSetterObject", "C++ native, unused since 5b (the JS dataset's proxy)", "nothing (the window's key order pins its own keys)", "stage8 c395e"),
     ("__mrt.animatedStyle (prelude.js's animatedStyle)", "prelude.js (Element.animate)", "native_style.h's computed declarations: an animation's value of a property",
      "the animations piece (stays JS)"),
     ("__mrt.makeDeclaration (C++ native, __mrtMakeDeclaration)", "bridge.js (CSSOM of sheets)", "a CSS rule's style: a native declaration over the CSSOM piece's JS backend object",
      "piece:cssom (stays JS)"),
     ("REALM_FACTORIES' wrapper of HTMLCanvasElement.getContext", "bridge.js (prelude.js's forwardToReceiverRealm)", "a frame's getContext call on another window's canvas: that window's native stand-in", "stage8 c395e"),
-    ("WeakRef resolved in bridge.js's lists section", "bridge.js", "nothing (the window's key order pins where the engine puts WeakRef)", "stage8 c395e"),
+    ("WeakRef and WeakMap named in bridge.js's lists section and prelude.js's DOMTokenList section", "bridge.js, prelude.js",
+     "nothing: where the engine puts two lazily resolved ECMAScript classes on a frame's global, which the key-order fixture pins", "kept (stage8 c395e, 8a: not a binding; Firefox resolves them where its own code names them)"),
 ]
 
 # Members of a stage's interfaces whose JS belongs to code another stage or a service owns (stage 4

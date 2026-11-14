@@ -49,8 +49,11 @@
   // What every window of the runtime shares (DESIGN, "Same-origin frames: the build plan", S3): the
   // state Gecko keeps on a node rather than in a window (listeners, an element's style declaration
   // and token lists, a script's started flag) and the event loop (the clock and the timers). The
-  // page's window makes it; a frame's window gets it as __mrtShared (the C++ layer's CreateFrameWindow).
-  const shared = global.__mrtShared || {};
+  // page's window makes it; a frame's window gets it as __mrtShared (the C++ layer's CreateFrameWindow),
+  // which is taken here and is not one of the window's names (Firefox has none of the kind; GAPS B345).
+  const isFrameWindow = global.__mrtShared !== undefined;
+  const shared = isFrameWindow ? global.__mrtShared : {};
+  delete global.__mrtShared;
   // A dedicated worker's global (DESIGN, "Workers: the build plan"): the C++ layer's worker scope
   // defines __mrtWorkerScope. What is [Exposed=Window] only is not defined there; the statements that
   // define it are guarded by `if (!isWorker)`.
@@ -404,7 +407,7 @@
   const intersectionObservers = share("intersectionObservers", () => ({ docs: [], scheduled: false, generation: -1 }));
   // a frame window's own `resize` listener or handler: its size changes are looked for at each tick
   const watchResize = (target, type) => {
-    if (type === "resize" && target === global && global.__mrtShared) refresh.watchers++;
+    if (type === "resize" && target === global && isFrameWindow) refresh.watchers++;
   };
   // On the global, a handler's accessors run on the global when `this` is undefined or null, and
   // throw for anything that is not a window (Web IDL #dfn-attribute-getter step 1.1.2: Object.create(
@@ -1456,13 +1459,11 @@
   // DOMTokenList is the C++ layer's (native_lists.h, task e9dce): a list over its element's attribute,
   // one per element and attribute ([SameObject]), named on the global here, where its key order has
   // it. The HTML elements' token-list attributes (relList, sizes, htmlFor, sandbox) are native too
-  // (native_html.h's "tokens" reflected kind, task bd9f6); __mrtTokenList, the adapter the JS ones
-  // used, is unused and kept off the window.
+  // (native_html.h's "tokens" reflected kind, task bd9f6).
   // (the JS lists made WeakMaps here, which put the engine's lazily resolved class on a frame's global
   // at this place: kept for the key order the fixture pins, until stage 8)
   void WeakMap;
   nativeInterface("DOMTokenList");
-  delete global.__mrtTokenList;
   if (!isWorker) nativeNodeMember("Element", "classList");
   // DOMImplementation and document.implementation are the C++ layer's (native_nodes.h, task 13f40);
   // the interface's name goes on the global here, where the global's key order has it
@@ -3471,6 +3472,8 @@
       global.dispatchEvent(trustEvent(event));
     },
     shared,
+    // whether this window is a frame's (it got the page's shared state)
+    isFrameWindow,
     clockNow,
     fireWindowLoad,
     defineEventHandlers,
@@ -3541,7 +3544,7 @@
     },
   });
   // (a frame's window: its parent's helper sees its console before its scripts run)
-  if (global.__mrtShared && typeof shared.windowObserver === "function") {
+  if (isFrameWindow && typeof shared.windowObserver === "function") {
     try { shared.windowObserver(global); } catch (_) {}
   }
 })(this);

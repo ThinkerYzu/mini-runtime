@@ -38,7 +38,6 @@ static const char* const kEventNames[] = {
 };
 static const int kEventCount = int(sizeof(kEventNames) / sizeof(kEventNames[0]));
 
-static bool IsEventIface(int i) { return i >= IFACE_Event && i < IFACE_Event + kEventCount; }
 static int EventParent(int i) { return kEventParents[i - IFACE_Event]; }
 
 // Whether event interface `leaf` is `i` or inherits from it.

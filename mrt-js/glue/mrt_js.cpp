@@ -440,16 +440,17 @@ struct MrtJs {
   // Slots whose assigned nodes changed, waiting for their slotchange event (SlotChangeMicroTask).
   std::vector<uint32_t> signalSlots;
   // The live ranges and node iterators of every window (DESIGN "Ranges and traversal"): each record
-  // is owned by its holder object (kLiveBoundaryClass) and knows its index here.
+  // is owned by its Range or NodeIterator (native_ranges.h, native_traversal.h; their finalizers
+  // delete it) and knows its index here.
   std::vector<struct LiveBoundary*> ranges;
-  // The XPathResults of every window that are node iterators, each owned by its holder object
-  // (kXPathResultWatchClass): XPathResult's nsIMutationObserver (DESIGN "XPath").
+  // The XPathResults of every window that are node iterators, each record owned by its XPathResult
+  // (native_xpath.h): XPathResult's nsIMutationObserver (DESIGN "XPath").
   std::vector<struct XPathResultWatch*> xpathResults;
   ModuleLoader modules;
   MutationObservers mo;
-  // HTML's post-connection steps of an insertion that prelude.js runs (__mrtDeferFrames): the
+  // HTML's post-connection steps of an insertion (native_nodes.h's WithInsertionSteps): the
   // next InsertInternal takes deferNextFrames and leaves its frames' windows to be made in tree
-  // order with the inserted scripts (__mrtFrameInserted), or at __mrtFlushFrames
+  // order with the inserted scripts (FrameInserted), or at FlushDeferredFrames
   bool deferNextFrames = false, deferringFrames = false;
   std::vector<uint32_t> deferredFrameRoots;
   // sessionStorage by origin (SessionStorageManager's caches)
@@ -3081,15 +3082,6 @@ static MrtJs::FrameWindow* OpenWindowOfFrame(uint32_t aFrame);
 static bool CreateFrameWindow(JSContext* cx, uint32_t aFrame);
 static void CallWindowHook(JSContext* cx, JS::HandleObject global, const char* name, const JS::HandleValueArray& args);
 
-// __mrtDeferFrames(on): whether the next insertion leaves its frames' windows to the
-// post-connection steps (prelude.js clears it after the insertion, which may have thrown first).
-static bool Global_mrtDeferFrames(JSContext* cx, unsigned argc, JS::Value* vp) {
-  JS::CallArgs args = JS::CallArgsFromVp(argc, vp);
-  tJs->deferNextFrames = JS::ToBoolean(args.get(0));
-  args.rval().setUndefined();
-  return true;
-}
-
 // The window of one frame element, made as FramesInserted makes it, unless it has one or is not
 // in a window's document.
 static void FrameInserted(JSContext* cx, uint32_t aFrame) {
@@ -3100,17 +3092,7 @@ static void FrameInserted(JSContext* cx, uint32_t aFrame) {
   if (parent && Wrap(cx, aFrame, &el)) CallWindowHook(cx, parent, "frameInserted", JS::HandleValueArray(el));
 }
 
-// __mrtFrameInserted(el): HTML's iframe post-connection steps for one frame element.
-static bool Global_mrtFrameInserted(JSContext* cx, unsigned argc, JS::Value* vp) {
-  JS::CallArgs args = JS::CallArgsFromVp(argc, vp);
-  uint32_t el;
-  if (!ArgNode(cx, args, 0, &el)) return false;
-  FrameInserted(cx, el);
-  args.rval().setUndefined();
-  return true;
-}
-
-// __mrtFlushFrames(): the deferred frames that the post-connection steps did not reach (in a
+// The deferred frames that the post-connection steps did not reach (in a
 // shadow tree, or removed and inserted again by a script) get their windows if still connected.
 static void FlushDeferredFrames(JSContext* cx) {
   std::vector<uint32_t> roots = std::move(tJs->deferredFrameRoots);
@@ -3118,26 +3100,6 @@ static void FlushDeferredFrames(JSContext* cx) {
   for (uint32_t root : roots) {
     for (uint32_t n = root; n; n = NextInSubtree(n, root)) FrameInserted(cx, n);
   }
-}
-static bool Global_mrtFlushFrames(JSContext* cx, unsigned argc, JS::Value* vp) {
-  JS::CallArgs args = JS::CallArgsFromVp(argc, vp);
-  FlushDeferredFrames(cx);
-  args.rval().setUndefined();
-  return true;
-}
-
-// __mrtMoveBefore(parent, node, child): ParentNode.moveBefore (DOM #dom-parentnode-movebefore);
-// child may be null.
-static bool Global_mrtMoveBefore(JSContext* cx, unsigned argc, JS::Value* vp) {
-  JS::CallArgs args = JS::CallArgsFromVp(argc, vp);
-  uint32_t parent, node, child = 0;
-  if (!ArgNode(cx, args, 0, &parent) || !ArgNode(cx, args, 1, &node) || !ArgNode(cx, args, 2, &child, true)) return false;
-  // (the move's checks see the reference child: node's next sibling when child is node)
-  uint32_t referenceChild = child == node ? NextSibling(node) : child;
-  if (int32_t r = mrt_dom_check_move(tJs->host, parent, node, referenceChild)) return ThrowDOMException(cx, r);
-  MoveInternal(cx, parent, node, referenceChild);
-  args.rval().setUndefined();
-  return true;
 }
 
 static void RemoveChildInternal(JSContext* cx, uint32_t parent, uint32_t child);
@@ -3175,22 +3137,6 @@ static int32_t ReplaceInternal(JSContext* cx, uint32_t parent, uint32_t node, ui
   return r;
 }
 
-// __mrtReplaceChild(parent, node, child): Node.replaceChild; returns child.
-static bool Global_mrtReplaceChild(JSContext* cx, unsigned argc, JS::Value* vp) {
-  JS::CallArgs args = JS::CallArgsFromVp(argc, vp);
-  uint32_t parent, node, child;
-  if (!ArgNode(cx, args, 0, &parent) || !ArgNode(cx, args, 1, &node) || !ArgNode(cx, args, 2, &child)) return false;
-  if (int32_t r = ReplaceInternal(cx, parent, node, child)) return ThrowDOMException(cx, r);
-  args.rval().set(args.get(2));
-  return true;
-}
-
-static bool Insert(JSContext* cx, JS::CallArgs& args, uint32_t parent, uint32_t child, uint32_t before) {
-  if (int32_t r = InsertInternal(cx, parent, child, before)) return ThrowDOMException(cx, r);
-  args.rval().set(args.get(0));
-  return true;
-}
-
 // nsINode::RemoveChild after its checks: the removal with its slot, custom element and mutation
 // observer notifications.
 static void RemoveChildInternal(JSContext* cx, uint32_t parent, uint32_t child) {
@@ -3223,25 +3169,6 @@ static void SetTextContent(JSContext* cx, uint32_t aNode, const std::string& aVa
   LiveRangesInserted(aNode, text);
   NotifyChildAdded(aNode, text, true);
   mb.NodesAdded();
-}
-
-// __mrtSetInnerHTML(target, fragment): innerHTML's setter after parsing (FragmentOrElement::
-// SetInnerHTMLInternal): the children removed and the fragment's appended in one batch, which
-// takes no nested batches, so it makes one childList record. `fragment` may be null.
-static bool Global_mrtSetInnerHTML(JSContext* cx, unsigned argc, JS::Value* vp) {
-  JS::CallArgs args = JS::CallArgsFromVp(argc, vp);
-  AutoCEReaction ceReaction(cx);
-  uint32_t target, fragment = 0;
-  if (!ArgNode(cx, args, 0, &target) || !ArgNode(cx, args, 1, &fragment, true)) return false;
-  nsAutoMutationBatch mb(target, true, false);
-  while (uint32_t first = FirstChild(target)) RemoveChildInternal(cx, target, first);
-  mb.RemovalDone();
-  if (fragment) {
-    if (int32_t r = InsertInternal(cx, target, fragment, 0)) return ThrowDOMException(cx, r);
-  }
-  mb.NodesAdded();
-  args.rval().setUndefined();
-  return true;
 }
 
 // __mrtReplaceChildren(target, node): ParentNode.replaceChildren after the nodes and strings are
@@ -3282,94 +3209,17 @@ static void DeleteLiveBoundary(LiveBoundary* r) {
   }
   delete r;
 }
-static void LiveBoundary_finalize(JS::GCContext* gcx, JSObject* obj) {
-  DeleteLiveBoundary(JS::GetMaybePtrFromReservedSlot<LiveBoundary>(obj, 0));
-}
 // A new record in the table (its owner deletes it with DeleteLiveBoundary).
 static LiveBoundary* NewLiveBoundary(uint32_t kind, uint32_t node1, uint32_t offset1, uint32_t node2, uint32_t offset2) {
   auto* r = new LiveBoundary{kind, node1, offset1, node2, offset2, tJs->ranges.size()};
   tJs->ranges.push_back(r);
   return r;
 }
-static const JSClassOps kLiveBoundaryOps = {nullptr, nullptr, nullptr, nullptr, nullptr,
-                                            nullptr, LiveBoundary_finalize, nullptr, nullptr, nullptr};
-static const JSClass kLiveBoundaryClass = {"LiveBoundary", JSCLASS_HAS_RESERVED_SLOTS(1) | JSCLASS_FOREGROUND_FINALIZE,
-                                           &kLiveBoundaryOps};
-
-static LiveBoundary* ArgBoundary(JSContext* cx, const JS::CallArgs& args) {
-  JSObject* obj = args.get(0).isObject() ? &args.get(0).toObject() : nullptr;
-  if (!obj || JS::GetClass(obj) != &kLiveBoundaryClass) {
-    ThrowTypeError(cx, "not a live boundary");
-    return nullptr;
-  }
-  return JS::GetMaybePtrFromReservedSlot<LiveBoundary>(obj, 0);
-}
-
-static uint32_t ArgUint32(const JS::CallArgs& args, unsigned i) {
-  return args.get(i).isInt32() ? uint32_t(args.get(i).toInt32()) : uint32_t(args.get(i).isNumber() ? args.get(i).toNumber() : 0);
-}
-
-// __mrtLiveBoundary(kind, node1, offset1, node2, offset2): a new holder with its record in the table.
-static bool Global_mrtLiveBoundary(JSContext* cx, unsigned argc, JS::Value* vp) {
-  JS::CallArgs args = JS::CallArgsFromVp(argc, vp);
-  uint32_t node1, node2;
-  if (!ArgNode(cx, args, 1, &node1) || !ArgNode(cx, args, 3, &node2)) return false;
-  JS::RootedObject obj(cx, JS_NewObject(cx, &kLiveBoundaryClass));
-  if (!obj) return false;
-  LiveBoundary* r = NewLiveBoundary(ArgUint32(args, 0), node1, ArgUint32(args, 2), node2, ArgUint32(args, 4));
-  JS::SetReservedSlot(obj, 0, JS::PrivateValue(r));
-  args.rval().setObject(*obj);
-  return true;
-}
-
-// __mrtBoundarySet(holder, node1, offset1, node2, offset2)
-static bool Global_mrtBoundarySet(JSContext* cx, unsigned argc, JS::Value* vp) {
-  JS::CallArgs args = JS::CallArgsFromVp(argc, vp);
-  LiveBoundary* r = ArgBoundary(cx, args);
-  uint32_t node1, node2;
-  if (!r || !ArgNode(cx, args, 1, &node1) || !ArgNode(cx, args, 3, &node2)) return false;
-  r->node1 = node1;
-  r->offset1 = ArgUint32(args, 2);
-  r->node2 = node2;
-  r->offset2 = ArgUint32(args, 4);
-  args.rval().setUndefined();
-  return true;
-}
-
-// __mrtBoundaryGet(holder, i): node1, offset1, node2 or offset2 for i 0 to 3.
-static bool Global_mrtBoundaryGet(JSContext* cx, unsigned argc, JS::Value* vp) {
-  JS::CallArgs args = JS::CallArgsFromVp(argc, vp);
-  LiveBoundary* r = ArgBoundary(cx, args);
-  if (!r) return false;
-  switch (ArgUint32(args, 1)) {
-    case 0: return Wrap(cx, r->node1, args.rval());
-    case 1: args.rval().setNumber(r->offset1); return true;
-    case 2: return Wrap(cx, r->node2, args.rval());
-    default: args.rval().setNumber(r->offset2); return true;
-  }
-}
-
-// __mrtCheckPreInsert(parent, node, child): Range.insertNode's "ensure pre-insertion validity"
-// before it splits a Text node; throws the insertion's DOMException.
-static bool Global_mrtCheckPreInsert(JSContext* cx, unsigned argc, JS::Value* vp) {
-  JS::CallArgs args = JS::CallArgsFromVp(argc, vp);
-  uint32_t parent, node, child;
-  if (!ArgNode(cx, args, 0, &parent) || !ArgNode(cx, args, 1, &node) || !ArgNode(cx, args, 2, &child, true)) return false;
-  if (int32_t r = mrt_dom_check_insert(tJs->host, parent, node, child)) return ThrowDOMException(cx, r);
-  args.rval().setUndefined();
-  return true;
-}
-
-// __mrtCallFilter(filter, node): a NodeFilter's acceptNode as Web IDL calls a callback interface's
-// operation (#call-a-user-objects-operation), in the realm of the filter object, so that the
-// TypeErrors of a missing or uncallable acceptNode, or of a revoked proxy, are that realm's. A
-// filter of a closed frame window is not called (Gecko's CallSetup: NotSupportedError).
-static bool CallNodeFilter(JSContext* cx, JS::HandleValue filterValue, JS::HandleValue nodeValue, JS::MutableHandleValue result);
-static bool Global_mrtCallFilter(JSContext* cx, unsigned argc, JS::Value* vp) {
-  JS::CallArgs args = JS::CallArgsFromVp(argc, vp);
-  return CallNodeFilter(cx, args.get(0), args.get(1), args.rval());
-}
-// (and the native NodeIterator and TreeWalker, native_traversal.h)
+// A NodeFilter's acceptNode as Web IDL calls a callback interface's operation
+// (#call-a-user-objects-operation), for the native NodeIterator and TreeWalker (native_traversal.h),
+// in the realm of the filter object, so that the TypeErrors of a missing or uncallable acceptNode,
+// or of a revoked proxy, are that realm's. A filter of a closed frame window is not called (Gecko's
+// CallSetup: NotSupportedError).
 static bool CallNodeFilter(JSContext* cx, JS::HandleValue filterValue, JS::HandleValue nodeValue, JS::MutableHandleValue result) {
   if (!filterValue.isObject()) return ThrowTypeError(cx, "NodeFilter: not an object");
   JS::RootedObject filter(cx, &filterValue.toObject());
@@ -3526,42 +3376,6 @@ static void LiveRangesMergeText(uint32_t node, uint32_t current, uint32_t length
   }
 }
 
-// The natives prelude.js used for these before stage 4 (task 13f40), still on the window until stage
-// 8 (c395e) removes the bootstrap names: the key-order fixture pins the window's own keys.
-// __mrtSetDataRanged(node, data, offset, count, length): `data` set as replace data sets it.
-static bool Global_mrtSetDataRanged(JSContext* cx, unsigned argc, JS::Value* vp) {
-  JS::CallArgs args = JS::CallArgsFromVp(argc, vp);
-  AutoCEReaction ceReaction(cx);
-  uint32_t node;
-  std::string text;
-  if (!ArgNode(cx, args, 0, &node) || !ArgDOMString(cx, args.get(1), text)) return false;
-  int kind = mrt_dom_kind(tJs->host, node);
-  if (kind == KIND_TEXT || kind == KIND_COMMENT) {
-    NotifyCharacterDataWillChange(node);
-    mrt_dom_set_text_content(tJs->host, node, text.data(), text.size());
-    LiveRangesReplaceData(node, ArgUint32(args, 2), ArgUint32(args, 3), ArgUint32(args, 4));
-  }
-  args.rval().setUndefined();
-  return true;
-}
-// __mrtRangesSplitText(node, newNode, offset) and __mrtRangesMergeText(node, current, length)
-static bool Global_mrtRangesSplitText(JSContext* cx, unsigned argc, JS::Value* vp) {
-  JS::CallArgs args = JS::CallArgsFromVp(argc, vp);
-  uint32_t node, newNode;
-  if (!ArgNode(cx, args, 0, &node) || !ArgNode(cx, args, 1, &newNode)) return false;
-  LiveRangesSplitText(node, newNode, ArgUint32(args, 2));
-  args.rval().setUndefined();
-  return true;
-}
-static bool Global_mrtRangesMergeText(JSContext* cx, unsigned argc, JS::Value* vp) {
-  JS::CallArgs args = JS::CallArgsFromVp(argc, vp);
-  uint32_t node, current;
-  if (!ArgNode(cx, args, 0, &node) || !ArgNode(cx, args, 1, &current)) return false;
-  LiveRangesMergeText(node, current, ArgUint32(args, 2));
-  args.rval().setUndefined();
-  return true;
-}
-
 // ---- MutationObserver and MutationRecord (dom/webidl/MutationObserver.webidl) ----
 
 // The observer's reflector holds it in slot 0 and traces its callback. The reflector is traced from
@@ -3574,8 +3388,6 @@ static void MutationObserver_trace(JSTracer* trc, JSObject* obj) {
 static const JSClassOps kMutationObserverOps = {nullptr, nullptr, nullptr, nullptr, nullptr,
                                                 nullptr, nullptr, nullptr, nullptr, MutationObserver_trace};
 static const JSClass kMutationObserverClass = {"MutationObserver", JSCLASS_HAS_RESERVED_SLOTS(1), &kMutationObserverOps};
-
-static bool MutationObserverHeld(nsDOMMutationObserver* o) { return o->Held(); }
 
 // nsDOMMutationObserver::Constructor
 static bool MutationObserver_constructor(JSContext* cx, unsigned argc, JS::Value* vp) {
@@ -4144,46 +3956,6 @@ NATIVE(Global_mrtAttrAt) {
     if (mrt_dom_attr_part(tJs->host, el, uint32_t(index), part, &s, &len) && !NewString(cx, s, len, &v)) return false;
     if (!JS_SetElement(cx, arr, part, v)) return false;
   }
-  args.rval().setObject(*arr);
-  return true;
-}
-
-// __mrtSetAttrNS(element, namespace, prefix, localName, value): set an attribute whose names are
-// already valid (an Attr's value, setAttributeNode), with setAttributeNS's notifications.
-NATIVE(Global_mrtSetAttrNS) {
-  JS::CallArgs args = JS::CallArgsFromVp(argc, vp);
-  AutoCEReaction ceReaction(cx);
-  uint32_t el = NodeOf(args.get(0));
-  std::string ns, local, value;
-  std::optional<std::string> prefix;
-  args.rval().setUndefined();
-  if (!el) return true;
-  if (!NamespaceArg(cx, args.get(1), ns)) return false;
-  if (!args.get(2).isNullOrUndefined()) {
-    prefix.emplace();
-    if (!ArgUTF8(cx, args.get(2), *prefix)) return false;
-  }
-  return ArgUTF8(cx, args.get(3), local) && ArgDOMString(cx, args.get(4), value) && SetAttrNS(cx, el, ns, prefix, local, value);
-}
-
-// __mrtValidateAttrName(namespace, qualifiedName): DOM #validate-and-extract for an attribute, as
-// setAttributeNS checks it: [namespace, prefix, localName] (null for no namespace or prefix), or an
-// InvalidCharacterError or NamespaceError thrown (bridge.js's createAttributeNS).
-NATIVE(Global_mrtValidateAttrName) {
-  JS::CallArgs args = JS::CallArgsFromVp(argc, vp);
-  std::string ns, qname, local;
-  std::optional<std::string> prefix;
-  if (!NamespaceArg(cx, args.get(0), ns) || !ArgUTF8(cx, args.get(1), qname)) return false;
-  if (!ValidateAndExtractAttr(cx, ns, qname, prefix, local)) return false;
-  JS::RootedObject arr(cx, JS::NewArrayObject(cx, 3));
-  if (!arr) return false;
-  JS::RootedValue v(cx, JS::NullValue());
-  if (!ns.empty() && !NewString(cx, ns.data(), ns.size(), &v)) return false;
-  if (!JS_SetElement(cx, arr, 0, v)) return false;
-  v.setNull();
-  if (prefix && !NewString(cx, prefix->data(), prefix->size(), &v)) return false;
-  if (!JS_SetElement(cx, arr, 1, v)) return false;
-  if (!NewString(cx, local.data(), local.size(), &v) || !JS_SetElement(cx, arr, 2, v)) return false;
   args.rval().setObject(*arr);
   return true;
 }
@@ -5644,21 +5416,6 @@ NATIVE(CustomElementRegistry_upgrade) {
   return true;
 }
 
-// __mrtCreateHTMLDocument(title): DOMImplementation.createHTMLDocument's new document (prelude.js);
-// no title element when `title` is undefined.
-// __mrtCreateDocumentType(doc, name, publicId, systemId): DOMImplementation.createDocumentType's
-// doctype for document `doc` (prelude.js), after the valid doctype name check.
-NATIVE(Global_mrtCreateDocumentType) {
-  JS::CallArgs args = JS::CallArgsFromVp(argc, vp);
-  uint32_t doc = NodeOf(args.get(0));
-  std::string name, publicId, systemId;
-  if (!ArgUTF8(cx, args.get(1), name) || !ArgUTF8(cx, args.get(2), publicId) || !ArgUTF8(cx, args.get(3), systemId)) return false;
-  for (char c : name) {
-    if (IsHTMLWhitespaceByte(c) || c == 0 || c == '>') return ThrowNamedDOMException(cx, "InvalidCharacterError", "String contains an invalid character");
-  }
-  uint32_t id = mrt_dom_create_doctype(tJs->host, name.data(), name.size(), publicId.data(), publicId.size(), systemId.data(), systemId.size());
-  return Wrap(cx, OwnedBy(doc ? doc : 1, id), args.rval());
-}
 // __mrtNodeFlags(node): the node's arena flags (NodeFlag), -1 for a value that is not a node.
 NATIVE(Global_mrtNodeFlags) {
   JS::CallArgs args = JS::CallArgsFromVp(argc, vp);
@@ -5687,23 +5444,6 @@ static bool WrapForImplementation(JSContext* cx, uint32_t id, uint32_t doc, JS::
     if (!Wrap(cx, id, rval)) return false;
   }
   return JS_WrapValue(cx, rval);
-}
-// __mrtNewDocument(flags, doc): createDocument's new empty document, with these DOC_* flags, for
-// the DOMImplementation of document `doc`.
-NATIVE(Global_mrtNewDocument) {
-  JS::CallArgs args = JS::CallArgsFromVp(argc, vp);
-  uint32_t id = mrt_dom_create_document(tJs->host, args.get(0).isInt32() ? args.get(0).toInt32() : DOC_XML);
-  return WrapForImplementation(cx, id, NodeOf(args.get(1)), args.rval());
-}
-// __mrtCreateHTMLDocument(title, doc): createHTMLDocument's new document (no title when `title` is
-// undefined), for the DOMImplementation of document `doc` (none: the current window's).
-NATIVE(Global_mrtCreateHTMLDocument) {
-  JS::CallArgs args = JS::CallArgsFromVp(argc, vp);
-  std::string title;
-  bool has_title = !args.get(0).isUndefined();
-  if (has_title && !ArgUTF8(cx, args.get(0), title)) return false;
-  uint32_t id = mrt_dom_create_html_document(tJs->host, title.data(), title.size(), has_title);
-  return WrapForImplementation(cx, id, NodeOf(args.get(1)), args.rval());
 }
 
 // __mrtSheet(op, ...): constructed style sheets for bridge.js's CSSStyleSheet. op 0 (text): a new
@@ -7498,13 +7238,12 @@ static bool NewUTF16(JSContext* cx, const std::u16string& s, JS::MutableHandleVa
   return true;
 }
 
-// ---- XPath (Gecko's dom/xslt/xpath in glue/xpath; the interfaces are bridge.js's) ----
+// ---- XPath (Gecko's dom/xslt/xpath in glue/xpath; the interfaces are native_xpath.h's) ----
 //
-// An XPathExpression's parsed expression is owned by its holder object (kXPathExpressionClass). An
-// iterator XPathResult observes its first node's document as Gecko's XPathResult does (an
-// nsIMutationObserver from SetExprResult until the first change): its watch record is in
-// tJs->xpathResults while its holder lives, and the DOM's notifications (Notify* above) mark it
-// invalid. Nothing is walked while the table is empty.
+// An XPathExpression owns its parsed expression. An iterator XPathResult observes its first node's
+// document as Gecko's XPathResult does (an nsIMutationObserver from SetExprResult until the first
+// change): its watch record is in tJs->xpathResults while the result lives, and the DOM's
+// notifications (Notify* above) mark it invalid. Nothing is walked while the table is empty.
 
 struct XPathResultWatch {
   uint32_t document;     // the observed document (mDocument), 0 once invalidated
@@ -7537,188 +7276,10 @@ static void InvalidateXPathResults(uint32_t aNode) {
   }
 }
 
-static void XPathResultWatch_finalize(JS::GCContext* gcx, JSObject* obj) {
-  auto* w = JS::GetMaybePtrFromReservedSlot<XPathResultWatch>(obj, 0);
-  if (!w) return;
-  if (tJs) {
-    std::vector<XPathResultWatch*>& table = tJs->xpathResults;
-    XPathResultWatch* last = table.back();
-    table[w->index] = last;
-    last->index = w->index;
-    table.pop_back();
-  }
-  delete w;
-}
-static const JSClassOps kXPathResultWatchOps = {nullptr, nullptr, nullptr, nullptr, nullptr,
-                                                nullptr, XPathResultWatch_finalize, nullptr, nullptr, nullptr};
-static const JSClass kXPathResultWatchClass = {"XPathResultWatch", JSCLASS_HAS_RESERVED_SLOTS(1) | JSCLASS_FOREGROUND_FINALIZE,
-                                               &kXPathResultWatchOps};
-
-static void XPathExpression_finalize(JS::GCContext* gcx, JSObject* obj) {
-  mrt_xpath::Free(JS::GetMaybePtrFromReservedSlot<mrt_xpath::Expression>(obj, 0));
-}
-static const JSClassOps kXPathExpressionOps = {nullptr, nullptr, nullptr, nullptr, nullptr,
-                                               nullptr, XPathExpression_finalize, nullptr, nullptr, nullptr};
-static const JSClass kXPathExpressionClass = {"XPathExpressionHolder", JSCLASS_HAS_RESERVED_SLOTS(1) | JSCLASS_FOREGROUND_FINALIZE,
-                                              &kXPathExpressionOps};
-
-// The resolver of one compile: the JS function bridge.js made of the XPathNSResolver (prefix in,
-// a string or null out), and whether calling it failed (an exception is pending).
-struct XPathResolverCall {
-  JSContext* cx;
-  JS::HandleValue resolve;
-  bool failed;
-};
-static bool XPathResolve(void* aClosure, const std::u16string* aPrefix, std::u16string& aURI) {
-  auto* call = static_cast<XPathResolverCall*>(aClosure);
-  if (call->failed) return false;
-  JSContext* cx = call->cx;
-  JS::RootedValue prefix(cx), rval(cx);
-  if (!NewUTF16(cx, *aPrefix, &prefix) || !JS::Call(cx, JS::UndefinedHandleValue, call->resolve, JS::HandleValueArray(prefix), &rval)) {
-    call->failed = true;
-    return false;
-  }
-  if (rval.isNullOrUndefined()) return false;
-  if (!ArgUTF16(cx, rval, aURI)) {
-    call->failed = true;
-    return false;
-  }
-  return true;
-}
-
-// __mrtXPathCompile(expression, resolve, caseSensitive): XPathEvaluator::CreateExpression. `resolve`
-// is null or bridge.js's function for the XPathNSResolver. Returns the expression's holder, or 1
-// for an expression that does not parse (SyntaxError) and 2 for a prefix the resolver does not know
-// (NamespaceError), which bridge.js throws.
-static bool Global_mrtXPathCompile(JSContext* cx, unsigned argc, JS::Value* vp) {
-  JS::CallArgs args = JS::CallArgsFromVp(argc, vp);
-  std::u16string expression;
-  if (!ArgUTF16(cx, args.get(0), expression)) return false;
-  XPathResolverCall call{cx, args.get(1), false};
-  bool hasResolver = args.get(1).isObject();
-  mrt_xpath::SetHost(tJs->host);
-  mrt_xpath::CompileError error;
-  mrt_xpath::Expression* compiled =
-      mrt_xpath::Compile(expression, hasResolver ? XPathResolve : nullptr, &call, JS::ToBoolean(args.get(2)), &error);
-  if (call.failed) {
-    mrt_xpath::Free(compiled);
-    return false;
-  }
-  if (!compiled) {
-    args.rval().setInt32(error);
-    return true;
-  }
-  JS::RootedObject holder(cx, JS_NewObject(cx, &kXPathExpressionClass));
-  if (!holder) {
-    mrt_xpath::Free(compiled);
-    return false;
-  }
-  JS::SetReservedSlot(holder, 0, JS::PrivateValue(compiled));
-  args.rval().setObject(*holder);
-  return true;
-}
-
-// __mrtXPathEvaluate(holder, node, attrIndex, type): XPathExpression::EvaluateWithContext on a
-// context node bridge.js checked (an Attr as its element and the attribute's index, else attrIndex
-// -1). Returns [resultType, value, attrIndexes]: the boolean, number or string, or for a node-set
-// its nodes in order, an Attr as its element with its index at the same place of attrIndexes (null
-// when there is none). On failure [-1, nsresult] (an XPCOM Exception) or [-2] (TypeError: Result
-// type mismatch).
-static bool Global_mrtXPathEvaluate(JSContext* cx, unsigned argc, JS::Value* vp) {
-  JS::CallArgs args = JS::CallArgsFromVp(argc, vp);
-  JSObject* holder = args.get(0).isObject() ? &args.get(0).toObject() : nullptr;
-  if (!holder || JS::GetClass(holder) != &kXPathExpressionClass) return ThrowTypeError(cx, "not an XPath expression");
-  auto* expression = JS::GetMaybePtrFromReservedSlot<mrt_xpath::Expression>(holder, 0);
-  uint32_t node;
-  if (!ArgNode(cx, args, 1, &node)) return false;
-  double attrIndex = args.get(2).isNumber() ? args.get(2).toNumber() : -1;
-  mrt_xpath::Node context{node, attrIndex >= 0 ? uint32_t(attrIndex)
-                                : mrt_dom_kind(tJs->host, node) == KIND_DOCUMENT ? mrt_xpath::kDocument
-                                                                                : mrt_xpath::kContent};
-  mrt_xpath::SetHost(tJs->host);
-  mrt_xpath::Result result;
-  mrt_xpath::EvaluateError error;
-  JS::RootedObject out(cx, JS::NewArrayObject(cx, 0));
-  if (!out) return false;
-  JS::RootedValue v(cx);
-  if (!mrt_xpath::Evaluate(expression, context, ArgUint32(args, 3), result, error)) {
-    v.setInt32(error.mTypeMismatch ? -2 : -1);
-    if (!JS_SetElement(cx, out, 0, v)) return false;
-    v.setNumber(error.mResult);
-    if (!error.mTypeMismatch && !JS_SetElement(cx, out, 1, v)) return false;
-    args.rval().setObject(*out);
-    return true;
-  }
-  v.setInt32(result.mResultType);
-  if (!JS_SetElement(cx, out, 0, v)) return false;
-  switch (result.mResultType) {
-    case mrt_xpath::NUMBER_TYPE: v.setNumber(result.mNumberResult); break;
-    case mrt_xpath::STRING_TYPE: if (!NewUTF16(cx, result.mStringResult, &v)) return false; break;
-    case mrt_xpath::BOOLEAN_TYPE: v.setBoolean(result.mBooleanResult); break;
-    default: v.setNull(); break;
-  }
-  if (result.mResultType >= mrt_xpath::UNORDERED_NODE_ITERATOR_TYPE) {
-    JS::RootedObject nodes(cx, JS::NewArrayObject(cx, result.mResultNodes.size()));
-    JS::RootedObject indexes(cx);
-    if (!nodes) return false;
-    JS::RootedValue n(cx);
-    for (size_t i = 0; i < result.mResultNodes.size(); i++) {
-      const mrt_xpath::Node& r = result.mResultNodes[i];
-      if (!Wrap(cx, r.mNode, &n) || !JS_SetElement(cx, nodes, i, n)) return false;
-      if (r.mIndex < mrt_xpath::kContent) {
-        if (!indexes && !(indexes = JS::NewArrayObject(cx, result.mResultNodes.size()))) return false;
-        n.setNumber(r.mIndex);
-        if (!JS_SetElement(cx, indexes, i, n)) return false;
-      }
-    }
-    v.setObject(*nodes);
-    if (!JS_SetElement(cx, out, 1, v)) return false;
-    v.setObjectOrNull(indexes);
-    if (!JS_SetElement(cx, out, 2, v)) return false;
-  } else if (!JS_SetElement(cx, out, 1, v)) {
-    return false;
-  }
-  args.rval().setObject(*out);
-  return true;
-}
-
-// __mrtXPathWatch(document, contextNode): an iterator result's watch on `document` (the first
-// result node's), with the context node (null for an Attr). __mrtXPathInvalid(watch): whether the
-// document changed since.
-static bool Global_mrtXPathWatch(JSContext* cx, unsigned argc, JS::Value* vp) {
-  JS::CallArgs args = JS::CallArgsFromVp(argc, vp);
-  uint32_t document, context;
-  if (!ArgNode(cx, args, 0, &document) || !ArgNode(cx, args, 1, &context, true)) return false;
-  JS::RootedObject holder(cx, JS_NewObject(cx, &kXPathResultWatchClass));
-  if (!holder) return false;
-  auto* w = new XPathResultWatch{document, context, false, tJs->xpathResults.size()};
-  tJs->xpathResults.push_back(w);
-  JS::SetReservedSlot(holder, 0, JS::PrivateValue(w));
-  args.rval().setObject(*holder);
-  return true;
-}
-static bool Global_mrtXPathInvalid(JSContext* cx, unsigned argc, JS::Value* vp) {
-  JS::CallArgs args = JS::CallArgsFromVp(argc, vp);
-  JSObject* holder = args.get(0).isObject() ? &args.get(0).toObject() : nullptr;
-  if (!holder || JS::GetClass(holder) != &kXPathResultWatchClass) return ThrowTypeError(cx, "not an XPath result watch");
-  args.rval().setBoolean(JS::GetMaybePtrFromReservedSlot<XPathResultWatch>(holder, 0)->invalid);
-  return true;
-}
-
 // XPathEvaluator, XPathExpression, XPathResult and Document's XPathEvaluatorMixin (stage 7c)
 #include "native_xpath.h"
 
-// ---- XSLTProcessor's engine (glue/xpath, mrt_xslt.h; bindings in bridge.js) ----
-
-// A compiled stylesheet is owned by its holder object (kXSLTStylesheetClass), which bridge.js keeps
-// as the processor's mStylesheet.
-static void XSLTStylesheet_finalize(JS::GCContext* gcx, JSObject* obj) {
-  mrt_xslt::Free(JS::GetMaybePtrFromReservedSlot<mrt_xslt::Stylesheet>(obj, 0));
-}
-static const JSClassOps kXSLTStylesheetOps = {nullptr, nullptr, nullptr, nullptr, nullptr,
-                                              nullptr, XSLTStylesheet_finalize, nullptr, nullptr, nullptr};
-static const JSClass kXSLTStylesheetClass = {"XSLTStylesheetHolder", JSCLASS_HAS_RESERVED_SLOTS(1) | JSCLASS_FOREGROUND_FINALIZE,
-                                             &kXSLTStylesheetOps};
+// ---- XSLTProcessor's engine (glue/xpath, mrt_xslt.h; bindings in native_xslt.h) ----
 
 // The engine's calls back into bridge.js during one compile or transform: `host` is bridge.js's
 // object with load(uri) (a Document, or null; throws for a failed load), regexp(op, string, regex,
@@ -7823,115 +7384,6 @@ static mrt_xslt::Hooks XSLTHooks(XSLTHostCall* call) {
   return hooks;
 }
 
-// __mrtXSLTCompile(node, baseURI, stylesheetURI, host): TX_CompileStylesheet of an element or a
-// document bridge.js checked. Returns the stylesheet's holder, or the nsresult of the failure.
-static bool Global_mrtXSLTCompile(JSContext* cx, unsigned argc, JS::Value* vp) {
-  JS::CallArgs args = JS::CallArgsFromVp(argc, vp);
-  uint32_t node;
-  std::u16string baseURI, stylesheetURI;
-  if (!ArgNode(cx, args, 0, &node) || !ArgUTF16(cx, args.get(1), baseURI) || !ArgUTF16(cx, args.get(2), stylesheetURI)) return false;
-  if (!args.get(3).isObject()) return ThrowTypeError(cx, "not an XSLT host");
-  JS::RootedObject host(cx, &args.get(3).toObject());
-  XSLTHostCall call{cx, host};
-  mrt_xpath::SetHost(tJs->host);
-  mrt_xslt::Stylesheet* stylesheet = nullptr;
-  uint32_t rv = mrt_xslt::Compile(node, baseURI, stylesheetURI, XSLTHooks(&call), &stylesheet);
-  if (rv & 0x80000000) {
-    args.rval().setNumber(rv);
-    return true;
-  }
-  JS::RootedObject holder(cx, JS_NewObject(cx, &kXSLTStylesheetClass));
-  if (!holder) {
-    mrt_xslt::Free(stylesheet);
-    return false;
-  }
-  JS::SetReservedSlot(holder, 0, JS::PrivateValue(stylesheet));
-  args.rval().setObject(*holder);
-  return true;
-}
-
-// __mrtXSLTTransform(holder, node, attrIndex, fragment, params, host): the transform of a source
-// node bridge.js checked (an Attr as its element and index, else attrIndex -1) into `fragment` (a
-// new DocumentFragment of the output document), or into a new document when `fragment` is null.
-// `params`: [namespaceURI, localName, type, value, attrIndexes] for each (mrt_xslt::Param; a
-// node-set's value is its nodes, an Attr as its element with its index at the same place of
-// attrIndexes). Returns the result document (or true for a fragment), or the nsresult of the
-// failure.
-static bool Global_mrtXSLTTransform(JSContext* cx, unsigned argc, JS::Value* vp) {
-  JS::CallArgs args = JS::CallArgsFromVp(argc, vp);
-  JSObject* holderObj = args.get(0).isObject() ? &args.get(0).toObject() : nullptr;
-  if (!holderObj || JS::GetClass(holderObj) != &kXSLTStylesheetClass) return ThrowTypeError(cx, "not an XSLT stylesheet");
-  auto* stylesheet = JS::GetMaybePtrFromReservedSlot<mrt_xslt::Stylesheet>(holderObj, 0);
-  uint32_t node, fragment = 0;
-  if (!ArgNode(cx, args, 1, &node) || !ArgNode(cx, args, 3, &fragment, true)) return false;
-  double attrIndex = args.get(2).isNumber() ? args.get(2).toNumber() : -1;
-  mrt_xpath::Node source{node, attrIndex >= 0 ? uint32_t(attrIndex)
-                               : mrt_dom_kind(tJs->host, node) == KIND_DOCUMENT ? mrt_xpath::kDocument
-                                                                               : mrt_xpath::kContent};
-  std::vector<mrt_xslt::Param> params;
-  if (args.get(4).isObject()) {
-    JS::RootedObject list(cx, &args.get(4).toObject());
-    uint32_t n = 0;
-    if (!JS::GetArrayLength(cx, list, &n)) return false;
-    JS::RootedValue v(cx), f(cx), item(cx);
-    JS::RootedObject entry(cx), nodes(cx), indexes(cx);
-    for (uint32_t i = 0; i < n; i++) {
-      if (!JS_GetElement(cx, list, i, &v) || !v.isObject()) return ThrowTypeError(cx, "not an XSLT parameter");
-      entry = &v.toObject();
-      mrt_xslt::Param& p = params.emplace_back();
-      if (!JS_GetElement(cx, entry, 0, &f) || !ArgUTF16(cx, f, p.mNamespaceURI)) return false;
-      if (!JS_GetElement(cx, entry, 1, &f) || !ArgUTF16(cx, f, p.mLocalName)) return false;
-      if (!JS_GetElement(cx, entry, 2, &f)) return false;
-      p.mType = mrt_xslt::ParamType(f.isInt32() ? f.toInt32() : 0);
-      if (!JS_GetElement(cx, entry, 3, &f)) return false;
-      switch (p.mType) {
-        case mrt_xslt::PARAM_NUMBER: p.mNumber = f.isNumber() ? f.toNumber() : 0; break;
-        case mrt_xslt::PARAM_BOOLEAN: p.mBoolean = JS::ToBoolean(f); break;
-        case mrt_xslt::PARAM_STRING: if (!ArgUTF16(cx, f, p.mString)) return false; break;
-        case mrt_xslt::PARAM_ERROR: p.mError = f.isNumber() ? uint32_t(f.toNumber()) : 0x80004005; break;
-        case mrt_xslt::PARAM_NODES: {
-          if (!f.isObject()) return ThrowTypeError(cx, "not an XSLT parameter");
-          nodes = &f.toObject();
-          if (!JS_GetElement(cx, entry, 4, &f)) return false;
-          indexes = f.isObject() ? &f.toObject() : nullptr;
-          uint32_t count = 0;
-          if (!JS::GetArrayLength(cx, nodes, &count)) return false;
-          for (uint32_t k = 0; k < count; k++) {
-            if (!JS_GetElement(cx, nodes, k, &item)) return false;
-            uint32_t id = NodeOf(item);
-            if (!id) return ThrowTypeError(cx, "not a node");
-            uint32_t index = mrt_dom_kind(tJs->host, id) == KIND_DOCUMENT ? mrt_xpath::kDocument : mrt_xpath::kContent;
-            if (indexes) {
-              if (!JS_GetElement(cx, indexes, k, &item)) return false;
-              if (item.isNumber()) index = uint32_t(item.toNumber());
-            }
-            p.mNodes.push_back({id, index});
-          }
-          break;
-        }
-      }
-    }
-  }
-  if (!args.get(5).isObject()) return ThrowTypeError(cx, "not an XSLT host");
-  JS::RootedObject host(cx, &args.get(5).toObject());
-  XSLTHostCall call{cx, host};
-  mrt_xpath::SetHost(tJs->host);
-  uint32_t rv;
-  if (fragment) {
-    rv = mrt_xslt::TransformToFragment(stylesheet, source, fragment, params, XSLTHooks(&call));
-    if (!(rv & 0x80000000)) {
-      args.rval().setBoolean(true);
-      return true;
-    }
-  } else {
-    uint32_t document = 0;
-    rv = mrt_xslt::TransformToDocument(stylesheet, source, params, XSLTHooks(&call), &document);
-    if (!(rv & 0x80000000)) return Wrap(cx, document, args.rval());
-  }
-  args.rval().setNumber(rv);
-  return true;
-}
-
 // __mrtSessionStorage(origin, op, key, value): SessionStorage's methods over the origin's cache.
 // op: "length", "key" (key is the index), "getItem", "setItem" (false if the quota is exceeded:
 // the caller throws QuotaExceededError), "removeItem", "clear", "names" (GetSupportedNames).
@@ -7999,9 +7451,7 @@ static bool Global_mrtWithIncumbent(JSContext* cx, unsigned argc, JS::Value* vp)
 static bool Global_mrtReportException(JSContext* cx, unsigned argc, JS::Value* vp);
 static bool Global_mrtCallListener(JSContext* cx, unsigned argc, JS::Value* vp);
 static bool Global_mrtInvoke(JSContext* cx, unsigned argc, JS::Value* vp);
-static bool Global_mrtEmulateUndefined(JSContext* cx, unsigned argc, JS::Value* vp);
 static bool Global_mrtSetLegacyHook(JSContext* cx, unsigned argc, JS::Value* vp);
-static bool Global_mrtNamedSetterObject(JSContext* cx, unsigned argc, JS::Value* vp);
 
 // `doc`: the window's document (1, the page's, for the page's window). A frame's `document` can be
 // replaced when it navigates away from its initial about:blank (the window is reused, as Gecko
@@ -8229,14 +7679,9 @@ static bool InitGlobal(JSContext* cx, JS::HandleObject global, uint32_t doc = 1)
       !JS_DefineFunction(cx, global, "__mrtSetTarget", Global_mrtSetTarget, 2, 0) ||
       !JS_DefineFunction(cx, global, "__mrtFormState", Global_mrtFormState, 1, 0) ||
       !JS_DefineFunction(cx, global, "__mrtSetFormState", Global_mrtSetFormState, 3, 0) ||
-      !JS_DefineFunction(cx, global, "__mrtSetAttrNS", Global_mrtSetAttrNS, 5, 0) ||
-      !JS_DefineFunction(cx, global, "__mrtValidateAttrName", Global_mrtValidateAttrName, 2, 0) ||
       !JS_DefineFunction(cx, global, "__mrtParseFragment", Global_mrtParseFragment, 2, 0) ||
       !JS_DefineFunction(cx, global, "__mrtCEReactions", Global_mrtCEReactions, 2, 0) ||
       !JS_DefineFunction(cx, global, "__mrtLink", Global_mrtLink, 2, 0) ||
-      !JS_DefineFunction(cx, global, "__mrtCreateHTMLDocument", Global_mrtCreateHTMLDocument, 1, 0) ||
-      !JS_DefineFunction(cx, global, "__mrtCreateDocumentType", Global_mrtCreateDocumentType, 4, 0) ||
-      !JS_DefineFunction(cx, global, "__mrtNewDocument", Global_mrtNewDocument, 1, 0) ||
       !JS_DefineFunction(cx, global, "__mrtNodeFlags", Global_mrtNodeFlags, 1, 0) ||
       !JS_DefineFunction(cx, global, "__mrtScriptStarted", Global_mrtScriptStarted, 2, 0) ||
       !JS_DefineFunction(cx, global, "__mrtParseDocument", Global_mrtParseDocument, 1, 0) ||
@@ -8262,36 +7707,14 @@ static bool InitGlobal(JSContext* cx, JS::HandleObject global, uint32_t doc = 1)
       !JS_DefineFunction(cx, global, "__mrtClassicScript", Global_mrtClassicScript, 6, 0) ||
       !JS_DefineFunction(cx, global, "__mrtScriptPosition", Global_mrtScriptPosition, 1, 0) ||
       !JS_DefineFunction(cx, global, "__mrtModuleStats", Global_mrtModuleStats, 0, 0) ||
-      !JS_DefineFunction(cx, global, "__mrtSetInnerHTML", Global_mrtSetInnerHTML, 2, 0) ||
       !JS_DefineFunction(cx, global, "__mrtReplaceChildren", Global_mrtReplaceChildren, 2, 0) ||
-      !JS_DefineFunction(cx, global, "__mrtMoveBefore", Global_mrtMoveBefore, 3, 0) ||
-      !JS_DefineFunction(cx, global, "__mrtDeferFrames", Global_mrtDeferFrames, 1, 0) ||
-      !JS_DefineFunction(cx, global, "__mrtFrameInserted", Global_mrtFrameInserted, 1, 0) ||
-      !JS_DefineFunction(cx, global, "__mrtFlushFrames", Global_mrtFlushFrames, 0, 0) ||
-      !JS_DefineFunction(cx, global, "__mrtLiveBoundary", Global_mrtLiveBoundary, 5, 0) ||
-      !JS_DefineFunction(cx, global, "__mrtXPathCompile", Global_mrtXPathCompile, 3, 0) ||
-      !JS_DefineFunction(cx, global, "__mrtXPathEvaluate", Global_mrtXPathEvaluate, 4, 0) ||
-      !JS_DefineFunction(cx, global, "__mrtXPathWatch", Global_mrtXPathWatch, 2, 0) ||
-      !JS_DefineFunction(cx, global, "__mrtXPathInvalid", Global_mrtXPathInvalid, 1, 0) ||
-      !JS_DefineFunction(cx, global, "__mrtXSLTCompile", Global_mrtXSLTCompile, 4, 0) ||
-      !JS_DefineFunction(cx, global, "__mrtXSLTTransform", Global_mrtXSLTTransform, 6, 0) ||
-      !JS_DefineFunction(cx, global, "__mrtBoundarySet", Global_mrtBoundarySet, 5, 0) ||
-      !JS_DefineFunction(cx, global, "__mrtBoundaryGet", Global_mrtBoundaryGet, 2, 0) ||
-      !JS_DefineFunction(cx, global, "__mrtSetDataRanged", Global_mrtSetDataRanged, 5, 0) ||
-      !JS_DefineFunction(cx, global, "__mrtCheckPreInsert", Global_mrtCheckPreInsert, 3, 0) ||
-      !JS_DefineFunction(cx, global, "__mrtCallFilter", Global_mrtCallFilter, 2, 0) ||
-      !JS_DefineFunction(cx, global, "__mrtReplaceChild", Global_mrtReplaceChild, 3, 0) ||
-      !JS_DefineFunction(cx, global, "__mrtRangesSplitText", Global_mrtRangesSplitText, 3, 0) ||
-      !JS_DefineFunction(cx, global, "__mrtRangesMergeText", Global_mrtRangesMergeText, 3, 0) ||
       !JS_DefineFunction(cx, global, "__mrtSessionStorage", Global_mrtSessionStorage, 4, 0) ||
       !JS_DefineFunction(cx, global, "__mrtWindows", Global_mrtWindows, 3, 0) ||
       !JS_DefineFunction(cx, global, "__mrtWithIncumbent", Global_mrtWithIncumbent, 3, 0) ||
       !JS_DefineFunction(cx, global, "__mrtReportException", Global_mrtReportException, 3, 0) ||
       !JS_DefineFunction(cx, global, "__mrtCallListener", Global_mrtCallListener, 5, 0) ||
       !JS_DefineFunction(cx, global, "__mrtInvoke", Global_mrtInvoke, 6, 0) ||
-      !JS_DefineFunction(cx, global, "__mrtEmulateUndefined", Global_mrtEmulateUndefined, 1, 0) ||
       !JS_DefineFunction(cx, global, "__mrtSetLegacyHook", Global_mrtSetLegacyHook, 1, 0) ||
-      !JS_DefineFunction(cx, global, "__mrtNamedSetterObject", Global_mrtNamedSetterObject, 1, 0) ||
       !JS_DefineFunction(cx, global, "__mrtWorker", Global_mrtWorker, 6, 0) ||
       !JS_DefineFunction(cx, global, "__mrtBlobURL", Global_mrtBlobURL, 6, 0) ||
       !JS_DefineFunction(cx, global, "__mrtCompression", Global_mrtCompression, 4, 0) ||
@@ -8308,8 +7731,6 @@ static bool InitGlobal(JSContext* cx, JS::HandleObject global, uint32_t doc = 1)
       !JS_DefineFunction(cx, global, "__mrtNativeInterface", Global_mrtNativeInterface, 1, 0) ||
       !JS_DefineFunction(cx, global, "__mrtNodeMember", Global_mrtNodeMember, 2, 0) ||
       !JS_DefineFunction(cx, global, "__mrtList", Global_mrtList, 0, 0) ||
-      !JS_DefineFunction(cx, global, "__mrtTokenList", Global_mrtTokenList, 3, 0) ||
-      !JS_DefineFunction(cx, global, "__mrtAttrState", Global_mrtAttrState, 1, 0) ||
       !JS_DefineFunction(cx, global, "__mrtNewSelection", Global_mrtNewSelection, 0, 0) ||
       !JS_DefineFunction(cx, global, "__mrtSerialize", Global_mrtSerialize, 2, 0) ||
       !JS_DefineFunction(cx, global, "__mrtLazyInterfaceName", Global_mrtLazyInterfaceName, 1, 0) ||
@@ -9596,21 +9017,6 @@ static bool EvaluateWindowScript(JSContext* cx, const std::string& src, const ch
   return true;
 }
 
-// Evaluate `src` in the current realm, reporting what it throws.
-static bool EvaluateInWindow(JSContext* cx, const std::string& src, const char* filename) {
-  if (src.empty()) return true;
-  JS::CompileOptions options(cx);
-  options.setFileAndLine(filename, 1);
-  JS::SourceText<mozilla::Utf8Unit> text;
-  JS::RootedValue rval(cx);
-  if (!text.init(cx, src.data(), src.size(), JS::SourceOwnership::Borrowed) || !JS::Evaluate(cx, options, text, &rval)) {
-    tJs->errors++;
-    ReportPending(tJs);
-    return false;
-  }
-  return true;
-}
-
 // Call `__mrt.<name>(args...)` of `global`, in its realm; what it throws is reported.
 static void CallWindowHook(JSContext* cx, JS::HandleObject global, const char* name, const JS::HandleValueArray& args) {
   JSAutoRealm ar(cx, global);
@@ -10425,36 +9831,6 @@ class NamedSetterHandler : public EmulatesUndefinedHandler {
 };
 static const NamedSetterHandler kNamedSetterHandler;
 static const JSClass kNamedSetterClass = PROXY_CLASS_DEF("Proxy", JSCLASS_HAS_RESERVED_SLOTS(1));
-
-// __mrtNamedSetterObject(target): a DOMStringMap's object over target, a JS Proxy with its traps
-static bool Global_mrtNamedSetterObject(JSContext* cx, unsigned argc, JS::Value* vp) {
-  JS::CallArgs args = JS::CallArgsFromVp(argc, vp);
-  if (!args.get(0).isObject()) {
-    JS_ReportErrorASCII(cx, "__mrtNamedSetterObject: (target)");
-    return false;
-  }
-  js::ProxyOptions options;
-  options.setClass(&kNamedSetterClass).setLazyProto(true);
-  JSObject* proxy = js::NewProxyObject(cx, &kNamedSetterHandler, args[0], nullptr, options);
-  if (!proxy) return false;
-  args.rval().setObject(*proxy);
-  return true;
-}
-
-// __mrtEmulateUndefined(target): document.all's object over target (its prototype is target's)
-static bool Global_mrtEmulateUndefined(JSContext* cx, unsigned argc, JS::Value* vp) {
-  JS::CallArgs args = JS::CallArgsFromVp(argc, vp);
-  if (!args.get(0).isObject()) {
-    JS_ReportErrorASCII(cx, "__mrtEmulateUndefined: (target)");
-    return false;
-  }
-  js::ProxyOptions options;
-  options.setClass(&kHTMLAllCollectionClass).setLazyProto(true);
-  JSObject* proxy = js::NewProxyObject(cx, &kEmulatesUndefinedHandler, args[0], nullptr, options);
-  if (!proxy) return false;
-  args.rval().setObject(*proxy);
-  return true;
-}
 
 // __mrtSetLegacyHook(fn): bridge.js's hook for this window's legacy platform object reflectors
 // (LegacyReflectorHandler): fn(op, element, key, value)

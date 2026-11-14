@@ -13,9 +13,9 @@ const src = os.file.readFile(scriptArgs[0]);
 const WINDOW_ONLY = new Set(["Window", "Node", "Element", "HTMLElement", "CharacterData", "Text", "Comment", "CDATASection",
   "ProcessingInstruction", "Document", "DocumentType", "DocumentFragment", "ShadowRoot", "MutationObserver", "MutationRecord",
   "CustomElementRegistry", "customElements", "document", "window", "__mrtStyle", "__mrtComputed", "__mrtParseFragment",
-  "__mrtCEReactions", "__mrtLink", "__mrtCreateHTMLDocument", "__mrtParseDocument", "__mrtSheet", "__mrtCssom", "__mrtBorderBox",
+  "__mrtCEReactions", "__mrtLink", "__mrtParseDocument", "__mrtSheet", "__mrtCssom", "__mrtBorderBox",
   "__mrtClientScroll", "__mrtViewport", "__mrtRefresh", "__mrtLinkSheet", "__mrtModuleScript", "__mrtModuleStats",
-  "__mrtSetInnerHTML", "__mrtReplaceChildren", "__mrtSessionStorage", "__mrtWindows", "__mrtPostMessage"]);
+  "__mrtReplaceChildren", "__mrtSessionStorage", "__mrtWindows", "__mrtPostMessage"]);
 const isWin = n => n === "global[]" || WINDOW_ONLY.has(n) || /^(HTML|SVG)\w*Element$/.test(n);
 const ast = Reflect.parse(src, { loc: true });
 let body;

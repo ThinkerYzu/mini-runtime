@@ -811,29 +811,3 @@ NATIVE(Element_attributes) {
   args.rval().setObject(*map);
   return JS_WrapValue(cx, args.rval());
 }
-
-// __mrtAttrState(value): an Attr's state for bridge.js's ranges and XPath (stage 7's code):
-// { element, document, namespace, prefix, localName, value } (element null when detached; document
-// its node document), or null for anything else
-NATIVE(Global_mrtAttrState) {
-  JS::CallArgs args = JS::CallArgsFromVp(argc, vp);
-  JS::RootedObject attr(cx, AttrObject(args.get(0)));
-  if (!attr) {
-    args.rval().setNull();
-    return true;
-  }
-  JS::RootedObject st(cx, JS_NewPlainObject(cx));
-  JS::RootedValue v(cx);
-  if (!st) return false;
-  v = JS::GetReservedSlot(attr, ATTR_ELEMENT);
-  if (!JS_WrapValue(cx, &v) || !JS_DefineProperty(cx, st, "element", v, JSPROP_ENUMERATE)) return false;
-  if (!AttrDocumentOf(cx, attr, &v) || !JS_DefineProperty(cx, st, "document", v, JSPROP_ENUMERATE)) return false;
-  const std::pair<const char*, int> parts[] = {{"namespace", ATTR_NS}, {"prefix", ATTR_PREFIX}, {"localName", ATTR_LOCAL}};
-  for (const auto& [name, slot] : parts) {
-    v = JS::GetReservedSlot(attr, slot);
-    if (!JS_WrapValue(cx, &v) || !JS_DefineProperty(cx, st, name, v, JSPROP_ENUMERATE)) return false;
-  }
-  if (!AttrValueOf(cx, attr, &v) || !JS_DefineProperty(cx, st, "value", v, JSPROP_ENUMERATE)) return false;
-  args.rval().setObject(*st);
-  return true;
-}

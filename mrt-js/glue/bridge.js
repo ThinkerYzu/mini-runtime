@@ -131,7 +131,7 @@
   const report = global.__mrt.report;
   const share = (name, make) => (Object.prototype.hasOwnProperty.call(shared, name) ? shared[name] : (shared[name] = make()));
   // a frame's window (CreateFrameWindow gave it the page's shared state)
-  const isFrameWindow = !!global.__mrtShared;
+  const isFrameWindow = global.__mrt.isFrameWindow;
   // a dedicated worker's global (prelude.js): [Exposed=Window]-only statements are guarded
   const isWorker = typeof __mrtWorkerScope === "object";
 
@@ -2511,8 +2511,6 @@
   // element. The interface's name goes on the global here, where the global's key order has it.
   if (!isWorker) if (!("dataset" in HTMLElement.prototype)) {
     global.__mrt.nativeInterface("DOMStringMap");
-    // (the native the JS dataset used, unused now; kept off the window, whose keys the fixture pins)
-    delete global.__mrtNamedSetterObject;
     nativeNodeMember("HTMLElement", "dataset");
   }
   // `text` is the content of a, script and title (option's is below; on body it is a legacy color attribute)
@@ -2551,15 +2549,12 @@
   // element's attribute (GAPS B65), the same object while the attribute is there, detached with its
   // last value when the attribute is removed by any path; NamedNodeMap is one live object per element.
   // Their names, and Element's attribute-node members, go where the global's and Element.prototype's
-  // key orders have them. (__mrtAttrState, which ranges and XPath read an Attr through before task
-  // 5bd41 made them native, is kept off the window.)
-  delete global.__mrtAttrState;
+  // key orders have them.
   // the node type of a node of any window, 0 for anything else (the native getter's brand check)
   const nativeNodeType = isWorker ? null : objectGetOwnPropertyDescriptor(Node.prototype, "nodeType").get;
   const nodeTypeOf = o => { try { return reflectApply(nativeNodeType, o, []); } catch (e) { return 0; } };
-  // (a worker has no Attr in Gecko; its global keeps the name where the fixture pins it, until stage 8)
-  if (isWorker) define(global, "Attr", { Attr: function () { throw new TypeError("Illegal constructor."); } }.Attr);
-  else global.__mrt.nativeInterface("Attr");
+  // (a worker has none, as in Gecko)
+  if (!isWorker) global.__mrt.nativeInterface("Attr");
   // createAttribute and createAttributeNS are the C++ layer's (native_nodes.h)
   if (!isWorker) for (const name of ["createAttribute", "createAttributeNS"]) nativeNodeMember("Document", name);
   if (!isWorker) for (const name of ["getAttributeNode", "getAttributeNodeNS", "setAttributeNode", "setAttributeNodeNS", "removeAttributeNode"]) {

@@ -702,8 +702,6 @@ static void RememberList(uint32_t node, const std::string& key, JSObject* list) 
   e.preserved = false;
 }
 
-static bool IsStaticKind(ListKind k) { return k == LK_STATIC || k == LK_QUERY; }
-
 // Node `node`'s list `key` of kind `kind` (string `a`), made in the node's window when there is none.
 static bool NodeList_for(JSContext* cx, uint32_t node, ListKind kind, int iface, const std::string& key,
                          JS::MutableHandleValue rval, const std::string& a = std::string(), bool html = true,
@@ -1977,29 +1975,4 @@ static bool Element_set_tokenList(JSContext* cx, unsigned argc, JS::Value* vp) {
   JS::RootedObject obj(cx, &list.toObject());
   args.rval().setUndefined();
   return JS_SetProperty(cx, obj, "value", args.get(0));
-}
-
-// __mrtTokenList(element, attr, supported): prelude.js's tokenListAttribute's list (the HTML
-// elements' relList, sizes, htmlFor, sandbox, whose getters stage 6 owns); supported an array of
-// lowercase tokens, or null
-NATIVE(Global_mrtTokenList) {
-  JS::CallArgs args = JS::CallArgsFromVp(argc, vp);
-  uint32_t el = NodeOf(args.get(0));
-  std::string attr;
-  if (!el || !ArgUTF8(cx, args.get(1), attr)) return el ? false : ThrowTypeError(cx, "__mrtTokenList: (element, attr, supported)");
-  std::optional<std::vector<std::string>> supported;
-  if (args.get(2).isObject()) {
-    JS::RootedObject arr(cx);
-    if (!ListItemsArray(cx, args[2], &arr)) return false;
-    uint32_t n;
-    if (!JS::GetArrayLength(cx, arr, &n)) return false;
-    supported.emplace();
-    JS::RootedValue v(cx);
-    for (uint32_t i = 0; i < n; i++) {
-      std::string t;
-      if (!JS_GetElement(cx, arr, i, &v) || !ArgUTF8(cx, v, t)) return false;
-      supported->push_back(std::move(t));
-    }
-  }
-  return TokenListFor(cx, el, attr, std::move(supported), args.rval());
 }

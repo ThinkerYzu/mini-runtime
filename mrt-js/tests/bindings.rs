@@ -685,47 +685,59 @@ console.log(cs.opacity, kind(() => { cs.color = "red"; }), kind(() => getCompute
     ),
     (
         // DOM/Web IDL stage 5 (888ed): the runtime's live boundary table under the native
-        // mutations and prelude.js's CharacterData, splitText and normalize steps; the
-        // pre-insertion checks of a document's children. (Range, StaticRange, NodeIterator and
-        // TreeWalker are bridge.js's: bench/bridge-cases/ranges-traversal.html)
+        // mutations and the CharacterData, splitText and normalize steps, through the native
+        // Range and NodeIterator that own its records (A27 stage 7, 5bd41); the pre-insertion
+        // checks of a document's children. (bench/bridge-cases/ranges-traversal.html has more)
         "live ranges: the boundary table",
         r##"<div id=d><p id=a>abcdef</p><p id=b>gh</p></div><script>
+        // (native members bridge.js puts in place, through prelude.js; these cases do not run bridge.js)
+        __mrt.brands.nativeNodeMember("Document", "createRange"); __mrt.brands.nativeNodeMember("Document", "createNodeIterator");
+        __mrt.brands.nativeNodeMember("Node", "replaceChild");
         const d = document.getElementById("d"), a = document.getElementById("a"), t = a.firstChild;
         const name = n => n.nodeType === 3 ? `"${n.data}"` : n.nodeName;
-        const at = h => `${name(__mrtBoundaryGet(h, 0))}:${__mrtBoundaryGet(h, 1)}-${name(__mrtBoundaryGet(h, 2))}:${__mrtBoundaryGet(h, 3)}`;
+        const at = h => `${name(h.startContainer)}:${h.startOffset}-${name(h.endContainer)}:${h.endOffset}`;
         const err = f => { try { f(); return "none"; } catch (e) { return e.name; } };
-        const r = __mrtLiveBoundary(0, t, 2, d, 2), s = __mrtLiveBoundary(0, d, 1, d, 2);
+        const range = (sc, so, ec, eo) => { const x = document.createRange(); x.setStart(sc, so); x.setEnd(ec, eo); return x; };
+        const r = range(t, 2, d, 2), s = range(d, 1, d, 2);
         d.insertBefore(document.createElement("hr"), a);
         const l1 = `${at(r)} ${at(s)}`;
         d.removeChild(a);
         const l2 = `${at(r)} ${at(s)}`;
         d.insertBefore(a, d.lastChild);
-        __mrtBoundarySet(r, t, 4, t, 6);
+        r.setStart(t, 4); r.setEnd(t, 6);
         t.insertData(1, "XY"); const l3 = at(r);
         t.deleteData(0, 5); const l4 = at(r);
         t.appendData("!"); const l5 = at(r);
         t.data = "abcdef"; const l6 = at(r);
-        __mrtBoundarySet(r, t, 4, a, 1);
+        r.setStart(t, 4); r.setEnd(a, 1);
         const tail = t.splitText(3); const l7 = `${at(r)} ${name(tail)}`;
         a.normalize(); const l8 = `${at(r)} ${a.childNodes.length}`;
         console.log(`${l1} | ${l2} | ${l3} | ${l4} | ${l5} | ${l6} | ${l7} | ${l8}`);
         // (innerHTML is bridge.js's)
         while (d.firstChild) d.removeChild(d.firstChild);
         for (const n of "123") d.appendChild(document.createElement("p")).appendChild(document.createTextNode(n));
-        const it = __mrtLiveBoundary(1, d.childNodes[2], 0, d, 0);
+        // an iterator over d whose reference is `ref`, after it (nextNode) or before it (then previousNode)
+        const iterator = (ref, before) => {
+          const x = document.createNodeIterator(d);
+          while (x.nextNode() !== ref) {}
+          if (before) x.previousNode();
+          return x;
+        };
+        const ref = x => `${name(x.referenceNode)}${+x.pointerBeforeReferenceNode}`;
+        let it = iterator(d.childNodes[2], false);
         d.removeChild(d.childNodes[1]);
-        const i1 = `${name(__mrtBoundaryGet(it, 0))}${__mrtBoundaryGet(it, 1)}`;
-        __mrtBoundarySet(it, d.childNodes[0], 1, d, 0);
+        const i1 = ref(it);
+        it = iterator(d.childNodes[0], true);
         d.removeChild(d.childNodes[0]);
-        const i2 = `${name(__mrtBoundaryGet(it, 0))}${__mrtBoundaryGet(it, 1)}`;
-        __mrtBoundarySet(it, d.firstChild.firstChild, 1, d, 0);
+        const i2 = ref(it);
+        it = iterator(d.firstChild.firstChild, true);
         d.removeChild(d.firstChild);
-        const i3 = `${name(__mrtBoundaryGet(it, 0))}${__mrtBoundaryGet(it, 1)}`;
+        const i3 = ref(it);
         console.log(`${i1} | ${i2} | ${i3}`);
         const doc = document.implementation.createHTMLDocument("t");
         console.log([err(() => doc.appendChild(doc.createElement("x"))), err(() => doc.appendChild(doc.createTextNode("x"))), err(() => doc.body.appendChild(doc.doctype)),
           err(() => doc.insertBefore(doc.createComment("x"), doc.doctype)), err(() => doc.insertBefore(document.implementation.createDocumentType("h", "", ""), null)),
-          err(() => __mrtReplaceChild(doc, doc.createElement("html"), doc.documentElement)), err(() => __mrtReplaceChild(doc, doc.createElement("x"), doc.doctype)),
+          err(() => doc.replaceChild(doc.createElement("html"), doc.documentElement)), err(() => doc.replaceChild(doc.createElement("x"), doc.doctype)),
           doc.childNodes.length].join());
         </script>"##,
         &[
@@ -735,33 +747,35 @@ console.log(cs.opacity, kind(() => { cs.color = "red"; }), kind(() => getCompute
         ],
     ),
     (
-        // DOM/Web IDL stage 7 (d0272): the native move (__mrtMoveBefore, DOM #concept-node-move):
-        // its checks, a childList record for each parent, live boundaries moved as by a removal
-        // and an insertion, custom element callbacks, and the pre-insertion check order.
-        // (ParentNode.moveBefore and the other mixin methods are bridge.js's:
-        // bench/bridge-cases/node-tree.html)
+        // DOM/Web IDL stage 7 (d0272): the native move (ParentNode.moveBefore, DOM
+        // #concept-node-move): its checks, a childList record for each parent, live boundaries
+        // moved as by a removal and an insertion, custom element callbacks, and the pre-insertion
+        // check order. (bench/bridge-cases/node-tree.html has more)
         "moveBefore: the native move",
         r##"<div id=a><p id=p>xy</p><i></i></div><div id=b><u></u></div><script>
         const a = document.getElementById("a"), b = document.getElementById("b"), p = document.getElementById("p");
         const err = f => { try { f(); return "none"; } catch (e) { return e.name; } };
         const name = n => n.nodeType === 3 ? `"${n.data}"` : n.nodeName;
+        // (native members bridge.js puts in place, through prelude.js; these cases do not run bridge.js)
+        for (const iface of ["Element", "Document"]) __mrt.brands.nativeNodeMember(iface, "moveBefore");
+        __mrt.brands.nativeNodeMember("Document", "createRange");
         const detached = document.createElement("div");
-        console.log([err(() => __mrtMoveBefore(b, detached, null)), err(() => __mrtMoveBefore(detached, p, null)), err(() => __mrtMoveBefore(p, a, null)),
-          err(() => __mrtMoveBefore(b, p, a)), err(() => __mrtMoveBefore(b, document.createDocumentFragment(), null)),
-          err(() => __mrtMoveBefore(document, p.firstChild, null)), err(() => __mrtMoveBefore(document, p, null)),
+        console.log([err(() => b.moveBefore(detached, null)), err(() => detached.moveBefore(p, null)), err(() => p.moveBefore(a, null)),
+          err(() => b.moveBefore(p, a)), err(() => b.moveBefore(document.createDocumentFragment(), null)),
+          err(() => document.moveBefore(p.firstChild, null)), err(() => document.moveBefore(p, null)),
           err(() => b.insertBefore(document.implementation.createHTMLDocument(""), detached))].join());
         const mo = new MutationObserver(() => {});
         mo.observe(document.body, { childList: true, subtree: true });
-        const r = __mrtLiveBoundary(0, p.firstChild, 1, a, 2);
-        __mrtMoveBefore(b, p, b.firstChild);
+        const r = document.createRange(); r.setStart(p.firstChild, 1); r.setEnd(a, 2);
+        b.moveBefore(p, b.firstChild);
         const recs = mo.takeRecords().map(x => `${x.target.id}+${x.addedNodes.length}-${x.removedNodes.length}:${x.previousSibling && x.previousSibling.nodeName}/${x.nextSibling && x.nextSibling.nodeName}`);
-        console.log(`${recs.join(" ")} | ${name(__mrtBoundaryGet(r, 0))}:${__mrtBoundaryGet(r, 1)}-${name(__mrtBoundaryGet(r, 2))}:${__mrtBoundaryGet(r, 3)} | ${[...b.childNodes].map(name).join(" ")}`);
+        console.log(`${recs.join(" ")} | ${name(r.startContainer)}:${r.startOffset}-${name(r.endContainer)}:${r.endOffset} | ${[...b.childNodes].map(name).join(" ")}`);
         const calls = [];
         customElements.define("m-a", class extends HTMLElement { connectedCallback() { calls.push("c"); } disconnectedCallback() { calls.push("d"); } connectedMoveCallback() { calls.push("m"); } });
         customElements.define("m-b", class extends HTMLElement { connectedCallback() { calls.push("C"); } disconnectedCallback() { calls.push("D"); } });
         const ea = document.createElement("m-a"), eb = document.createElement("m-b");
         a.appendChild(ea); a.appendChild(eb);
-        __mrtMoveBefore(b, ea, null); __mrtMoveBefore(b, eb, null);
+        b.moveBefore(ea, null); b.moveBefore(eb, null);
         console.log(calls.join(""));
         </script>"##,
         &[
@@ -1106,7 +1120,9 @@ const fmt = r => [r.type, name(r.target), "+" + Array.from(r.addedNodes).map(nam
 const log = [];
 const mo = new MutationObserver(recs => log.push("mo " + recs.map(fmt).join(" | ")));
 mo.observe(d, { childList: true });
-__mrtSetInnerHTML(d, __mrtParseFragment('<a id="a"></a><b id="b"></b>'));
+// (innerHTML's native setter, which bridge.js puts in place; these cases do not run bridge.js)
+__mrt.brands.nativeNodeMember("Element", "innerHTML");
+d.innerHTML = '<a id="a"></a><b id="b"></b>';
 const x = document.createElement("x"); x.id = "x"; const y = document.createElement("y"); y.id = "y";
 { const f = document.createDocumentFragment(); f.appendChild(x); f.appendChild(y); __mrtReplaceChildren(d, f); }
 __mrtReplaceChildren(d, x);
