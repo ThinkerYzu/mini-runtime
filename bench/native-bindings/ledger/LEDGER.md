@@ -509,12 +509,12 @@ Top-level Maps and Sets of the assembled files: state with one owner per window.
 | prelude.js:280 | `FORM_SCOPE_ELEMENTS` | Set | event handler content attributes (`onclick="..."`, | stage3 | The HTML elements whose form owner is on a handler's scope chain (GetScopeChainParent: nsGenericHTMLFormControlElement, HTMLImageElement, and HTMLLegendElement  |
 | prelude.js:482 | `guards` | WeakSet | events | stage3 |  |
 | prelude.js:503 | `guardSpecs` | Map | events | stage3 | the specs, by `has` and then by "iface flags" |
-| prelude.js:896 | `DEFAULT_PASSIVE_TYPES` | Set | interface objects (Web IDL #interface-object, #int | stage8 | Gecko's MaybeMarkPassive (IsDefaultPassiveWhenOnRoot, IsRootEventTarget; DOM's "default passive value"): a listener of these types without the passive option, a |
-| prelude.js:897 | `TOUCH_PASSIVE_TYPES` | Set | interface objects (Web IDL #interface-object, #int | stage8 |  |
-| prelude.js:1625 | `tokenListStates` | WeakMap | classList, and the ChildNode and ParentNode helper | stage5 | list -> { element, attr, supported } |
-| prelude.js:2781 | `ANIMATED` | Set | classList, and the ChildNode and ParentNode helper | piece:animations | An animation's value of a property at its current time, as Gecko's KeyframeEffect composes it (dom/animation: the active phase and the fill, iterations, directi |
-| prelude.js:3085 | `JS_MIME_TYPES` | Set | module scripts: the script element's side (Gecko's | piece:scripts | nsContentUtils::IsJavascriptMIMEType and IsJsonMimeType, on the type's essence |
-| prelude.js:3400 | `ttPolicyOptions` | WeakMap | Trusted Types (Gecko's dom/security/trusted-types) | piece:trusted-types |  |
+| prelude.js:897 | `DEFAULT_PASSIVE_TYPES` | Set | interface objects (Web IDL #interface-object, #int | stage8 | Gecko's MaybeMarkPassive (IsDefaultPassiveWhenOnRoot, IsRootEventTarget; DOM's "default passive value"): a listener of these types without the passive option, a |
+| prelude.js:898 | `TOUCH_PASSIVE_TYPES` | Set | interface objects (Web IDL #interface-object, #int | stage8 |  |
+| prelude.js:1626 | `tokenListStates` | WeakMap | classList, and the ChildNode and ParentNode helper | stage5 | list -> { element, attr, supported } |
+| prelude.js:2782 | `ANIMATED` | Set | classList, and the ChildNode and ParentNode helper | piece:animations | An animation's value of a property at its current time, as Gecko's KeyframeEffect composes it (dom/animation: the active phase and the fill, iterations, directi |
+| prelude.js:3086 | `JS_MIME_TYPES` | Set | module scripts: the script element's side (Gecko's | piece:scripts | nsContentUtils::IsJavascriptMIMEType and IsJsonMimeType, on the type's essence |
+| prelude.js:3401 | `ttPolicyOptions` | WeakMap | Trusted Types (Gecko's dom/security/trusted-types) | piece:trusted-types |  |
 | bridge.js:591 | `onloadBlockers` | Set | the load event: what blocks it (Gecko's Document:: | stage4 | what blocks it now, by what it is (__mrt.onloadBlockers, for looking into a site) |
 | bridge.js:1033 | `encodingOfLabel` | Map | the encodings XMLHttpRequest decodes its text with | piece:network |  |
 | bridge.js:1480 | `wsStates` | WeakMap | WebSocket, forwarded to Firefox (GAPS B70; DESIGN  | piece:network |  |

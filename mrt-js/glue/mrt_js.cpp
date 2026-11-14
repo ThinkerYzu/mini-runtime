@@ -10210,8 +10210,36 @@ static bool GuardTrampoline(JSContext* cx, unsigned argc, JS::Value* vp) {
   return JS::Call(cx, self, member, JS::HandleValueArray::fromMarkedLocation(args.length(), args.array()), args.rval());
 }
 
+// The length of member `member` for its guard, read without defining the property (task 3a5e8).
+//
+// Reading `f.length` in JS resolves it on a function whose length the engine has not stored (a
+// lazy one, or wherever the read site's inline cache does not answer): the resolve hook defines an
+// own `length`, and the function then carries a slot buffer (64 bytes) for it. The guard pass reads
+// some 1,500 members per window, so which windows paid depended on the engine's IC state: after
+// stage 5a's native lists a frame's pass resolved 1,336 of them (about 80 KB a frame). An own
+// `length` the glue defined is read as it is (JS_AlreadyHasOwnPropertyById runs no resolve hook);
+// otherwise the function's own, as the resolve hook would have computed it.
+static bool MemberLength(JSContext* cx, JS::HandleObject member, unsigned* length) {
+  *length = 0;
+  JS::RootedValue v(cx);
+  JS::RootedId id(cx, JS::PropertyKey::NonIntAtom(JS_AtomizeAndPinString(cx, "length")));
+  bool own = false;
+  if (!JS_AlreadyHasOwnPropertyById(cx, member, id, &own)) return false;
+  if (own || !JS_ObjectIsFunction(member)) {
+    if (!JS_GetPropertyById(cx, member, id, &v)) return false;
+    if (v.isInt32() && v.toInt32() > 0) *length = unsigned(v.toInt32());
+    return true;
+  }
+  JSAutoRealm ar(cx, member);
+  JS::RootedFunction fun(cx, JS_GetObjectFunction(member));
+  uint16_t n = 0;
+  if (!JS_GetFunctionLength(cx, fun, &n)) return false;
+  *length = n;
+  return true;
+}
+
 // __mrtGuard(member, spec, name, length): member `member` behind the receiver check above, a native
-// function named `name` of length `length`
+// function named `name` of length `length` (undefined: the member's own, MemberLength)
 static bool Global_mrtGuard(JSContext* cx, unsigned argc, JS::Value* vp) {
   JS::CallArgs args = JS::CallArgsFromVp(argc, vp);
   if (!args.get(0).isObject() || !JS::IsCallable(&args[0].toObject()) || !args.get(1).isObject() || !args.get(2).isString()) {
@@ -10222,6 +10250,10 @@ static bool Global_mrtGuard(JSContext* cx, unsigned argc, JS::Value* vp) {
   JS::UniqueChars name = JS_EncodeStringToUTF8(cx, nameString);
   if (!name) return false;
   unsigned length = args.get(3).isInt32() && args[3].toInt32() > 0 ? unsigned(args[3].toInt32()) : 0;
+  if (args.get(3).isUndefined()) {
+    JS::RootedObject member(cx, &args[0].toObject());
+    if (!MemberLength(cx, member, &length)) return false;
+  }
   JSFunction* fn = js::NewFunctionWithReserved(cx, GuardTrampoline, length, 0, name.get());
   if (!fn) return false;
   JSObject* obj = JS_GetFunctionObject(fn);

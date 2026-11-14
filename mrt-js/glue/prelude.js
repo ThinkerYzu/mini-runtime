@@ -519,7 +519,8 @@
   function guardMember(f, iface, label, mode, has, required = 0) {
     const flags = (mode === "promise" ? GUARD_PROMISE : mode === "lenient" ? GUARD_LENIENT : 0) |
       (iface === "EventTarget" ? GUARD_ON_GLOBAL : 0) | (required << 8);
-    return newGuard(f, guardSpec(iface, flags, has), label, required > 0 ? required : f.length);
+    // (f's length read by the C++ layer, which does not define it on f: task 3a5e8)
+    return newGuard(f, guardSpec(iface, flags, has), label, required > 0 ? required : undefined);
   }
   // Puts the receiver check in front of each member written in JS on `proto`, the prototype of
   // interface `iface`, and records the prototype's interface for the brand registry. The runtime's own
