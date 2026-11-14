@@ -12,7 +12,7 @@ Own properties of every interface object and prototype, and of the instances and
 
 | destination | native | guard+js | js | data | other | total |
 |---|---:|---:|---:|---:|---:|---:|
-| native-now | 2890 | 0 | 13 | 321 | 0 | 3224 |
+| native-now | 2999 | 0 | 13 | 321 | 0 | 3333 |
 | piece:animations | 0 | 32 | 12 | 8 | 0 | 52 |
 | piece:canvas-webgl | 0 | 0 | 475 | 1776 | 0 | 2251 |
 | piece:crypto | 0 | 3 | 16 | 9 | 0 | 28 |
@@ -35,7 +35,7 @@ Own properties of every interface object and prototype, and of the instances and
 | piece:window | 0 | 70 | 226 | 49 | 0 | 345 |
 | piece:workers-messaging | 0 | 14 | 2 | 14 | 0 | 30 |
 | stage3 | 0 | 2 | 1 | 11 | 0 | 14 |
-| stage6 | 0 | 275 | 1 | 230 | 2 | 508 |
+| stage6 | 0 | 166 | 1 | 230 | 2 | 399 |
 | stage7 | 0 | 27 | 74 | 58 | 0 | 159 |
 | stage8 | 0 | 0 | 9 | 0 | 0 | 9 |
 
@@ -43,7 +43,7 @@ Own properties of every interface object and prototype, and of the instances and
 
 | destination | native | guard+js | js | data | other | total |
 |---|---:|---:|---:|---:|---:|---:|
-| native-now | 2890 | 0 | 13 | 321 | 0 | 3224 |
+| native-now | 2999 | 0 | 13 | 321 | 0 | 3333 |
 | piece:animations | 0 | 32 | 12 | 8 | 0 | 52 |
 | piece:canvas-webgl | 0 | 0 | 475 | 1776 | 0 | 2251 |
 | piece:crypto | 0 | 3 | 16 | 9 | 0 | 28 |
@@ -66,7 +66,7 @@ Own properties of every interface object and prototype, and of the instances and
 | piece:window | 0 | 70 | 227 | 49 | 0 | 346 |
 | piece:workers-messaging | 0 | 14 | 2 | 14 | 0 | 30 |
 | stage3 | 0 | 2 | 1 | 11 | 0 | 14 |
-| stage6 | 0 | 275 | 1 | 230 | 2 | 508 |
+| stage6 | 0 | 166 | 1 | 230 | 2 | 399 |
 | stage7 | 0 | 27 | 74 | 58 | 0 | 159 |
 | stage8 | 0 | 0 | 9 | 0 | 0 | 9 |
 
@@ -170,11 +170,11 @@ Own properties of every interface object and prototype, and of the instances and
 | DecompressionStream |  | piece:encoding-streams | 6 | 1 | 5 |
 | DeviceMotionEvent | Event | native-now | 9 | 9 | 0 |
 | DeviceOrientationEvent | Event | native-now | 9 | 9 | 0 |
-| Document | Node | native-now | 192 | 153 | 39 |
+| Document | Node | native-now | 192 | 154 | 38 |
 | DocumentFragment | Node | native-now | 19 | 19 | 0 |
 | DocumentType | Node | native-now | 12 | 12 | 0 |
 | DragEvent | MouseEvent | native-now | 6 | 6 | 0 |
-| Element | Node | native-now | 151 | 108 | 43 |
+| Element | Node | native-now | 151 | 132 | 19 |
 | ErrorEvent | Event | native-now | 9 | 9 | 0 |
 | Event |  | native-now | 39 | 39 | 0 |
 | EventTarget |  | stage3 | 7 | 3 | 4 |
@@ -187,8 +187,8 @@ Own properties of every interface object and prototype, and of the instances and
 | GeolocationPosition |  | piece:geolocation | 6 | 1 | 5 |
 | GeolocationPositionError |  | piece:geolocation | 12 | 1 | 11 |
 | HTMLAllCollection |  | native-now | 8 | 8 | 0 |
-| HTMLAnchorElement | HTMLElement | stage6 | 23 | 8 | 15 |
-| HTMLAreaElement | HTMLElement | stage6 | 21 | 7 | 14 |
+| HTMLAnchorElement | HTMLElement | stage6 | 23 | 20 | 3 |
+| HTMLAreaElement | HTMLElement | stage6 | 21 | 18 | 3 |
 | HTMLAudioElement | HTMLMediaElement | stage6 | 4 | 1 | 3 |
 | HTMLBRElement | HTMLElement | stage6 | 4 | 1 | 3 |
 | HTMLBaseElement | HTMLElement | stage6 | 6 | 3 | 3 |
@@ -204,45 +204,45 @@ Own properties of every interface object and prototype, and of the instances and
 | HTMLDirectoryElement | HTMLElement | stage6 | 4 | 1 | 3 |
 | HTMLDivElement | HTMLElement | stage6 | 5 | 2 | 3 |
 | HTMLDocument | Document | native-now | 4 | 4 | 0 |
-| HTMLElement | Element | stage6 | 139 | 119 | 20 |
+| HTMLElement | Element | stage6 | 139 | 133 | 6 |
 | HTMLEmbedElement | HTMLElement | stage6 | 10 | 7 | 3 |
 | HTMLFieldSetElement | HTMLElement | stage6 | 13 | 4 | 9 |
 | HTMLFontElement | HTMLElement | stage6 | 4 | 1 | 3 |
 | HTMLFormControlsCollection | HTMLCollection | native-now | 5 | 5 | 0 |
-| HTMLFormElement | HTMLElement | stage6 | 20 | 6 | 14 |
+| HTMLFormElement | HTMLElement | stage6 | 20 | 7 | 13 |
 | HTMLFrameElement | HTMLElement | stage6 | 7 | 4 | 3 |
 | HTMLFrameSetElement | HTMLElement | stage6 | 23 | 20 | 3 |
 | HTMLHRElement | HTMLElement | stage6 | 6 | 3 | 3 |
 | HTMLHeadElement | HTMLElement | stage6 | 4 | 1 | 3 |
 | HTMLHeadingElement | HTMLElement | stage6 | 5 | 2 | 3 |
 | HTMLHtmlElement | HTMLElement | stage6 | 4 | 1 | 3 |
-| HTMLIFrameElement | HTMLElement | stage6 | 17 | 11 | 6 |
-| HTMLImageElement | HTMLElement | stage6 | 31 | 19 | 12 |
-| HTMLInputElement | HTMLElement | stage6 | 39 | 16 | 23 |
+| HTMLIFrameElement | HTMLElement | stage6 | 17 | 12 | 5 |
+| HTMLImageElement | HTMLElement | stage6 | 31 | 21 | 10 |
+| HTMLInputElement | HTMLElement | stage6 | 39 | 19 | 20 |
 | HTMLLIElement | HTMLElement | stage6 | 6 | 3 | 3 |
 | HTMLLabelElement | HTMLElement | stage6 | 5 | 2 | 3 |
 | HTMLLegendElement | HTMLElement | stage6 | 5 | 2 | 3 |
-| HTMLLinkElement | HTMLElement | stage6 | 19 | 13 | 6 |
+| HTMLLinkElement | HTMLElement | stage6 | 19 | 15 | 4 |
 | HTMLMapElement | HTMLElement | stage6 | 5 | 2 | 3 |
-| HTMLMarqueeElement | HTMLElement | stage6 | 11 | 7 | 4 |
+| HTMLMarqueeElement | HTMLElement | stage6 | 11 | 8 | 3 |
 | HTMLMediaElement | HTMLElement | stage6 | 31 | 6 | 25 |
 | HTMLMenuElement | HTMLElement | stage6 | 4 | 1 | 3 |
 | HTMLMetaElement | HTMLElement | stage6 | 7 | 4 | 3 |
-| HTMLMeterElement | HTMLElement | stage6 | 11 | 1 | 10 |
+| HTMLMeterElement | HTMLElement | stage6 | 11 | 7 | 4 |
 | HTMLModElement | HTMLElement | stage6 | 4 | 1 | 3 |
 | HTMLOListElement | HTMLElement | stage6 | 7 | 4 | 3 |
 | HTMLObjectElement | HTMLElement | stage6 | 20 | 11 | 9 |
 | HTMLOptGroupElement | HTMLElement | stage6 | 5 | 2 | 3 |
 | HTMLOptionElement | HTMLElement | stage6 | 12 | 2 | 10 |
 | HTMLOptionsCollection | HTMLCollection | native-now | 8 | 8 | 0 |
-| HTMLOutputElement | HTMLElement | stage6 | 15 | 4 | 11 |
+| HTMLOutputElement | HTMLElement | stage6 | 15 | 5 | 10 |
 | HTMLParagraphElement | HTMLElement | stage6 | 5 | 2 | 3 |
 | HTMLParamElement | HTMLElement | stage6 | 7 | 4 | 3 |
 | HTMLPictureElement | HTMLElement | stage6 | 4 | 1 | 3 |
 | HTMLPreElement | HTMLElement | stage6 | 5 | 2 | 3 |
-| HTMLProgressElement | HTMLElement | stage6 | 7 | 1 | 6 |
+| HTMLProgressElement | HTMLElement | stage6 | 7 | 3 | 4 |
 | HTMLQuoteElement | HTMLElement | stage6 | 4 | 1 | 3 |
-| HTMLScriptElement | HTMLElement | stage6 | 15 | 10 | 5 |
+| HTMLScriptElement | HTMLElement | stage6 | 15 | 11 | 4 |
 | HTMLSelectElement | HTMLElement | stage6 | 27 | 6 | 21 |
 | HTMLSelectedContentElement | HTMLElement | stage6 | 4 | 1 | 3 |
 | HTMLSlotElement | HTMLElement | stage6 | 8 | 5 | 3 |
@@ -250,15 +250,15 @@ Own properties of every interface object and prototype, and of the instances and
 | HTMLSpanElement | HTMLElement | stage6 | 4 | 1 | 3 |
 | HTMLStyleElement | HTMLElement | stage6 | 8 | 4 | 4 |
 | HTMLTableCaptionElement | HTMLElement | stage6 | 5 | 2 | 3 |
-| HTMLTableCellElement | HTMLElement | stage6 | 10 | 6 | 4 |
+| HTMLTableCellElement | HTMLElement | stage6 | 10 | 7 | 3 |
 | HTMLTableColElement | HTMLElement | stage6 | 7 | 4 | 3 |
-| HTMLTableElement | HTMLElement | stage6 | 21 | 4 | 17 |
-| HTMLTableRowElement | HTMLElement | stage6 | 10 | 2 | 8 |
-| HTMLTableSectionElement | HTMLElement | stage6 | 8 | 2 | 6 |
+| HTMLTableElement | HTMLElement | stage6 | 21 | 18 | 3 |
+| HTMLTableRowElement | HTMLElement | stage6 | 10 | 7 | 3 |
+| HTMLTableSectionElement | HTMLElement | stage6 | 8 | 5 | 3 |
 | HTMLTemplateElement | HTMLElement | stage6 | 5 | 2 | 3 |
 | HTMLTextAreaElement | HTMLElement | stage6 | 29 | 11 | 18 |
 | HTMLTimeElement | HTMLElement | stage6 | 4 | 1 | 3 |
-| HTMLTitleElement | HTMLElement | stage6 | 5 | 1 | 4 |
+| HTMLTitleElement | HTMLElement | stage6 | 5 | 2 | 3 |
 | HTMLTrackElement | HTMLElement | stage6 | 6 | 3 | 3 |
 | HTMLUListElement | HTMLElement | stage6 | 5 | 2 | 3 |
 | HTMLUnknownElement | HTMLElement | stage6 | 4 | 1 | 3 |
@@ -277,7 +277,7 @@ Own properties of every interface object and prototype, and of the instances and
 | IDBRequest | EventTarget | piece:storage | 12 | 1 | 11 |
 | IDBTransaction | EventTarget | piece:storage | 22 | 1 | 21 |
 | IDBVersionChangeEvent | Event | stage3 | 6 | 3 | 3 |
-| Image |  | stage6 | 31 | 19 | 12 |
+| Image |  | stage6 | 31 | 21 | 10 |
 | ImageData |  | piece:canvas-webgl | 7 | 1 | 6 |
 | InputEvent | UIEvent | native-now | 7 | 7 | 0 |
 | IntersectionObserver |  | piece:observers | 12 | 1 | 11 |
@@ -332,7 +332,7 @@ Own properties of every interface object and prototype, and of the instances and
 | Scheduler |  | piece:scheduler | 6 | 1 | 5 |
 | SecurityPolicyViolationEvent | Event | native-now | 16 | 16 | 0 |
 | Selection |  | stage7 | 29 | 1 | 28 |
-| ShadowRoot | DocumentFragment | native-now | 17 | 13 | 4 |
+| ShadowRoot | DocumentFragment | native-now | 17 | 14 | 3 |
 | SharedWorker | EventTarget | piece:workers-messaging | 6 | 1 | 5 |
 | SourceBuffer | EventTarget | piece:media | 15 | 1 | 14 |
 | SourceBufferList | EventTarget | piece:media | 7 | 1 | 6 |
@@ -411,20 +411,19 @@ Own properties of every interface object and prototype, and of the instances and
 
 ## What a bare frame window instantiates, by section
 
-2775 JS functions of prelude.js and bridge.js, from the frame realm's coverage on the baseline build. Every one is a JSFunction and a (lazy) BaseScript per window; `ran` ran during the window's setup.
+2643 JS functions of prelude.js and bridge.js, from the frame realm's coverage on the baseline build. Every one is a JSFunction and a (lazy) BaseScript per window; `ran` ran during the window's setup.
 
 | file | section | group | destination | functions | ran | why |
 |---|---|---|---|---:|---:|---|
 | prelude.js | (top of file) | bootstrap | stage8 | 5 | 5 | in the file's eager stencil; part runs during the window's setup |
 | prelude.js | receiver checks (Web IDL #dfn-create-operation-function and #dfn-attri | bootstrap | stage8 | 2 | 0 | in the file's eager stencil; none runs in a bare frame |
-| prelude.js | realms (Web IDL #internally-create-a-new-object-implementing-the-inter | bootstrap | stage8 | 22 | 10 | in the file's eager stencil; part runs during the window's setup |
+| prelude.js | realms (Web IDL #internally-create-a-new-object-implementing-the-inter | bootstrap | stage8 | 23 | 11 | in the file's eager stencil; part runs during the window's setup |
 | prelude.js | event handler content attributes (`onclick="..."`, GAPS B40) | events | stage3 | 16 | 1 | in the file's eager stencil; part runs during the window's setup |
 | prelude.js | events | events | stage3 | 8 | 4 | in the file's eager stencil; part runs during the window's setup |
 | prelude.js | function names (Web IDL #dfn-create-operation-function, #dfn-attribute | bootstrap | stage8 | 10 | 10 | in the file's eager stencil; part runs during the window's setup |
 | prelude.js | interface objects (Web IDL #interface-object, #interface-prototype-obj | bootstrap | stage8 | 29 | 9 | in the file's eager stencil; part runs during the window's setup |
 | prelude.js | dispatch (the C++ layer's, native_dispatch.h) | events | stage3 | 3 | 0 | in the file's eager stencil; none runs in a bare frame |
 | prelude.js | timers, on the real clock (the driver runs them as they come due) | timers | piece:timers | 50 | 9 | in the file's eager stencil; part runs during the window's setup |
-| prelude.js | classList, and the ChildNode and ParentNode helpers | dom | stage4 | 4 | 1 | in the file's eager stencil; part runs during the window's setup |
 | prelude.js | classList, and the ChildNode and ParentNode helpers / lazy globals (st | lazy-globals | piece:lazy-globals | 147 | 6 | in the file's eager stencil; part runs during the window's setup |
 | prelude.js | classList, and the ChildNode and ParentNode helpers / Web Animations | animations | piece:animations | 118 | 8 | in the file's eager stencil; part runs during the window's setup |
 | prelude.js | URLs: one resolved against a base (bridge.js's URL class is built on t | url | piece:url | 2 | 0 | in the file's eager stencil; none runs in a bare frame |
@@ -432,7 +431,7 @@ Own properties of every interface object and prototype, and of the instances and
 | prelude.js | windows and frames (DESIGN, "Same-origin frames: the build plan") | window | piece:window | 30 | 8 | in the file's eager stencil; part runs during the window's setup |
 | prelude.js | Trusted Types (Gecko's dom/security/trusted-types) | trusted-types | piece:trusted-types | 42 | 6 | in the file's eager stencil; part runs during the window's setup |
 | prelude.js | what the driver calls | driver | piece:driver | 55 | 3 | in the file's eager stencil; part runs during the window's setup |
-| bridge.js | (top of file) | bootstrap | stage8 | 8 | 6 | in the file's eager stencil; part runs during the window's setup |
+| bridge.js | (top of file) | bootstrap | stage8 | 9 | 6 | in the file's eager stencil; part runs during the window's setup |
 | bridge.js | the bridge | driver | piece:driver | 10 | 0 | in the file's eager stencil; none runs in a bare frame |
 | bridge.js | URL and URLSearchParams (enough for resolving and reading URLs) | url | piece:url | 60 | 5 | in the file's eager stencil; part runs during the window's setup |
 | bridge.js | the page's address, the browser's identity | window | piece:window | 42 | 13 | in the file's eager stencil; part runs during the window's setup |
@@ -443,15 +442,15 @@ Own properties of every interface object and prototype, and of the instances and
 | bridge.js | WebSocket, forwarded to Firefox (GAPS B70; DESIGN "WebSocket, forwarde | network | piece:network | 9 | 2 | in the file's eager stencil; part runs during the window's setup |
 | bridge.js | storage | storage | piece:storage | 48 | 5 | in the file's eager stencil; part runs during the window's setup |
 | bridge.js | script loading | scripts | piece:scripts | 17 | 0 | in the file's eager stencil; none runs in a bare frame |
-| bridge.js | reflected attributes (Firefox's bindings reflect these; the mini ones  | reflection | stage6 | 128 | 90 | in the file's eager stencil; part runs during the window's setup |
-| bridge.js | DOM APIs written in JS over the native ones (DESIGN "The DOM APIs"; ph | dom | stage4 | 20 | 5 | in the file's eager stencil; part runs during the window's setup |
-| bridge.js | DOM APIs written in JS over the native ones (DESIGN "The DOM APIs"; ph | dom | stage4 | 2 | 2 | in the file's eager stencil; part runs during the window's setup |
+| bridge.js | reflected attributes (Firefox's bindings reflect these; the mini ones  | reflection | stage6 | 47 | 37 | in the file's eager stencil; part runs during the window's setup |
+| bridge.js | DOM APIs written in JS over the native ones (DESIGN "The DOM APIs"; ph | dom | stage4 | 12 | 1 | in the file's eager stencil; part runs during the window's setup |
+| bridge.js | DOM APIs written in JS over the native ones (DESIGN "The DOM APIs"; ph | dom | stage4 | 1 | 1 | in the file's eager stencil; part runs during the window's setup |
 | bridge.js | DOM APIs written in JS over the native ones (DESIGN "The DOM APIs"; ph | cssom | piece:cssom | 167 | 21 | in the file's eager stencil; part runs during the window's setup |
 | bridge.js | DOM APIs written in JS over the native ones (DESIGN "The DOM APIs"; ph | events | stage3 | 46 | 16 | in the file's eager stencil; part runs during the window's setup |
 | bridge.js | window.external: Gecko's External (dom/base/External.cpp), one per win | window | piece:window | 6 | 2 | in the file's eager stencil; part runs during the window's setup |
 | bridge.js | screenX, screenY and their aliases screenLeft, screenTop (Window.webid | window | piece:window | 4 | 2 | in the file's eager stencil; part runs during the window's setup |
 | bridge.js | reportError (WindowOrWorkerGlobalScope.webidl) | window | piece:window | 7 | 2 | in the file's eager stencil; part runs during the window's setup |
-| bridge.js | tables: HTMLTableElement, HTMLTableSectionElement, HTMLTableRowElement | reflection | stage6 | 42 | 29 | in the file's eager stencil; part runs during the window's setup |
+| bridge.js | tables: HTMLTableElement, HTMLTableSectionElement, HTMLTableRowElement | reflection | stage6 | 2 | 1 | in the file's eager stencil; part runs during the window's setup |
 | bridge.js | editing commands (Document::QueryCommandSupported and the others, dom/ | editing | stage4 | 64 | 20 | in the file's eager stencil; part runs during the window's setup |
 | bridge.js | MessagePort and MessageChannel (GAPS B61, B82; Gecko's dom/messagechan | workers-messaging | piece:workers-messaging | 59 | 1 | in the file's eager stencil; part runs during the window's setup |
 | bridge.js | form constraint validation (dom/html/ConstraintValidation.cpp), reduce | forms | stage6 | 123 | 60 | in the file's eager stencil; part runs during the window's setup |
@@ -497,88 +496,88 @@ Top-level Maps and Sets of the assembled files: state with one owner per window.
 | file:line | name | type | section | owner | holds |
 |---|---|---|---|---|---|
 | prelude.js:197 | `nativeMembers` | WeakSet | realms (Web IDL #internally-create-a-new-object-im | stage8 | The functions the C++ layer put on its interface prototypes before this file ran, and the few of this file's that check `this` themselves: they are never wrappe |
-| prelude.js:285 | `FORM_SCOPE_ELEMENTS` | Set | event handler content attributes (`onclick="..."`, | stage3 | The HTML elements whose form owner is on a handler's scope chain (GetScopeChainParent: nsGenericHTMLFormControlElement, HTMLImageElement, and HTMLLegendElement  |
-| prelude.js:495 | `guards` | WeakSet | events | stage3 |  |
-| prelude.js:516 | `guardSpecs` | Map | events | stage3 | the specs, by `has` and then by "iface flags" |
-| prelude.js:910 | `DEFAULT_PASSIVE_TYPES` | Set | interface objects (Web IDL #interface-object, #int | stage8 | Gecko's MaybeMarkPassive (IsDefaultPassiveWhenOnRoot, IsRootEventTarget; DOM's "default passive value"): a listener of these types without the passive option, a |
-| prelude.js:911 | `TOUCH_PASSIVE_TYPES` | Set | interface objects (Web IDL #interface-object, #int | stage8 |  |
-| prelude.js:2470 | `ANIMATED` | Set | classList, and the ChildNode and ParentNode helper | piece:animations | An animation's value of a property at its current time, as Gecko's KeyframeEffect composes it (dom/animation: the active phase and the fill, iterations, directi |
-| prelude.js:2774 | `JS_MIME_TYPES` | Set | module scripts: the script element's side (Gecko's | piece:scripts | nsContentUtils::IsJavascriptMIMEType and IsJsonMimeType, on the type's essence |
-| prelude.js:3089 | `ttPolicyOptions` | WeakMap | Trusted Types (Gecko's dom/security/trusted-types) | piece:trusted-types |  |
-| bridge.js:591 | `onloadBlockers` | Set | the load event: what blocks it (Gecko's Document:: | stage4 | what blocks it now, by what it is (__mrt.onloadBlockers, for looking into a site) |
-| bridge.js:1033 | `encodingOfLabel` | Map | the encodings XMLHttpRequest decodes its text with | piece:network |  |
-| bridge.js:1480 | `wsStates` | WeakMap | WebSocket, forwarded to Firefox (GAPS B70; DESIGN  | piece:network |  |
-| bridge.js:1481 | `liveSockets` | Set | WebSocket, forwarded to Firefox (GAPS B70; DESIGN  | piece:network |  |
-| bridge.js:1674 | `storageBackend` | WeakMap | storage | piece:storage | Storage (dom/webidl/Storage.webidl). localStorage is the origin's and lives in Firefox's profile: forwarded to the bridge tab's. sessionStorage is the tab's, pa |
-| bridge.js:1871 | `CLASSIC` | Set | script loading | piece:scripts |  |
-| bridge.js:1873 | `prefetched` | WeakMap | script loading | piece:scripts | A script element's source fetched ahead of running it (an inserted script: SPEC decision 20) |
-| bridge.js:2632 | `cssomEdits` | WeakMap | DOM APIs written in JS over the native ones (DESIG | piece:cssom | how many times script changed the rules of each <style> or <link>'s sheet, for the bridge tab's copy of the document (mirrorFlush), which takes the rules again  |
-| bridge.js:2633 | `constructedEdits` | WeakMap | DOM APIs written in JS over the native ones (DESIG | piece:cssom |  |
-| bridge.js:2635 | `cssomTouched` | Set | DOM APIs written in JS over the native ones (DESIG | piece:cssom | (and the owners edited since the copy's last flush, which an incremental flush checks) |
-| bridge.js:3219 | `handlingClick` | WeakSet | DOM APIs written in JS over the native ones (DESIG | piece:cssom | nsGenericHTMLElement::Click: an untrusted PointerEvent click, not for a disabled form control nor while the element's own click() is still dispatching. A checkb |
-| bridge.js:3406 | `listLengths` | WeakMap | DOM APIs written in JS over the native ones (DESIG | stage3 |  |
-| bridge.js:3739 | `GLUE_FILES` | Set | reportError (WindowOrWorkerGlobalScope.webidl) | piece:window | ---- reportError (WindowOrWorkerGlobalScope.webidl) ---- The parts of the error report Gecko builds for the value (JS::ErrorReportBuilder, NoSideEffects): an Er |
-| bridge.js:3951 | `EDIT_COMMANDS` | Set | editing commands (Document::QueryCommandSupported  | stage4 | ---- editing commands (Document::QueryCommandSupported and the others, dom/base/Document.cpp) ----  The command table of EnsureInitializeInternalCommandDataHash |
-| bridge.js:4224 | `portShippedOut` | Set | MessagePort and MessageChannel (GAPS B61, B82; Gec | piece:workers-messaging | a worker's: the ids it sent out to the page; a message that comes for one goes back to the hub |
-| bridge.js:4452 | `channelPorts` | WeakMap | MessagePort and MessageChannel (GAPS B61, B82; Gec | piece:workers-messaging |  |
-| bridge.js:4586 | `textSelections` | WeakMap | form constraint validation (dom/html/ConstraintVal | stage6 | A text control's selection (B214: Instagram's search box calls select() as it opens, and the TypeError took the whole search bar away): Gecko's TextControlState |
-| bridge.js:4587 | `INPUT_TYPES` | Set | form constraint validation (dom/html/ConstraintVal | stage6 |  |
-| bridge.js:4591 | `SELECTION_TYPES` | Set | form constraint validation (dom/html/ConstraintVal | stage6 | HTMLInputElement::SupportsTextSelection; select() works on the wider IsSingleLineTextControl |
-| bridge.js:4592 | `SINGLE_LINE_TYPES` | Set | form constraint validation (dom/html/ConstraintVal | stage6 |  |
-| bridge.js:6451 | `textMetrics` | WeakMap | ranges and traversal (DOM #ranges, #traversal; DES | stage7 |  |
-| bridge.js:6515 | `C2D_NUMBERS` | Set | [canvas2d.js] | piece:canvas-webgl |  |
-| bridge.js:6516 | `C2D_COMPOSITE` | Set | [canvas2d.js] | piece:canvas-webgl |  |
-| bridge.js:6549 | `colorCache` | Map | [canvas2d.js] | piece:canvas-webgl |  |
-| bridge.js:6577 | `imageDatas` | WeakMap | [canvas2d.js] | piece:canvas-webgl | ImageData (ImageData.webidl): width, height and its pixels |
-| bridge.js:6609 | `gradients` | WeakMap | [canvas2d.js] | piece:canvas-webgl |  |
-| bridge.js:6629 | `paths` | WeakMap | [canvas2d.js] | piece:canvas-webgl | Path2D: its segments, sent by value with the call that uses it |
-| bridge.js:8464 | `mediaTypes` | Map | IntersectionObserver (Gecko's dom/base/DOMIntersec | piece:observers | Backend answers, asked once per media type: [MediaSource.isTypeSupported, canPlayType]. Firefox uses its platform codecs; standalone has no playback transport a |
-| bridge.js:8774 | `objectURLs` | Map | Media Source Extensions (dom/media/mediasource), S | piece:media | URL.createObjectURL (URLMainThread and URLWorker; BlobURLProtocolHandler's blob:<origin>/<uuid>). A MediaSource's URL stays in this window: a media element whos |
-| bridge.js:8824 | `MEDIA_FORWARDED` | Set | Media Source Extensions (dom/media/mediasource), S | piece:media |  |
-| bridge.js:9252 | `activatedClicks` | WeakSet | hyperlinks and form submission (HTMLAnchorElement' | stage6 | Run the activation behavior a finished click leaves to the caller: follow its activation target when that is a link, submit or reset the form owner when it is a |
-| bridge.js:9270 | `IMPLICIT_TYPES` | Set | hyperlinks and form submission (HTMLAnchorElement' | stage6 | Implicit submission (HTMLInputElement's Enter keypress, nsIFormControl::MaybeSubmitForm): the form's default button is clicked, or with none and at most one fie |
-| bridge.js:9328 | `replayedInput` | WeakSet | a click's activation target and its activation beh | stage3 | ---- a click's activation target and its activation behavior (DOM #concept-event-dispatch; GAPS B251, B290, B294) ---- A left-button MouseEvent (or PointerEvent |
-| bridge.js:9330 | `INTERACTIVE` | Set | a click's activation target and its activation beh | stage3 |  |
-| bridge.js:9443 | `detailsToggles` | WeakMap | a click's activation target and its activation beh | stage3 | HTML's "queue a details toggle event task": a ToggleEvent toggle, one per task, a pending one replaced and its old state kept (the details toggle task tracker). |
-| bridge.js:9457 | `clickOutcome` | WeakMap | a click's activation target and its activation beh | stage3 | what a click dispatched through clickDispatch left for activate: its activation target, or null when it has none or the click was canceled |
-| bridge.js:9578 | `resettingForms` | WeakSet | a click's activation target and its activation beh | stage3 | Resetting a form (HTML #concept-form-reset; Gecko's HTMLFormElement::Reset and DoReset): a trusted, bubbling, cancelable reset event at the form, then, unless i |
-| bridge.js:9616 | `keyStates` | WeakMap | Web Crypto, forwarded to Firefox (SPEC decision 21 | piece:crypto | ---- Web Crypto, forwarded to Firefox (SPEC decision 21; DESIGN "Web Crypto: keys kept in the runtime") ----  Every SubtleCrypto operation is done by the bridge |
-| bridge.js:9708 | `SUBTLE_BRAND` | WeakSet | Web Crypto, forwarded to Firefox (SPEC decision 21 | piece:crypto | WebIDL's conversions, as Gecko's generated binding for a Promise-returning method does them: a failure rejects the promise |
-| bridge.js:10272 | `lockRequests` | Map | Web Locks (Gecko's dom/locks) | piece:locks |  |
-| bridge.js:10273 | `lockQueries` | Map | Web Locks (Gecko's dom/locks) | piece:locks |  |
-| bridge.js:10325 | `lockData` | WeakMap | Web Locks (Gecko's dom/locks) | piece:locks |  |
-| bridge.js:10449 | `permissionStatusData` | WeakMap | navigator.permissions (Gecko's dom/permission) and | piece:permissions |  |
-| bridge.js:10467 | `isPermissions` | WeakSet | navigator.permissions (Gecko's dom/permission) and | piece:permissions |  |
-| bridge.js:10606 | `isStorageManager` | WeakSet | navigator.geolocation (Gecko's dom/geolocation; ta | piece:geolocation |  |
-| bridge.js:11126 | `fileReaderStates` | WeakMap | FileReader and FileReaderSync (Gecko's dom/file/Fi | piece:files |  |
-| bridge.js:11685 | `idbDatabases` | Map | IndexedDB (dom/indexedDB), forwarded to Firefox (S | piece:storage | Firefox's id -> IDBDatabase, while open |
-| bridge.js:11723 | `idbLostTx` | Set | IndexedDB (dom/indexedDB), forwarded to Firefox (S | piece:storage | The bridge tab dropped (bridge()'s bridgeLost): the transactions it held are gone, so they are aborted here without asking it (`idbLostTx`), and the open databa |
-| bridge.js:11724 | `idbLiveTx` | Set | IndexedDB (dom/indexedDB), forwarded to Firefox (S | piece:storage |  |
-| bridge.js:11725 | `idbAwaited` | Set | IndexedDB (dom/indexedDB), forwarded to Firefox (S | piece:storage |  |
-| bridge.js:11726 | `idbLostPending` | Set | IndexedDB (dom/indexedDB), forwarded to Firefox (S | piece:storage |  |
-| bridge.js:11802 | `versionChangeSent` | Set | IndexedDB (dom/indexedDB), forwarded to Firefox (S | piece:storage | versionchange and forced close (BackgroundDatabaseChild::RecvVersionChange, RecvCloseAfterInvalidationComplete) |
-| bridge.js:12828 | `mirrorAdoptedText` | WeakMap | The bridge tab as the page's screen (realsite --in | piece:interactive | Each adopter has scoped state. Cache CSS serialization across roots sharing a sheet; ordinary mirror ticks compare only identities, edit versions, media and dis |
-| bridge.js:13480 | `MEDIA_SET_HERE` | Set | Media in the bridge tab (realsite --interactive, S | piece:interactive | What the tab sent back since the last wait: {k: "el", el, ev, s, seq} a media event of a copy element and its state, fired as a task with the state set just bef |
-| bridge.js:13481 | `MEDIA_RANGES` | Set | Media in the bridge tab (realsite --interactive, S | piece:interactive |  |
-| bridge.js:13559 | `INPUT_INTERFACES` | Set | Media in the bridge tab (realsite --interactive, S | piece:interactive | The owner's input, caught in the bridge tab (mini_realsites.py's INPUT_CAPTURE): each event as the tab's Firefox dispatched it, {type, iface, target, related, s |
-| bridge.js:13902 | `DRIVER_INTERFACES` | Set | WebDriver input for the WPT runner (DESIGN "WebDri | piece:webdriver |  |
-| bridge.js:14513 | `CROSS_ORIGIN_ALLOWED` | Set | cross-origin frames, each in a mini runtime of its | piece:frames | ---- cross-origin frames, each in a mini runtime of its own (SPEC decisions 15 and 16) ----  A frame whose src is of another origin is loaded by the driver in a |
-| bridge.js:14515 | `crossOriginWindows` | Map | cross-origin frames, each in a mini runtime of its | piece:frames |  |
-| bridge.js:14517 | `crossOriginWindowsHeld` | WeakSet | cross-origin frames, each in a mini runtime of its | piece:frames | (the proxies above: windows of other runtimes) |
-| bridge.js:14522 | `crossOriginFaces` | Map | cross-origin frames, each in a mini runtime of its | piece:frames | (B260) the frame element's WindowProxy of each one whose frame has one in this runtime, by the driver's id: what this window's script gets for that frame (conte |
-| bridge.js:14524 | `crossOriginTargets` | WeakMap | cross-origin frames, each in a mini runtime of its | piece:frames | each proxy's target (an id, or "parent") |
-| bridge.js:14608 | `auxWindows` | Map | top-level windows of other runtimes (DESIGN "Top-l | piece:frames | ---- top-level windows of other runtimes (DESIGN "Top-level windows in the HTTP viewer", GAPS B188) ----  A new window runs in a runtime, driver and browser tab |
-| bridge.js:14817 | `inProcessViews` | WeakMap | top-level windows of other runtimes (DESIGN "Top-l | piece:frames | Another window of this runtime, of another origin, as this window sees it (ViewOfWindow in the C++ layer asks for it): Gecko's cross-origin WindowProxy over a w |
-| bridge.js:14819 | `viewTargets` | WeakMap | top-level windows of other runtimes (DESIGN "Top-l | piece:frames | each view's window, for this window's own code (frames by name, the viewer's mirror) |
-| bridge.js:15036 | `crossFrames` | Map | frames by name (window[name], HTML's document-tree | piece:window | the frame elements of the cross-origin frames this runtime opened, by the driver's id |
-| bridge.js:15040 | `crossFrameSizes` | Map | frames by name (window[name], HTML's document-tree | piece:window | (HTTP viewer, B201) each one's size as its runtime last had it: a frame element laid out anew (Google's video panel sizes its YouTube embed after inserting it)  |
-| bridge.js:15051 | `crossFrameOf` | WeakMap | frames by name (window[name], HTML's document-tree | piece:window |  |
-| bridge.js:15053 | `crossFrameUnblocks` | Map | frames by name (window[name], HTML's document-tree | piece:window | the unblocking of this window's load for each cross-origin frame still loading, by the driver's id |
-| bridge.js:15056 | `crossFrameLoads` | WeakMap | frames by name (window[name], HTML's document-tree | piece:window | each frame element's count of document loads, so that an open queued for the refresh tick is dropped when the element loaded another document meanwhile |
-| bridge.js:15870 | `ES_GLOBALS` | Set | the window's own members (Web IDL #dfn-attribute-g | piece:window |  |
-| bridge.js:15872 | `WINDOW_REPLACEABLE` | Set | the window's own members (Web IDL #dfn-attribute-g | piece:window |  |
-| bridge.js:15876 | `WINDOW_READONLY` | Set | the window's own members (Web IDL #dfn-attribute-g | piece:window |  |
-| bridge.js:15880 | `WINDOW_STRINGS` | Set | the window's own members (Web IDL #dfn-attribute-g | piece:window | (plain DOMString attributes kept in windowValues: status, which Gecko keeps and does not show) |
+| prelude.js:291 | `FORM_SCOPE_ELEMENTS` | Set | event handler content attributes (`onclick="..."`, | stage3 | The HTML elements whose form owner is on a handler's scope chain (GetScopeChainParent: nsGenericHTMLFormControlElement, HTMLImageElement, and HTMLLegendElement  |
+| prelude.js:501 | `guards` | WeakSet | events | stage3 |  |
+| prelude.js:522 | `guardSpecs` | Map | events | stage3 | the specs, by `has` and then by "iface flags" |
+| prelude.js:916 | `DEFAULT_PASSIVE_TYPES` | Set | interface objects (Web IDL #interface-object, #int | stage8 | Gecko's MaybeMarkPassive (IsDefaultPassiveWhenOnRoot, IsRootEventTarget; DOM's "default passive value"): a listener of these types without the passive option, a |
+| prelude.js:917 | `TOUCH_PASSIVE_TYPES` | Set | interface objects (Web IDL #interface-object, #int | stage8 |  |
+| prelude.js:2464 | `ANIMATED` | Set | classList, and the ChildNode and ParentNode helper | piece:animations | An animation's value of a property at its current time, as Gecko's KeyframeEffect composes it (dom/animation: the active phase and the fill, iterations, directi |
+| prelude.js:2768 | `JS_MIME_TYPES` | Set | module scripts: the script element's side (Gecko's | piece:scripts | nsContentUtils::IsJavascriptMIMEType and IsJsonMimeType, on the type's essence |
+| prelude.js:3083 | `ttPolicyOptions` | WeakMap | Trusted Types (Gecko's dom/security/trusted-types) | piece:trusted-types |  |
+| bridge.js:602 | `onloadBlockers` | Set | the load event: what blocks it (Gecko's Document:: | stage4 | what blocks it now, by what it is (__mrt.onloadBlockers, for looking into a site) |
+| bridge.js:1044 | `encodingOfLabel` | Map | the encodings XMLHttpRequest decodes its text with | piece:network |  |
+| bridge.js:1491 | `wsStates` | WeakMap | WebSocket, forwarded to Firefox (GAPS B70; DESIGN  | piece:network |  |
+| bridge.js:1492 | `liveSockets` | Set | WebSocket, forwarded to Firefox (GAPS B70; DESIGN  | piece:network |  |
+| bridge.js:1685 | `storageBackend` | WeakMap | storage | piece:storage | Storage (dom/webidl/Storage.webidl). localStorage is the origin's and lives in Firefox's profile: forwarded to the bridge tab's. sessionStorage is the tab's, pa |
+| bridge.js:1882 | `CLASSIC` | Set | script loading | piece:scripts |  |
+| bridge.js:1884 | `prefetched` | WeakMap | script loading | piece:scripts | A script element's source fetched ahead of running it (an inserted script: SPEC decision 20) |
+| bridge.js:2701 | `cssomEdits` | WeakMap | DOM APIs written in JS over the native ones (DESIG | piece:cssom | how many times script changed the rules of each <style> or <link>'s sheet, for the bridge tab's copy of the document (mirrorFlush), which takes the rules again  |
+| bridge.js:2702 | `constructedEdits` | WeakMap | DOM APIs written in JS over the native ones (DESIG | piece:cssom |  |
+| bridge.js:2704 | `cssomTouched` | Set | DOM APIs written in JS over the native ones (DESIG | piece:cssom | (and the owners edited since the copy's last flush, which an incremental flush checks) |
+| bridge.js:3288 | `handlingClick` | WeakSet | DOM APIs written in JS over the native ones (DESIG | piece:cssom | nsGenericHTMLElement::Click: an untrusted PointerEvent click, not for a disabled form control nor while the element's own click() is still dispatching. A checkb |
+| bridge.js:3475 | `listLengths` | WeakMap | DOM APIs written in JS over the native ones (DESIG | stage3 |  |
+| bridge.js:3808 | `GLUE_FILES` | Set | reportError (WindowOrWorkerGlobalScope.webidl) | piece:window | ---- reportError (WindowOrWorkerGlobalScope.webidl) ---- The parts of the error report Gecko builds for the value (JS::ErrorReportBuilder, NoSideEffects): an Er |
+| bridge.js:4044 | `EDIT_COMMANDS` | Set | editing commands (Document::QueryCommandSupported  | stage4 | ---- editing commands (Document::QueryCommandSupported and the others, dom/base/Document.cpp) ----  The command table of EnsureInitializeInternalCommandDataHash |
+| bridge.js:4317 | `portShippedOut` | Set | MessagePort and MessageChannel (GAPS B61, B82; Gec | piece:workers-messaging | a worker's: the ids it sent out to the page; a message that comes for one goes back to the hub |
+| bridge.js:4545 | `channelPorts` | WeakMap | MessagePort and MessageChannel (GAPS B61, B82; Gec | piece:workers-messaging |  |
+| bridge.js:4679 | `textSelections` | WeakMap | form constraint validation (dom/html/ConstraintVal | stage6 | A text control's selection (B214: Instagram's search box calls select() as it opens, and the TypeError took the whole search bar away): Gecko's TextControlState |
+| bridge.js:4680 | `INPUT_TYPES` | Set | form constraint validation (dom/html/ConstraintVal | stage6 |  |
+| bridge.js:4684 | `SELECTION_TYPES` | Set | form constraint validation (dom/html/ConstraintVal | stage6 | HTMLInputElement::SupportsTextSelection; select() works on the wider IsSingleLineTextControl |
+| bridge.js:4685 | `SINGLE_LINE_TYPES` | Set | form constraint validation (dom/html/ConstraintVal | stage6 |  |
+| bridge.js:6544 | `textMetrics` | WeakMap | ranges and traversal (DOM #ranges, #traversal; DES | stage7 |  |
+| bridge.js:6608 | `C2D_NUMBERS` | Set | [canvas2d.js] | piece:canvas-webgl |  |
+| bridge.js:6609 | `C2D_COMPOSITE` | Set | [canvas2d.js] | piece:canvas-webgl |  |
+| bridge.js:6642 | `colorCache` | Map | [canvas2d.js] | piece:canvas-webgl |  |
+| bridge.js:6670 | `imageDatas` | WeakMap | [canvas2d.js] | piece:canvas-webgl | ImageData (ImageData.webidl): width, height and its pixels |
+| bridge.js:6702 | `gradients` | WeakMap | [canvas2d.js] | piece:canvas-webgl |  |
+| bridge.js:6722 | `paths` | WeakMap | [canvas2d.js] | piece:canvas-webgl | Path2D: its segments, sent by value with the call that uses it |
+| bridge.js:8557 | `mediaTypes` | Map | IntersectionObserver (Gecko's dom/base/DOMIntersec | piece:observers | Backend answers, asked once per media type: [MediaSource.isTypeSupported, canPlayType]. Firefox uses its platform codecs; standalone has no playback transport a |
+| bridge.js:8867 | `objectURLs` | Map | Media Source Extensions (dom/media/mediasource), S | piece:media | URL.createObjectURL (URLMainThread and URLWorker; BlobURLProtocolHandler's blob:<origin>/<uuid>). A MediaSource's URL stays in this window: a media element whos |
+| bridge.js:8917 | `MEDIA_FORWARDED` | Set | Media Source Extensions (dom/media/mediasource), S | piece:media |  |
+| bridge.js:9345 | `activatedClicks` | WeakSet | hyperlinks and form submission (HTMLAnchorElement' | stage6 | Run the activation behavior a finished click leaves to the caller: follow its activation target when that is a link, submit or reset the form owner when it is a |
+| bridge.js:9363 | `IMPLICIT_TYPES` | Set | hyperlinks and form submission (HTMLAnchorElement' | stage6 | Implicit submission (HTMLInputElement's Enter keypress, nsIFormControl::MaybeSubmitForm): the form's default button is clicked, or with none and at most one fie |
+| bridge.js:9421 | `replayedInput` | WeakSet | a click's activation target and its activation beh | stage3 | ---- a click's activation target and its activation behavior (DOM #concept-event-dispatch; GAPS B251, B290, B294) ---- A left-button MouseEvent (or PointerEvent |
+| bridge.js:9423 | `INTERACTIVE` | Set | a click's activation target and its activation beh | stage3 |  |
+| bridge.js:9536 | `detailsToggles` | WeakMap | a click's activation target and its activation beh | stage3 | HTML's "queue a details toggle event task": a ToggleEvent toggle, one per task, a pending one replaced and its old state kept (the details toggle task tracker). |
+| bridge.js:9550 | `clickOutcome` | WeakMap | a click's activation target and its activation beh | stage3 | what a click dispatched through clickDispatch left for activate: its activation target, or null when it has none or the click was canceled |
+| bridge.js:9671 | `resettingForms` | WeakSet | a click's activation target and its activation beh | stage3 | Resetting a form (HTML #concept-form-reset; Gecko's HTMLFormElement::Reset and DoReset): a trusted, bubbling, cancelable reset event at the form, then, unless i |
+| bridge.js:9709 | `keyStates` | WeakMap | Web Crypto, forwarded to Firefox (SPEC decision 21 | piece:crypto | ---- Web Crypto, forwarded to Firefox (SPEC decision 21; DESIGN "Web Crypto: keys kept in the runtime") ----  Every SubtleCrypto operation is done by the bridge |
+| bridge.js:9801 | `SUBTLE_BRAND` | WeakSet | Web Crypto, forwarded to Firefox (SPEC decision 21 | piece:crypto | WebIDL's conversions, as Gecko's generated binding for a Promise-returning method does them: a failure rejects the promise |
+| bridge.js:10365 | `lockRequests` | Map | Web Locks (Gecko's dom/locks) | piece:locks |  |
+| bridge.js:10366 | `lockQueries` | Map | Web Locks (Gecko's dom/locks) | piece:locks |  |
+| bridge.js:10418 | `lockData` | WeakMap | Web Locks (Gecko's dom/locks) | piece:locks |  |
+| bridge.js:10542 | `permissionStatusData` | WeakMap | navigator.permissions (Gecko's dom/permission) and | piece:permissions |  |
+| bridge.js:10560 | `isPermissions` | WeakSet | navigator.permissions (Gecko's dom/permission) and | piece:permissions |  |
+| bridge.js:10699 | `isStorageManager` | WeakSet | navigator.geolocation (Gecko's dom/geolocation; ta | piece:geolocation |  |
+| bridge.js:11219 | `fileReaderStates` | WeakMap | FileReader and FileReaderSync (Gecko's dom/file/Fi | piece:files |  |
+| bridge.js:11778 | `idbDatabases` | Map | IndexedDB (dom/indexedDB), forwarded to Firefox (S | piece:storage | Firefox's id -> IDBDatabase, while open |
+| bridge.js:11816 | `idbLostTx` | Set | IndexedDB (dom/indexedDB), forwarded to Firefox (S | piece:storage | The bridge tab dropped (bridge()'s bridgeLost): the transactions it held are gone, so they are aborted here without asking it (`idbLostTx`), and the open databa |
+| bridge.js:11817 | `idbLiveTx` | Set | IndexedDB (dom/indexedDB), forwarded to Firefox (S | piece:storage |  |
+| bridge.js:11818 | `idbAwaited` | Set | IndexedDB (dom/indexedDB), forwarded to Firefox (S | piece:storage |  |
+| bridge.js:11819 | `idbLostPending` | Set | IndexedDB (dom/indexedDB), forwarded to Firefox (S | piece:storage |  |
+| bridge.js:11895 | `versionChangeSent` | Set | IndexedDB (dom/indexedDB), forwarded to Firefox (S | piece:storage | versionchange and forced close (BackgroundDatabaseChild::RecvVersionChange, RecvCloseAfterInvalidationComplete) |
+| bridge.js:12921 | `mirrorAdoptedText` | WeakMap | The bridge tab as the page's screen (realsite --in | piece:interactive | Each adopter has scoped state. Cache CSS serialization across roots sharing a sheet; ordinary mirror ticks compare only identities, edit versions, media and dis |
+| bridge.js:13573 | `MEDIA_SET_HERE` | Set | Media in the bridge tab (realsite --interactive, S | piece:interactive | What the tab sent back since the last wait: {k: "el", el, ev, s, seq} a media event of a copy element and its state, fired as a task with the state set just bef |
+| bridge.js:13574 | `MEDIA_RANGES` | Set | Media in the bridge tab (realsite --interactive, S | piece:interactive |  |
+| bridge.js:13652 | `INPUT_INTERFACES` | Set | Media in the bridge tab (realsite --interactive, S | piece:interactive | The owner's input, caught in the bridge tab (mini_realsites.py's INPUT_CAPTURE): each event as the tab's Firefox dispatched it, {type, iface, target, related, s |
+| bridge.js:13995 | `DRIVER_INTERFACES` | Set | WebDriver input for the WPT runner (DESIGN "WebDri | piece:webdriver |  |
+| bridge.js:14606 | `CROSS_ORIGIN_ALLOWED` | Set | cross-origin frames, each in a mini runtime of its | piece:frames | ---- cross-origin frames, each in a mini runtime of its own (SPEC decisions 15 and 16) ----  A frame whose src is of another origin is loaded by the driver in a |
+| bridge.js:14608 | `crossOriginWindows` | Map | cross-origin frames, each in a mini runtime of its | piece:frames |  |
+| bridge.js:14610 | `crossOriginWindowsHeld` | WeakSet | cross-origin frames, each in a mini runtime of its | piece:frames | (the proxies above: windows of other runtimes) |
+| bridge.js:14615 | `crossOriginFaces` | Map | cross-origin frames, each in a mini runtime of its | piece:frames | (B260) the frame element's WindowProxy of each one whose frame has one in this runtime, by the driver's id: what this window's script gets for that frame (conte |
+| bridge.js:14617 | `crossOriginTargets` | WeakMap | cross-origin frames, each in a mini runtime of its | piece:frames | each proxy's target (an id, or "parent") |
+| bridge.js:14701 | `auxWindows` | Map | top-level windows of other runtimes (DESIGN "Top-l | piece:frames | ---- top-level windows of other runtimes (DESIGN "Top-level windows in the HTTP viewer", GAPS B188) ----  A new window runs in a runtime, driver and browser tab |
+| bridge.js:14910 | `inProcessViews` | WeakMap | top-level windows of other runtimes (DESIGN "Top-l | piece:frames | Another window of this runtime, of another origin, as this window sees it (ViewOfWindow in the C++ layer asks for it): Gecko's cross-origin WindowProxy over a w |
+| bridge.js:14912 | `viewTargets` | WeakMap | top-level windows of other runtimes (DESIGN "Top-l | piece:frames | each view's window, for this window's own code (frames by name, the viewer's mirror) |
+| bridge.js:15129 | `crossFrames` | Map | frames by name (window[name], HTML's document-tree | piece:window | the frame elements of the cross-origin frames this runtime opened, by the driver's id |
+| bridge.js:15133 | `crossFrameSizes` | Map | frames by name (window[name], HTML's document-tree | piece:window | (HTTP viewer, B201) each one's size as its runtime last had it: a frame element laid out anew (Google's video panel sizes its YouTube embed after inserting it)  |
+| bridge.js:15144 | `crossFrameOf` | WeakMap | frames by name (window[name], HTML's document-tree | piece:window |  |
+| bridge.js:15146 | `crossFrameUnblocks` | Map | frames by name (window[name], HTML's document-tree | piece:window | the unblocking of this window's load for each cross-origin frame still loading, by the driver's id |
+| bridge.js:15149 | `crossFrameLoads` | WeakMap | frames by name (window[name], HTML's document-tree | piece:window | each frame element's count of document loads, so that an open queued for the refresh tick is dropped when the element loaded another document meanwhile |
+| bridge.js:15963 | `ES_GLOBALS` | Set | the window's own members (Web IDL #dfn-attribute-g | piece:window |  |
+| bridge.js:15965 | `WINDOW_REPLACEABLE` | Set | the window's own members (Web IDL #dfn-attribute-g | piece:window |  |
+| bridge.js:15969 | `WINDOW_READONLY` | Set | the window's own members (Web IDL #dfn-attribute-g | piece:window |  |
+| bridge.js:15973 | `WINDOW_STRINGS` | Set | the window's own members (Web IDL #dfn-attribute-g | piece:window | (plain DOMString attributes kept in windowValues: status, which Gecko keeps and does not show) |
 
 ## Temporary adapters
 
@@ -589,6 +588,7 @@ JS that a native member still calls, or natives kept for JS, until the stage tha
 | `__mrt.clickDispatch` | bridge.js (activation) | click activation around the native dispatchEvent | stage6 bd9f6 (activation) |
 | `__mrt.runHandlerEntry, runHandler, placeUnseen` | prelude.js (event handlers) | native_dispatch.h's invoke | stage8 c395e (the handler table, still JS) |
 | `__mrt.reflectURL` | bridge.js (reflected attributes) | native_html.h's URL attributes (6c): resolving against the page's URL (bridge.js's pageURL and the JS URL resolver) | piece:window (the page's URL and the URL parser stay JS) |
+| `__mrt.pieceMember and the pieces html-members, html-numbers, html-text, tables` | bridge.js | native_html.h's lazy members (6d): the implementations of the HTML members with JS state or JS services, made when a window first calls one | stays JS (made on first use, charged to the windows that call them) |
 | `__mrt.handlerAccess` | prelude.js (event handlers) | native_html.h's event handler accessors of the node interfaces (6b): the target (body/frameset forwarding) and the handler table | stage8 c395e (the handler table, still JS) |
 | `__mrt.now, warnPassive, isEventTarget, listenerAdding` | prelude.js | native_events.h, native_listeners.h | stage8 c395e |
 | `__mrt.fireAbort, handlerGet, handlerSet` | prelude.js | native_abort.h (abort event, onabort) | stage8 c395e |
@@ -606,7 +606,7 @@ JS that a native member still calls, or natives kept for JS, until the stage tha
 | `__mrtAttrState` | C++ native, taken by bridge.js | bridge.js's ranges and XPath reading an Attr's element, document and names | stage7 5bd41 |
 | `__mrtSetAttrNS` | C++ native, unused since 5e (the JS Attr's value and setAttributeNode) | nothing (the window's key order pins its own keys) | stage8 c395e |
 | `Attr in a worker` | bridge.js (a JS stub) | nothing (a worker's global keeps the name where the key-order fixture pins it; Gecko's workers have none) | stage8 c395e |
-| `__mrtTokenList (prelude.js's tokenListAttribute)` | C++ native, taken by prelude.js | the HTML elements' relList, sizes, htmlFor and sandbox getters | stage6 bd9f6 (HTML element members) |
+| `__mrtTokenList` | C++ native, unused since 6d (the HTML token-list attributes are native_html.h's 'tokens' kind) | nothing (the window's key order pins its own keys) | stage8 c395e |
 | `__mrtEmulateUndefined` | C++ native, unused since 5c (the JS document.all's proxy) | nothing (the window's key order pins its own keys) | stage8 c395e |
 | `__mrtNamedSetterObject` | C++ native, unused since 5b (the JS dataset's proxy) | nothing (the window's key order pins its own keys) | stage8 c395e |
 | `__mrt.animatedStyle (prelude.js's animatedStyle)` | prelude.js (Element.animate) | native_style.h's computed declarations: an animation's value of a property | the animations piece (stays JS) |

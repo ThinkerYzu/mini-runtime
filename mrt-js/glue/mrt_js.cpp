@@ -8295,6 +8295,7 @@ static bool InitGlobal(JSContext* cx, JS::HandleObject global, uint32_t doc = 1)
       !JS_DefineFunction(cx, global, "__mrtMakeDeclaration", Global_mrtMakeDeclaration, 1, 0) ||
       !JS_DefineFunction(cx, global, "__mrtEventHandlers", Global_mrtEventHandlers, 3, 0) ||
       !JS_DefineFunction(cx, global, "__mrtReflect", Global_mrtReflect, 3, 0) ||
+      !JS_DefineFunction(cx, global, "__mrtLazyMember", Global_mrtLazyMember, 5, 0) ||
       !DefineAbortAdapters(cx, global) || !DefineEventAdapters(cx, global)) {
     return false;
   }

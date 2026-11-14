@@ -36,13 +36,24 @@
   const trustEvent = global.__mrt.events.trust;
   // Registers a platform object this file makes with the interfaces of its prototype, for the members'
   // receiver checks (prelude.js, "receiver checks"; guarded at the end of this file)
-  const { brand, implementsInterface, guardInterface, nameMembers, nameGlobal, forwardToReceiverRealm, realmMember, supersedeInterface, lazyGlobals, onHTMLInterface, nativeNodeMember, nativeReflect } = global.__mrt.brands;
+  const { brand, implementsInterface, guardInterface, nameMembers, nameGlobal, forwardToReceiverRealm, realmMember, supersedeInterface, lazyGlobals, onHTMLInterface, nativeNodeMember, nativeReflect, lazyMember } = global.__mrt.brands;
   // A piece of this file made on first use (task 4c904; DESIGN "Bindings made on first use"): the
   // text between a "// @PIECE name" line and its "// @END name" line is compiled once as a function
   // of the names of this scope it uses (glue/pieces.txt, tools/gen_pieces.py), and
   // loadPiece(name) gives this window's instance of it; the build puts the call in its place.
   const loadPiece = global.__mrtPiece;
   delete global.__mrtPiece;
+  // The members whose implementations are pieces (native_html.h, task bd9f6): a native stand-in per
+  // member per prototype calls __mrt.pieceMember(piece, key) once, which makes the piece (lazyPieces:
+  // its maker by index) and gives the implementation the piece put in lazyImpls under the member's
+  // key, "<interface>.<label>" ("HTMLElement.get tabIndex", "HTMLElement.showPopover").
+  const LAZY_HTML_MEMBERS = 0, LAZY_HTML_NUMBERS = 1, LAZY_TABLES = 2, LAZY_HTML_TEXT = 3;
+  const lazyPieces = [], lazyImpls = { __proto__: null };
+  global.__mrt.pieceMember = (piece, key) => {
+    const make = lazyPieces[piece];
+    if (make) { lazyPieces[piece] = null; make(); }
+    return lazyImpls[key];
+  };
   // (a window's: marks the end of this file, from which enumerating the window names every HTML
   // element interface; see the end of this file)
   const bindingsLoaded = global.__mrtBindingsLoaded;
@@ -2075,28 +2086,8 @@
   // converted number back (SetHTMLIntAttr, SetUnsignedIntAttr: above 2^31 - 1 the default,
   // SetDoubleAttr), with the IndexSizeErrors of Gecko's limited setters.
   if (!isWorker) {
-    const parseInteger = v => {
-      const m = v === null ? null : /^[\t\n\f\r ]*([-+]?)(\d+)/.exec(v);
-      if (!m) return null;
-      const n = Number(m[2]) * (m[1] === "-" ? -1 : 1);
-      return n > 2147483647 || n < -2147483648 ? null : n;
-    };
-    const parseDouble = v => {
-      if (v === null || !/^[\t\n\f\r ]*[-+]?(\d+(\.\d+)?|\.\d+)([eE][-+]?\d+)?[\t\n\f\r ]*$/.test(v)) return null;
-      const n = Number(v.trim());
-      return numberIsFinite(n) ? n : null;
-    };
-    const PARSE = {
-      int: v => parseInteger(v),
-      nonneg: v => { const n = parseInteger(v); return n !== null && n >= 0 ? n : null; },
-      positive: v => { const n = parseInteger(v); return n !== null && n > 0 ? n : null; },
-      dimension: v => { const m = v === null ? null : /^[\t\n\f\r ]*(\d+)/.exec(v); return m && Number(m[1]) <= 2147483647 ? Number(m[1]) : null; },
-    };
-    const attrOf = (el, name) => reflectApply(getAttribute, el, [name]);
+    // (taken now: the piece below reads and writes attributes through these, never the page's)
     const getAttribute = Element.prototype.getAttribute, setAttribute = Element.prototype.setAttribute;
-    const writeAttr = (el, name, v) => reflectApply(setAttribute, el, [name, `${v}`]);
-    const toInt32 = v => Number(v) | 0, toUint32 = v => Number(v) >>> 0;
-    const toDouble = (v, what) => { const n = Number(v); if (!numberIsFinite(n)) throw new TypeError(`${what} is not a finite floating-point value.`); return n; };
     // long: parse, default; setter ToInt32, with the limited length check against `limited`
     // ([other attribute, min first]); native (native_html.h)
     const longAttr = (C, prop, attr, parse, dflt, limited) =>
@@ -2104,6 +2095,9 @@
     // unsigned long: parse, default, clamped; setter ToUint32, above 2^31 - 1 the default; native
     const unsignedAttr = (C, prop, attr, parse, dflt, { clamp, onZero } = {}) =>
       nativeReflect(C.prototype, prop, ["unsigned", attr, parse, `${dflt}`, clamp ? `${clamp[0]}` : "", clamp ? `${clamp[1]}` : "", onZero || ""]);
+    // the members with rules of their own (input width/height, marquee loop, meter and progress,
+    // valueAsNumber): native stand-ins over the piece "html-numbers" (native_html.h, task bd9f6)
+    const L = (proto, name) => lazyMember(proto, name, "accessor", 0, LAZY_HTML_NUMBERS);
     // fn(C) once the window makes HTML element interface `name`
     const H = (name, fn) => onHTMLInterface(name, fn);
     for (const name of ["HTMLInputElement", "HTMLTextAreaElement"]) H(name, C => {
@@ -2112,12 +2106,7 @@
     });
     H("HTMLInputElement", I => {
       unsignedAttr(I, "size", "size", "positive", 20, { onZero: "throw" });
-      // HTMLInputElement::Width and Height: the image's size for an image input, else 0 (no layout
-      // here: an image input's attribute)
-      for (const name of ["width", "height"]) getter(I.prototype, name, function () {
-        if ((attrOf(this, "type") || "").toLowerCase() !== "image") return 0;
-        const n = PARSE.dimension(attrOf(this, name)); return n === null ? 0 : n;
-      }, function (v) { const n = toUint32(v); writeAttr(this, name, n > 2147483647 ? 0 : n); });
+      for (const name of ["width", "height"]) L(I.prototype, name);
     });
     H("HTMLTextAreaElement", T => {
       // GetColsOrDefault and Rows: a value that is not a positive integer is the default
@@ -2133,9 +2122,7 @@
     H("HTMLMarqueeElement", M => {
       unsignedAttr(M, "scrollAmount", "scrollamount", "nonneg", 6);
       unsignedAttr(M, "scrollDelay", "scrolldelay", "nonneg", 85);
-      // Loop: 0 or below is -1; the setter takes only -1 and positive values
-      getter(M.prototype, "loop", function () { const n = PARSE.int(attrOf(this, "loop")); return n === null || n <= 0 ? -1 : n; },
-        function (v) { const n = toInt32(v); if (n === -1 || n > 0) writeAttr(this, "loop", n); });
+      L(M.prototype, "loop");
     });
     H("HTMLTableCellElement", C => {
       // ParseClampedNonNegativeInt: colspan in [1, 1000], rowspan in [0, 65534], both 1 when invalid
@@ -2143,37 +2130,72 @@
       unsignedAttr(C, "rowSpan", "rowspan", "nonneg", 1, { clamp: [0, 65534] });
     });
     H("HTMLTableColElement", C => unsignedAttr(C, "span", "span", "nonneg", 1, { clamp: [1, 1000] }));
-    // HTMLMeterElement's and HTMLProgressElement's doubles, with their clamping
-    const doubleAttr = (C, prop, get, positive) => getter(C.prototype, prop, function () { return get(this); }, function (v) {
-      const n = toDouble(v, `${C.name}.${prop}`);
-      if (positive && n <= 0) return;
-      writeAttr(this, prop, n);
-    });
-    const num = (el, name) => parseDouble(attrOf(el, name));
-    H("HTMLMeterElement", M => {
-      const min = el => num(el, "min") ?? 0;
-      const max = el => mathMax(num(el, "max") ?? 1, min(el));
-      const clamp = (el, v) => { const lo = min(el), hi = max(el); return v <= lo ? lo : mathMin(v, hi); };
-      const low = el => { const v = num(el, "low"); return v === null ? min(el) : clamp(el, v); };
-      doubleAttr(M, "min", min);
-      doubleAttr(M, "max", max);
-      doubleAttr(M, "value", el => clamp(el, num(el, "value") ?? 0));
-      doubleAttr(M, "low", low);
-      doubleAttr(M, "high", el => { const hi = max(el), v = num(el, "high"); return v === null ? hi : v >= hi ? hi : mathMax(v, low(el)); });
-      doubleAttr(M, "optimum", el => { const v = num(el, "optimum"); return v === null ? (min(el) + max(el)) / 2 : clamp(el, v); });
-    });
-    H("HTMLProgressElement", P => {
-      const max = el => { const v = num(el, "max"); return v === null || v <= 0 ? 1 : v; };
-      doubleAttr(P, "max", max, true);
-      doubleAttr(P, "value", el => { const v = num(el, "value"); return v === null || v < 0 ? 0 : mathMin(v, max(el)); });
-    });
-    // HTMLInputElement.valueAsNumber for number, range and date inputs (time, datetime-local, month
-    // and week read NaN here: GAPS B277); InvalidStateError on setting one it does not
-    // apply to
-    H("HTMLInputElement", I => {
+    H("HTMLMeterElement", M => { for (const name of ["min", "max", "value", "low", "high", "optimum"]) L(M.prototype, name); });
+    H("HTMLProgressElement", P => { for (const name of ["max", "value"]) L(P.prototype, name); });
+    H("HTMLInputElement", I => L(I.prototype, "valueAsNumber"));
+    // HTMLLabelElement.htmlFor reflects for
+    H("HTMLLabelElement", C => nativeReflect(C.prototype, "htmlFor", ["string", "for"]));
+    lazyPieces[LAZY_HTML_NUMBERS] = () => {
+      // @PIECE html-numbers
+      const def = (iface, name, get, set) => {
+        lazyImpls[iface + ".get " + name] = get;
+        lazyImpls[iface + ".set " + name] = set;
+      };
+      const parseInteger = v => {
+        const m = v === null ? null : /^[\t\n\f\r ]*([-+]?)(\d+)/.exec(v);
+        if (!m) return null;
+        const n = Number(m[2]) * (m[1] === "-" ? -1 : 1);
+        return n > 2147483647 || n < -2147483648 ? null : n;
+      };
+      const parseDouble = v => {
+        if (v === null || !/^[\t\n\f\r ]*[-+]?(\d+(\.\d+)?|\.\d+)([eE][-+]?\d+)?[\t\n\f\r ]*$/.test(v)) return null;
+        const n = Number(v.trim());
+        return numberIsFinite(n) ? n : null;
+      };
+      const dimension = v => { const m = v === null ? null : /^[\t\n\f\r ]*(\d+)/.exec(v); return m && Number(m[1]) <= 2147483647 ? Number(m[1]) : null; };
+      const attrOf = (el, name) => reflectApply(getAttribute, el, [name]);
+      const writeAttr = (el, name, v) => reflectApply(setAttribute, el, [name, `${v}`]);
+      const toInt32 = v => Number(v) | 0, toUint32 = v => Number(v) >>> 0;
+      const toDouble = (v, what) => { const n = Number(v); if (!numberIsFinite(n)) throw new TypeError(`${what} is not a finite floating-point value.`); return n; };
+      // HTMLInputElement::Width and Height: the image's size for an image input, else 0 (no layout
+      // here: an image input's attribute)
+      for (const name of ["width", "height"]) def("HTMLInputElement", name, function () {
+        if ((attrOf(this, "type") || "").toLowerCase() !== "image") return 0;
+        const n = dimension(attrOf(this, name)); return n === null ? 0 : n;
+      }, function (v) { const n = toUint32(v); writeAttr(this, name, n > 2147483647 ? 0 : n); });
+      // Loop: 0 or below is -1; the setter takes only -1 and positive values
+      def("HTMLMarqueeElement", "loop", function () { const n = parseInteger(attrOf(this, "loop")); return n === null || n <= 0 ? -1 : n; },
+        function (v) { const n = toInt32(v); if (n === -1 || n > 0) writeAttr(this, "loop", n); });
+      // HTMLMeterElement's and HTMLProgressElement's doubles, with their clamping
+      const doubleAttr = (iface, prop, get, positive) => def(iface, prop, function () { return get(this); }, function (v) {
+        const n = toDouble(v, `${iface}.${prop}`);
+        if (positive && n <= 0) return;
+        writeAttr(this, prop, n);
+      });
+      const num = (el, name) => parseDouble(attrOf(el, name));
+      {
+        const min = el => num(el, "min") ?? 0;
+        const max = el => mathMax(num(el, "max") ?? 1, min(el));
+        const clamp = (el, v) => { const lo = min(el), hi = max(el); return v <= lo ? lo : mathMin(v, hi); };
+        const low = el => { const v = num(el, "low"); return v === null ? min(el) : clamp(el, v); };
+        doubleAttr("HTMLMeterElement", "min", min);
+        doubleAttr("HTMLMeterElement", "max", max);
+        doubleAttr("HTMLMeterElement", "value", el => clamp(el, num(el, "value") ?? 0));
+        doubleAttr("HTMLMeterElement", "low", low);
+        doubleAttr("HTMLMeterElement", "high", el => { const hi = max(el), v = num(el, "high"); return v === null ? hi : v >= hi ? hi : mathMax(v, low(el)); });
+        doubleAttr("HTMLMeterElement", "optimum", el => { const v = num(el, "optimum"); return v === null ? (min(el) + max(el)) / 2 : clamp(el, v); });
+      }
+      {
+        const max = el => { const v = num(el, "max"); return v === null || v <= 0 ? 1 : v; };
+        doubleAttr("HTMLProgressElement", "max", max, true);
+        doubleAttr("HTMLProgressElement", "value", el => { const v = num(el, "value"); return v === null || v < 0 ? 0 : mathMin(v, max(el)); });
+      }
+      // HTMLInputElement.valueAsNumber for number, range and date inputs (time, datetime-local, month
+      // and week read NaN here: GAPS B277); InvalidStateError on setting one it does not
+      // apply to
       const NUMERIC_TYPES = ["date", "month", "week", "time", "datetime-local", "number", "range"];
       const inputType = el => (attrOf(el, "type") || "").toLowerCase();
-      getter(I.prototype, "valueAsNumber", function () {
+      def("HTMLInputElement", "valueAsNumber", function () {
         const type = inputType(this), v = this.value;
         if (type === "number") return parseDouble(v) ?? NaN;
         if (type === "range") {
@@ -2190,9 +2212,8 @@
         if (type === "number" || type === "range") this.value = numberIsNaN(n) ? "" : `${n}`;
         else if (type === "date") this.value = numberIsNaN(n) ? "" : new Date(n).toISOString().slice(0, 10);
       });
-    });
-    // HTMLLabelElement.htmlFor reflects for
-    H("HTMLLabelElement", C => nativeReflect(C.prototype, "htmlFor", ["string", "for"]));
+      // @END html-numbers
+    };
   }
   // The image's legacy and newer attributes (HTMLImageElement.h): plain strings (GetHTMLAttr), URLs
   // (GetURIAttr: resolved, "" when absent), the enumerated ones (GetEnumAttr: the keyword in its
@@ -2243,130 +2264,32 @@
   //   computedStyleMap) is not built (B144).
   if (!isWorker) {
     const HE = HTMLElement.prototype, EP = Element.prototype;
-    const method = (proto, name, f, length) => {
-      const fn = { [name](...a) { return f.apply(this, a); } }[name];
-      defineOwn(fn, "length", { value: length, configurable: true });
-      defineOwn(proto, name, { value: fn, writable: true, enumerable: true, configurable: true });
-    };
-    const notSupported = msg => new DOMException(msg, "NotSupportedError");
-    const isMainSummary = el => el.localName === "summary" && el.parentElement && el.parentElement.localName === "details" &&
-      el.parentElement.querySelector(":scope > summary") === el;
-    const TAB_ZERO = new Set(["a", "area", "button", "input", "select", "textarea", "object", "iframe", "frame", "dialog"]);
-    getter(HE, "tabIndex", function () {
-      const v = this.getAttribute("tabindex");
-      const m = v === null ? null : /^[\t\n\f\r ]*([+-]?[0-9]+)/.exec(v);
-      if (m) { const n = Number(m[1]); if (n >= -2147483648 && n <= 2147483647) return n; }
-      return TAB_ZERO.has(this.localName) || isMainSummary(this) ? 0 : -1;
-    }, function (v) { this.setAttribute("tabindex", String(Number(v) | 0)); });
-    getter(HE, "draggable", function () {
-      const v = (this.getAttribute("draggable") || "").toLowerCase();
-      if (this.localName === "img" || (this.localName === "a" && this.hasAttribute("href"))) return v !== "false";
-      return v === "true";
-    }, function (v) { this.setAttribute("draggable", v ? "true" : "false"); });
-    const inherited = (el, attr, on, off) => {
-      for (let e = el; e && e.nodeType === 1; e = e.parentElement) {
-        const v = e.getAttribute(attr);
-        if (v === null) continue;
-        const l = v.toLowerCase();
-        if (on.includes(l)) return true;
-        if (off.includes(l)) return false;
-      }
-      return null;
-    };
-    getter(HE, "translate", function () { return inherited(this, "translate", ["yes", ""], ["no"]) ?? true; },
-      function (v) { this.setAttribute("translate", v ? "yes" : "no"); });
-    getter(HE, "spellcheck", function () { return inherited(this, "spellcheck", ["true", ""], ["false"]) ?? false; },
-      function (v) { this.setAttribute("spellcheck", v ? "true" : "false"); });
-    getter(HE, "autocorrect", function () { return (this.getAttribute("autocorrect") || "").toLowerCase() !== "off"; },
-      function (v) { this.setAttribute("autocorrect", v ? "on" : "off"); });
+    // The members below with JS state or JS services are native stand-ins (native_html.h, task bd9f6)
+    // over the piece "html-members", made when a window first calls one of them
+    const L = (proto, name, kind, length = 0) => lazyMember(proto, name, kind, length, LAZY_HTML_MEMBERS);
+    for (const name of ["tabIndex", "draggable", "translate", "spellcheck", "autocorrect"]) L(HE, name, "accessor");
     nativeReflect(HE, "accessKey", ["string", "accesskey"]);
-    getter(HE, "accessKeyLabel", function () { const k = this.getAttribute("accesskey"); return k ? "Alt+Shift+" + k : ""; });
-    const enumAttr = (prop, attr, map, missing, nullable) => getter(HE, prop, function () {
-      const v = this.getAttribute(attr);
-      if (v === null) return nullable ? null : missing;
-      const k = map[v.toLowerCase()];
-      return k === undefined ? (nullable ? "manual" : missing) : k;
-    }, function (v) { if (v === null && nullable) this.removeAttribute(attr); else this.setAttribute(attr, String(v)); });
+    L(HE, "accessKeyLabel", "getter");
     nativeReflect(HE, "inputMode", ["enum", "inputmode", "none text decimal numeric tel search email url", ""]);
     nativeReflect(HE, "enterKeyHint", ["enum", "enterkeyhint", "enter done go next previous search send", ""]);
-    // (an invalid autocapitalize keyword is "sentences": Gecko's default for a present attribute)
-    getter(HE, "autocapitalize", function () {
-      const v = this.getAttribute("autocapitalize");
-      if (v === null) return "";
-      return { off: "none", none: "none", on: "sentences", sentences: "sentences", words: "words", characters: "characters" }[v.toLowerCase()] ?? "sentences";
-    }, function (v) { this.setAttribute("autocapitalize", String(v)); });
-    enumAttr("popover", "popover", { "": "auto", auto: "auto", manual: "manual", hint: "hint" }, null, true);
-    const openPopovers = new WeakSet();
-    // (HTMLElement::CheckPopoverValidity: a popover attribute, then a connected element)
-    const popoverCheck = (el, name) => {
-      if (!el.hasAttribute("popover")) throw notSupported(`HTMLElement.${name}: Element is not a popover`);
-      if (!el.isConnected) throw new DOMException(`HTMLElement.${name}: Element is not connected`, "InvalidStateError");
-    };
-    method(HE, "showPopover", function () { popoverCheck(this, "showPopover"); openPopovers.add(this); }, 0);
-    method(HE, "hidePopover", function () { popoverCheck(this, "hidePopover"); openPopovers.delete(this); }, 0);
-    method(HE, "togglePopover", function (force) {
-      popoverCheck(this, "togglePopover");
-      const open = force === undefined ? !openPopovers.has(this) : !!(typeof force === "object" && force !== null ? force.force ?? !openPopovers.has(this) : force);
-      if (open) openPopovers.add(this); else openPopovers.delete(this);
-      return open;
-    }, 0);
-    method(HE, "attachInternals", function () {
-      throw notSupported("HTMLElement.attachInternals: Cannot attach ElementInternals to a customized built-in or non-custom element.");
-    }, 0);
-    const later = (target, type) => global.__mrt.queueTask(() => target.dispatchEvent(trustEvent(new Event(type, { bubbles: true, composed: true }))));
-    method(EP, "requestFullscreen", function () {
-      later(this, "fullscreenerror");
-      return promiseReject(new TypeError("Fullscreen request denied"));
-    }, 0);
-    method(EP, "mozRequestFullScreen", function () { later(this, "mozfullscreenerror"); }, 0);
-    method(EP, "requestPointerLock", function () { later(this.ownerDocument || document, "pointerlockerror"); }, 0);
-    method(EP, "setCapture", function () {}, 0);
-    method(EP, "releaseCapture", function () {}, 0);
-    method(EP, "hasPointerCapture", function (pointerId) {
-      if (arguments.length < 1) throw new TypeError("Element.hasPointerCapture: At least 1 argument required, but only 0 passed");
-      return false;
-    }, 1);
-    method(EP, "checkVisibility", function (options = {}) {
-      if (!this.isConnected || this.getClientRects().length === 0) return false;
-      const o = options || {};
-      const cs = global.getComputedStyle(this);
-      if ((o.checkVisibilityCSS || o.visibilityProperty) && cs.visibility !== "visible") return false;
-      if ((o.checkOpacity || o.opacityProperty)) for (let e = this; e && e.nodeType === 1; e = e.parentElement) if (Number(global.getComputedStyle(e).opacity) === 0) return false;
-      return true;
-    }, 0);
-    method(EP, "mozMatchesSelector", function (selector) { return EP.matches.apply(this, arguments); }, 1);
-    // (innerHTML as the element has it: its accessor is on the element's own interface chain)
-    const innerHTMLDesc = { get: function () { return this.innerHTML; }, set: function (v) { this.innerHTML = v; } };
-    method(EP, "getHTML", function (options) { return innerHTMLDesc.get.call(this); }, 0);
-    method(EP, "setHTMLUnsafe", function (html) {
-      if (arguments.length < 1) throw new TypeError("Element.setHTMLUnsafe: At least 1 argument required, but only 0 passed");
-      innerHTMLDesc.set.call(this, html);
-    }, 1);
-    method(EP, "setHTML", function (html, options) {
-      if (arguments.length < 1) throw new TypeError("Element.setHTML: At least 1 argument required, but only 0 passed");
-      const doc = document.implementation.createHTMLDocument("");
-      const box = doc.createElement("div");
-      innerHTMLDesc.set.call(box, String(html));
-      for (const el of [...box.querySelectorAll("*")]) {
-        if (["script", "iframe", "object", "embed", "frame", "frameset", "noscript", "template", "style", "link", "meta", "base"].includes(el.localName)) { el.remove(); continue; }
-        for (const name of el.getAttributeNames()) {
-          if (name.startsWith("on") || (/^(href|src|action|formaction|xlink:href)$/.test(name) && /^\s*javascript:/i.test(el.getAttribute(name)))) el.removeAttribute(name);
-        }
-      }
-      this.replaceChildren(...[...box.childNodes].map(n => document.importNode(n, true)));
-    }, 1);
-    method(EP, "ariaNotify", function (announcement) {
-      if (arguments.length < 1) throw new TypeError("Element.ariaNotify: At least 1 argument required, but only 0 passed");
-    }, 1);
-    const tokenList = global.__mrtTokenListAttribute;
-    delete global.__mrtTokenListAttribute;
+    L(HE, "autocapitalize", "accessor");
+    L(HE, "popover", "accessor");
+    // (the JS members made a WeakSet here and a WeakMap below, which put the engine's lazily resolved
+    // classes on a frame's global at these places: kept for the key order the fixture pins)
+    void WeakSet;
+    for (const name of ["showPopover", "hidePopover", "togglePopover", "attachInternals"]) L(HE, name, "method", 0);
+    // (the first three reject their promise for a `this` of another interface: prelude.js's PROMISE_MEMBERS)
+    for (const name of ["requestFullscreen", "mozRequestFullScreen", "requestPointerLock"]) L(EP, name, "promise", 0);
+    for (const [name, length] of [["setCapture", 0], ["releaseCapture", 0], ["hasPointerCapture", 1], ["checkVisibility", 0], ["mozMatchesSelector", 1],
+      ["getHTML", 0], ["setHTMLUnsafe", 1], ["setHTML", 1], ["ariaNotify", 1]]) L(EP, name, "method", length);
     // (Element.part is the C++ layer's, native_lists.h)
     nativeNodeMember("Element", "part");
     // HTML's DOMTokenList attributes and their supported tokens (Gecko: Element::sAnchorAndFormRelValues,
     // HTMLLinkElement's sSupportedRelValueCombinations with dom.manifest.enabled and
     // network.modulepreload as release has them, HTMLIFrameElement::sSupportedSandboxTokens)
-    // tokenList on HTML element interface `name`'s prototype once the window makes it
-    const tokenListOf = (name, ...args) => onHTMLInterface(name, C => tokenList(C.prototype, ...args));
+    // a [PutForwards=value] DOMTokenList attribute on HTML element interface `name`'s prototype once
+    // the window makes it, native (native_html.h's "tokens" kind, over native_lists.h's token lists)
+    const tokenListOf = (name, prop, attr, supported) => onHTMLInterface(name, C => nativeReflect(C.prototype, prop, ["tokens", attr, supported ? supported.join(" ") : undefined]));
     const anchorRel = ["noreferrer", "noopener", "opener"];
     const linkRel = ["modulepreload", "manifest", "preload", "prefetch", "dns-prefetch", "stylesheet", "next", "alternate", "preconnect", "icon", "search"];
     const sandbox = ["allow-same-origin", "allow-forms", "allow-scripts", "allow-top-navigation", "allow-top-navigation-by-user-activation",
@@ -2379,24 +2302,9 @@
     tokenListOf("HTMLLinkElement", "sizes", "sizes");
     tokenListOf("HTMLOutputElement", "htmlFor", "for");
     tokenListOf("HTMLIFrameElement", "sandbox", "sandbox", sandbox);
-    getter(EP, "scrollTopMax", function () { return mathMax(0, this.scrollHeight - this.clientHeight); });
-    getter(EP, "scrollLeftMax", function () { return mathMax(0, this.scrollWidth - this.clientWidth); });
-    getter(EP, "currentCSSZoom", function () { return 1; });
-    getter(EP, "customElementRegistry", function () {
-      const win = this.ownerDocument && this.ownerDocument.defaultView;
-      return win ? win.customElements : null;
-    });
-    // DOM #dom-documentorshadowroot-customelementregistry: the document's registry is its window's
-    // (a document without a browsing context has none); a shadow root's is its host's document's
-    // (the runtime has no scoped registries)
-    getter(Document.prototype, "customElementRegistry", function () {
-      const win = this.defaultView;
-      return win ? win.customElements : null;
-    });
-    getter(ShadowRoot.prototype, "customElementRegistry", function () {
-      const win = this.ownerDocument && this.ownerDocument.defaultView;
-      return win ? win.customElements : null;
-    });
+    for (const name of ["scrollTopMax", "scrollLeftMax", "currentCSSZoom", "customElementRegistry"]) L(EP, name, "getter");
+    L(Document.prototype, "customElementRegistry", "getter");
+    L(ShadowRoot.prototype, "customElementRegistry", "getter");
     // document.body's setter (HTML #dom-document-body): a body or frameset element replaces the
     // body, or is appended to the root element when there is none; anything else (null, a missing
     // argument) is a HierarchyRequestError, as is a document without a root element
@@ -2432,18 +2340,156 @@
     const nullableString = (prop, attr) => nativeReflect(EP, prop, ["nullable", attr]);
     nullableString("role", "role");
     for (const n of ARIA) if (!Object.prototype.hasOwnProperty.call(EP, "aria" + n)) nullableString("aria" + n, "aria-" + n.toLowerCase());
-    const refs = new WeakMap();
-    for (const [n, list] of [["ActiveDescendantElement", false], ["ControlsElements", true], ["DescribedByElements", true], ["DetailsElements", true],
-      ["ErrorMessageElements", true], ["FlowToElements", true], ["LabelledByElements", true], ["OwnsElements", true]]) {
-      getter(EP, "aria" + n, function () { const r = refs.get(this); return r && r[n] !== undefined ? r[n] : null; }, function (v) {
-        let r = refs.get(this);
-        if (!r) refs.set(this, (r = {}));
-        r[n] = v === null || v === undefined ? null : list ? objectFreeze(arrayFrom(v)) : v;
+    void WeakMap;
+    for (const n of ["ActiveDescendantElement", "ControlsElements", "DescribedByElements", "DetailsElements", "ErrorMessageElements", "FlowToElements",
+      "LabelledByElements", "OwnsElements"]) L(EP, "aria" + n, "accessor");
+    for (const name of ["x", "y"]) L(HTMLImageElement.prototype, name, "getter");
+    lazyPieces[LAZY_HTML_MEMBERS] = () => {
+      // @PIECE html-members
+      const def = (iface, name, get, set) => {
+        lazyImpls[iface + ".get " + name] = get;
+        if (set) lazyImpls[iface + ".set " + name] = set;
+      };
+      const defM = (iface, name, f) => { lazyImpls[iface + "." + name] = f; };
+      const notSupported = msg => new DOMException(msg, "NotSupportedError");
+      const isMainSummary = el => el.localName === "summary" && el.parentElement && el.parentElement.localName === "details" &&
+        el.parentElement.querySelector(":scope > summary") === el;
+      const TAB_ZERO = new Set(["a", "area", "button", "input", "select", "textarea", "object", "iframe", "frame", "dialog"]);
+      def("HTMLElement", "tabIndex", function () {
+        const v = this.getAttribute("tabindex");
+        const m = v === null ? null : /^[\t\n\f\r ]*([+-]?[0-9]+)/.exec(v);
+        if (m) { const n = Number(m[1]); if (n >= -2147483648 && n <= 2147483647) return n; }
+        return TAB_ZERO.has(this.localName) || isMainSummary(this) ? 0 : -1;
+      }, function (v) { this.setAttribute("tabindex", String(Number(v) | 0)); });
+      def("HTMLElement", "draggable", function () {
+        const v = (this.getAttribute("draggable") || "").toLowerCase();
+        if (this.localName === "img" || (this.localName === "a" && this.hasAttribute("href"))) return v !== "false";
+        return v === "true";
+      }, function (v) { this.setAttribute("draggable", v ? "true" : "false"); });
+      const inherited = (el, attr, on, off) => {
+        for (let e = el; e && e.nodeType === 1; e = e.parentElement) {
+          const v = e.getAttribute(attr);
+          if (v === null) continue;
+          const l = v.toLowerCase();
+          if (on.includes(l)) return true;
+          if (off.includes(l)) return false;
+        }
+        return null;
+      };
+      def("HTMLElement", "translate", function () { return inherited(this, "translate", ["yes", ""], ["no"]) ?? true; },
+        function (v) { this.setAttribute("translate", v ? "yes" : "no"); });
+      def("HTMLElement", "spellcheck", function () { return inherited(this, "spellcheck", ["true", ""], ["false"]) ?? false; },
+        function (v) { this.setAttribute("spellcheck", v ? "true" : "false"); });
+      def("HTMLElement", "autocorrect", function () { return (this.getAttribute("autocorrect") || "").toLowerCase() !== "off"; },
+        function (v) { this.setAttribute("autocorrect", v ? "on" : "off"); });
+      def("HTMLElement", "accessKeyLabel", function () { const k = this.getAttribute("accesskey"); return k ? "Alt+Shift+" + k : ""; });
+      const enumAttr = (prop, attr, map, missing, nullable) => def("HTMLElement", prop, function () {
+        const v = this.getAttribute(attr);
+        if (v === null) return nullable ? null : missing;
+        const k = map[v.toLowerCase()];
+        return k === undefined ? (nullable ? "manual" : missing) : k;
+      }, function (v) { if (v === null && nullable) this.removeAttribute(attr); else this.setAttribute(attr, String(v)); });
+      // (an invalid autocapitalize keyword is "sentences": Gecko's default for a present attribute)
+      def("HTMLElement", "autocapitalize", function () {
+        const v = this.getAttribute("autocapitalize");
+        if (v === null) return "";
+        return { off: "none", none: "none", on: "sentences", sentences: "sentences", words: "words", characters: "characters" }[v.toLowerCase()] ?? "sentences";
+      }, function (v) { this.setAttribute("autocapitalize", String(v)); });
+      enumAttr("popover", "popover", { "": "auto", auto: "auto", manual: "manual", hint: "hint" }, null, true);
+      const openPopovers = new WeakSet();
+      // (HTMLElement::CheckPopoverValidity: a popover attribute, then a connected element)
+      const popoverCheck = (el, name) => {
+        if (!el.hasAttribute("popover")) throw notSupported(`HTMLElement.${name}: Element is not a popover`);
+        if (!el.isConnected) throw new DOMException(`HTMLElement.${name}: Element is not connected`, "InvalidStateError");
+      };
+      defM("HTMLElement", "showPopover", function () { popoverCheck(this, "showPopover"); openPopovers.add(this); }, 0);
+      defM("HTMLElement", "hidePopover", function () { popoverCheck(this, "hidePopover"); openPopovers.delete(this); }, 0);
+      defM("HTMLElement", "togglePopover", function (force) {
+        popoverCheck(this, "togglePopover");
+        const open = force === undefined ? !openPopovers.has(this) : !!(typeof force === "object" && force !== null ? force.force ?? !openPopovers.has(this) : force);
+        if (open) openPopovers.add(this); else openPopovers.delete(this);
+        return open;
+      }, 0);
+      defM("HTMLElement", "attachInternals", function () {
+        throw notSupported("HTMLElement.attachInternals: Cannot attach ElementInternals to a customized built-in or non-custom element.");
+      }, 0);
+      const later = (target, type) => global.__mrt.queueTask(() => target.dispatchEvent(trustEvent(new Event(type, { bubbles: true, composed: true }))));
+      defM("Element", "requestFullscreen", function () {
+        later(this, "fullscreenerror");
+        return promiseReject(new TypeError("Fullscreen request denied"));
+      }, 0);
+      defM("Element", "mozRequestFullScreen", function () { later(this, "mozfullscreenerror"); }, 0);
+      defM("Element", "requestPointerLock", function () { later(this.ownerDocument || document, "pointerlockerror"); }, 0);
+      defM("Element", "setCapture", function () {}, 0);
+      defM("Element", "releaseCapture", function () {}, 0);
+      defM("Element", "hasPointerCapture", function (pointerId) {
+        if (arguments.length < 1) throw new TypeError("Element.hasPointerCapture: At least 1 argument required, but only 0 passed");
+        return false;
+      }, 1);
+      defM("Element", "checkVisibility", function (options = {}) {
+        if (!this.isConnected || this.getClientRects().length === 0) return false;
+        const o = options || {};
+        const cs = global.getComputedStyle(this);
+        if ((o.checkVisibilityCSS || o.visibilityProperty) && cs.visibility !== "visible") return false;
+        if ((o.checkOpacity || o.opacityProperty)) for (let e = this; e && e.nodeType === 1; e = e.parentElement) if (Number(global.getComputedStyle(e).opacity) === 0) return false;
+        return true;
+      }, 0);
+      defM("Element", "mozMatchesSelector", function (selector) { return EP.matches.apply(this, arguments); }, 1);
+      // (innerHTML as the element has it: its accessor is on the element's own interface chain)
+      const innerHTMLDesc = { get: function () { return this.innerHTML; }, set: function (v) { this.innerHTML = v; } };
+      defM("Element", "getHTML", function (options) { return innerHTMLDesc.get.call(this); }, 0);
+      defM("Element", "setHTMLUnsafe", function (html) {
+        if (arguments.length < 1) throw new TypeError("Element.setHTMLUnsafe: At least 1 argument required, but only 0 passed");
+        innerHTMLDesc.set.call(this, html);
+      }, 1);
+      defM("Element", "setHTML", function (html, options) {
+        if (arguments.length < 1) throw new TypeError("Element.setHTML: At least 1 argument required, but only 0 passed");
+        const doc = document.implementation.createHTMLDocument("");
+        const box = doc.createElement("div");
+        innerHTMLDesc.set.call(box, String(html));
+        for (const el of [...box.querySelectorAll("*")]) {
+          if (["script", "iframe", "object", "embed", "frame", "frameset", "noscript", "template", "style", "link", "meta", "base"].includes(el.localName)) { el.remove(); continue; }
+          for (const name of el.getAttributeNames()) {
+            if (name.startsWith("on") || (/^(href|src|action|formaction|xlink:href)$/.test(name) && /^\s*javascript:/i.test(el.getAttribute(name)))) el.removeAttribute(name);
+          }
+        }
+        this.replaceChildren(...[...box.childNodes].map(n => document.importNode(n, true)));
+      }, 1);
+      defM("Element", "ariaNotify", function (announcement) {
+        if (arguments.length < 1) throw new TypeError("Element.ariaNotify: At least 1 argument required, but only 0 passed");
+      }, 1);
+      def("Element", "scrollTopMax", function () { return mathMax(0, this.scrollHeight - this.clientHeight); });
+      def("Element", "scrollLeftMax", function () { return mathMax(0, this.scrollWidth - this.clientWidth); });
+      def("Element", "currentCSSZoom", function () { return 1; });
+      def("Element", "customElementRegistry", function () {
+        const win = this.ownerDocument && this.ownerDocument.defaultView;
+        return win ? win.customElements : null;
       });
-    }
-    for (const name of ["x", "y"]) {
-      getter(HTMLImageElement.prototype, name, function () { return this.isConnected ? (name === "x" ? this.offsetLeft : this.offsetTop) : 0; });
-    }
+      // DOM #dom-documentorshadowroot-customelementregistry: the document's registry is its window's
+      // (a document without a browsing context has none); a shadow root's is its host's document's
+      // (the runtime has no scoped registries)
+      def("Document", "customElementRegistry", function () {
+        const win = this.defaultView;
+        return win ? win.customElements : null;
+      });
+      def("ShadowRoot", "customElementRegistry", function () {
+        const win = this.ownerDocument && this.ownerDocument.defaultView;
+        return win ? win.customElements : null;
+      });
+      const refs = new WeakMap();
+      for (const [n, list] of [["ActiveDescendantElement", false], ["ControlsElements", true], ["DescribedByElements", true], ["DetailsElements", true],
+        ["ErrorMessageElements", true], ["FlowToElements", true], ["LabelledByElements", true], ["OwnsElements", true]]) {
+        def("Element", "aria" + n, function () { const r = refs.get(this); return r && r[n] !== undefined ? r[n] : null; }, function (v) {
+          let r = refs.get(this);
+          if (!r) refs.set(this, (r = {}));
+          r[n] = v === null || v === undefined ? null : list ? objectFreeze(arrayFrom(v)) : v;
+        });
+      }
+      for (const name of ["x", "y"]) {
+        def("HTMLImageElement", name, function () { return this.isConnected ? (name === "x" ? this.offsetLeft : this.offsetTop) : 0; });
+      }
+      // @END html-members
+    };
   }
   // Setting a script's async clears its force-async (HTMLScriptElement::SetAsync): inserted without
   // the attribute, it then runs in insertion order with the others like it (insertedScript). The
@@ -2464,8 +2510,9 @@
     nativeNodeMember("HTMLElement", "dataset");
   }
   // `text` is the content of a, script and title (option's is below; on body it is a legacy color attribute)
+  // (native stand-ins over the piece "html-text", below; native_html.h, task bd9f6)
   if (!isWorker) for (const name of ["HTMLAnchorElement", "HTMLScriptElement", "HTMLTitleElement"]) onHTMLInterface(name, C => {
-    getter(C.prototype, "text", function () { return this.textContent; }, function (v) { this.textContent = String(v); });
+    lazyMember(C.prototype, "text", "accessor", 0, LAZY_HTML_TEXT);
   });
 
   // ---- DOM APIs written in JS over the native ones (DESIGN "The DOM APIs"; phase 2 moves the
@@ -2535,85 +2582,107 @@
   // __mrtInnerText (Host::inner_text: GetInnerText's rendered text over the layout's frames, or
   // textContent when the element is not rendered); the setters make TextToNode's nodes.
   if (!isWorker) {
-    const { createTextNode, createElementNS, createDocumentFragment } = Document.prototype;
-    const appendChild = Node.prototype.appendChild;
-    const checkThis = (self, what) => {
-      if (!(self instanceof HTMLElement)) throw new TypeError(`'${what}' called on an object that does not implement interface HTMLElement.`);
-    };
-    // [LegacyNullToEmptyString] DOMString
-    const domString = v => (v === null ? "" : `${v}`);
-    // TextToNode: text runs as Text nodes, each \r, \n or \r\n a <br>; one node alone, more in a
-    // fragment, null for ""
-    const textToNode = (doc, value) => {
-      let str = "", fragment = null;
-      const add = node => {
-        if (!fragment) fragment = createDocumentFragment.call(doc);
-        appendChild.call(fragment, node);
+    lazyMember(HTMLElement.prototype, "innerText", "accessor", 0, LAZY_HTML_TEXT);
+    lazyMember(HTMLElement.prototype, "outerText", "accessor", 0, LAZY_HTML_TEXT);
+    // The piece "html-text" (native_html.h, task bd9f6): innerText and outerText, a, script and
+    // title's text, and the URL parts of a link (HTMLHyperlinkElementUtils), whose stand-ins are below
+    lazyPieces[LAZY_HTML_TEXT] = () => {
+      // @PIECE html-text
+      const def = (iface, name, get, set) => {
+        lazyImpls[iface + ".get " + name] = get;
+        if (set) lazyImpls[iface + ".set " + name] = set;
       };
-      for (let i = 0; ; i++) {
-        // a \r\n pair should only generate one <br>, so just skip the \r
-        if (i < value.length && value[i] === "\r" && i + 1 < value.length && value[i + 1] === "\n") i++;
-        if (i === value.length || value[i] === "\r" || value[i] === "\n") {
-          if (str) {
-            const text = createTextNode.call(doc, str);
-            if (!fragment && i === value.length) return text;
-            add(text);
+      const { createTextNode, createElementNS, createDocumentFragment } = Document.prototype;
+      const appendChild = Node.prototype.appendChild;
+      const checkThis = (self, what) => {
+        if (!(self instanceof HTMLElement)) throw new TypeError(`'${what}' called on an object that does not implement interface HTMLElement.`);
+      };
+      // [LegacyNullToEmptyString] DOMString
+      const domString = v => (v === null ? "" : `${v}`);
+      // TextToNode: text runs as Text nodes, each \r, \n or \r\n a <br>; one node alone, more in a
+      // fragment, null for ""
+      const textToNode = (doc, value) => {
+        let str = "", fragment = null;
+        const add = node => {
+          if (!fragment) fragment = createDocumentFragment.call(doc);
+          appendChild.call(fragment, node);
+        };
+        for (let i = 0; ; i++) {
+          // a \r\n pair should only generate one <br>, so just skip the \r
+          if (i < value.length && value[i] === "\r" && i + 1 < value.length && value[i + 1] === "\n") i++;
+          if (i === value.length || value[i] === "\r" || value[i] === "\n") {
+            if (str) {
+              const text = createTextNode.call(doc, str);
+              if (!fragment && i === value.length) return text;
+              add(text);
+            }
+            if (i === value.length) break;
+            str = "";
+            const br = createElementNS.call(doc, "http://www.w3.org/1999/xhtml", "br");
+            if (!fragment && i + 1 === value.length) return br;
+            add(br);
+          } else {
+            str += value[i];
           }
-          if (i === value.length) break;
-          str = "";
-          const br = createElementNS.call(doc, "http://www.w3.org/1999/xhtml", "br");
-          if (!fragment && i + 1 === value.length) return br;
-          add(br);
-        } else {
-          str += value[i];
         }
+        return fragment;
+      };
+      // MergeWithNextTextNode
+      const mergeWithNextTextNode = text => {
+        const next = text.nextSibling;
+        if (!(next instanceof Text)) return;
+        text.appendData(next.data);
+        next.remove();
+      };
+      def("HTMLElement", "innerText", function () {
+        checkThis(this, "get innerText");
+        return __mrtInnerText(this);
+      }, ceReactions(function (v) {
+        checkThis(this, "set innerText");
+        __mrtReplaceChildren(this, textToNode(this.ownerDocument, domString(v)));
+      }));
+      def("HTMLElement", "outerText", function () {
+        checkThis(this, "get outerText");
+        return __mrtInnerText(this);
+      }, ceReactions(function (v) {
+        // SetOuterText
+        checkThis(this, "set outerText");
+        const value = domString(v);
+        const parent = this.parentNode;
+        if (!parent) throw new DOMException("HTMLElement.outerText setter: Element has no parent", "NoModificationAllowedError");
+        const next = this.nextSibling, previous = this.previousSibling;
+        // an empty Text node for "" (https://github.com/whatwg/html/issues/7508)
+        const node = textToNode(this.ownerDocument, value) || createTextNode.call(this.ownerDocument, "");
+        // (Node.prototype.replaceChild is defined further down)
+        Node.prototype.replaceChild.call(parent, node, this);
+        if (next && next.previousSibling instanceof Text) mergeWithNextTextNode(next.previousSibling);
+        if (previous instanceof Text) mergeWithNextTextNode(previous);
+      }));
+      // `text` is the content of a, script and title
+      for (const name of ["HTMLAnchorElement", "HTMLScriptElement", "HTMLTitleElement"]) {
+        def(name, "text", function () { return this.textContent; }, function (v) { this.textContent = String(v); });
       }
-      return fragment;
+      // the URL parts of a link (HTMLHyperlinkElementUtils), from its href, against the page's URL
+      for (const part of HYPERLINK_PARTS) for (const name of HTML_ATTRIBUTE_OWNERS[part] || ["Element"]) {
+        def(name, part, function () {
+          const href = this.getAttribute("href");
+          if (href === null) return "";
+          try { return new URL(href, currentPageURL().href)[part]; } catch (e) { return ""; }
+        }, function (v) {
+          try { const u = new URL(this.getAttribute("href") || "", currentPageURL().href); u[part] = v; this.setAttribute("href", u.href); } catch (e) {}
+        });
+      }
+      // @END html-text
     };
-    // MergeWithNextTextNode
-    const mergeWithNextTextNode = text => {
-      const next = text.nextSibling;
-      if (!(next instanceof Text)) return;
-      text.appendData(next.data);
-      next.remove();
-    };
-    getter(HTMLElement.prototype, "innerText", function () {
-      checkThis(this, "get innerText");
-      return __mrtInnerText(this);
-    }, ceReactions(function (v) {
-      checkThis(this, "set innerText");
-      __mrtReplaceChildren(this, textToNode(this.ownerDocument, domString(v)));
-    }));
-    getter(HTMLElement.prototype, "outerText", function () {
-      checkThis(this, "get outerText");
-      return __mrtInnerText(this);
-    }, ceReactions(function (v) {
-      // SetOuterText
-      checkThis(this, "set outerText");
-      const value = domString(v);
-      const parent = this.parentNode;
-      if (!parent) throw new DOMException("HTMLElement.outerText setter: Element has no parent", "NoModificationAllowedError");
-      const next = this.nextSibling, previous = this.previousSibling;
-      // an empty Text node for "" (https://github.com/whatwg/html/issues/7508)
-      const node = textToNode(this.ownerDocument, value) || createTextNode.call(this.ownerDocument, "");
-      // (Node.prototype.replaceChild is defined further down)
-      Node.prototype.replaceChild.call(parent, node, this);
-      if (next && next.previousSibling instanceof Text) mergeWithNextTextNode(next.previousSibling);
-      if (previous instanceof Text) mergeWithNextTextNode(previous);
-    }));
   }
+  const HYPERLINK_PARTS = ["protocol", "host", "hostname", "port", "pathname", "search", "hash", "origin", "username", "password"];
   // DOM #dom-element-toggleattribute: the name checked first, whatever is then done
   if (!isWorker) nativeNodeMember("Element", "toggleAttribute");
   // the URL parts of a link (HTMLHyperlinkElementUtils), from its href
-  if (!isWorker) for (const part of ["protocol", "host", "hostname", "port", "pathname", "search", "hash", "origin", "username", "password"]) {
-    reflect(part, function () {
-      const href = this.getAttribute("href");
-      if (href === null) return "";
-      try { return new URL(href, pageURL.href)[part]; } catch (e) { return ""; }
-    }, function (v) {
-      try { const u = new URL(this.getAttribute("href") || "", pageURL.href); u[part] = v; this.setAttribute("href", u.href); } catch (e) {}
-    });
-  }
+  // (native stand-ins over the piece "html-text", above; native_html.h, task bd9f6)
+  if (!isWorker) for (const part of HYPERLINK_PARTS) forOwners(part, proto => {
+    if (!Object.prototype.hasOwnProperty.call(proto, part)) lazyMember(proto, part, "accessor", 0, LAZY_HTML_TEXT);
+  });
   // nodeValue is the C++ layer's (native_nodes.h)
   if (!isWorker) nativeNodeMember("Node", "nodeValue");
   // The CSSOM of style sheets (Gecko's StyleSheet, ServoCSSRuleList and css::Rule): a sheet's rules
@@ -3814,129 +3883,153 @@
   }
   // ---- tables: HTMLTableElement, HTMLTableSectionElement, HTMLTableRowElement and HTMLTableCellElement
   // (dom/html/HTMLTable*Element.cpp), over the DOM; the collections are live and [SameObject] (B11) ----
-  const isHTMLEl = (n, ...tags) => n && n.nodeType === 1 && n.namespaceURI === "http://www.w3.org/1999/xhtml" && tags.includes(n.localName);
-  const childrenTagged = (el, ...tags) => arrayFrom(el.childNodes).filter(c => isHTMLEl(c, ...tags));
-  const firstChildTagged = (el, tag) => childrenTagged(el, tag)[0] || null;
-  const indexSizeError = () => new DOMException("Index or size is negative or greater than the allowed amount", "IndexSizeError");
   if (!isWorker) {
     const T = global.HTMLTableElement.prototype, S = global.HTMLTableSectionElement.prototype;
     const R = global.HTMLTableRowElement.prototype, C = global.HTMLTableCellElement.prototype;
-    // TableRowsCollection: the rows of the thead children, then the table's own and its tbody
-    // children's in tree order, then those of the tfoot children
-    const tableRows = table => {
-      const out = [], heads = [], feet = [];
-      for (const c of table.childNodes) {
-        if (isHTMLEl(c, "thead")) heads.push(...childrenTagged(c, "tr"));
-        else if (isHTMLEl(c, "tfoot")) feet.push(...childrenTagged(c, "tr"));
-        else if (isHTMLEl(c, "tbody")) out.push(...childrenTagged(c, "tr"));
-        else if (isHTMLEl(c, "tr")) out.push(c);
+    // native stand-ins (native_html.h, task bd9f6) over the piece "tables", made when a window first
+    // calls one of these members
+    const L = (proto, name, kind, length = 0) => lazyMember(proto, name, kind, length, LAZY_TABLES);
+    for (const name of ["caption", "tHead", "tFoot"]) L(T, name, "accessor");
+    for (const name of ["tBodies", "rows"]) L(T, name, "getter");
+    for (const [name, length] of [["createCaption", 0], ["createTHead", 0], ["createTFoot", 0], ["deleteCaption", 0], ["deleteTHead", 0],
+      ["deleteTFoot", 0], ["createTBody", 0], ["insertRow", 0], ["deleteRow", 1]]) L(T, name, "method", length);
+    L(S, "rows", "getter");
+    L(S, "insertRow", "method", 0);
+    L(S, "deleteRow", "method", 1);
+    for (const name of ["cells", "rowIndex", "sectionRowIndex"]) L(R, name, "getter");
+    L(R, "insertCell", "method", 0);
+    L(R, "deleteCell", "method", 1);
+    L(C, "cellIndex", "getter");
+    lazyPieces[LAZY_TABLES] = () => {
+      // @PIECE tables
+      const def = (iface, name, get, set) => {
+        lazyImpls[iface + ".get " + name] = get;
+        if (set) lazyImpls[iface + ".set " + name] = set;
+      };
+      const defM = (iface, name, f) => { lazyImpls[iface + "." + name] = f; };
+      const isHTMLEl = (n, ...tags) => n && n.nodeType === 1 && n.namespaceURI === "http://www.w3.org/1999/xhtml" && tags.includes(n.localName);
+      const childrenTagged = (el, ...tags) => arrayFrom(el.childNodes).filter(c => isHTMLEl(c, ...tags));
+      const firstChildTagged = (el, tag) => childrenTagged(el, tag)[0] || null;
+      const indexSizeError = () => new DOMException("Index or size is negative or greater than the allowed amount", "IndexSizeError");
+      // TableRowsCollection: the rows of the thead children, then the table's own and its tbody
+      // children's in tree order, then those of the tfoot children
+      const tableRows = table => {
+        const out = [], heads = [], feet = [];
+        for (const c of table.childNodes) {
+          if (isHTMLEl(c, "thead")) heads.push(...childrenTagged(c, "tr"));
+          else if (isHTMLEl(c, "tfoot")) feet.push(...childrenTagged(c, "tr"));
+          else if (isHTMLEl(c, "tbody")) out.push(...childrenTagged(c, "tr"));
+          else if (isHTMLEl(c, "tr")) out.push(c);
+        }
+        return heads.concat(out, feet);
+      };
+      // the WebIDL type first (a TypeError), then the tag (HTMLTableElement::SetTHead and the others)
+      const setSection = (table, tag, value, before) => {
+        const type = tag === "caption" ? global.HTMLTableCaptionElement : global.HTMLTableSectionElement;
+        if (value !== null && !(value instanceof type)) throw new TypeError(`Value being assigned is not an object of type ${type.name}.`);
+        if (value !== null && !isHTMLEl(value, tag)) throw new DOMException("Hierarchy request error", "HierarchyRequestError");
+        const old = firstChildTagged(table, tag);
+        if (old) old.remove();
+        if (value) table.insertBefore(value, before(table));
+      };
+      const firstNotCaptionOrColgroup = t => arrayFrom(t.childNodes).find(c => c.nodeType === 1 && !isHTMLEl(c, "caption", "colgroup")) || null;
+      def("HTMLTableElement", "caption", function () { return firstChildTagged(this, "caption"); }, function (v) { setSection(this, "caption", v, t => t.firstChild); });
+      def("HTMLTableElement", "tHead", function () { return firstChildTagged(this, "thead"); }, function (v) { setSection(this, "thead", v, firstNotCaptionOrColgroup); });
+      def("HTMLTableElement", "tFoot", function () { return firstChildTagged(this, "tfoot"); }, function (v) { setSection(this, "tfoot", v, () => null); });
+      // [SameObject] live collections (B11)
+      const liveOf = (el, key, query) => sameObject(el, key, () => liveList(HTMLCollection, () => query(el)));
+      def("HTMLTableElement", "tBodies", function () { return liveOf(this, "tBodies", t => childrenTagged(t, "tbody")); });
+      def("HTMLTableElement", "rows", function () { return liveOf(this, "rows", tableRows); });
+      const create = (tag, where) => function () {
+        let el = firstChildTagged(this, tag);
+        if (!el) { el = this.ownerDocument.createElement(tag); this.insertBefore(el, where(this)); }
+        return el;
+      };
+      defM("HTMLTableElement", "createCaption", create("caption", t => t.firstChild));
+      defM("HTMLTableElement", "createTHead", create("thead", firstNotCaptionOrColgroup));
+      defM("HTMLTableElement", "createTFoot", create("tfoot", () => null));
+      for (const [name, tag] of [["deleteCaption", "caption"], ["deleteTHead", "thead"], ["deleteTFoot", "tfoot"]]) {
+        defM("HTMLTableElement", name, function () { const el = firstChildTagged(this, tag); if (el) el.remove(); });
       }
-      return heads.concat(out, feet);
+      // CreateTBody: after the last tbody child, or at the end
+      defM("HTMLTableElement", "createTBody", function () {
+        const el = this.ownerDocument.createElement("tbody");
+        const bodies = childrenTagged(this, "tbody");
+        this.insertBefore(el, bodies.length ? bodies[bodies.length - 1].nextSibling : null);
+        return el;
+      });
+      defM("HTMLTableElement", "insertRow", function (index = -1) {
+        index = Number(index) | 0;
+        const rows = tableRows(this);
+        if (index < -1 || index > rows.length) throw indexSizeError();
+        const row = this.ownerDocument.createElement("tr");
+        if (rows.length) {
+          const ref = rows[index === -1 || index === rows.length ? rows.length - 1 : index];
+          if (index === -1 || index === rows.length) ref.parentNode.appendChild(row);
+          else ref.parentNode.insertBefore(row, ref);
+        } else {
+          let group = null;
+          for (let c = this.lastChild; c; c = c.previousSibling) if (isHTMLEl(c, "tbody")) { group = c; break; }
+          if (!group) { group = this.ownerDocument.createElement("tbody"); this.appendChild(group); }
+          group.appendChild(row);
+        }
+        return row;
+      });
+      defM("HTMLTableElement", "deleteRow", function (index) {
+        index = Number(index) | 0;
+        const rows = tableRows(this);
+        if (index === -1) { if (rows.length) rows[rows.length - 1].remove(); return; }
+        if (index < -1 || index >= rows.length) throw indexSizeError();
+        rows[index].remove();
+      });
+      def("HTMLTableSectionElement", "rows", function () { return liveOf(this, "rows", s => childrenTagged(s, "tr")); });
+      defM("HTMLTableSectionElement", "insertRow", function (index = -1) {
+        index = Number(index) | 0;
+        const rows = childrenTagged(this, "tr");
+        if (index < -1 || index > rows.length) throw indexSizeError();
+        const row = this.ownerDocument.createElement("tr");
+        this.insertBefore(row, index === -1 || index === rows.length ? null : rows[index]);
+        return row;
+      });
+      defM("HTMLTableSectionElement", "deleteRow", function (index) {
+        index = Number(index) | 0;
+        const rows = childrenTagged(this, "tr");
+        if (index === -1) { if (rows.length) rows[rows.length - 1].remove(); return; }
+        if (index < -1 || index >= rows.length) throw indexSizeError();
+        rows[index].remove();
+      });
+      def("HTMLTableRowElement", "cells", function () { return liveOf(this, "cells", r => childrenTagged(r, "td", "th")); });
+      // rowIndex: the row's place in its table's rows; -1 outside a table (HTMLTableRowElement::RowIndex)
+      def("HTMLTableRowElement", "rowIndex", function () {
+        let p = this.parentNode;
+        if (isHTMLEl(p, "thead", "tbody", "tfoot")) p = p.parentNode;
+        return isHTMLEl(p, "table") ? tableRows(p).indexOf(this) : -1;
+      });
+      def("HTMLTableRowElement", "sectionRowIndex", function () {
+        const p = this.parentNode;
+        return isHTMLEl(p, "thead", "tbody", "tfoot", "table") ? childrenTagged(p, "tr").indexOf(this) : -1;
+      });
+      defM("HTMLTableRowElement", "insertCell", function (index = -1) {
+        index = Number(index) | 0;
+        const cells = childrenTagged(this, "td", "th");
+        if (index < -1 || index > cells.length) throw indexSizeError();
+        const cell = this.ownerDocument.createElement("td");
+        this.insertBefore(cell, index === -1 || index === cells.length ? null : cells[index]);
+        return cell;
+      });
+      defM("HTMLTableRowElement", "deleteCell", function (index) {
+        index = Number(index) | 0;
+        const cells = childrenTagged(this, "td", "th");
+        if (index === -1) { if (cells.length) cells[cells.length - 1].remove(); return; }
+        if (index < -1 || index >= cells.length) throw indexSizeError();
+        cells[index].remove();
+      });
+      def("HTMLTableCellElement", "cellIndex", function () {
+        return isHTMLEl(this.parentNode, "tr") ? childrenTagged(this.parentNode, "td", "th").indexOf(this) : -1;
+      });
+
+      // @END tables
     };
-    // the WebIDL type first (a TypeError), then the tag (HTMLTableElement::SetTHead and the others)
-    const setSection = (table, tag, value, before) => {
-      const type = tag === "caption" ? global.HTMLTableCaptionElement : global.HTMLTableSectionElement;
-      if (value !== null && !(value instanceof type)) throw new TypeError(`Value being assigned is not an object of type ${type.name}.`);
-      if (value !== null && !isHTMLEl(value, tag)) throw new DOMException("Hierarchy request error", "HierarchyRequestError");
-      const old = firstChildTagged(table, tag);
-      if (old) old.remove();
-      if (value) table.insertBefore(value, before(table));
-    };
-    const firstNotCaptionOrColgroup = t => arrayFrom(t.childNodes).find(c => c.nodeType === 1 && !isHTMLEl(c, "caption", "colgroup")) || null;
-    getter(T, "caption", function () { return firstChildTagged(this, "caption"); }, function (v) { setSection(this, "caption", v, t => t.firstChild); });
-    getter(T, "tHead", function () { return firstChildTagged(this, "thead"); }, function (v) { setSection(this, "thead", v, firstNotCaptionOrColgroup); });
-    getter(T, "tFoot", function () { return firstChildTagged(this, "tfoot"); }, function (v) { setSection(this, "tfoot", v, () => null); });
-    // [SameObject] live collections (B11)
-    const liveOf = (el, key, query) => sameObject(el, key, () => liveList(HTMLCollection, () => query(el)));
-    getter(T, "tBodies", function () { return liveOf(this, "tBodies", t => childrenTagged(t, "tbody")); });
-    getter(T, "rows", function () { return liveOf(this, "rows", tableRows); });
-    const create = (tag, where) => function () {
-      let el = firstChildTagged(this, tag);
-      if (!el) { el = this.ownerDocument.createElement(tag); this.insertBefore(el, where(this)); }
-      return el;
-    };
-    define(T, "createCaption", create("caption", t => t.firstChild));
-    define(T, "createTHead", create("thead", firstNotCaptionOrColgroup));
-    define(T, "createTFoot", create("tfoot", () => null));
-    for (const [name, tag] of [["deleteCaption", "caption"], ["deleteTHead", "thead"], ["deleteTFoot", "tfoot"]]) {
-      define(T, name, function () { const el = firstChildTagged(this, tag); if (el) el.remove(); });
-    }
-    // CreateTBody: after the last tbody child, or at the end
-    define(T, "createTBody", function () {
-      const el = this.ownerDocument.createElement("tbody");
-      const bodies = childrenTagged(this, "tbody");
-      this.insertBefore(el, bodies.length ? bodies[bodies.length - 1].nextSibling : null);
-      return el;
-    });
-    define(T, "insertRow", function (index = -1) {
-      index = Number(index) | 0;
-      const rows = tableRows(this);
-      if (index < -1 || index > rows.length) throw indexSizeError();
-      const row = this.ownerDocument.createElement("tr");
-      if (rows.length) {
-        const ref = rows[index === -1 || index === rows.length ? rows.length - 1 : index];
-        if (index === -1 || index === rows.length) ref.parentNode.appendChild(row);
-        else ref.parentNode.insertBefore(row, ref);
-      } else {
-        let group = null;
-        for (let c = this.lastChild; c; c = c.previousSibling) if (isHTMLEl(c, "tbody")) { group = c; break; }
-        if (!group) { group = this.ownerDocument.createElement("tbody"); this.appendChild(group); }
-        group.appendChild(row);
-      }
-      return row;
-    });
-    define(T, "deleteRow", function (index) {
-      index = Number(index) | 0;
-      const rows = tableRows(this);
-      if (index === -1) { if (rows.length) rows[rows.length - 1].remove(); return; }
-      if (index < -1 || index >= rows.length) throw indexSizeError();
-      rows[index].remove();
-    });
-    getter(S, "rows", function () { return liveOf(this, "rows", s => childrenTagged(s, "tr")); });
-    define(S, "insertRow", function (index = -1) {
-      index = Number(index) | 0;
-      const rows = childrenTagged(this, "tr");
-      if (index < -1 || index > rows.length) throw indexSizeError();
-      const row = this.ownerDocument.createElement("tr");
-      this.insertBefore(row, index === -1 || index === rows.length ? null : rows[index]);
-      return row;
-    });
-    define(S, "deleteRow", function (index) {
-      index = Number(index) | 0;
-      const rows = childrenTagged(this, "tr");
-      if (index === -1) { if (rows.length) rows[rows.length - 1].remove(); return; }
-      if (index < -1 || index >= rows.length) throw indexSizeError();
-      rows[index].remove();
-    });
-    getter(R, "cells", function () { return liveOf(this, "cells", r => childrenTagged(r, "td", "th")); });
-    // rowIndex: the row's place in its table's rows; -1 outside a table (HTMLTableRowElement::RowIndex)
-    getter(R, "rowIndex", function () {
-      let p = this.parentNode;
-      if (isHTMLEl(p, "thead", "tbody", "tfoot")) p = p.parentNode;
-      return isHTMLEl(p, "table") ? tableRows(p).indexOf(this) : -1;
-    });
-    getter(R, "sectionRowIndex", function () {
-      const p = this.parentNode;
-      return isHTMLEl(p, "thead", "tbody", "tfoot", "table") ? childrenTagged(p, "tr").indexOf(this) : -1;
-    });
-    define(R, "insertCell", function (index = -1) {
-      index = Number(index) | 0;
-      const cells = childrenTagged(this, "td", "th");
-      if (index < -1 || index > cells.length) throw indexSizeError();
-      const cell = this.ownerDocument.createElement("td");
-      this.insertBefore(cell, index === -1 || index === cells.length ? null : cells[index]);
-      return cell;
-    });
-    define(R, "deleteCell", function (index) {
-      index = Number(index) | 0;
-      const cells = childrenTagged(this, "td", "th");
-      if (index === -1) { if (cells.length) cells[cells.length - 1].remove(); return; }
-      if (index < -1 || index >= cells.length) throw indexSizeError();
-      cells[index].remove();
-    });
-    getter(C, "cellIndex", function () {
-      return isHTMLEl(this.parentNode, "tr") ? childrenTagged(this.parentNode, "td", "th").indexOf(this) : -1;
-    });
   }
   // ---- editing commands (Document::QueryCommandSupported and the others, dom/base/Document.cpp) ----
   //

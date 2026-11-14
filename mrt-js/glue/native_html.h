@@ -140,15 +140,18 @@ static bool Global_mrtEventHandlers(JSContext* cx, unsigned argc, JS::Value* vp)
 //   unsigned  the same parse, clamped to [lo, hi] when given; the setter writes ToUint32(v), the
 //             default above 2^31 - 1, with Gecko's zero handling (IndexSizeError, or the default)
 //   imgdim    HTMLImageElement's hspace/vspace: the leading digits ("+10px" is 10), 0 when none
+//   tokens    a [SameObject, PutForwards=value] DOMTokenList over the attribute (native_lists.h), with
+//             its supported tokens when given (relList, sizes, htmlFor, sandbox; 6d)
 
-enum ReflectKind : uint8_t { RK_STRING, RK_NULLABLE, RK_URL, RK_BOOL, RK_ENUM, RK_LONG, RK_UNSIGNED, RK_IMGDIM };
+enum ReflectKind : uint8_t { RK_STRING, RK_NULLABLE, RK_URL, RK_BOOL, RK_ENUM, RK_LONG, RK_UNSIGNED, RK_IMGDIM, RK_TOKENS };
 enum ReflectParse : uint8_t { RP_INT, RP_NONNEG, RP_POSITIVE, RP_DIMENSION };
 enum ReflectZero : uint8_t { RZ_KEEP, RZ_THROW, RZ_DEFAULT };
 struct ReflectSpec {
   ReflectKind kind = RK_STRING;
   std::string attr;
   bool encode = false;                  // (url)
-  std::vector<std::string> keywords;    // (enum, lowercase)
+  std::vector<std::string> keywords;    // (enum, lowercase; tokens: the supported tokens)
+  bool hasSupported = false;            // (tokens: whether the attribute has supported tokens)
   std::string missing;                  // (enum)
   ReflectParse parse = RP_INT;          // (long, unsigned)
   int32_t dflt = 0;
@@ -276,6 +279,11 @@ static bool Reflected_get(JSContext* cx, unsigned argc, JS::Value* vp) {
       args.rval().setNumber(uint32_t(r));
       return true;
     }
+    case RK_TOKENS: {
+      std::optional<std::vector<std::string>> supported;
+      if (spec->hasSupported) supported = spec->keywords;
+      return TokenListFor(cx, el, spec->attr, std::move(supported), args.rval());
+    }
     case RK_IMGDIM: {
       int32_t r = 0;
       if (v) {
@@ -343,6 +351,14 @@ static bool Reflected_set(JSContext* cx, unsigned argc, JS::Value* vp) {
       ReflectWrite(cx, el, spec->attr, std::to_string(n > 2147483647u ? uint32_t(spec->dflt) : n));
       return true;
     }
+    case RK_TOKENS: {
+      std::optional<std::vector<std::string>> supported;
+      if (spec->hasSupported) supported = spec->keywords;
+      JS::RootedValue list(cx);
+      if (!TokenListFor(cx, el, spec->attr, std::move(supported), &list)) return false;
+      JS::RootedObject obj(cx, &list.toObject());
+      return JS_SetProperty(cx, obj, "value", v);
+    }
     case RK_IMGDIM: {
       uint32_t n;
       if (!JS::ToUint32(cx, v, &n)) return false;
@@ -381,6 +397,17 @@ static int InternReflectSpec(JSContext* cx, JS::HandleObject arr) {
   else if (kind == "url") s.kind = RK_URL, s.encode = part(2) == "true";
   else if (kind == "bool") s.kind = RK_BOOL;
   else if (kind == "imgdim") s.kind = RK_IMGDIM;
+  else if (kind == "tokens") {
+    s.kind = RK_TOKENS;
+    s.hasSupported = parts.size() > 2 && !parts[2].empty();
+    std::string k = part(2);
+    for (size_t at = 0; at < k.size();) {
+      size_t sp = k.find(' ', at);
+      if (sp == std::string::npos) sp = k.size();
+      if (sp > at) s.keywords.push_back(k.substr(at, sp - at));
+      at = sp + 1;
+    }
+  }
   else if (kind == "enum") {
     s.kind = RK_ENUM;
     std::string k = part(2);
@@ -443,6 +470,108 @@ static bool Global_mrtReflect(JSContext* cx, unsigned argc, JS::Value* vp) {
   if (!out || !JS_DefineProperty(cx, proto, prop.c_str(), getter, setter, JSPROP_ENUMERATE) ||
       !JS_SetElement(cx, out, 0, getter) || !JS_SetElement(cx, out, 1, setter)) {
     return false;
+  }
+  args.rval().setObject(*out);
+  return true;
+}
+
+// ---- checkpoint 6d: members whose implementation is a piece made on first use ----
+//
+// The HTML element members that keep JS state or use JS services (the popover's open set, the ARIA
+// element references, the tables' DOM operations, the JS URL parser of HTMLHyperlinkElementUtils,
+// meter/progress number rules, ...). Each is a native function per prototype, made where bridge.js
+// defined its JS one (the prototype keeps its key order), as Gecko's binding makes one: it checks
+// `this` against its prototype's interface, then calls the implementation, which a bridge.js piece
+// registers when it is first needed (__mrt.pieceMember(piece, key): the window instantiates the
+// piece then). The key is "<interface>.<the member's label>" ("HTMLElement.get tabIndex",
+// "HTMLElement.showPopover"); the stand-in keeps what it found in its first reserved slot, so a
+// window pays for the piece only once it calls one of its members, and a call is then one native
+// hop. A window that never calls one never makes the piece (its cost is charged to the windows that
+// do: piece_stencils and their realms' JS).
+
+// the implementation once found (undefined before); slot | piece << 16 | LM_PROMISE
+enum { LM_IMPL, LM_CHECK };
+// an operation that returns a promise: a `this` of another interface rejects it (Web IDL
+// #dfn-create-operation-function step 2, prelude.js's PROMISE_MEMBERS) instead of throwing
+static const int32_t LM_PROMISE = 1 << 24;
+static bool LazyMember_call(JSContext* cx, unsigned argc, JS::Value* vp) {
+  JS::CallArgs args = JS::CallArgsFromVp(argc, vp);
+  JSObject* callee = &args.callee();
+  int32_t check = js::GetFunctionNativeReserved(callee, LM_CHECK).toInt32();
+  int slot = check & 0xffff, piece = (check >> 16) & 0xff;
+  uint32_t id = NodeOf(args.thisv());
+  if (!id || !NodeImplementsSlot(id, slot)) {
+    JSAutoRealm ar(cx, callee);
+    JS::RootedString fid(cx, JS_GetMaybePartialFunctionId(JS_GetObjectFunction(callee)));
+    JS::UniqueChars member = fid ? JS_EncodeStringToUTF8(cx, fid) : nullptr;
+    ThrowTypeError(cx, "'%s' called on an object that does not implement interface %s.", member ? member.get() : "",
+                   TrampolineInterface(slot));
+    if (!(check & LM_PROMISE)) return false;
+    JS::RootedValue error(cx);
+    if (!JS_GetPendingException(cx, &error)) return false;
+    JS_ClearPendingException(cx);
+    JSObject* promise = JS::CallOriginalPromiseReject(cx, error);
+    if (!promise) return false;
+    args.rval().setObject(*promise);
+    return true;
+  }
+  JS::RootedValue impl(cx, js::GetFunctionNativeReserved(callee, LM_IMPL));
+  if (!impl.isObject()) {
+    JSAutoRealm ar(cx, callee);
+    JS::RootedString fid(cx, JS_GetMaybePartialFunctionId(JS_GetObjectFunction(callee)));
+    JS::UniqueChars member = fid ? JS_EncodeStringToUTF8(cx, fid) : nullptr;
+    if (!member) return false;
+    std::string key = std::string(TrampolineInterface(slot)) + "." + member.get();
+    JS::RootedValueArray<2> argv(cx);
+    argv[0].setInt32(piece);
+    if (!NewString(cx, key.data(), key.size(), argv[1])) return false;
+    if (!CallMrtHook(cx, "pieceMember", argv, &impl)) {
+      return JS_IsExceptionPending(cx) ? false : ThrowTypeError(cx, "no piece for %s", key.c_str());
+    }
+    if (!impl.isObject() || !JS::IsCallable(&impl.toObject())) return ThrowTypeError(cx, "no implementation of %s", key.c_str());
+    // (the hook may have run a compacting GC: the callee as args holds it now, not `callee`)
+    js::SetFunctionNativeReserved(&args.callee(), LM_IMPL, impl);
+  }
+  JS::RootedValue thisv(cx, args.thisv());
+  JS::RootedValueVector argv(cx);
+  if (!argv.append(args.array(), args.length())) return false;
+  return JS::Call(cx, thisv, impl, JS::HandleValueArray(argv), args.rval());
+}
+
+static JSObject* NewLazyMember(JSContext* cx, const std::string& label, unsigned nargs, int slot, int piece, bool promise = false) {
+  JSFunction* f = js::NewFunctionWithReserved(cx, LazyMember_call, nargs, 0, label.c_str());
+  if (!f) return nullptr;
+  JSObject* obj = JS_GetFunctionObject(f);
+  js::SetFunctionNativeReserved(obj, LM_CHECK, JS::Int32Value(int32_t(slot | (piece << 16)) | (promise ? LM_PROMISE : 0)));
+  return obj;
+}
+
+// __mrtLazyMember(proto, name, kind, length, piece): puts member `name` of node interface prototype
+// `proto` as native stand-ins over piece `piece`'s implementation, and returns its functions, which
+// prelude.js records as native members. kind: "method" (writable, enumerable, configurable; its
+// length `length`), "promise" (the same, returning a promise), "getter" or "accessor" (enumerable,
+// configurable; a getter and a setter).
+static bool Global_mrtLazyMember(JSContext* cx, unsigned argc, JS::Value* vp) {
+  JS::CallArgs args = JS::CallArgsFromVp(argc, vp);
+  JS::RootedObject global(cx, JS::CurrentGlobalOrNull(cx));
+  int slot = args.get(0).isObject() ? NodePrototypeSlot(global, &args[0].toObject()) : -1;
+  std::string name, kind;
+  int32_t length = 0, piece = 0;
+  if (slot < 0 || !ArgUTF8(cx, args.get(1), name) || !ArgUTF8(cx, args.get(2), kind) || !JS::ToInt32(cx, args.get(3), &length) ||
+      !JS::ToInt32(cx, args.get(4), &piece)) {
+    return JS_IsExceptionPending(cx) ? false : ThrowTypeError(cx, "__mrtLazyMember: (node interface prototype, name, kind, length, piece)");
+  }
+  JS::RootedObject proto(cx, &args[0].toObject());
+  JS::RootedObject out(cx, JS::NewArrayObject(cx, 0));
+  if (!out) return false;
+  if (kind == "method" || kind == "promise") {
+    JS::RootedObject f(cx, NewLazyMember(cx, name, unsigned(length), slot, piece, kind == "promise"));
+    if (!f || !JS_DefineProperty(cx, proto, name.c_str(), f, JSPROP_ENUMERATE) || !JS_SetElement(cx, out, 0, f)) return false;
+  } else {
+    JS::RootedObject getter(cx, NewLazyMember(cx, "get " + name, 0, slot, piece)), setter(cx);
+    if (!getter || !JS_SetElement(cx, out, 0, getter)) return false;
+    if (kind == "accessor" && (!(setter = NewLazyMember(cx, "set " + name, 1, slot, piece)) || !JS_SetElement(cx, out, 1, setter))) return false;
+    if (!JS_DefineProperty(cx, proto, name.c_str(), getter, setter, JSPROP_ENUMERATE)) return false;
   }
   args.rval().setObject(*out);
   return true;

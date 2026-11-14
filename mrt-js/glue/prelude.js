@@ -221,6 +221,12 @@
   const reflectNative = !isWorker ? global.__mrtReflect : null;
   if (!isWorker) delete global.__mrtReflect;
   const nativeReflect = (proto, prop, spec) => { for (const f of reflectNative(proto, prop, spec)) nativeMembers.add(f); };
+  // A member whose implementation is a bridge.js piece made on first use (native_html.h, task bd9f6):
+  // native stand-ins put on `proto` here, recorded as native; `kind` "method" (of length `length`),
+  // "getter" or "accessor"; `piece` the index __mrt.pieceMember gets.
+  const lazyMemberNative = !isWorker ? global.__mrtLazyMember : null;
+  if (!isWorker) delete global.__mrtLazyMember;
+  const lazyMember = (proto, name, kind, length, piece) => { for (const f of lazyMemberNative(proto, name, kind, length, piece)) nativeMembers.add(f); };
 
   // CSS animations and transitions (B81, ca52c) run in the style engine on the documents' animation
   // timeline, which moves at each refresh tick (refreshTick); their events come back from the
@@ -1447,26 +1453,14 @@
 
   // DOMTokenList is the C++ layer's (native_lists.h, task e9dce): a list over its element's attribute,
   // one per element and attribute ([SameObject]), named on the global here, where its key order has
-  // it. tokenListAttribute puts a [PutForwards=value] DOMTokenList attribute on `proto` (the HTML
-  // elements' relList, sizes, htmlFor and sandbox, bridge.js's: the adapter __mrtTokenList);
-  // `supported` is the attribute's supported tokens (lowercase), or null.
+  // it. The HTML elements' token-list attributes (relList, sizes, htmlFor, sandbox) are native too
+  // (native_html.h's "tokens" reflected kind, task bd9f6); __mrtTokenList, the adapter the JS ones
+  // used, is unused and kept off the window.
   // (the JS lists made WeakMaps here, which put the engine's lazily resolved class on a frame's global
   // at this place: kept for the key order the fixture pins, until stage 8)
   void WeakMap;
   nativeInterface("DOMTokenList");
-  const tokenListNative = global.__mrtTokenList;
   delete global.__mrtTokenList;
-  const tokenListAttribute = (proto, prop, attr, supported = null, applies = () => true) => {
-    if (!proto) return;
-    defineOwn(proto, prop, {
-      configurable: true,
-      enumerable: true,
-      get() { return applies(this) ? tokenListNative(this, attr, supported) : undefined; },
-      set(v) { if (applies(this)) reflectSet(tokenListNative(this, attr, supported), "value", v); },
-    });
-  };
-  // (bridge.js's HTML attributes; __mrt does not exist yet)
-  if (!isWorker) defineOwn(global, "__mrtTokenListAttribute", { value: tokenListAttribute, configurable: true });
   if (!isWorker) nativeNodeMember("Element", "classList");
   // DOMImplementation and document.implementation are the C++ layer's (native_nodes.h, task 13f40);
   // the interface's name goes on the global here, where the global's key order has it
@@ -3287,7 +3281,7 @@
     // the receiver checks (bridge.js registers its objects and guards its interfaces), and the
     // interfaces made on first use (bridge.js's pieces, task 4c904)
     brands: { brand, implementsInterface, guardInterface, nameMembers, nameGlobal, forwardToReceiverRealm, realmMember, supersedeInterface,
-              lazyGlobals, onHTMLInterface, nativeNodeMember, nativeReflect },
+              lazyGlobals, onHTMLInterface, nativeNodeMember, nativeReflect, lazyMember },
     // the C++ layer's call once it has made an HTML element interface, and bridge.js's finish for one
     // made after it has loaded
     htmlInterfaceMade,
