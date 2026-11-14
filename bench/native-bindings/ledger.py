@@ -102,6 +102,8 @@ DONE_IFACES |= {"Selection"}
 # __mrtSetDataRanged, __mrtMoveBefore, __mrtLiveBoundary, the XPath and XSLT engine natives, ...),
 # __mrtAttrState, __mrtTokenList, __mrtNamedSetterObject and the worker's Attr stub are removed, and a
 # frame's window no longer has __mrtShared (GAPS B345); the key-order fixture lost those names.
+# 8c: the receiver checks and names find native members by the function's flags
+# (__mrtIsNativeFunction), not a per-window WeakSet of them; dispatchEvent checks its receiver natively.
 ADAPTERS = [
     ("__mrt.clickDispatch", "bridge.js (activation)", "click activation around the native dispatchEvent", "stage6 bd9f6 (activation)"),
     ("__mrt.runHandlerEntry, runHandler, placeUnseen", "prelude.js (event handlers)", "native_dispatch.h's invoke", "stage8 c395e (the handler table, still JS)"),

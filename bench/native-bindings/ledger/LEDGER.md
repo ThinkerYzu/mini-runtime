@@ -70,7 +70,7 @@ Own properties of every interface object and prototype, and of the instances and
 
 | destination | native | guard+js | js | data | other | total |
 |---|---:|---:|---:|---:|---:|---:|
-| native-now | 322 | 0 | 0 | 99 | 0 | 421 |
+| native-now | 324 | 0 | 0 | 99 | 0 | 423 |
 | piece:canvas-webgl | 0 | 0 | 28 | 15 | 0 | 43 |
 | piece:crypto | 0 | 3 | 16 | 9 | 0 | 28 |
 | piece:encoding-streams | 0 | 40 | 15 | 34 | 0 | 89 |
@@ -87,7 +87,7 @@ Own properties of every interface object and prototype, and of the instances and
 | piece:trusted-types | 0 | 0 | 19 | 15 | 0 | 34 |
 | piece:url | 0 | 24 | 5 | 4 | 0 | 33 |
 | piece:workers-messaging | 0 | 12 | 95 | 39 | 0 | 146 |
-| stage3 | 0 | 0 | 0 | 7 | 2 | 9 |
+| stage3 | 0 | 0 | 0 | 7 | 0 | 7 |
 | stage8 | 0 | 0 | 8 | 0 | 0 | 8 |
 
 ## Interfaces (window)
@@ -423,7 +423,7 @@ Own properties of every interface object and prototype, and of the instances and
 | prelude.js | classList, and the ChildNode and ParentNode helpers / lazy globals (st | lazy-globals | piece:lazy-globals | 147 | 6 | in the file's eager stencil; part runs during the window's setup |
 | prelude.js | classList, and the ChildNode and ParentNode helpers / Web Animations | animations | piece:animations | 118 | 8 | in the file's eager stencil; part runs during the window's setup |
 | prelude.js | URLs: one resolved against a base (bridge.js's URL class is built on t | url | piece:url | 2 | 0 | in the file's eager stencil; none runs in a bare frame |
-| prelude.js | module scripts: the script element's side (Gecko's ScriptLoader for ty | scripts | piece:scripts | 10 | 0 | in the file's eager stencil; none runs in a bare frame |
+| prelude.js | module scripts: the script element's side (Gecko's ScriptLoader for ty | scripts | piece:scripts | 10 | 2 | in the file's eager stencil; part runs during the window's setup |
 | prelude.js | windows and frames (DESIGN, "Same-origin frames: the build plan") | window | piece:window | 30 | 8 | in the file's eager stencil; part runs during the window's setup |
 | prelude.js | Trusted Types (Gecko's dom/security/trusted-types) | trusted-types | piece:trusted-types | 42 | 6 | in the file's eager stencil; part runs during the window's setup |
 | prelude.js | what the driver calls | driver | piece:driver | 55 | 3 | in the file's eager stencil; part runs during the window's setup |
@@ -493,15 +493,15 @@ Top-level Maps and Sets of the assembled files: state with one owner per window.
 
 | file:line | name | type | section | owner | holds |
 |---|---|---|---|---|---|
-| prelude.js:200 | `nativeMembers` | WeakSet | realms (Web IDL #internally-create-a-new-object-im | stage8 | The functions the C++ layer put on its interface prototypes before this file ran, and the few of this file's that check `this` themselves: they are never wrappe |
-| prelude.js:294 | `FORM_SCOPE_ELEMENTS` | Set | event handler content attributes (`onclick="..."`, | stage3 | The HTML elements whose form owner is on a handler's scope chain (GetScopeChainParent: nsGenericHTMLFormControlElement, HTMLImageElement, and HTMLLegendElement  |
-| prelude.js:504 | `guards` | WeakSet | events | stage3 |  |
-| prelude.js:525 | `guardSpecs` | Map | events | stage3 | the specs, by `has` and then by "iface flags" |
-| prelude.js:919 | `DEFAULT_PASSIVE_TYPES` | Set | interface objects (Web IDL #interface-object, #int | stage8 | Gecko's MaybeMarkPassive (IsDefaultPassiveWhenOnRoot, IsRootEventTarget; DOM's "default passive value"): a listener of these types without the passive option, a |
-| prelude.js:920 | `TOUCH_PASSIVE_TYPES` | Set | interface objects (Web IDL #interface-object, #int | stage8 |  |
-| prelude.js:2467 | `ANIMATED` | Set | classList, and the ChildNode and ParentNode helper | piece:animations | An animation's value of a property at its current time, as Gecko's KeyframeEffect composes it (dom/animation: the active phase and the fill, iterations, directi |
-| prelude.js:2771 | `JS_MIME_TYPES` | Set | module scripts: the script element's side (Gecko's | piece:scripts | nsContentUtils::IsJavascriptMIMEType and IsJsonMimeType, on the type's essence |
-| prelude.js:3086 | `ttPolicyOptions` | WeakMap | Trusted Types (Gecko's dom/security/trusted-types) | piece:trusted-types |  |
+| prelude.js:203 | `selfChecking` | WeakSet | realms (Web IDL #internally-create-a-new-object-im | stage8 |  |
+| prelude.js:290 | `FORM_SCOPE_ELEMENTS` | Set | event handler content attributes (`onclick="..."`, | stage3 | The HTML elements whose form owner is on a handler's scope chain (GetScopeChainParent: nsGenericHTMLFormControlElement, HTMLImageElement, and HTMLLegendElement  |
+| prelude.js:500 | `guards` | WeakSet | events | stage3 |  |
+| prelude.js:521 | `guardSpecs` | Map | events | stage3 | the specs, by `has` and then by "iface flags" |
+| prelude.js:915 | `DEFAULT_PASSIVE_TYPES` | Set | interface objects (Web IDL #interface-object, #int | stage8 | Gecko's MaybeMarkPassive (IsDefaultPassiveWhenOnRoot, IsRootEventTarget; DOM's "default passive value"): a listener of these types without the passive option, a |
+| prelude.js:916 | `TOUCH_PASSIVE_TYPES` | Set | interface objects (Web IDL #interface-object, #int | stage8 |  |
+| prelude.js:2463 | `ANIMATED` | Set | classList, and the ChildNode and ParentNode helper | piece:animations | An animation's value of a property at its current time, as Gecko's KeyframeEffect composes it (dom/animation: the active phase and the fill, iterations, directi |
+| prelude.js:2767 | `JS_MIME_TYPES` | Set | module scripts: the script element's side (Gecko's | piece:scripts | nsContentUtils::IsJavascriptMIMEType and IsJsonMimeType, on the type's essence |
+| prelude.js:3082 | `ttPolicyOptions` | WeakMap | Trusted Types (Gecko's dom/security/trusted-types) | piece:trusted-types |  |
 | bridge.js:612 | `onloadBlockers` | Set | the load event: what blocks it (Gecko's Document:: | stage4 | what blocks it now, by what it is (__mrt.onloadBlockers, for looking into a site) |
 | bridge.js:1054 | `encodingOfLabel` | Map | the encodings XMLHttpRequest decodes its text with | piece:network |  |
 | bridge.js:1503 | `wsStates` | WeakMap | WebSocket, forwarded to Firefox (GAPS B70; DESIGN  | piece:network |  |

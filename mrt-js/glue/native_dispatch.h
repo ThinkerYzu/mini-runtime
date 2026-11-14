@@ -546,8 +546,10 @@ static bool DispatchAlongPath(JSContext* cx, JS::HandleValue targetValue, JS::Ha
 static bool EventTarget_dispatchEvent(JSContext* cx, unsigned argc, JS::Value* vp) {
   JS::CallArgs args = JS::CallArgsFromVp(argc, vp);
   JSAutoRealm ar(cx, &args.callee());
-  JS::RootedValue targetValue(cx, args.thisv());
-  if (targetValue.isNullOrUndefined()) targetValue.setObject(*js::ToWindowProxyIfWindow(JS::CurrentGlobalOrNull(cx)));
+  // (the receiver check first, as Web IDL's operation steps have it: the window for undefined or
+  // null, else an EventTarget; a worker's dispatchEvent had it from prelude.js's guard until c395e)
+  JS::RootedValue targetValue(cx);
+  if (!ListenerReceiver(cx, args, "dispatchEvent", &targetValue)) return false;
   JS::RootedObject eventObj(cx, EventFromValue(cx, args.get(0)));
   if (!eventObj) {
     if (args.length() < 1) return ThrowTypeError(cx, "EventTarget.dispatchEvent: At least 1 argument required, but only 0 passed");

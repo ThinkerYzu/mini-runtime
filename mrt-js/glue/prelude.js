@@ -194,24 +194,20 @@
     if (nameInterface(C) !== C) replaceInterfaceObjects(global);
   };
 
-  // The functions the C++ layer put on its interface prototypes before this file ran, and the few of
-  // this file's that check `this` themselves: they are never wrapped. Those of the two HTML element
-  // interfaces with native members are taken when the window makes them.
-  const nativeMembers = new WeakSet();
-  const addNativeMembers = proto => {
-    for (const key of reflectOwnKeys(proto)) {
-      const d = objectGetOwnPropertyDescriptor(proto, key);
-      for (const f of [d.value, d.get, d.set]) if (typeof f === "function") nativeMembers.add(f);
-    }
+  // The members the receiver checks and the function names below leave alone: every function the
+  // C++ layer or the engine implements (__mrtIsNativeFunction reads its flags), and the few of this
+  // file's that check `this` themselves (`selfChecking`). (Until task c395e, a WeakSet of every native
+  // member of the window's interfaces, about 40 KB a window.)
+  const isNativeFunction = global.__mrtIsNativeFunction;
+  delete global.__mrtIsNativeFunction;
+  const selfChecking = new WeakSet();
+  const nativeMembers = {
+    has: f => isNativeFunction(f) || selfChecking.has(f),
+    add: f => { if (!isNativeFunction(f)) selfChecking.add(f); },
   };
-  if (!isWorker) {
-    for (const name of ["EventTarget", "Node", "Element", "HTMLElement", "SVGElement", "CharacterData", "Text", "Comment",
-      "CDATASection", "ProcessingInstruction", "Document", "XMLDocument", "HTMLDocument", "DocumentType",
-      "DocumentFragment", "ShadowRoot", "MutationObserver", "MutationRecord", "CustomElementRegistry"]) {
-      addNativeMembers(global[name].prototype);
-    }
-    for (const name of ["HTMLTemplateElement", "HTMLSlotElement"]) onHTMLInterface(name, C => addNativeMembers(C.prototype));
-  }
+  // (the removed loop over the native prototypes' members was the first array iteration, which put
+  // the engine's lazily resolved Iterator on the global here: kept for the key order the fixture pins)
+  if (!isWorker) void Iterator;
   // A node member the C++ layer writes (native_nodes.h, task 13f40), put on its interface's prototype
   // here, at the place the JS member it replaced was defined, so the prototype's key order stays, and
   // recorded as native.

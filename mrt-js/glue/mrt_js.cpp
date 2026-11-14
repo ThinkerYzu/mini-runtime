@@ -1331,6 +1331,7 @@ static bool ThrowDOMException(JSContext* cx, int32_t code) {
 static bool ThrowNotImplementing(JSContext* cx, const JS::CallArgs& args);
 static bool Global_mrtGuard(JSContext* cx, unsigned argc, JS::Value* vp);
 static bool Global_mrtIsGuard(JSContext* cx, unsigned argc, JS::Value* vp);
+static bool Global_mrtIsNativeFunction(JSContext* cx, unsigned argc, JS::Value* vp);
 static bool DefineBindingProbe(JSContext* cx, JS::HandleObject global);
 
 // (native_nodes.h: whether a value is bridge.js's Attr, and its Attr adapters until stage 5)
@@ -7724,6 +7725,7 @@ static bool InitGlobal(JSContext* cx, JS::HandleObject global, uint32_t doc = 1)
       !JS_DefineFunction(cx, global, "__mrtFunctionName", Global_mrtFunctionName, 1, 0) ||
       !JS_DefineFunction(cx, global, "__mrtGuard", Global_mrtGuard, 4, 0) ||
       !JS_DefineFunction(cx, global, "__mrtIsGuard", Global_mrtIsGuard, 1, 0) ||
+      !JS_DefineFunction(cx, global, "__mrtIsNativeFunction", Global_mrtIsNativeFunction, 1, 0) ||
       !JS_DefineFunction(cx, global, "__mrtImmutablePrototype", Global_mrtImmutablePrototype, 1, 0) ||
       !JS_DefineFunction(cx, global, "__mrtPiece", Global_mrtPiece, 1, 0) ||
       !JS_DefineFunction(cx, global, "__mrtHTMLInterfaceMade", Global_mrtHTMLInterfaceMade, 1, 0) ||
@@ -8926,6 +8928,7 @@ static bool InitWorkerGlobal(JSContext* cx, JS::HandleObject global, const char*
       !JS_DefineFunction(cx, global, "__mrtFunctionName", Global_mrtFunctionName, 1, 0) ||
       !JS_DefineFunction(cx, global, "__mrtGuard", Global_mrtGuard, 4, 0) ||
       !JS_DefineFunction(cx, global, "__mrtIsGuard", Global_mrtIsGuard, 1, 0) ||
+      !JS_DefineFunction(cx, global, "__mrtIsNativeFunction", Global_mrtIsNativeFunction, 1, 0) ||
       !JS_DefineFunction(cx, global, "__mrtImmutablePrototype", Global_mrtImmutablePrototype, 1, 0) ||
       !JS_DefineFunction(cx, global, "__mrtPiece", Global_mrtPiece, 1, 0) ||
       !JS_DefineFunction(cx, global, "__mrtInterfaceObject", Global_mrtInterfaceObject, 3, 0) ||
@@ -9731,6 +9734,23 @@ static bool Global_mrtIsGuard(JSContext* cx, unsigned argc, JS::Value* vp) {
   return true;
 }
 
+// __mrtIsNativeFunction(f): whether `f` is a function the C++ layer or the engine implements (not a
+// script, nor a receiver guard): prelude.js's test for the members its receiver checks and names
+// leave alone. Reads the function's flags only, so a lazy script is not compiled.
+static bool Global_mrtIsNativeFunction(JSContext* cx, unsigned argc, JS::Value* vp) {
+  JS::CallArgs args = JS::CallArgsFromVp(argc, vp);
+  bool native = false;
+  if (args.get(0).isObject()) {
+    JSObject* obj = &args[0].toObject();
+    if (JS::GetClass(obj)->isJSFunction()) {
+      auto* fun = reinterpret_cast<JS::shadow::Function*>(obj);
+      native = !(fun->flagsAndArgCount() & js::JS_FUNCTION_INTERPRETED_BITS) && !JS_IsNativeFunction(obj, GuardTrampoline);
+    }
+  }
+  args.rval().setBoolean(native);
+  return true;
+}
+
 // What implements a function the bindings expose, for the native-binding migration ledger (A27
 // stage 1, task acbdb; bench/native-bindings/). Only with MRT_BINDINGS_PROBE=1: never in a normal run.
 //
@@ -9772,66 +9792,6 @@ static bool DefineBindingProbe(JSContext* cx, JS::HandleObject global) {
   static const bool on = getenv("MRT_BINDINGS_PROBE") != nullptr;
   return !on || JS_DefineFunction(cx, global, "__mrtBindingProbe", Global_mrtBindingProbe, 1, 0);
 }
-
-// document.all's object (Gecko's HTMLAllCollection binding): a proxy whose class emulates undefined,
-// as Codegen.py gives HTMLAllCollection's DOM proxy class JSCLASS_EMULATES_UNDEFINED. typeof gives
-// "undefined", it converts to false and equals null and undefined loosely; every other operation goes
-// to its target, a JS Proxy bridge.js builds with the collection's getters and legacy caller.
-//
-// A family of its own, not js::Wrapper's: EmulatesUndefined unwraps a wrapper and would read the
-// target's class. A refusal from the target's traps (a "returned false" code) is given the code Gecko's
-// DOMProxyHandler reports, so strict code and Object.defineProperty throw Firefox's messages.
-class EmulatesUndefinedHandler : public js::ForwardingProxyHandler {
- public:
-  static const char family;
-  constexpr EmulatesUndefinedHandler() : js::ForwardingProxyHandler(&family) {}
-
-  bool defineProperty(JSContext* cx, JS::HandleObject proxy, JS::HandleId id, JS::Handle<JS::PropertyDescriptor> desc,
-                      JS::ObjectOpResult& result) const override {
-    if (!js::ForwardingProxyHandler::defineProperty(cx, proxy, id, desc, result)) return false;
-    if (result || result.failureCode() != JSMSG_PROXY_DEFINE_RETURNED_FALSE) return true;
-    return id.isInt() ? result.failNoIndexedSetter() : result.failNoNamedSetter();
-  }
-  bool set(JSContext* cx, JS::HandleObject proxy, JS::HandleId id, JS::HandleValue v, JS::HandleValue receiver,
-           JS::ObjectOpResult& result) const override {
-    if (!js::ForwardingProxyHandler::set(cx, proxy, id, v, receiver, result)) return false;
-    if (result || result.failureCode() != JSMSG_PROXY_DEFINE_RETURNED_FALSE) return true;
-    return result.failReadOnly();
-  }
-  bool delete_(JSContext* cx, JS::HandleObject proxy, JS::HandleId id, JS::ObjectOpResult& result) const override {
-    if (!js::ForwardingProxyHandler::delete_(cx, proxy, id, result)) return false;
-    if (result || result.failureCode() != JSMSG_PROXY_DELETE_RETURNED_FALSE) return true;
-    return result.failCantDelete();
-  }
-  bool preventExtensions(JSContext* cx, JS::HandleObject proxy, JS::ObjectOpResult& result) const override {
-    return result.failCantPreventExtensions();
-  }
-  bool isExtensible(JSContext* cx, JS::HandleObject proxy, bool* extensible) const override {
-    *extensible = true;
-    return true;
-  }
-};
-const char EmulatesUndefinedHandler::family = 0;
-static const EmulatesUndefinedHandler kEmulatesUndefinedHandler;
-static const JSClass kHTMLAllCollectionClass = PROXY_CLASS_DEF("HTMLAllCollection", JSCLASS_HAS_RESERVED_SLOTS(1) | JSCLASS_EMULATES_UNDEFINED);
-
-// A named-setter object's proxy (DOMStringMap, Gecko's nsDOMStringMap binding): a JS Proxy cannot be
-// one, because defining a name with configurable:false must still run the setter
-// (#legacy-platform-object-defineownproperty ignores the descriptor's attributes) and the Proxy's
-// invariants refuse that. This handler hands the target's traps a data descriptor's value only, so
-// the inner trap runs the setter; refusals get Gecko's error codes as for document.all.
-class NamedSetterHandler : public EmulatesUndefinedHandler {
- public:
-  bool defineProperty(JSContext* cx, JS::HandleObject proxy, JS::HandleId id, JS::Handle<JS::PropertyDescriptor> desc,
-                      JS::ObjectOpResult& result) const override {
-    if (id.isSymbol() || desc.isAccessorDescriptor()) return EmulatesUndefinedHandler::defineProperty(cx, proxy, id, desc, result);
-    JS::Rooted<JS::PropertyDescriptor> valueOnly(cx, JS::PropertyDescriptor::Empty());
-    valueOnly.setValue(desc.hasValue() ? JS::HandleValue(desc.value()) : JS::UndefinedHandleValue);
-    return EmulatesUndefinedHandler::defineProperty(cx, proxy, id, valueOnly, result);
-  }
-};
-static const NamedSetterHandler kNamedSetterHandler;
-static const JSClass kNamedSetterClass = PROXY_CLASS_DEF("Proxy", JSCLASS_HAS_RESERVED_SLOTS(1));
 
 // __mrtSetLegacyHook(fn): bridge.js's hook for this window's legacy platform object reflectors
 // (LegacyReflectorHandler): fn(op, element, key, value)
