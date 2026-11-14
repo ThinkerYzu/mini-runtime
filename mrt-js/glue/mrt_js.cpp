@@ -8291,6 +8291,8 @@ static bool InitGlobal(JSContext* cx, JS::HandleObject global, uint32_t doc = 1)
       !JS_DefineFunction(cx, global, "__mrtTokenList", Global_mrtTokenList, 3, 0) ||
       !JS_DefineFunction(cx, global, "__mrtAttrState", Global_mrtAttrState, 1, 0) ||
       !JS_DefineFunction(cx, global, "__mrtSerialize", Global_mrtSerialize, 2, 0) ||
+      !JS_DefineFunction(cx, global, "__mrtLazyInterfaceName", Global_mrtLazyInterfaceName, 1, 0) ||
+      !JS_DefineFunction(cx, global, "__mrtMakeDeclaration", Global_mrtMakeDeclaration, 1, 0) ||
       !DefineAbortAdapters(cx, global) || !DefineEventAdapters(cx, global)) {
     return false;
   }
@@ -8300,6 +8302,10 @@ static bool InitGlobal(JSContext* cx, JS::HandleObject global, uint32_t doc = 1)
   JSFunction* postMessage = JS_NewFunction(cx, Global_mrtPostMessage, 1, 0, "postMessage");
   JS::RootedValue postMessageValue(cx, postMessage ? JS::ObjectValue(*JS_GetFunctionObject(postMessage)) : JS::UndefinedValue());
   if (!postMessage || !JS_DefineProperty(cx, global, "__mrtPostMessage", postMessageValue, 0)) return false;
+  // window.getComputedStyle (native_style.h), which prelude.js puts in place
+  JSFunction* computedStyle = JS_NewFunction(cx, Window_getComputedStyle, 1, 0, "getComputedStyle");
+  JS::RootedValue computedStyleValue(cx, computedStyle ? JS::ObjectValue(*JS_GetFunctionObject(computedStyle)) : JS::UndefinedValue());
+  if (!computedStyle || !JS_DefineProperty(cx, global, "__mrtGetComputedStyle", computedStyleValue, 0)) return false;
   // the window is a Window: its prototype chain is Window.prototype, EventTarget.prototype (bridge.js
   // puts the named properties object, WindowProperties, between them)
   JS::RootedObject windowProto(cx, &JS::GetReservedSlot(global, SLOT_WINDOW).toObject());

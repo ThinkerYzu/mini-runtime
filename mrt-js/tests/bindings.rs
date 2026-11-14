@@ -498,6 +498,28 @@ r.appendChild(document.createElement("b"));
         ],
     ),
     (
+        // A27 stage 6a (bd9f6): CSSStyleDeclaration and CSSStyleProperties as registry interfaces
+        // (native_style.h): interface objects inherit their parent's (GAPS B344), per-property native
+        // accessors, the indexed getter's refusals, [PutForwards=cssText] through Get(this, "style"),
+        // computed style's refusals, getComputedStyle's checks (a rule's declaration needs bridge.js:
+        // compare_bridge rule-style)
+        "native style declarations",
+        r##"<div id=d style="color: red"></div><script>
+const kind = f => { try { const v = f(); return "ok:" + v; } catch (e) { return e.constructor.name + ":" + (e.name === "NoModificationAllowedError" ? e.name : e.message); } };
+const d = document.getElementById("d"), st = d.style, color = Object.getOwnPropertyDescriptor(CSSStyleProperties.prototype, "color");
+console.log(Object.getPrototypeOf(CSSStyleProperties) === CSSStyleDeclaration, color.get.name, color.set.length, st === d.style, st[0], st[1], Reflect.preventExtensions(st), Reflect.defineProperty(st, "0", { value: 1 }), delete st[0], delete st[5]);
+d.style = "opacity: 0.5"; st.expando = 1;
+console.log(d.getAttribute("style"), d.style.expando, kind(() => color.get.call({})), kind(() => st.getPropertyValue()));
+const cs = getComputedStyle(d);
+console.log(cs.opacity, kind(() => { cs.color = "red"; }), kind(() => getComputedStyle(document)), kind(() => getComputedStyle()), cs.parentRule);
+</script>"##,
+        &[
+            "true get color 1 true color undefined false false false true",
+            "opacity: 0.5; 1 TypeError:'get color' called on an object that does not implement interface CSSStyleProperties. TypeError:CSSStyleDeclaration.getPropertyValue: At least 1 argument required, but only 0 passed",
+            "0.5 DOMException:NoModificationAllowedError TypeError:Window.getComputedStyle: Argument 1 does not implement interface Element. TypeError:Window.getComputedStyle: At least 1 argument required, but only 0 passed null",
+        ],
+    ),
+    (
         // task 299d9: attributes have a namespace and prefix (DOM #concept-attribute), setAttribute and
         // removeAttribute take the first by qualified name, the names are validated; selector
         // matching for :empty, :lang, :enabled/:disabled and :target; required arguments; a NUL in

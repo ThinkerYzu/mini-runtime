@@ -3946,24 +3946,6 @@
 "@@toStringTag"
 ]
 },
-"CSSStyleDeclaration#2": {
-"statics": [
-"length",
-"name"
-],
-"proto": [
-"constructor",
-"cssText",
-"length",
-"item",
-"getPropertyValue",
-"getPropertyPriority",
-"setProperty",
-"removeProperty",
-"parentRule",
-"@@toStringTag"
-]
-},
 "DOMException": {
 "statics": [
 "length",
@@ -14772,24 +14754,6 @@
 "webkitBorderRadius",
 "WebkitBorderRadius",
 "-webkit-border-radius",
-"@@toStringTag"
-]
-},
-"CSSStyleDeclaration#2": {
-"statics": [
-"length",
-"name"
-],
-"proto": [
-"constructor",
-"cssText",
-"length",
-"item",
-"getPropertyValue",
-"getPropertyPriority",
-"setProperty",
-"removeProperty",
-"parentRule",
 "@@toStringTag"
 ]
 },

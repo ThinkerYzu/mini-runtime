@@ -414,7 +414,7 @@ mrt-js/build.rs
 mrt-js/glue/bridge.js
 mrt-js/glue/canvas2d.js
 mrt-js/glue/clone_codec.js
-mrt-js/glue/css_properties.js
+mrt-js/glue/css_properties.h
 mrt-js/glue/event_attribute_names.js
 mrt-js/glue/html_interfaces.h
 mrt-js/glue/html_interfaces.js
@@ -423,6 +423,7 @@ mrt-js/glue/mrt_js.h
 mrt-js/glue/native_abort.h
 mrt-js/glue/native_events.h
 mrt-js/glue/native_listeners.h
+mrt-js/glue/native_style.h
 mrt-js/glue/native_dispatch.h
 mrt-js/glue/native_interfaces.h
 mrt-js/glue/prelude.js

@@ -2059,6 +2059,8 @@ static const JSFunctionSpec kDOMParserFns[] = {JS_FN("parseFromString", DOMParse
 #include "native_lists.h"
 // Attr, NamedNodeMap and Element's attribute-node members (stage 5e)
 #include "native_attrs.h"
+// CSSStyleDeclaration, CSSStyleProperties, element.style and getComputedStyle (stage 6a)
+#include "native_style.h"
 
 // ---- where the JS glue defined them ----
 
@@ -2127,6 +2129,9 @@ static const NodeMember kNodeMembers[] = {
     {SLOT_ELEMENT, "removeAttributeNode", Element_removeAttributeNode, nullptr, 1, false},
     {SLOT_ELEMENT, "attributes", Element_attributes, nullptr, 0, true},
     {SLOT_ELEMENT, "toggleAttribute", Element_toggleAttribute, nullptr, 1, false},
+    // (element.style, native_style.h)
+    {SLOT_HTML_ELEMENT, "style", Element_style, Element_set_style, 0, true},
+    {SLOT_SVG_ELEMENT, "style", Element_style, Element_set_style, 0, true},
 #define MRT_ELEMENTS_BY(slot) {slot, "getElementsByTagName", ParentNode_getElementsByTagName, nullptr, 1, false}, {slot, "getElementsByClassName", ParentNode_getElementsByClassName, nullptr, 1, false}, {slot, "getElementsByTagNameNS", ParentNode_getElementsByTagNameNS, nullptr, 2, false}
     MRT_ELEMENTS_BY(SLOT_ELEMENT), MRT_ELEMENTS_BY(SLOT_DOCUMENT), MRT_ELEMENTS_BY(SLOT_DOCUMENT_FRAGMENT),
 #undef MRT_ELEMENTS_BY

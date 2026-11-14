@@ -29,7 +29,10 @@ enum class ProtoParent : uint8_t { Object, Error, EventTarget, Node };  // (Node
 // NI_NO_INTERFACE_OBJECT: [LegacyNoInterfaceObject], the prototype has no constructor (DeviceAcceleration).
 // NI_NO_TO_STRING_TAG: no @@toStringTag on the prototype, as the JS glue's class had none (XMLSerializer;
 // Firefox has one: the key-order fixture pins the JS glue's shape until stage 8 decides).
-enum NativeInterfaceFlags : uint8_t { NI_MEMBERS_FIRST = 1, NI_NO_INTERFACE_OBJECT = 2, NI_NO_TO_STRING_TAG = 4 };
+// NI_NAME_FIRST: the interface object's `name` before its `length`, the order the key-order fixture
+// pins for the JS glue's function (CSSStyleProperties: its lazily resolved name, then length, as the
+// probe read them; Firefox has length first, stage 8 decides).
+enum NativeInterfaceFlags : uint8_t { NI_MEMBERS_FIRST = 1, NI_NO_INTERFACE_OBJECT = 2, NI_NO_TO_STRING_TAG = 4, NI_NAME_FIRST = 8 };
 
 // Where an interface is exposed (Web IDL [Exposed]). EXPOSED_BY_SCRIPT: named only where the JS glue
 // names it (__mrtNativeInterface), never by the resolve hook (the event interfaces, whose names the
@@ -149,6 +152,8 @@ enum {
   IFACE_DOM_TOKEN_LIST,
   IFACE_ATTR,
   IFACE_NAMED_NODE_MAP,
+  IFACE_CSS_STYLE_DECLARATION,
+  IFACE_CSS_STYLE_PROPERTIES,
 };
 
 // The WeakMap of the exceptions' states, made in the current realm on first use (the page's
@@ -384,6 +389,11 @@ static const NativeInterface kNativeInterfaces[] = {
      nullptr, 0, DefineAttrMembers},
     {"NamedNodeMap", -1, ProtoParent::Object, EXPOSED_BY_SCRIPT, nullptr, nullptr, nullptr, Illegal_constructor, 0,
      NamedNodeMap_implements, nullptr, 0, DefineNamedNodeMapMembers},
+    // (stage 6a: named where prelude.js named its JS ones; native_style.h)
+    {"CSSStyleDeclaration", -1, ProtoParent::Object, EXPOSED_BY_SCRIPT, nullptr, nullptr, nullptr, Illegal_constructor, 0,
+     Declaration_implements, nullptr, 0, DefineDeclarationMembers},
+    {"CSSStyleProperties", IFACE_CSS_STYLE_DECLARATION, ProtoParent::Object, EXPOSED_BY_SCRIPT, nullptr, nullptr, nullptr,
+     Illegal_constructor, 0, Declaration_implements, nullptr, NI_NAME_FIRST, DefineCssPropertyAccessors},
 };
 static const int kNativeInterfaceCount = int(sizeof(kNativeInterfaces) / sizeof(kNativeInterfaces[0]));
 
@@ -494,8 +504,10 @@ static bool EnsureInterface(JSContext* cx, JS::HandleObject global, int i, JS::M
     int slot = kNativeSlotBase + i;
     bool membersFirst = e.flags & NI_MEMBERS_FIRST;
     bool withCtor = !(e.flags & NI_NO_INTERFACE_OBJECT);
-    if (!JS_SetPrototype(cx, ctor, parentCtor) || !JS_GetProperty(cx, ctor, "length", &ignored) ||
-        !JS_GetProperty(cx, ctor, "name", &ignored) ||
+    const char* first = e.flags & NI_NAME_FIRST ? "name" : "length";
+    const char* second = e.flags & NI_NAME_FIRST ? "length" : "name";
+    if (!JS_SetPrototype(cx, ctor, parentCtor) || !JS_GetProperty(cx, ctor, first, &ignored) ||
+        !JS_GetProperty(cx, ctor, second, &ignored) ||
         !JS_DefineProperty(cx, ctor, "prototype", proto, JSPROP_PERMANENT | JSPROP_READONLY) ||
         !DefineNativeConsts(cx, ctor, e.consts) || (e.staticFns && !JS_DefineFunctions(cx, ctor, e.staticFns))) {
       return false;
@@ -600,6 +612,56 @@ static bool Global_mrtNativeInterface(JSContext* cx, unsigned argc, JS::Value* v
   if (!DefineNativeInterfaceName(cx, global, i, &defined) || !EnsureInterfaceObject(cx, global, i, &ctor)) return false;
   args.rval().setObject(*ctor);
   return true;
+}
+
+// ---- a name made on first read (CSSStyleProperties, native_style.h) ----
+//
+// prelude.js puts the name where the key-order fixture has it, as an accessor: the interface (and its
+// 1,159 accessor pairs) is made on the first read, which replaces the accessor by the interface
+// object; a write replaces it by the value. CSSStyleDeclaration is named eagerly (__mrtNativeInterface).
+
+enum { LAZY_NAME_INDEX };
+static bool LazyInterfaceName_get(JSContext* cx, unsigned argc, JS::Value* vp) {
+  JS::CallArgs args = JS::CallArgsFromVp(argc, vp);
+  int i = js::GetFunctionNativeReserved(&args.callee(), LAZY_NAME_INDEX).toInt32();
+  JS::RootedObject global(cx, JS::GetNonCCWObjectGlobal(&args.callee())), ctor(cx);
+  RealmBindings* r = RealmBindingsOf(cx, global);
+  if (!r || !EnsureInterfaceObject(cx, global, i, &ctor)) return false;
+  r->named[i] = 1;
+  {
+    JSAutoRealm ar(cx, global);
+    if (!JS_DefineProperty(cx, global, kNativeInterfaces[i].name, ctor, 0)) return false;
+  }
+  args.rval().setObject(*ctor);
+  return JS_WrapValue(cx, args.rval());
+}
+static bool LazyInterfaceName_set(JSContext* cx, unsigned argc, JS::Value* vp) {
+  JS::CallArgs args = JS::CallArgsFromVp(argc, vp);
+  int i = js::GetFunctionNativeReserved(&args.callee(), LAZY_NAME_INDEX).toInt32();
+  JS::RootedObject global(cx, JS::GetNonCCWObjectGlobal(&args.callee()));
+  RealmBindings* r = RealmBindingsOf(cx, global);
+  if (!r) return false;
+  r->named[i] = 1;
+  JS::RootedValue v(cx, args.get(0));
+  JSAutoRealm ar(cx, global);
+  args.rval().setUndefined();
+  return JS_WrapValue(cx, &v) && JS_DefineProperty(cx, global, kNativeInterfaces[i].name, v, 0);
+}
+// __mrtLazyInterfaceName(name): puts registry interface `name`'s name on the global as the accessor above
+static bool Global_mrtLazyInterfaceName(JSContext* cx, unsigned argc, JS::Value* vp) {
+  JS::CallArgs args = JS::CallArgsFromVp(argc, vp);
+  JSLinearString* name = args.get(0).isString() ? JS_EnsureLinearString(cx, args[0].toString()) : nullptr;
+  int i = name ? NativeInterfaceIndex(name, EXPOSED_BY_SCRIPT) : -1;
+  if (i < 0) return ThrowTypeError(cx, "no native interface");
+  JS::RootedObject global(cx, JS::CurrentGlobalOrNull(cx));
+  JSFunction* g = js::NewFunctionWithReserved(cx, LazyInterfaceName_get, 0, 0, "get");
+  JSFunction* s = g ? js::NewFunctionWithReserved(cx, LazyInterfaceName_set, 1, 0, "set") : nullptr;
+  if (!s) return false;
+  JS::RootedObject getter(cx, JS_GetFunctionObject(g)), setter(cx, JS_GetFunctionObject(s));
+  js::SetFunctionNativeReserved(getter, LAZY_NAME_INDEX, JS::Int32Value(i));
+  js::SetFunctionNativeReserved(setter, LAZY_NAME_INDEX, JS::Int32Value(i));
+  args.rval().setUndefined();
+  return JS_DefineProperty(cx, global, kNativeInterfaces[i].name, getter, setter, 0);
 }
 
 // The receiver check of a registry member (MemberTrampoline): `thisv` seen through the engine's

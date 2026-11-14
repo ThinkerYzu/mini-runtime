@@ -36,6 +36,9 @@
     log(iface, typeof window[iface], chain(o));
     log(" ", members.map(m => m + ":" + holder(o, m)).join(" "));
   }
+  // an interface object's [[Prototype]] is its parent's interface object (Web IDL #interface-object; GAPS B344)
+  log("interface objects", Object.getPrototypeOf(CSSStyleProperties) === CSSStyleDeclaration, Object.getPrototypeOf(HTMLDivElement) === HTMLElement,
+    Object.getPrototypeOf(CSSStyleDeclaration) === Function.prototype);
   log("attr", typeof Attr, d.attributes[0] instanceof Attr, d.attributes[0] instanceof Node, d.attributes[0].nodeType, d.attributes[0].name, d.attributes[0].value);
   log("done");
 </script></body></html>

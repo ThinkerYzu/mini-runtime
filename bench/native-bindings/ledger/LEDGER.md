@@ -12,7 +12,38 @@ Own properties of every interface object and prototype, and of the instances and
 
 | destination | native | guard+js | js | data | other | total |
 |---|---:|---:|---:|---:|---:|---:|
-| native-now | 1206 | 0 | 13 | 315 | 0 | 1534 |
+| native-now | 2376 | 0 | 13 | 321 | 0 | 2710 |
+| piece:animations | 0 | 32 | 12 | 8 | 0 | 52 |
+| piece:canvas-webgl | 0 | 0 | 475 | 1776 | 0 | 2251 |
+| piece:crypto | 0 | 3 | 16 | 9 | 0 | 28 |
+| piece:cssom | 0 | 63 | 7 | 83 | 0 | 153 |
+| piece:encoding-streams | 0 | 40 | 15 | 34 | 0 | 89 |
+| piece:files | 0 | 14 | 12 | 15 | 0 | 41 |
+| piece:geolocation | 0 | 0 | 14 | 18 | 0 | 32 |
+| piece:geometry | 0 | 0 | 37 | 18 | 0 | 55 |
+| piece:locks | 0 | 2 | 2 | 6 | 0 | 10 |
+| piece:media | 0 | 43 | 12 | 30 | 0 | 85 |
+| piece:network | 0 | 73 | 4 | 33 | 0 | 110 |
+| piece:notification | 0 | 0 | 18 | 3 | 0 | 21 |
+| piece:observers | 0 | 3 | 38 | 18 | 0 | 59 |
+| piece:performance | 0 | 0 | 11 | 3 | 0 | 14 |
+| piece:permissions | 0 | 3 | 1 | 6 | 0 | 10 |
+| piece:scheduler | 0 | 0 | 7 | 12 | 0 | 19 |
+| piece:storage | 0 | 75 | 36 | 39 | 0 | 150 |
+| piece:trusted-types | 0 | 0 | 19 | 15 | 0 | 34 |
+| piece:url | 0 | 24 | 5 | 4 | 0 | 33 |
+| piece:window | 0 | 70 | 226 | 49 | 0 | 345 |
+| piece:workers-messaging | 0 | 14 | 2 | 14 | 0 | 30 |
+| stage3 | 0 | 2 | 1 | 11 | 0 | 14 |
+| stage6 | 0 | 790 | 1 | 230 | 1 | 1022 |
+| stage7 | 0 | 27 | 74 | 58 | 0 | 159 |
+| stage8 | 0 | 0 | 9 | 0 | 0 | 9 |
+
+### window
+
+| destination | native | guard+js | js | data | other | total |
+|---|---:|---:|---:|---:|---:|---:|
+| native-now | 2376 | 0 | 13 | 321 | 0 | 2710 |
 | piece:animations | 0 | 32 | 12 | 8 | 0 | 52 |
 | piece:canvas-webgl | 0 | 0 | 475 | 1776 | 0 | 2251 |
 | piece:crypto | 0 | 3 | 16 | 9 | 0 | 28 |
@@ -35,38 +66,7 @@ Own properties of every interface object and prototype, and of the instances and
 | piece:window | 0 | 70 | 227 | 49 | 0 | 346 |
 | piece:workers-messaging | 0 | 14 | 2 | 14 | 0 | 30 |
 | stage3 | 0 | 2 | 1 | 11 | 0 | 14 |
-| stage6 | 0 | 792 | 1177 | 239 | 1 | 2209 |
-| stage7 | 0 | 27 | 74 | 58 | 0 | 159 |
-| stage8 | 0 | 0 | 9 | 0 | 0 | 9 |
-
-### window
-
-| destination | native | guard+js | js | data | other | total |
-|---|---:|---:|---:|---:|---:|---:|
-| native-now | 1206 | 0 | 13 | 315 | 0 | 1534 |
-| piece:animations | 0 | 32 | 12 | 8 | 0 | 52 |
-| piece:canvas-webgl | 0 | 0 | 475 | 1776 | 0 | 2251 |
-| piece:crypto | 0 | 3 | 16 | 9 | 0 | 28 |
-| piece:cssom | 0 | 63 | 7 | 83 | 0 | 153 |
-| piece:encoding-streams | 0 | 40 | 15 | 34 | 0 | 89 |
-| piece:files | 0 | 14 | 12 | 15 | 0 | 41 |
-| piece:geolocation | 0 | 0 | 14 | 18 | 0 | 32 |
-| piece:geometry | 0 | 0 | 37 | 18 | 0 | 55 |
-| piece:locks | 0 | 2 | 2 | 6 | 0 | 10 |
-| piece:media | 0 | 43 | 12 | 30 | 0 | 85 |
-| piece:network | 0 | 73 | 4 | 33 | 0 | 110 |
-| piece:notification | 0 | 0 | 18 | 3 | 0 | 21 |
-| piece:observers | 0 | 3 | 38 | 18 | 0 | 59 |
-| piece:performance | 0 | 0 | 11 | 3 | 0 | 14 |
-| piece:permissions | 0 | 3 | 1 | 6 | 0 | 10 |
-| piece:scheduler | 0 | 0 | 7 | 12 | 0 | 19 |
-| piece:storage | 0 | 75 | 36 | 39 | 0 | 150 |
-| piece:trusted-types | 0 | 0 | 19 | 15 | 0 | 34 |
-| piece:url | 0 | 24 | 5 | 4 | 0 | 33 |
-| piece:window | 0 | 70 | 228 | 49 | 0 | 347 |
-| piece:workers-messaging | 0 | 14 | 2 | 14 | 0 | 30 |
-| stage3 | 0 | 2 | 1 | 11 | 0 | 14 |
-| stage6 | 0 | 792 | 1177 | 239 | 1 | 2209 |
+| stage6 | 0 | 790 | 1 | 230 | 1 | 1022 |
 | stage7 | 0 | 27 | 74 | 58 | 0 | 159 |
 | stage8 | 0 | 0 | 9 | 0 | 0 | 9 |
 
@@ -136,9 +136,8 @@ Own properties of every interface object and prototype, and of the instances and
 | CSSRuleList |  | piece:cssom | 6 | 1 | 5 |
 | CSSScopeRule | CSSGroupingRule | piece:cssom | 3 | 1 | 2 |
 | CSSStartingStyleRule | CSSGroupingRule | piece:cssom | 3 | 1 | 2 |
-| CSSStyleDeclaration |  | stage6 | 12 | 1 | 11 |
-| CSSStyleDeclaration#2 |  | stage6 | 12 | 1 | 11 |
-| CSSStyleProperties | CSSStyleDeclaration | stage6 | 1163 | 0 | 1163 |
+| CSSStyleDeclaration |  | native-now | 12 | 12 | 0 |
+| CSSStyleProperties | CSSStyleDeclaration | native-now | 1163 | 1163 | 0 |
 | CSSStyleRule | CSSGroupingRule | piece:cssom | 5 | 1 | 4 |
 | CSSStyleSheet | StyleSheet | piece:cssom | 14 | 1 | 13 |
 | CSSSupportsRule | CSSConditionRule | piece:cssom | 3 | 1 | 2 |
@@ -205,7 +204,7 @@ Own properties of every interface object and prototype, and of the instances and
 | HTMLDirectoryElement | HTMLElement | stage6 | 4 | 1 | 3 |
 | HTMLDivElement | HTMLElement | stage6 | 5 | 1 | 4 |
 | HTMLDocument | Document | native-now | 4 | 4 | 0 |
-| HTMLElement | Element | stage6 | 139 | 7 | 132 |
+| HTMLElement | Element | stage6 | 139 | 8 | 131 |
 | HTMLEmbedElement | HTMLElement | stage6 | 10 | 1 | 9 |
 | HTMLFieldSetElement | HTMLElement | stage6 | 13 | 1 | 12 |
 | HTMLFontElement | HTMLElement | stage6 | 4 | 1 | 3 |
@@ -329,7 +328,7 @@ Own properties of every interface object and prototype, and of the instances and
 | ResizeObserverEntry |  | piece:observers | 9 | 1 | 8 |
 | ResizeObserverSize |  | piece:observers | 6 | 1 | 5 |
 | Response |  | piece:network | 12 | 1 | 11 |
-| SVGElement | Element | stage6 | 5 | 1 | 4 |
+| SVGElement | Element | stage6 | 5 | 2 | 3 |
 | Scheduler |  | piece:scheduler | 6 | 1 | 5 |
 | SecurityPolicyViolationEvent | Event | native-now | 16 | 16 | 0 |
 | Selection |  | stage7 | 29 | 1 | 28 |
@@ -412,7 +411,7 @@ Own properties of every interface object and prototype, and of the instances and
 
 ## What a bare frame window instantiates, by section
 
-2861 JS functions of prelude.js and bridge.js, from the frame realm's coverage on the baseline build. Every one is a JSFunction and a (lazy) BaseScript per window; `ran` ran during the window's setup.
+2803 JS functions of prelude.js and bridge.js, from the frame realm's coverage on the baseline build. Every one is a JSFunction and a (lazy) BaseScript per window; `ran` ran during the window's setup.
 
 | file | section | group | destination | functions | ran | why |
 |---|---|---|---|---:|---:|---|
@@ -425,7 +424,6 @@ Own properties of every interface object and prototype, and of the instances and
 | prelude.js | interface objects (Web IDL #interface-object, #interface-prototype-obj | bootstrap | stage8 | 29 | 9 | in the file's eager stencil; part runs during the window's setup |
 | prelude.js | dispatch (the C++ layer's, native_dispatch.h) | events | stage3 | 3 | 0 | in the file's eager stencil; none runs in a bare frame |
 | prelude.js | timers, on the real clock (the driver runs them as they come due) | timers | piece:timers | 50 | 9 | in the file's eager stencil; part runs during the window's setup |
-| prelude.js | CSSStyleDeclaration, CSSStyleProperties: element.style and getComputed | style | stage6 | 58 | 2 | in the file's eager stencil; part runs during the window's setup |
 | prelude.js | classList, and the ChildNode and ParentNode helpers | dom | stage4 | 4 | 1 | in the file's eager stencil; part runs during the window's setup |
 | prelude.js | classList, and the ChildNode and ParentNode helpers / lazy globals (st | lazy-globals | piece:lazy-globals | 147 | 6 | in the file's eager stencil; part runs during the window's setup |
 | prelude.js | classList, and the ChildNode and ParentNode helpers / Web Animations | animations | piece:animations | 118 | 8 | in the file's eager stencil; part runs during the window's setup |
@@ -504,9 +502,9 @@ Top-level Maps and Sets of the assembled files: state with one owner per window.
 | prelude.js:503 | `guardSpecs` | Map | events | stage3 | the specs, by `has` and then by "iface flags" |
 | prelude.js:897 | `DEFAULT_PASSIVE_TYPES` | Set | interface objects (Web IDL #interface-object, #int | stage8 | Gecko's MaybeMarkPassive (IsDefaultPassiveWhenOnRoot, IsRootEventTarget; DOM's "default passive value"): a listener of these types without the passive option, a |
 | prelude.js:898 | `TOUCH_PASSIVE_TYPES` | Set | interface objects (Web IDL #interface-object, #int | stage8 |  |
-| prelude.js:2636 | `ANIMATED` | Set | classList, and the ChildNode and ParentNode helper | piece:animations | An animation's value of a property at its current time, as Gecko's KeyframeEffect composes it (dom/animation: the active phase and the fill, iterations, directi |
-| prelude.js:2940 | `JS_MIME_TYPES` | Set | module scripts: the script element's side (Gecko's | piece:scripts | nsContentUtils::IsJavascriptMIMEType and IsJsonMimeType, on the type's essence |
-| prelude.js:3255 | `ttPolicyOptions` | WeakMap | Trusted Types (Gecko's dom/security/trusted-types) | piece:trusted-types |  |
+| prelude.js:2457 | `ANIMATED` | Set | classList, and the ChildNode and ParentNode helper | piece:animations | An animation's value of a property at its current time, as Gecko's KeyframeEffect composes it (dom/animation: the active phase and the fill, iterations, directi |
+| prelude.js:2761 | `JS_MIME_TYPES` | Set | module scripts: the script element's side (Gecko's | piece:scripts | nsContentUtils::IsJavascriptMIMEType and IsJsonMimeType, on the type's essence |
+| prelude.js:3076 | `ttPolicyOptions` | WeakMap | Trusted Types (Gecko's dom/security/trusted-types) | piece:trusted-types |  |
 | bridge.js:591 | `onloadBlockers` | Set | the load event: what blocks it (Gecko's Document:: | stage4 | what blocks it now, by what it is (__mrt.onloadBlockers, for looking into a site) |
 | bridge.js:1033 | `encodingOfLabel` | Map | the encodings XMLHttpRequest decodes its text with | piece:network |  |
 | bridge.js:1480 | `wsStates` | WeakMap | WebSocket, forwarded to Firefox (GAPS B70; DESIGN  | piece:network |  |
@@ -609,6 +607,8 @@ JS that a native member still calls, or natives kept for JS, until the stage tha
 | `__mrtTokenList (prelude.js's tokenListAttribute)` | C++ native, taken by prelude.js | the HTML elements' relList, sizes, htmlFor and sandbox getters | stage6 bd9f6 (HTML element members) |
 | `__mrtEmulateUndefined` | C++ native, unused since 5c (the JS document.all's proxy) | nothing (the window's key order pins its own keys) | stage8 c395e |
 | `__mrtNamedSetterObject` | C++ native, unused since 5b (the JS dataset's proxy) | nothing (the window's key order pins its own keys) | stage8 c395e |
+| `__mrt.animatedStyle (prelude.js's animatedStyle)` | prelude.js (Element.animate) | native_style.h's computed declarations: an animation's value of a property | the animations piece (stays JS) |
+| `__mrt.makeDeclaration (C++ native, __mrtMakeDeclaration)` | bridge.js (CSSOM of sheets) | a CSS rule's style: a native declaration over the CSSOM piece's JS backend object | piece:cssom (stays JS) |
 | `WeakRef resolved in bridge.js's lists section` | bridge.js | nothing (the window's key order pins where the engine puts WeakRef) | stage8 c395e |
 
 ## Generated inputs
@@ -618,7 +618,7 @@ JS that a native member still calls, or natives kept for JS, until the stage tha
 | dom_arity.js | tools/gen_dom_arity.py from WPT's pinned dom.idl; prelude.js shapeInterface | C++ required-argument tables in the registry, from the first stage whose members have required arguments (stage 3 c925a; stage 2 8cf71 had none); the JS file stays while a JS member reads it, removed in c395e |
 | html_interfaces.js | tools/gen_html_interfaces.py; bridge.js, the HTML element interfaces' members and reflection | registry entries and reflected-attribute tables (stage 6 bd9f6) |
 | event_attribute_names.js | tools/gen_event_attribute_names.py; prelude.js Trusted Types' event handler attributes | native event handler attribute table (stage 3 c925a), Trusted Types sink check (stage 6 bd9f6) |
-| css_properties.js | tools/gen_css_properties.py; prelude.js CSSStyleProperties' named properties | native CSSStyleProperties property table (stage 6 bd9f6) |
+| css_properties.h | tools/gen_css_properties.py; native_style.h, CSSStyleProperties' accessors (C++ since stage 6a bd9f6) | native CSSStyleProperties property table (done, stage 6a bd9f6) |
 | worker_names.js | tools/gen_worker_names.py; bridge.js worker globals' key order | stays JS, worker piece (c395e) |
 | webgl_idl.js | tools/gen_webgl_idl.py; the WebGL piece | stays JS (WebGL piece) |
 | clone_codec.js | hand-written, shared with bench/idb_bridge.js; structured clone | stays JS (IndexedDB/messaging adapter) |

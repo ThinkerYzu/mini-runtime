@@ -80,6 +80,9 @@ DONE_IFACES |= {"HTMLAllCollection"}
 DONE_IFACES |= {"DOMTokenList"}
 # 5e, Attr and NamedNodeMap (registry interfaces; Element's attribute-node members native)
 DONE_IFACES |= {"Attr", "NamedNodeMap"}
+# stage 6 bd9f6, checkpoint 6a: CSSStyleDeclaration and CSSStyleProperties (registry interfaces, native_style.h;
+# element.style and getComputedStyle native)
+DONE_IFACES |= {"CSSStyleDeclaration", "CSSStyleProperties"}
 
 # The temporary adapters: JS a native member still calls (or C++ that JS calls) until the stage that
 # owns the code on the other side moves it. (hook, where, used by, owner: the stage that removes it)
@@ -112,6 +115,10 @@ ADAPTERS = [
     ("__mrtTokenList (prelude.js's tokenListAttribute)", "C++ native, taken by prelude.js", "the HTML elements' relList, sizes, htmlFor and sandbox getters", "stage6 bd9f6 (HTML element members)"),
     ("__mrtEmulateUndefined", "C++ native, unused since 5c (the JS document.all's proxy)", "nothing (the window's key order pins its own keys)", "stage8 c395e"),
     ("__mrtNamedSetterObject", "C++ native, unused since 5b (the JS dataset's proxy)", "nothing (the window's key order pins its own keys)", "stage8 c395e"),
+    ("__mrt.animatedStyle (prelude.js's animatedStyle)", "prelude.js (Element.animate)", "native_style.h's computed declarations: an animation's value of a property",
+     "the animations piece (stays JS)"),
+    ("__mrt.makeDeclaration (C++ native, __mrtMakeDeclaration)", "bridge.js (CSSOM of sheets)", "a CSS rule's style: a native declaration over the CSSOM piece's JS backend object",
+     "piece:cssom (stays JS)"),
     ("WeakRef resolved in bridge.js's lists section", "bridge.js", "nothing (the window's key order pins where the engine puts WeakRef)", "stage8 c395e"),
 ]
 
@@ -226,7 +233,7 @@ SUBSECTIONS = [
 
 # Pseudo-sections for the files put into bridge.js and prelude.js at their markers
 INCLUDES = {"html_interfaces.js": "reflection", "clone_codec.js": "clone", "worker_names.js": "workers-messaging",
-            "webgl.js": "canvas-webgl", "canvas2d.js": "canvas-webgl", "css_properties.js": "style",
+            "webgl.js": "canvas-webgl", "canvas2d.js": "canvas-webgl",
             "event_attribute_names.js": "trusted-types", "dom_arity.js": "bootstrap"}
 CORE = {"exception": "2", "bootstrap": "8", "events": "3", "abort": "3", "dom": "4", "document-load": "4", "editing": "4",
         "collections": "5", "reflection": "6", "style": "6", "forms": "6", "images": "6", "ranges": "7"}
@@ -239,8 +246,8 @@ GENERATED = {
                            "registry entries and reflected-attribute tables (stage 6 bd9f6)"),
     "event_attribute_names.js": ("tools/gen_event_attribute_names.py; prelude.js Trusted Types' event handler attributes",
                                  "native event handler attribute table (stage 3 c925a), Trusted Types sink check (stage 6 bd9f6)"),
-    "css_properties.js": ("tools/gen_css_properties.py; prelude.js CSSStyleProperties' named properties",
-                          "native CSSStyleProperties property table (stage 6 bd9f6)"),
+    "css_properties.h": ("tools/gen_css_properties.py; native_style.h, CSSStyleProperties' accessors (C++ since stage 6a bd9f6)",
+                         "native CSSStyleProperties property table (done, stage 6a bd9f6)"),
     "worker_names.js": ("tools/gen_worker_names.py; bridge.js worker globals' key order", "stays JS, worker piece (c395e)"),
     "webgl_idl.js": ("tools/gen_webgl_idl.py; the WebGL piece", "stays JS (WebGL piece)"),
     "clone_codec.js": ("hand-written, shared with bench/idb_bridge.js; structured clone", "stays JS (IndexedDB/messaging adapter)"),
@@ -262,7 +269,7 @@ def assemble():
 
     pre = (GLUE / "prelude.js").read_text()
     ptags = [None] * (pre.count("\n") + 1)
-    for marker, f in [("// @CSS_PROPERTIES@", "css_properties.js"), ("  // @EVENT_ATTRIBUTE_NAMES@", "event_attribute_names.js"),
+    for marker, f in [("  // @EVENT_ATTRIBUTE_NAMES@", "event_attribute_names.js"),
                       ("  // @DOM_ARITY@", "dom_arity.js")]:
         pre = put(pre, marker, (GLUE / f).read_text(), f, ptags)
     idl = (GLUE / "webgl_idl.js").read_text()

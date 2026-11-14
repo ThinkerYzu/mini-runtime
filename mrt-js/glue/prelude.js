@@ -1401,202 +1401,26 @@
 
   // ---- CSSStyleDeclaration, CSSStyleProperties: element.style and getComputedStyle ----
 
-  // Gecko's CSSStyleDeclaration (dom/webidl/CSSStyleDeclaration.webidl) and its generated subclass
-  // CSSStyleProperties, one accessor per property name (layout/style/GenerateCSSProperties.py,
-  // gen_webidl; the names are release Firefox's, glue/css_properties.js). Both element.style and
-  // getComputedStyle's result are CSSStyleProperties, as in Gecko, so a page that wraps
-  // CSSStyleDeclaration.prototype.setProperty (Facebook's Hyperion) sees every call made through it.
-  //
-  // Each object stands for a backend, Gecko's nsDOMCSSDeclaration subclass: the style attribute
-  // (nsDOMCSSAttributeDeclaration) or the element's current values (nsComputedDOMStyle). The object
-  // is a Proxy only for the indexed getter (`style[0]`, a legacy platform object's); every other
-  // property is looked up on its target, whose prototype is CSSStyleProperties.prototype.
-
-  // @CSS_PROPERTIES@
-
-  const toCSS = name => (name.startsWith("--") ? name : name.replace(/[A-Z]/g, c => "-" + c.toLowerCase()));
-  // the CSS name of an attribute: dashed names as they are, camelCase (cssFloat, webkitX, WebkitX,
-  // MozX) as nsCSSProps::PropertyIDLName spells it
-  const cssName = name => name === "cssFloat" ? "float" : /^webkit[A-Z]/.test(name) ? "-" + toCSS(name) : toCSS(name);
-
-  const STYLE = { get: 0, priority: 1, set: 2, remove: 3, text: 4, length: 5, item: 6 };
-  const COMPUTED = { value: 0, length: 1, item: 2 };
-  const noModification = what => { throw new DOMException(what, "NoModificationAllowedError"); };
-
-  // nsDOMCSSAttributeDeclaration: the element's declaration block, which the C++ layer parses and
-  // serializes with Stylo (__mrtStyle, mrt_style::cssom); a change is written back to the attribute
-  function inlineDeclaration(el) {
-    const css = () => el.getAttribute("style") || "";
-    const write = next => { if (next !== null) el.setAttribute("style", next); };
-    const backend = {
-      get: name => __mrtStyle(STYLE.get, css(), name, "", false),
-      priority: name => __mrtStyle(STYLE.priority, css(), name, "", false),
-      // nsDOMCSSDeclaration::SetProperty: an empty value removes; a priority other than "" or
-      // "important" is ignored
-      set(name, value, priority) {
-        if (value === "") return void backend.remove(name);
-        if (priority !== "" && priority.toLowerCase() !== "important") return;
-        write(__mrtStyle(STYLE.set, css(), name, value, priority !== ""));
-      },
-      remove(name) {
-        const text = css(), old = __mrtStyle(STYLE.get, text, name, "", false);
-        write(__mrtStyle(STYLE.remove, text, name, "", false));
-        return old;
-      },
-      text: () => __mrtStyle(STYLE.text, css(), "", "", false),
-      setText: text => el.setAttribute("style", __mrtStyle(STYLE.text, text, "", "", false)),
-      length: () => Number(__mrtStyle(STYLE.length, css(), "", "", false)),
-      item: i => __mrtStyle(STYLE.item, css(), "", String(i), false),
-    };
-    return backend;
+  // CSSStyleDeclaration and CSSStyleProperties are the C++ layer's (native_style.h, task bd9f6):
+  // registry interfaces whose objects are native legacy platform objects over a backend (an element's
+  // style attribute, its computed values, or a CSS rule's declarations through the CSSOM piece's
+  // backend object, __mrt.makeDeclaration), with one native accessor pair per property name of
+  // release Firefox. element.style (HTMLElement, SVGElement) and getComputedStyle are native too.
+  // The names go on the global here, where its key order has them: CSSStyleProperties as an accessor
+  // that makes the interface, and its 1,159 accessor pairs, on first read, as Gecko makes an
+  // interface's prototype on first use. A computed declaration takes an Element.animate() animation's
+  // value through the adapter __mrt.animatedStyle (below).
+  const nativeMakeDeclaration = !isWorker ? global.__mrtMakeDeclaration : null;
+  if (!isWorker) {
+    delete global.__mrtMakeDeclaration;
+    global.__mrtNativeInterface("CSSStyleDeclaration");
+    global.__mrtLazyInterfaceName("CSSStyleProperties");
+    delete global.__mrtLazyInterfaceName;
+    nativeNodeMember("HTMLElement", "style");
+    nativeNodeMember("SVGElement", "style");
+    define(global, "getComputedStyle", global.__mrtGetComputedStyle);
+    delete global.__mrtGetComputedStyle;
   }
-
-  // nsComputedDOMStyle: a read-only declaration whose every read asks for the element's current
-  // value (__mrtComputed: style and layout flushed, the value from Stylo or the frames,
-  // mrt_layout's nsComputedDOMStyle). The pseudo-element is kept as given and parsed on the Rust side.
-  function computedDeclaration(elt, pseudo) {
-    return {
-      get: name => {
-        // a property an animation is changing has the animation's value (Element.animate, below)
-        const animated = animatedStyle(elt, pseudo, name);
-        return animated !== null ? animated : __mrtComputed(COMPUTED.value, elt, pseudo, name);
-      },
-      priority: () => "",
-      set(name) { noModification(`Can't set value for property '${name}' in computed style`); },
-      remove(name) { noModification(`Can't remove property '${name}' from computed style`); },
-      text: () => "",
-      setText() { noModification("Can't set cssText on computed style"); },
-      length: () => Number(__mrtComputed(COMPUTED.length, null, "", "")),
-      item: i => __mrtComputed(COMPUTED.item, null, "", String(i)),
-    };
-  }
-
-  // the backend of each declaration object, by the object and by its Proxy's target (shared by the
-  // runtime's windows, like the elements' style objects)
-  const declarations = share("declarations", () => new WeakMap());
-  const declarationTargets = share("declarationTargets", () => new WeakMap());
-  const backendOf = (obj, what) => {
-    const backend = declarations.get(obj);
-    if (!backend) throw new TypeError(`'${what}' called on an object that does not implement interface CSSStyleDeclaration.`);
-    return backend;
-  };
-  const illegalConstructor = () => { throw new TypeError("Illegal constructor."); };
-  const defineInterface = (name, parent, members) => {
-    const C = { [name]: function () { illegalConstructor(); } }[name];
-    if (parent) {
-      objectSetPrototypeOf(C, parent);
-      objectSetPrototypeOf(C.prototype, parent.prototype);
-    }
-    // WebIDL: operations and attributes are enumerable, the constructor is not
-    for (const [key, desc] of objectEntries(objectGetOwnPropertyDescriptors(members)))
-      defineOwn(C.prototype, key, { ...desc, enumerable: true });
-    defineOwn(C.prototype, Symbol.toStringTag, { value: name, configurable: true });
-    define(global, name, C);
-    return C;
-  };
-
-  const CSSStyleDeclaration = defineInterface("CSSStyleDeclaration", null, {
-    get cssText() { return backendOf(this, "cssText").text(); },
-    set cssText(text) { backendOf(this, "cssText").setText(String(text)); },
-    get length() { return backendOf(this, "length").length(); },
-    item(index) { return backendOf(this, "item").item(Number(index) >>> 0); },
-    getPropertyValue(property) { return backendOf(this, "getPropertyValue").get(String(property)); },
-    getPropertyPriority(property) { return backendOf(this, "getPropertyPriority").priority(String(property)); },
-    setProperty(property, value, priority = "") {
-      const backend = backendOf(this, "setProperty");
-      backend.set(String(property), value === null ? "" : String(value), priority === null ? "" : String(priority));
-    },
-    removeProperty(property) { return backendOf(this, "removeProperty").remove(String(property)); },
-    get parentRule() { return backendOf(this, "parentRule").parentRule || null; },
-  });
-  const CSSStyleProperties = defineInterface("CSSStyleProperties", CSSStyleDeclaration, {});
-  // The property accessors, GetPropertyValue and SetPropertyValue by property id as the generated
-  // ones call them: not through the JS-visible methods, and with no priority. 1,159 accessor pairs
-  // cost about 0.46 MB a window, so they are made when the interface is first used, as Gecko makes
-  // an interface's prototype on first use: the first declaration object, or the first read of the
-  // CSSStyleProperties global (which then becomes a plain value).
-  let accessorsMade = false;
-  const makePropertyAccessors = () => {
-    if (accessorsMade) return;
-    accessorsMade = true;
-    const proto = CSSStyleProperties.prototype;
-    for (const attr of CSS_PROPERTY_ATTRIBUTES) {
-      const property = cssName(attr);
-      defineOwn(proto, attr, {
-        get() { return backendOf(this, attr).get(property); },
-        set(value) { backendOf(this, attr).set(property, value === null ? "" : String(value), ""); },
-        enumerable: true,
-        configurable: true,
-      });
-    }
-  };
-  defineOwn(global, "CSSStyleProperties", {
-    get() { makePropertyAccessors(); define(global, "CSSStyleProperties", CSSStyleProperties); return CSSStyleProperties; },
-    set(v) { define(global, "CSSStyleProperties", v); },
-    configurable: true,
-    enumerable: false,
-  });
-
-  // the indexed getter: `obj[i]` is item(i) while i < length, read-only
-  const arrayIndex = name => typeof name === "string" && /^(0|[1-9]\d*)$/.test(name) && Number(name) < 4294967295;
-  const indexed = (target, name) => {
-    if (!arrayIndex(name)) return undefined;
-    const backend = declarationTargets.get(target), i = Number(name);
-    return i < backend.length() ? backend.item(i) : undefined;
-  };
-  const declarationHandler = {
-    get(target, name, receiver) { return arrayIndex(name) ? indexed(target, name) : reflectGet(target, name, receiver); },
-    has(target, name) { return arrayIndex(name) ? indexed(target, name) !== undefined : reflectHas(target, name); },
-    getOwnPropertyDescriptor(target, name) {
-      if (!arrayIndex(name)) return reflectGetOwnPropertyDescriptor(target, name);
-      const value = indexed(target, name);
-      return value === undefined ? undefined : { value, writable: false, enumerable: true, configurable: true };
-    },
-    ownKeys(target) {
-      const n = declarationTargets.get(target).length(), keys = [];
-      for (let i = 0; i < n; i++) keys.push(String(i));
-      return keys.concat(reflectOwnKeys(target));
-    },
-    set(target, name, value, receiver) { return arrayIndex(name) ? false : reflectSet(target, name, value, receiver); },
-    defineProperty(target, name, desc) { return arrayIndex(name) ? false : reflectDefineProperty(target, name, desc); },
-    deleteProperty(target, name) { return arrayIndex(name) ? indexed(target, name) === undefined : reflectDeleteProperty(target, name); },
-  };
-  const makeDeclaration = backend => {
-    makePropertyAccessors();
-    const target = objectCreate(CSSStyleProperties.prototype);
-    const obj = new Proxy(target, declarationHandler);
-    declarations.set(obj, backend);
-    declarationTargets.set(target, backend);
-    return obj;
-  };
-
-  // ElementCSSInlineStyle: [SameObject, PutForwards=cssText] style, one object per element; HTML,
-  // SVG and MathML elements include it (YouTube sets the style of its SVG icons and ad controls)
-  const styles = share("styles", () => new WeakMap());
-  if (!isWorker) for (const iface of [HTMLElement, global.SVGElement, global.MathMLElement]) {
-    if (!iface) continue;
-    defineOwn(iface.prototype, "style", {
-      configurable: true,
-      enumerable: true,
-      get() {
-        let style = styles.get(this);
-        if (!style) styles.set(this, (style = makeDeclaration(inlineDeclaration(this))));
-        return style;
-      },
-      // (PutForwards: Set(Q, "cssText", V, false), so a false [[Set]] does not throw)
-      set(text) {
-        const style = this.style;
-        if (style === null || (typeof style !== "object" && typeof style !== "function")) throw new TypeError("Value being assigned to style is not an object.");
-        reflectSet(style, "cssText", text);
-      },
-    });
-  }
-
-  define(global, "getComputedStyle", function getComputedStyle(elt, pseudoElt) {
-    if (!(elt instanceof Element)) throw new TypeError("Window.getComputedStyle: Argument 1 does not implement interface Element.");
-    const pseudo = pseudoElt === undefined || pseudoElt === null ? "" : String(pseudoElt);
-    return makeDeclaration(computedDeclaration(elt, pseudo));
-  });
 
   // ---- classList, and the ChildNode and ParentNode helpers ----
 
@@ -3455,7 +3279,10 @@
     // made after it has loaded
     htmlInterfaceMade,
     setHTMLFinish(f) { htmlFinish = f; },
-    makeDeclaration,
+    makeDeclaration: nativeMakeDeclaration,
+    // the value an Element.animate() animation gives `name` of `elt` now, or null (native_style.h's
+    // computed declarations)
+    animatedStyle,
     // Web IDL's buffer source conversion checks ([AllowResizable], [AllowShared])
     bufferChecks,
     setAnimationEventPrototype(name, proto) {
