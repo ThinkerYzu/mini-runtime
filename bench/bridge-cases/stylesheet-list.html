@@ -1,0 +1,59 @@
+<!doctype html>
+<meta charset="utf-8">
+<body>
+<script>
+window.__log = [];
+(async () => {
+  const nodes = document.createDocumentFragment();
+  for (let i = 0; i < 3000; ++i) nodes.appendChild(document.createElement("div"));
+  document.body.appendChild(nodes);
+  const styles = [];
+  for (let i = 0; i < 30; ++i) {
+    const style = document.createElement("style");
+    style.textContent = `.rule${i} { color: red }`;
+    document.head.appendChild(style);
+    styles.push(style);
+  }
+  const sheets = document.styleSheets;
+  const start = performance.now();
+  let count = 0;
+  for (let round = 0; round < 75; ++round) {
+    for (let i = 0; i < sheets.length; ++i) count += sheets[i].cssRules.length;
+  }
+  window.stylesheetScanMs = performance.now() - start;
+  console.log("STYLESHEET_SCAN_MS " + window.stylesheetScanMs);
+  __log.push("scan " + count);
+  __log.push("same " + (sheets === document.styleSheets));
+  __log.push("foreign " + document.implementation.createHTMLDocument("").styleSheets.length);
+  const get = Object.getOwnPropertyDescriptor(Document.prototype, "styleSheets").get;
+  try { get.call({}); __log.push("brand missed"); }
+  catch (e) { __log.push("brand " + e.name); }
+  const first = sheets[0];
+  styles[0].sheet.insertRule(".added { color: blue }", 0);
+  __log.push("edit " + (sheets[0] === first) + " " + first.cssRules.length);
+  styles[1].remove();
+  __log.push("remove " + sheets.length);
+  document.head.appendChild(styles[1]);
+  __log.push("append " + sheets.length);
+  styles[1].disabled = true;
+  __log.push("disabled " + sheets.length);
+  const shadow = document.body.appendChild(document.createElement("div")).attachShadow({mode: "open"});
+  shadow.innerHTML = "<style>.shadow { color: purple }</style>";
+  __log.push("shadow " + sheets.length);
+  const link = document.createElement("link");
+  link.rel = "stylesheet";
+  link.href = "stylesheet-list.css";
+  const loaded = new Promise((resolve, reject) => {
+    link.onload = resolve;
+    link.onerror = () => reject(new Error("stylesheet failed"));
+  });
+  document.head.appendChild(link);
+  // Read before completion: the cached membership must also invalidate at the load.
+  void sheets.length;
+  await loaded;
+  __log.push("loaded " + sheets.length + " " + (sheets[sheets.length - 1] === link.sheet));
+  link.remove();
+  __log.push("unlinked " + sheets.length);
+  __log.push("done");
+})().catch(e => __log.push("error " + e));
+</script>

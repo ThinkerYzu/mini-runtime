@@ -3283,18 +3283,26 @@
     parsedLinkEvents = [];
     for (const [el, type] of events) el.dispatchEvent(trustEvent(new Event(type)));
   };
+  // Membership is live, but repeated length/index reads in one unchanged document must not
+  // rescan its tree. Host's generation also changes when a linked sheet finishes loading,
+  // not only on DOM mutations (__mrtLinkSheet -> Host::changed).
+  const sheetListMembers = new WeakMap();
+  const sheetListGet = sheetListMembers.get.bind(sheetListMembers), sheetListSet = sheetListMembers.set.bind(sheetListMembers);
   if (!isWorker) getter(Document.prototype, "styleSheets", function () {
+    const generation = __mrtRefresh(1), previous = sheetListGet(this);
+    if (previous && previous.generation === generation) return previous.items;
     const list = [];
     // (the prolog's <?xml-stylesheet?> PIs first: they come before every element)
-    for (const pi of document.childNodes) {
+    for (const pi of this.childNodes) {
       const sheet = nodeTypeOf(pi) === 7 && pi.sheet;
       if (sheet) list.push(sheet);
     }
-    for (const el of document.querySelectorAll("style, link")) {
+    for (const el of this.querySelectorAll("style, link")) {
       const sheet = isSheetOwner(el) && el.sheet;
       if (sheet) list.push(sheet);
     }
     list.item = i => list[i] || null;
+    sheetListSet(this, {generation, items: list});
     return list;
   });
   // matches, webkitMatchesSelector, closest, getRootNode, attachShadow and shadowRoot are native
@@ -3579,14 +3587,14 @@
   // node's list `key`: the one alive, else `make()`'s, kept as node's ([SameObject], GAPS A24)
   const sameObject = (node, key, make) => sameList(node, key) || listNative(4, node, key, make());
   const StyleSheetList = listClass("StyleSheetList");
-  // document.styleSheets, read again each time: a sheet's load is not a DOM change of every kind it
-  // depends on (the getter is the C++ layer's, which returns the sheets at the time)
+  // document.styleSheets uses Host's generation, which changes on stylesheet load completion
+  // as well as tree edits. Both the native list and its membership query can reuse their result.
   if (!isWorker) {
     const d = objectGetOwnPropertyDescriptor(Document.prototype, "styleSheets") || objectGetOwnPropertyDescriptor(Node.prototype, "styleSheets");
     if (d && d.get) defineOwn(Document.prototype, "styleSheets", { configurable: true, enumerable: true, get() {
       const self = this;
       reflectApply(d.get, self, []); // (the receiver's check)
-      return sameList(self, "styleSheets") || liveList(StyleSheetList, () => reflectApply(d.get, self, []), { cached: false, same: [self, "styleSheets"] });
+      return sameList(self, "styleSheets") || liveList(StyleSheetList, () => reflectApply(d.get, self, []), { same: [self, "styleSheets"] });
     } });
   }
 

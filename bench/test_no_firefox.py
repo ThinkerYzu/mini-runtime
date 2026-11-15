@@ -66,9 +66,9 @@ gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px);
 console.log("WEBGL " + JSON.stringify([Array.from(px), gl.getShaderParameter(s, gl.COMPILE_STATUS), gl.getParameter(gl.VERSION), gl.getError()]));
 </script>''')
         # Serve the established storage/crypto cases alongside the network fixture.
-        for name in ("storage", "crypto", "websocket", "images", "images-api", "permissions-storage", "media-types", "idb", "idb-native", "fetch-bytes", "document-input", "frame-transfers", "secondary-sheets", "rule-style", "idle-deadline", "link-preload"):
+        for name in ("storage", "crypto", "websocket", "images", "images-api", "permissions-storage", "media-types", "idb", "idb-native", "fetch-bytes", "document-input", "frame-transfers", "secondary-sheets", "rule-style", "idle-deadline", "link-preload", "stylesheet-list"):
             cls.root.joinpath(name + ".html").write_bytes((HERE / "bridge-cases" / (name + ".html")).read_bytes())
-        for name in ("link-preload.css", "link-preload.js", "images-a.png", "images-b.png", "images-bad.png",
+        for name in ("stylesheet-list.css", "link-preload.css", "link-preload.js", "images-a.png", "images-b.png", "images-bad.png",
                      "images-api.png", "images-api.jpg", "images-api.gif", "images-api.webp",
                      "images-api.bmp", "images-api.ico", "images-api-rotated.jpg"):
             cls.root.joinpath(name).write_bytes((HERE / "bridge-cases" / name).read_bytes())
@@ -185,6 +185,15 @@ console.log("WEBGL " + JSON.stringify([Array.from(px), gl.getShaderParameter(s, 
         self.assertEqual(len(lines), 14, lines)
         self.assertEqual(lines[-1], "done")
         self.assertTrue(all(line.endswith(" true") for line in lines[:-1]), lines)
+
+    def test_stylesheet_list_liveness(self):
+        result, data = self.run_page("stylesheet-list", MRT_HIBERNATE_CHECK="1")
+        self.assert_standalone(result, data)
+        log = (self.root / "logs" / "stylesheet-list.log").read_text()
+        lines = next(json.loads(line.split("CASELOG ", 1)[1]) for line in log.splitlines() if "CASELOG " in line)
+        self.assertEqual(lines, ["scan 2250", "same true", "foreign 0", "brand TypeError", "edit true 2",
+                                 "remove 29", "append 30", "disabled 30", "shadow 30",
+                                 "loaded 31 true", "unlinked 30", "done"])
 
     def test_rule_style_declarations(self):
         result, data = self.run_page("rule-style", MRT_HIBERNATE_CHECK="1")
