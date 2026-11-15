@@ -6901,16 +6901,20 @@
     else if (navigable) submitForm(form, el, { request: true, user });
   }
   // Implicit submission (HTMLInputElement's Enter keypress, nsIFormControl::MaybeSubmitForm): the
-  // form's default button is clicked, or with none and at most one field that blocks it, submitted
+  // form's default button is clicked, or with none and at most one field that blocks it, submitted.
+  // `tabClicks` (the owner's Enter in the HTTP viewer, task 1309b): the copy's Firefox clicks the
+  // default button itself and that click comes here as input (implicitEcho), so only the form
+  // without one is submitted here
   const IMPLICIT_TYPES = new Set(["", "text", "search", "url", "tel", "email", "password", "date", "month", "week", "time", "datetime-local", "number"]);
-  function implicitSubmit(el, e, user = true) {
-    if (!navigable || e.defaultPrevented || e.key !== "Enter" || !isHTMLElement(el) || el.localName !== "input" || !IMPLICIT_TYPES.has(typeOf(el))) return;
+  const isImplicitField = el => isHTMLElement(el) && el.localName === "input" && IMPLICIT_TYPES.has(typeOf(el));
+  function implicitSubmit(el, e, user = true, tabClicks = false) {
+    if (!navigable || e.defaultPrevented || e.key !== "Enter" || !isImplicitField(el)) return;
     const form = formOwner(el);
     if (!form) return;
     const controls = arrayFrom(global.document.querySelectorAll("input, button")).filter(c => formOwner(c) === form);
     const button = controls.find(isSubmitButton);
     if (button) {
-      if (button.hasAttribute("disabled")) return;
+      if (tabClicks || button.hasAttribute("disabled")) return;
       const click = trustEvent(new MouseEvent("click", { bubbles: true, cancelable: true, composed: true, view: global }));
       button.dispatchEvent(click);
       activate(button, click, user, true);
@@ -11177,6 +11181,7 @@
       return;
     }
     if (tabHasFocus(ev)) focus.element = node(ev.active);
+    if (env.httpViewer && implicitEcho(ev, target)) return;
     if (droppedEdit(ev, target)) return;
     // The owner scrolled an element scroll container in the tab (task 0bec4): it is at the tab's
     // offset before its event, unless the page scrolled it since the tab last had its offset (`seq`).
@@ -11342,6 +11347,31 @@
     canceledEdit = true;
     if (env.httpViewer && ev.type !== "beforeinput" && keydownTask) mirror.keyCanceled = keydownTask;
   }
+  // The copy's echo of Enter's implicit submission (task 1309b, B357). On an uncancelled Enter
+  // keypress in a single-line field the copy's Firefox fires change, then a click at the form's
+  // default button (HTMLInputElement::MaybeSubmitForm: a keyboard click, pointerId -1); its sandbox
+  // stops only the submission itself. That click is Firefox's own, in Firefox's order, so it
+  // activates the button here (implicitSubmit leaves a form with a default button to it). It is
+  // dropped when this runtime did not fire the Enter's keypress uncancelled (the page cancelled
+  // its keydown or keypress, where Firefox would not have clicked), and after its first one. Before,
+  // the runtime also clicked at the keypress, so Yahoo Finance's search was submitted twice, the
+  // second time with the box its handler had emptied. Kept from an Enter keydown at such a field
+  // until that key's keyup or the next keydown.
+  let enterKey = null;
+  function implicitEcho(ev, target) {
+    if (ev.type === "keydown") {
+      enterKey = ev.fields && ev.fields.key === "Enter" && isImplicitField(target) ? { field: target, submits: false } : null;
+      return false;
+    }
+    if (ev.type === "keyup") { enterKey = null; return false; }
+    if (ev.type !== "click" || !enterKey || !ev.fields || ev.fields.pointerId !== -1 || target === enterKey.field) return false;
+    const form = formOwner(enterKey.field);
+    if (!form || formOwner(target) !== form) return false;
+    const fire = enterKey.submits;
+    enterKey.submits = false;
+    if (!fire) input.dropped++;
+    return !fire;
+  }
   function droppedEdit(ev, target) {
     if (ev.type === "keydown" || ev.type === "keyup") canceledEdit = false;
     if (!canceledEdit || !["keypress", "beforeinput", "input"].includes(ev.type)) return false;
@@ -11365,7 +11395,10 @@
     if (ev.type === "submit" && target.localName === "form") submitForm(target, e.submitter || null, { request: false, user: true });
     else if (ev.type === "reset" && target.localName === "form") resetFormControls(target);
     else if (ev.type === "click") activate(target, e, true, !!env.httpViewer);
-    else if (ev.type === "keypress" && env.httpViewer) implicitSubmit(target, e);
+    else if (ev.type === "keypress" && env.httpViewer) {
+      if (enterKey && enterKey.field === target) enterKey.submits = true;
+      implicitSubmit(target, e, true, true);
+    }
   }
 
   // ---- WebDriver input for the WPT runner (DESIGN "WebDriver input for the WPT runner", task df66f) ----

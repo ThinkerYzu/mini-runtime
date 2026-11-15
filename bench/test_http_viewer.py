@@ -4294,8 +4294,35 @@ class Runtime(unittest.TestCase):
     def test_navigation_forms(self):
         port = self.server.server_port
         a, seq, el = self.document()
-        # implicit submission: Enter in the search field clicks the form's button
-        self.send_input(a, seq, el["q"], kind="keypress", fields={"key": "Enter", "keyCode": 13})
+
+        def enter(field, button=None, task=10):
+            """The events the copy's Firefox sends for Enter in `field`: with a default `button`, the
+            keyboard click it makes at that button (HTMLInputElement::MaybeSubmitForm) after keypress"""
+            key = lambda kind, t: {"type": kind, "iface": "KeyboardEvent", "target": el[field]["i"], "active": el[field]["i"], "task": t,
+                                   "bubbles": True, "cancelable": True, "composed": True, "fields": {"key": "Enter", "code": "Enter", "keyCode": 13}}
+            evs = [key("keydown", task), key("keypress", task + 1)]
+            if button:
+                evs.append({"type": "click", "iface": "PointerEvent", "target": el[button]["i"], "active": el[field]["i"], "task": task + 2,
+                            "bubbles": True, "cancelable": True, "composed": True, "fields": {"button": 0, "detail": 0, "pointerId": -1, "pointerType": ""}})
+            evs.append(key("keyup", task + 3))
+            try:
+                self.call("input", {"session": a, "ack": seq, "events": evs})
+            except HTTPError as e:
+                self.fail(json.load(e)["error"])
+        # (task 1309b) Enter is submitted once: by the copy's click at the default button, not again by the
+        # runtime at keypress (Yahoo Finance's handler empties the box, so the second one searched for "");
+        # not at all when the page cancels the keydown; by the runtime alone in a form without a button,
+        # where the copy's sandboxed Firefox fires nothing
+        enter("echo-q", "echo-go", 10)
+        enter("echo-c", "echo-cgo", 20)
+        enter("echo-s", None, 30)
+        # (each document() attaches a new viewer)
+        self.until(lambda: "echo-solo" in json.loads(self.text(self.document()[2]["submits"])))
+        time.sleep(1)
+        a, seq, el = self.document()
+        self.assertEqual(json.loads(self.text(el["submits"])), {"echo-form": ["NVDA"], "echo-solo": ["s"]})
+        # implicit submission: Enter in the search field, and the copy's click at the form's button
+        enter("q", "go", 40)
         b, seq, el = self.navigated(a)
         self.assertEqual(self.info(el)["href"], f"http://localhost:{port}/nav-echo?step=get&q=a+b%26c")
         self.assertEqual(self.requests_for("get")[-1]["method"], "GET")
