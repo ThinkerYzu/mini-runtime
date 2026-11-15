@@ -1500,6 +1500,8 @@ class ApiProcesses:
             except (OSError, subprocess.TimeoutExpired):
                 proc.kill()
                 proc.wait()
+            finally:
+                proc.stdout.close()
         self.procs = {}
 
     def drop(self):
@@ -1757,6 +1759,22 @@ class Runtime:
     def reply(self, value):
         self.proc.stdin.write(json.dumps(value) + "\n")
         self.proc.stdin.flush()
+
+    def close(self):
+        """Retire a runtime's OS resources, keeping its report/identity for diagnostics.
+
+        Popen.wait() reaps the child but does not close its pipe objects. Frame records can
+        outlive their documents, so relying on their garbage collection leaks descriptors.
+        Called once serving has ended (or after the child was killed at navigation).
+        """
+        if self.proc is not None:
+            if self.proc.poll() is None:
+                self.proc.kill()
+            self.proc.wait()
+            for stream in (self.proc.stdin, self.proc.stdout):
+                if stream is not None:
+                    stream.close()
+        self.fetches.close()
 
 
 class Frames:
@@ -2036,6 +2054,8 @@ class Frames:
             self.unsupported_ops[kind] = self.unsupported_ops.get(kind, 0) + 1
             return {"err": f"NO_FIREFOX=1: {kind} needs the HTTP viewer (VIEWER_HTTP) or the Firefox bridge"}
         with self.serving:
+            if parent.done:
+                return {"ok": {"loaded": False}}
             fid = self.next_frame
             self.next_frame += 1
             self.frame_parent[fid] = parent
@@ -2045,6 +2065,8 @@ class Frames:
         top_site = self.page.site or (self.site(self.page_url) if self.page_url else None)
         ancestor = (bool(req.get("ancestor")) or parent is not self.page) and top_site is not None and site == top_site
         doc = self.standalone_doc(parent, req, site, ancestor)
+        if parent.done:
+            return {"ok": {"loaded": False}}
         if "err" in doc:
             self.refused.append(req["url"])
             return {"ok": {"id": fid, "loaded": False}}
@@ -2066,6 +2088,10 @@ class Frames:
         log = open(os.path.join(OUT_DIR, f"{self.name}-frame{fid}.log"), "w")
         env = dict(os.environ, MRT_DUMP_CONSOLE=os.path.join(CONSOLE_DIR, f"{self.name}-mini-frame{fid}.json"))
         with self.serving:
+            if parent.done:
+                fetches.close()
+                log.close()
+                return {"ok": {"loaded": False}}
             self.frame_origin[fid] = origin
             self.frame_url[fid] = url
             self.frame_host[fid] = rt
@@ -2188,9 +2214,12 @@ class Frames:
                     parent = self.frame_parent.get(fid)
                     if fid not in self.frame_loaded and parent and not parent.done:
                         parent.queue.append({"kind": "gone", "from": fid, "time": 0})
-            if self.viewer:
-                self.viewer.remove_frame(rt.id)
-                self.viewer.wake()
+            try:
+                if self.viewer:
+                    self.viewer.remove_frame(rt.id)
+                    self.viewer.wake()
+            finally:
+                rt.close()
 
     def wait_frame_bridge(self, rt, req):
         """A frame runtime's wait beside an interactive bridge page (REAL_FRAMES): answered when its
@@ -2352,11 +2381,32 @@ class Frames:
         new, self.pending_page, self.unloaded = self.pending_page, None, False
         old = self.page
         self.page = new
-        # the old document's frame runtimes go with it (their threads end with their processes)
-        for r in self.runtimes[1:]:
-            if r.proc and r.proc.poll() is None:
-                r.proc.kill()
-        self.runtimes = [new]
+        def belongs_to_new(rt):
+            while rt.parent is not None:
+                rt = rt.parent
+            return rt is new
+
+        with self.serving:
+            old.done = True
+            # A destination can open its own frames while it loads. Retire only the old
+            # document's runtimes; their serving threads release their pipes/logs in finally.
+            for r in self.runtimes[1:]:
+                if not belongs_to_new(r):
+                    r.done = True
+                    if r.proc and r.proc.poll() is None:
+                        r.proc.kill()
+            self.runtimes = [new] + [r for r in self.runtimes[1:] if belongs_to_new(r)]
+            retired = [fid for fid, parent in self.frame_parent.items() if not belongs_to_new(parent)]
+            for fid in retired:
+                for table in (self.frame_host, self.frame_parent, self.frame_origin,
+                              self.frame_opener_origin, self.frame_url):
+                    table.pop(fid, None)
+                self.frame_loaded.discard(fid)
+        # Remove stale viewer/control channels before publishing the new main document.
+        # Waiting for each serving thread's finally races page.info and new input.
+        if self.viewer:
+            for fid in retired:
+                self.viewer.remove_frame(fid)
         self.on_switch(old, new)
         request, new.first_request = new.first_request, None
         new.reply(self.wait(request) if request["op"] == "wait" else self.handle(new, request))
@@ -2787,7 +2837,7 @@ class Frames:
             thread.join(timeout=5)
         for r in self.runtimes[1:]:
             # its request list: the script ends with os._exit, which would leave it unwritten
-            r.fetches.close()
+            r.close()
 
     def next_after_finish(self):
         for r in self.runtimes[1:]:
@@ -3509,7 +3559,7 @@ def run(name, url, app=None):
                 if new.proc.poll() is None:
                     new.proc.kill()
                 new.proc.wait()
-                new.fetches.close()
+                new.close()
                 return None, why
             return new, None
 
@@ -3561,7 +3611,7 @@ def run(name, url, app=None):
                 old.proc.kill()
             old.proc.wait()
             old.done = True
-            old.fetches.close()
+            old.close()
             old_api, api = api, new.api
             new.api = None
             old_api.close()
@@ -3638,13 +3688,17 @@ def run(name, url, app=None):
         try:
             frames.drive(t0)
         finally:
+            # A failed driver must not keep accepting input while process cleanup runs.
+            # In particular EMFILE can leave the listener alive but no runtime-serving loop.
+            if frames.viewer:
+                frames.viewer.stop()
             frames.close()
             api.close()
             if windows is not None:
                 windows.close_all()
         rc = proc.wait()
         fetches.close()
-        page.fetches.close()
+        page.close()
         if pageout:
             pageout.pop("thread").join()
         if PHONE:
@@ -3719,6 +3773,10 @@ def run(name, url, app=None):
         if proc is not None and proc.poll() is None:
             proc.kill()
             proc.wait()
+        if proc is not None:
+            for stream in (proc.stdin, proc.stdout):
+                if stream is not None:
+                    stream.close()
         if api is not None:
             api.close()
         if m is not None:

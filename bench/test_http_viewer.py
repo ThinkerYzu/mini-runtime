@@ -1440,6 +1440,8 @@ class Runtime(unittest.TestCase):
             page = "images-journey.html"
         if self._testMethodName in ("test_frames", "test_browser_frames"):
             page = "frames.html"
+        if self._testMethodName == "test_frame_churn_releases_descriptors":
+            page = "frame-churn.html"
         # (B201) a second server: another origin of the page's site (localhost on its own port)
         self.server2 = None
         if self._testMethodName == "test_browser_cross_origin_media":
@@ -1486,7 +1488,14 @@ class Runtime(unittest.TestCase):
         self.stderr = open(self.root / "driver.log", "w")
         # (the ASGI frontend's packages are in this interpreter's site packages)
         asgi = os.environ.get("VIEWER_FRONTEND") == "asgi"
-        self.proc = subprocess.Popen([sys.executable] + ([] if asgi else ["-S"]) + [str(HERE / "mini_realsites.py")], env=env,
+        command = [sys.executable] + ([] if asgi else ["-S"]) + [str(HERE / "mini_realsites.py")]
+        if self._testMethodName == "test_frame_churn_releases_descriptors":
+            # Limit only this isolated driver and its children, not the test runner/server.
+            command = [sys.executable, "-S", "-c",
+                       "import os,resource,runpy,sys; sys.path.insert(0,os.path.dirname(sys.argv[1])); "
+                       "resource.setrlimit(resource.RLIMIT_NOFILE,(96,resource.getrlimit(resource.RLIMIT_NOFILE)[1])); "
+                       "runpy.run_path(sys.argv[1],run_name='__main__')", str(HERE / "mini_realsites.py")]
+        self.proc = subprocess.Popen(command, env=env,
                                      stdout=subprocess.PIPE, stderr=self.stderr, text=True)
         selector = selectors.DefaultSelector()
         selector.register(self.proc.stdout, selectors.EVENT_READ)
@@ -1684,6 +1693,22 @@ class Runtime(unittest.TestCase):
                 spec = dict(spec, text=text(spec))
                 out[dict(spec.get("a", [])).get("id")] = spec
         return out
+
+    def test_frame_churn_releases_descriptors(self):
+        """Retiring frames must release pipes/logs even while diagnostic Runtime objects live."""
+        session, batches = self.snapshot()
+        elements = self.elements(batches)
+        self.call("input", {"session": session, "ack": batches[-1]["seq"], "events": []})
+        baseline = len(list(Path(f"/proc/{self.proc.pid}/fd").iterdir()))
+        self.send_input(session, batches[-1]["seq"], elements["start"])
+        batches, elements = self.collect(session, lambda e: e.get("cycles", {}).get("text") == "50", batches, limit=40)
+        self.assertEqual(elements["cycles"]["text"], "50", self.stderr.name)
+        self.until(lambda: len(list(Path(f"/proc/{self.proc.pid}/fd").iterdir())) <= baseline + 8)
+        # Opening another document and then processing input must still work under the limit.
+        self.send_input(session, batches[-1]["seq"], elements["next"], task=2)
+        session, seq, elements = self.navigated(session)
+        self.send_input(session, seq, elements["increment"], task=3)
+        self.until(lambda: self.text(self.document()[2]["count"]) == "1")
 
     def test_cross_origin_frames(self):
         """B201 (task d0ea9): standalone, a cross-site frame runs in a runtime of its own and its

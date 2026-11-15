@@ -1,0 +1,28 @@
+<!doctype html>
+<meta charset="utf-8">
+<button id="start">Create and remove frames</button>
+<output id="cycles">0</output>
+<a id="next" href="/frame-churn.html?next=1">Next document</a>
+<button id="increment">Increment</button><output id="count">0</output>
+<script>
+let count = 0;
+document.getElementById("increment").onclick = () => {
+  document.getElementById("count").textContent = String(++count);
+};
+document.getElementById("start").onclick = function () {
+  this.disabled = true;
+  let cycles = 0;
+  const next = () => {
+    const frame = document.createElement("iframe");
+    // localhost's page embeds a different site's document, served by its own runtime.
+    frame.src = `http://127.0.0.1:${location.port}/frame-churn-child.html?cycle=${cycles}`;
+    frame.onload = () => {
+      frame.remove();
+      document.getElementById("cycles").textContent = String(++cycles);
+      if (cycles < 50) setTimeout(next, 0);
+    };
+    document.body.appendChild(frame);
+  };
+  next();
+};
+</script>
