@@ -2251,6 +2251,16 @@
     loop: "loop", autoplay: "autoplay", controls: "controls", defaultMuted: "muted" })) {
     reflectAs(prop, ["bool", attr]);
   }
+  // HTMLDialogElement's returnValue and operations (after `open`, in the IDL's order), over the piece
+  // "html-members" below. modalDialogs: the window's open modal dialogs, the last opened last (the
+  // close watchers an Escape asks, fireInputDefault's closeRequest)
+  const modalDialogs = [];
+  if (!isWorker) onHTMLInterface("HTMLDialogElement", ({ prototype: proto }) => {
+    lazyMember(proto, "returnValue", "accessor", 0, LAZY_HTML_MEMBERS);
+    for (const name of ["requestClose", "show", "showModal", "close"]) lazyMember(proto, name, "method", 0, LAZY_HTML_MEMBERS);
+  });
+  // SVGAElement's target and SVGURIReference's href, over the same piece
+  if (!isWorker) for (const name of ["target", "href"]) lazyMember(SVGAElement.prototype, name, "getter", 0, LAZY_HTML_MEMBERS);
   // The rest of HTMLElement's and Element's members that release Firefox has (B237: YouTube's
   // BotGuard samples members of an element it makes and folds their typeof into its key; a member
   // missing here made it decode garbage). As Gecko's nsGenericHTMLElement and Element:
@@ -2405,6 +2415,85 @@
         if (open) openPopovers.add(this); else openPopovers.delete(this);
         return open;
       }, 0);
+      // HTMLDialogElement (Gecko's HTMLDialogElement::Show, ShowModal, Close, RequestClose): open is
+      // the attribute; the modal flag and returnValue are kept here. Yahoo Finance opens its overlay
+      // with showModal() in a Svelte update; when it was missing, the throw dropped every other
+      // pending update (task 2b4ea, B362). Not done: no top layer (a modal dialog is laid out where it
+      // is and the rest of the document is not inert), no beforetoggle or toggle events, no focusing
+      // steps, no close watcher (Escape does not cancel), showModal() does not refuse an open popover,
+      // and an `open` removed by script leaves the modal flag set until close().
+      const dialogReturn = new WeakMap();
+      const isModal = d => modalDialogs.includes(d);
+      const dialogInvalid = (member, message) => new DOMException(`HTMLDialogElement.${member}: ${message}`, "InvalidStateError");
+      def("HTMLDialogElement", "returnValue", function () { return dialogReturn.get(this) ?? ""; },
+        function (v) { dialogReturn.set(this, String(v)); });
+      defM("HTMLDialogElement", "show", function () {
+        if (this.hasAttribute("open")) {
+          if (isModal(this)) throw dialogInvalid("show", "Cannot call show() on an open modal dialog.");
+          return;
+        }
+        this.setAttribute("open", "");
+      }, 0);
+      defM("HTMLDialogElement", "showModal", function () {
+        if (this.hasAttribute("open")) {
+          if (isModal(this)) return;
+          throw dialogInvalid("showModal", "Cannot call showModal() on an open non-modal dialog.");
+        }
+        if (!this.isConnected) throw dialogInvalid("showModal", "Dialog element is not connected");
+        this.setAttribute("open", "");
+        modalDialogs.push(this);
+      }, 0);
+      // (close the dialog: the return value when one is given, and `close` queued, not bubbling)
+      const dialogClose = (dialog, returnValue) => {
+        if (!dialog.hasAttribute("open")) return;
+        dialog.removeAttribute("open");
+        const i = modalDialogs.indexOf(dialog);
+        if (i >= 0) modalDialogs.splice(i, 1);
+        if (returnValue !== undefined) dialogReturn.set(dialog, String(returnValue));
+        global.__mrt.queueTask(() => dialog.dispatchEvent(trustEvent(new Event("close"))));
+      };
+      defM("HTMLDialogElement", "close", function (returnValue) { dialogClose(this, returnValue); }, 0);
+      // (the close watcher's request to close: a cancelable `cancel`, then close unless it was canceled)
+      defM("HTMLDialogElement", "requestClose", function (returnValue) {
+        if (!this.hasAttribute("open")) return;
+        if (this.dispatchEvent(trustEvent(new Event("cancel", { cancelable: true })))) dialogClose(this, returnValue);
+      }, 0);
+      // SVGAElement's target and href: an SVGAnimatedString each, the same object on every read (as
+      // Gecko's tear-offs, while the element lives). href reads `href`, else `xlink:href`, and writes
+      // the one that is there (`href` when neither is), as SVGAElement::Href and SVGAnimatedString's
+      // base value (Gecko's write of xlink:href also drops its prefix; setAttributeNS here keeps it). animVal is baseVal (no SMIL animation here). The
+      // SVGAnimatedString interface itself is not a global (GAPS B281).
+      const XLINK_NS = "http://www.w3.org/1999/xlink";
+      const hrefAttr = el => (el.hasAttribute("href") || !el.hasAttributeNS(XLINK_NS, "href") ? null : XLINK_NS);
+      const animatedTargets = new WeakMap();
+      const animatedState = (a, member) => {
+        const s = animatedTargets.get(a);
+        if (s === undefined) throw new TypeError(`'${member}' called on an object that does not implement interface SVGAnimatedString.`);
+        return s;
+      };
+      const SVGAnimatedStringProto = {};
+      defineOwn(SVGAnimatedStringProto, "baseVal", { get() { return animatedState(this, "get baseVal").get(); },
+        set(v) { animatedState(this, "set baseVal").set(String(v)); }, enumerable: true, configurable: true });
+      defineOwn(SVGAnimatedStringProto, "animVal", { get() { return animatedState(this, "get animVal").get(); }, enumerable: true, configurable: true });
+      defineOwn(SVGAnimatedStringProto, Symbol.toStringTag, { value: "SVGAnimatedString", configurable: true });
+      const animatedOf = (cache, el, get, set) => {
+        let a = cache.get(el);
+        if (a === undefined) {
+          a = { __proto__: SVGAnimatedStringProto };
+          animatedTargets.set(a, { get, set });
+          cache.set(el, a);
+        }
+        return a;
+      };
+      const svgTargets = new WeakMap(), svgHrefs = new WeakMap();
+      def("SVGAElement", "target", function () {
+        const el = this;
+        return animatedOf(svgTargets, el, () => el.getAttribute("target") ?? "", v => el.setAttribute("target", v));
+      });
+      def("SVGAElement", "href", function () {
+        const el = this;
+        return animatedOf(svgHrefs, el, () => el.getAttributeNS(hrefAttr(el), "href") ?? "", v => el.setAttributeNS(hrefAttr(el), "href", v));
+      });
       defM("HTMLElement", "attachInternals", function () {
         throw notSupported("HTMLElement.attachInternals: Cannot attach ElementInternals to a customized built-in or non-custom element.");
       }, 0);
@@ -6489,13 +6578,154 @@
   class PerformanceObserver { constructor() { brand(this, PerformanceObserver); } observe() {} disconnect() {} takeRecords() { return []; } }
   PerformanceObserver.supportedEntryTypes = [];
   define(global, "PerformanceObserver", PerformanceObserver);
+  // User Timing (Gecko's Performance::Mark, Measure, ClearMarks, ClearMeasures and the user entries
+  // of GetEntries*): mark() and measure() return a PerformanceMark or PerformanceMeasure and keep it,
+  // sorted by start time and without a limit, as Gecko's mUserEntries. Yahoo Finance's router reads
+  // the returned mark's name and startTime; when mark() returned undefined, the read threw in a Svelte
+  // update, which drops every other pending update, and a quote page's news list never appeared
+  // (task 2b4ea, B362). Not done: PerformanceObserver gets no entries (supportedEntryTypes stays
+  // empty), and there are no resource or navigation entries.
+  const userEntries = [];
+  const entryStates = new WeakMap();
+  const entryState = (e, member) => {
+    const s = entryStates.get(e);
+    if (s === undefined) throw new TypeError(`'${member}' called on an object that does not implement interface PerformanceEntry.`);
+    return s;
+  };
+  const entryOf = (C, name, entryType, startTime, duration, detail) => {
+    const e = objectCreate(C.prototype);
+    entryStates.set(e, { name, entryType, startTime, duration, detail });
+    return e;
+  };
+  // (InsertElementSorted: after the entries that start no later)
+  const insertUserEntry = e => {
+    const t = entryStates.get(e).startTime;
+    let i = userEntries.length;
+    while (i > 0 && entryStates.get(userEntries[i - 1]).startTime > t) i--;
+    userEntries.splice(i, 0, e);
+  };
+  const cloneDetail = d => (d === undefined || d === null ? null : global.structuredClone(d));
+  // (IsPerformanceTimingAttribute; toJSON is in it for bug 1047848)
+  const TIMING_ATTRIBUTES = new Set(["navigationStart", "unloadEventStart", "unloadEventEnd", "redirectStart", "redirectEnd", "fetchStart",
+    "domainLookupStart", "domainLookupEnd", "connectStart", "secureConnectionStart", "connectEnd", "requestStart", "responseStart",
+    "responseEnd", "domLoading", "domInteractive", "domContentLoadedEventStart", "domContentLoadedEventEnd", "domComplete",
+    "loadEventStart", "loadEventEnd"]);
+  const timingOrigin = Date.now();
+  const timing = { navigationStart: timingOrigin, responseStart: timingOrigin, domLoading: timingOrigin, domContentLoadedEventEnd: 0, loadEventEnd: 0 };
+  // (ConvertMarkToTimestampWithString and ConvertNameToTimestamp)
+  // (`member`: the operation, for the message, as Gecko's ErrorResult prefixes it)
+  const markTime = (name, member = "Performance.measure") => {
+    if (TIMING_ATTRIBUTES.has(name)) {
+      if (isWorker) throw new TypeError(`${member}: Cannot get PerformanceTiming attribute values for non-Window global object. Given: ${name}`);
+      if (name === "navigationStart") return 0;
+      const t = timing[name] || 0;
+      if (t === 0) throw new DOMException(`${member}: Given PerformanceTiming attribute, ${name}, isn't available yet`, "InvalidAccessError");
+      return t - timingOrigin;
+    }
+    for (let i = userEntries.length - 1; i >= 0; i--) {
+      const s = entryStates.get(userEntries[i]);
+      if (s.name === name && s.entryType === "mark") return s.startTime;
+    }
+    throw new DOMException(`${member}: Given mark name, ${name}, is unknown`, "SyntaxError");
+  };
+  const stampOf = (attribute, v) => {
+    if (typeof v === "string") return markTime(v);
+    if (v < 0) throw new TypeError(`Performance.measure: Given attribute ${attribute} cannot be negative`);
+    return v;
+  };
+  // (a (DOMString or DOMHighResTimeStamp) member: a number stays one, anything else is a string)
+  const stringOrNumber = v => (typeof v === "number" ? v : String(v));
+  class PerformanceEntry {
+    constructor() { throw new TypeError("Illegal constructor."); }
+    get name() { return entryState(this, "get name").name; }
+    get entryType() { return entryState(this, "get entryType").entryType; }
+    get startTime() { return entryState(this, "get startTime").startTime; }
+    get duration() { return entryState(this, "get duration").duration; }
+    toJSON() {
+      const s = entryState(this, "toJSON");
+      return { name: s.name, entryType: s.entryType, startTime: s.startTime, duration: s.duration };
+    }
+  }
+  // (PerformanceMark::Constructor: what performance.mark() makes; a page may construct one, which is
+  // not kept)
+  const newMark = (C, name, options, member) => {
+    name = String(name);
+    if (!isWorker && TIMING_ATTRIBUTES.has(name)) throw new DOMException(`${member}: markName cannot be a performance timing attribute`, "SyntaxError");
+    const startTime = options && options.startTime !== undefined ? +options.startTime : performance.now();
+    if (!numberIsFinite(startTime)) throw new TypeError(`${member}: startTime is not a finite floating-point value.`);
+    if (startTime < 0) throw new TypeError(`${member}: Expected startTime >= 0`);
+    return entryOf(C, name, "mark", startTime, 0, cloneDetail(options ? options.detail : undefined));
+  };
+  class PerformanceMark extends PerformanceEntry {
+    constructor(name, options) {
+      if (arguments.length < 1) throw new TypeError("PerformanceMark constructor: At least 1 argument required, but only 0 passed");
+      const e = newMark(new.target || PerformanceMark, name, options, "PerformanceMark constructor");
+      return e;
+    }
+    get detail() { return entryState(this, "get detail").detail; }
+  }
+  class PerformanceMeasure extends PerformanceEntry {
+    constructor() { throw new TypeError("Illegal constructor."); }
+    get detail() { return entryState(this, "get detail").detail; }
+  }
+  for (const C of [PerformanceEntry, PerformanceMark, PerformanceMeasure]) define(global, C.name, C);
+  const entriesBy = (name, type) => userEntries.filter(e => {
+    const s = entryStates.get(e);
+    return (name === undefined || s.name === name) && (type === undefined || s.entryType === type);
+  });
+  const clearUserEntries = (name, type) => {
+    for (let i = userEntries.length - 1; i >= 0; i--) {
+      const s = entryStates.get(userEntries[i]);
+      if (s.entryType === type && (name === undefined || s.name === name)) userEntries.splice(i, 1);
+    }
+  };
   objectAssign(performance, {
     timeOrigin: Date.now(),
-    timing: { navigationStart: Date.now(), responseStart: Date.now(), domLoading: Date.now(), domContentLoadedEventEnd: 0, loadEventEnd: 0 },
+    timing,
     // (a navigated document's type: 1 reload, 2 back or forward)
     navigation: { type: (!isFrameWindow && env.navigation && env.navigation.type) || 0, redirectCount: 0 },
-    getEntries: () => [], getEntriesByType: () => [], getEntriesByName: () => [],
-    mark() {}, measure() {}, clearMarks() {}, clearMeasures() {}, clearResourceTimings() {}, setResourceTimingBufferSize() {}, toJSON() { return {}; },
+    getEntries: () => userEntries.slice(),
+    getEntriesByType: type => (type === "mark" || type === "measure" ? entriesBy(undefined, type) : []),
+    getEntriesByName: (name, type) => entriesBy(String(name), type === undefined ? undefined : String(type)),
+    mark(name, options) {
+      if (arguments.length < 1) throw new TypeError("Performance.mark: At least 1 argument required, but only 0 passed");
+      const e = newMark(PerformanceMark, name, options === undefined || options === null ? undefined : options, "Performance.mark");
+      insertUserEntry(e);
+      return e;
+    },
+    // (Performance::Measure: the options' checks, then the end time, then the start time)
+    measure(name, startOrOptions, endMark) {
+      if (arguments.length < 1) throw new TypeError("Performance.measure: At least 1 argument required, but only 0 passed");
+      name = String(name);
+      const options = startOrOptions !== null && typeof startOrOptions === "object" ? startOrOptions : undefined;
+      const startMark = startOrOptions !== undefined && options === undefined ? String(startOrOptions) : undefined;
+      const has = k => options !== undefined && options[k] !== undefined;
+      const start = has("start") ? stringOrNumber(options.start) : undefined;
+      const end = has("end") ? stringOrNumber(options.end) : undefined;
+      const duration = has("duration") ? +options.duration : undefined;
+      const detail = options !== undefined ? options.detail : undefined;
+      if (detail !== undefined || start !== undefined || end !== undefined || duration !== undefined) {
+        if (endMark !== undefined) throw new TypeError("Performance.measure: Cannot provide separate endMark argument if PerformanceMeasureOptions argument is given");
+        if (start === undefined && end === undefined) throw new TypeError("Performance.measure: PerformanceMeasureOptions must have start and/or end member");
+        if (start !== undefined && duration !== undefined && end !== undefined) {
+          throw new TypeError("Performance.measure: PerformanceMeasureOptions cannot have all of the following members: start, duration, and end");
+        }
+      }
+      const endTime = endMark !== undefined ? markTime(String(endMark))
+        : end !== undefined ? stampOf("end", end)
+        : start !== undefined && duration !== undefined ? stampOf("start", start) + stampOf("duration", duration)
+        : performance.now();
+      const startTime = start !== undefined ? stampOf("start", start)
+        : duration !== undefined && end !== undefined ? stampOf("end", end) - stampOf("duration", duration)
+        : startMark !== undefined ? markTime(startMark)
+        : 0;
+      const e = entryOf(PerformanceMeasure, name, "measure", startTime, endTime - startTime, cloneDetail(detail));
+      insertUserEntry(e);
+      return e;
+    },
+    clearMarks(name) { clearUserEntries(name === undefined ? undefined : String(name), "mark"); },
+    clearMeasures(name) { clearUserEntries(name === undefined ? undefined : String(name), "measure"); },
+    clearResourceTimings() {}, setResourceTimingBufferSize() {}, toJSON() { return {}; },
   });
   // Gecko's IdleDeadline::TimeRemaining: what is left of an idle period of at most 50 ms that began
   // when the callback was called, counted down while the callback works. Pages loop on it to cut
@@ -11398,7 +11628,15 @@
     else if (ev.type === "keypress" && env.httpViewer) {
       if (enterKey && enterKey.field === target) enterKey.submits = true;
       implicitSubmit(target, e, true, true);
-    }
+    } else if (ev.type === "keydown" && e.key === "Escape") closeRequest();
+  }
+  // A close request (PresShell's Escape keydown the page did not cancel, Document::ProcessCloseRequest):
+  // the topmost close watcher, the modal dialog opened last, is asked to close (requestClose: a
+  // cancelable `cancel`, then close). Popovers and CloseWatcher objects are not close watchers here.
+  // Yahoo Finance's quote page opens a modal spotlight that a person closes with Escape (task 2b4ea).
+  function closeRequest() {
+    const dialog = modalDialogs[modalDialogs.length - 1];
+    if (dialog) reflectApply(global.__mrt.pieceMember(LAZY_HTML_MEMBERS, "HTMLDialogElement.requestClose"), dialog, []);
   }
 
   // ---- WebDriver input for the WPT runner (DESIGN "WebDriver input for the WPT runner", task df66f) ----

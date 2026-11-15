@@ -1,0 +1,88 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>svelte-apis</title>
+<!-- Task 2b4ea (GAPS B362): the three members whose absence threw in Yahoo Finance's Svelte updates
+     after a client-side route change (a throw there drops every other pending update, so the quote
+     page's news list never appeared): SVGAElement (SvelteKit's router tests `instanceof SVGAElement`
+     on each link and reads href.baseVal), performance.mark/measure returning their entries (the
+     router reads the mark's name and startTime), and HTMLDialogElement's show/showModal/close/
+     requestClose and returnValue. Times are given explicitly so the lines do not depend on the clock;
+     the close events are logged from a task after the last one is queued. Not logged: after
+     href.baseVal is set on a link with only xlink:href, Gecko's attribute has lost its prefix
+     (hasAttribute("href") is true), the runtime's keeps it, as setAttributeNS does. -->
+<a id="h" href="/x">x</a>
+<svg><a id="s" href="/y" target="_blank"><text>y</text></a><a id="x"><text>z</text></a><rect /></svg>
+<dialog id="d">dialog</dialog>
+<script>
+window.__log = [];
+const log = s => window.__log.push(s);
+const kind = f => { try { const v = f(); return v === undefined ? "ok" : String(v); } catch (e) { return `threw ${e.name}: ${e.message}`; } };
+const XLINK = "http://www.w3.org/1999/xlink";
+const s = document.getElementById("s"), x = document.getElementById("x"), h = document.getElementById("h");
+x.setAttributeNS(XLINK, "xlink:href", "/z");
+
+// SVGAElement
+log(`SVGAElement: ${typeof SVGAElement} ${s instanceof SVGAElement} ${h instanceof SVGAElement} ${document.querySelector("rect") instanceof SVGAElement} ` +
+    `${s instanceof SVGElement} ${Object.getPrototypeOf(SVGAElement.prototype) === SVGGraphicsElement.prototype} ${Object.getPrototypeOf(SVGGraphicsElement.prototype) === SVGElement.prototype} ${document.createElementNS("http://www.w3.org/2000/svg", "a") instanceof SVGAElement}`);
+log(`svg a href: ${s.href.baseVal} ${s.href.animVal} ${s.href === s.href} ${Object.prototype.toString.call(s.href)} ${x.href.baseVal} target ${s.target.baseVal} ${x.target.baseVal === ""}`);
+log(`svg a href set: ${kind(() => { x.href.baseVal = "/w"; return x.getAttributeNS(XLINK, "href"); })} ` +
+    `${kind(() => { s.href.baseVal = "/v"; return s.getAttribute("href"); })}`);
+log(`svg a constructor: ${kind(() => new SVGAElement())}`);
+// SvelteKit's link check (96.js `me`): a URL from an SVG link's href.baseVal
+log(`svelte link: ${[h, s].map(e => new URL(e instanceof SVGAElement ? e.href.baseVal : e.href, document.baseURI).pathname).join(" ")}`);
+
+// User Timing
+const entry = e => `${e.constructor.name} ${e.name} ${e.entryType} ${e.startTime} ${e.duration} ${JSON.stringify(e.detail)}`;
+log(`interfaces: ${typeof PerformanceEntry} ${typeof PerformanceMark} ${typeof PerformanceMeasure} ${Object.getPrototypeOf(PerformanceMark.prototype) === PerformanceEntry.prototype}`);
+log(`mark: ${kind(() => entry(performance.mark("a:b", { startTime: 5, detail: { label: "b" } })))}`);
+log(`mark now: ${kind(() => { const m = performance.mark("now"); return `${typeof m.startTime} ${m.startTime > 0} ${m.detail} ${m instanceof PerformanceEntry}`; })}`);
+log(`mark toJSON: ${JSON.stringify(performance.mark("j", { startTime: 7, detail: 1 }).toJSON())}`);
+performance.mark("m1", { startTime: 10 });
+performance.mark("m2", { startTime: 30 });
+performance.mark("m1", { startTime: 20 });
+for (const [label, args] of [["options", ["a:c", { start: 1, end: 5, detail: { label: "c" } }]], ["marks", ["m", "m1", "m2"]],
+  ["start mark", ["s", "m1"]], ["start duration", ["sd", { start: 2, duration: 3 }]], ["end duration", ["ed", { end: 9, duration: 4 }]],
+  ["mark names", ["mn", { start: "m1", end: "m2" }]], ["navigationStart", ["ns", "navigationStart", "m2"]],
+  ["unknown", ["q", "nope"]], ["both", ["b", { start: 1 }, "m2"]], ["empty options", ["e", { detail: 1 }]],
+  ["all three", ["t", { start: 1, end: 3, duration: 2 }]], ["negative", ["n", { start: -1, end: 2 }]], ["none", []]]) {
+  log(`measure ${label}: ${kind(() => { const m = performance.measure(...args); return label === "start mark" ? `${m.startTime} ${m.duration > 0}` : entry(m); })}`);
+}
+log(`mark timing name: ${kind(() => performance.mark("navigationStart"))}`);
+log(`mark negative: ${kind(() => performance.mark("n", { startTime: -1 }))}`);
+log(`mark constructor: ${kind(() => entry(new PerformanceMark("c", { startTime: 3 })))} ${performance.getEntriesByName("c").length}`);
+log(`entries: ${performance.getEntriesByType("mark").filter(e => e.name !== "now").map(e => `${e.name}@${e.startTime}`).join(" ")}`);
+log(`measures: ${performance.getEntriesByType("measure").filter(e => e.name !== "s").map(e => `${e.name}@${e.startTime}+${e.duration}`).join(" ")}`);
+log(`by name: ${performance.getEntriesByName("m1").length} ${performance.getEntriesByName("m1", "measure").length} ${performance.getEntriesByName("m", "measure").length}`);
+performance.clearMarks("m1");
+log(`clear one: ${performance.getEntriesByType("mark").filter(e => e.name !== "now").map(e => e.name).join(" ")}`);
+performance.clearMeasures();
+performance.clearMarks();
+log(`clear all: ${performance.getEntriesByType("mark").length} ${performance.getEntriesByType("measure").length}`);
+
+// HTMLDialogElement
+const d = document.getElementById("d");
+const closes = [];
+d.addEventListener("close", e => closes.push(`close ${e.bubbles} ${e.cancelable} ${d.returnValue}`));
+d.addEventListener("cancel", e => closes.push(`cancel ${e.bubbles} ${e.cancelable}`));
+log(`dialog members: ${["show", "showModal", "close", "requestClose"].map(n => typeof d[n]).join(" ")} returnValue ${JSON.stringify(d.returnValue)}`);
+log(`showModal: ${kind(() => { d.showModal(); return `${d.open} ${d.hasAttribute("open")}`; })}`);
+log(`showModal again: ${kind(() => d.showModal())}`);
+log(`show on modal: ${kind(() => d.show())}`);
+log(`close: ${kind(() => { d.close("v"); return `${d.open} ${d.returnValue}`; })}`);
+log(`close closed: ${kind(() => { d.close("u"); return d.returnValue; })}`);
+log(`show: ${kind(() => { d.show(); return d.open; })}`);
+log(`showModal on open: ${kind(() => d.showModal())}`);
+log(`requestClose: ${kind(() => { d.requestClose("w"); return `${d.open} ${d.returnValue}`; })}`);
+d.addEventListener("cancel", e => e.preventDefault(), { once: true });
+d.show();
+log(`requestClose canceled: ${kind(() => { d.requestClose("c"); return `${d.open} ${d.returnValue}`; })}`);
+d.close();
+log(`returnValue set: ${kind(() => { d.returnValue = 5; return JSON.stringify(d.returnValue); })}`);
+log(`detached: ${kind(() => document.createElement("dialog").showModal())}`);
+log(`detached show: ${kind(() => { const e = document.createElement("dialog"); e.show(); return e.open; })}`);
+log(`wrong this: ${kind(() => HTMLDialogElement.prototype.show.call(h))}`);
+setTimeout(() => {
+  log(`events: ${closes.join(", ")}`);
+  window.__done = true;
+}, 50);
+</script>

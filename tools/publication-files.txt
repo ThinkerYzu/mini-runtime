@@ -169,6 +169,7 @@ bench/bridge-cases/storage.html
 bench/bridge-cases/style-elements.html
 bench/bridge-cases/stylesheet-list.css
 bench/bridge-cases/stylesheet-list.html
+bench/bridge-cases/svelte-apis.html
 bench/bridge-cases/svg-element.html
 bench/bridge-cases/tables.html
 bench/bridge-cases/target-phase.html
