@@ -407,6 +407,12 @@ pub type StyleContentDistribution = mrt_style::style::values::specified::align::
 pub type StyleSelfAlignment = mrt_style::style::values::specified::align::SelfAlignment;
 pub type StyleFlexWrap = mrt_style::style::properties::longhands::flex_wrap::computed_value::T;
 pub type StyleFlexDirection = mrt_style::style::properties::longhands::flex_direction::computed_value::T;
+// The legacy -webkit-box properties (-moz-box-*, which -webkit-box-* alias): Gecko's StyleBoxAlign,
+// StyleBoxPack, StyleBoxOrient and StyleBoxDirection, on Stylo's keyword enums (task 1e33a).
+pub type StyleBoxAlign = mrt_style::style::properties::longhands::_moz_box_align::computed_value::T;
+pub type StyleBoxPack = mrt_style::style::properties::longhands::_moz_box_pack::computed_value::T;
+pub type StyleBoxOrient = mrt_style::style::properties::longhands::_moz_box_orient::computed_value::T;
+pub type StyleBoxDirection = mrt_style::style::properties::longhands::_moz_box_direction::computed_value::T;
 pub type StyleNonNegativeLengthPercentageOrNormal = mrt_style::style::values::computed::length::NonNegativeLengthPercentageOrNormal;
 
 // StyleFlexBasis: IsContent(), IsAuto(), IsSize(), AsSize() (ServoStyleConstsInlines.h / cbindgen).

@@ -1,0 +1,66 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>webkit-line-clamp</title>
+<style>
+  body { margin: 0; font: 16px/20px sans-serif; width: 600px; }
+  .clamp { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }
+  .w200 { width: 200px; }
+  #inline { display: -webkit-inline-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; width: 150px; }
+  #inline-visible { display: -webkit-inline-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; width: 150px; }
+  #inline-hidden { display: inline-block; overflow: hidden; width: 150px; }
+  #nested > p { margin: 0; }
+  #padded { padding: 5px 0 7px; border-bottom: 3px solid; }
+  #noorient { display: -webkit-box; -webkit-line-clamp: 2; width: 200px; }
+  #block { display: block; -webkit-line-clamp: 2; width: 200px; }
+  #flowroot { display: flow-root; -webkit-line-clamp: 2; width: 200px; }
+  #fixed { height: 100px; }
+  #maxh { max-height: 30px; }
+  .box { display: -webkit-box; width: 400px; }
+  .box > div { height: 20px; }
+  #hbox > div { width: 50px; }
+  #vbox { -webkit-box-orient: vertical; }
+  #flexbox > div:first-child { -webkit-box-flex: 1; }
+  #packed { -webkit-box-pack: center; -webkit-box-align: center; height: 60px; }
+  #reverse { -webkit-box-direction: reverse; }
+  #ordinal > div:first-child { -webkit-box-ordinal-group: 2; }
+  #inlinekids { display: -webkit-box; width: 400px; }
+</style>
+<!-- -webkit-line-clamp (Yahoo's story headlines, task 1e33a: display -webkit-box,
+     -webkit-box-orient vertical, -webkit-line-clamp 3, computed flow-root) and the legacy
+     -webkit-box without a clamp (a flex container emulating it). Each line is an element's
+     computed display, its height, its scroll height and, for boxes, its children's rects. -->
+<div class="clamp w200" id="c1">one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen twenty</div>
+<div class="clamp w200" id="short">one two three</div>
+<div class="clamp w200" id="exact">aaaaaaaaaaaa bbbbbbbbbbbb cccccccccccc</div>
+<div class="clamp w200" id="nested"><p>first paragraph that wraps onto two lines here</p><p>second paragraph that also wraps onto lines</p><p>third</p></div>
+<div class="clamp w200" id="padded">one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen</div>
+<div id="line1">before <span id="inline">alpha beta gamma delta epsilon zeta eta theta iota kappa</span> after</div>
+<div id="line2">before <span id="inline-visible">alpha beta gamma delta epsilon zeta eta theta iota kappa</span> after</div>
+<div id="line3">before <span id="inline-hidden">alpha beta gamma delta epsilon zeta eta theta iota kappa</span> after</div>
+<div id="noorient">one two three four five six seven eight nine ten eleven twelve thirteen</div>
+<div id="block">one two three four five six seven eight nine ten eleven twelve thirteen</div>
+<div id="flowroot">one two three four five six seven eight nine ten eleven twelve thirteen</div>
+<div class="clamp w200" id="fixed">one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen</div>
+<div class="clamp w200" id="maxh">one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen</div>
+<div class="clamp w200" id="withblock">one two <div>inner block one two three four five six seven</div> tail words here and more</div>
+<div class="box" id="hbox"><div>a</div><div>b</div><div>c</div></div>
+<div class="box" id="vbox"><div>a</div><div>b</div><div>c</div></div>
+<div class="box" id="flexbox"><div>a</div><div>b</div></div>
+<div class="box" id="packed"><div>a</div><div>b</div></div>
+<div class="box" id="reverse"><div>a</div><div>b</div></div>
+<div class="box" id="ordinal"><div>a</div><div>b</div></div>
+<div id="inlinekids">text <span>span</span> <b>bold</b><div>block</div></div>
+<script>
+window.__log = [];
+const log = s => window.__log.push(s);
+const r = v => Math.round(v * 10) / 10;
+for (const el of document.querySelectorAll("[id]")) {
+  const s = getComputedStyle(el);
+  const b = el.getBoundingClientRect();
+  let line = `${el.id} display ${s.display} clamp ${s.webkitLineClamp} rect ${r(b.left)} ${r(b.top)} ${r(b.width)} ${r(b.height)} scrollHeight ${el.scrollHeight}`;
+  if (el.classList.contains("box") || el.id === "inlinekids")
+    line += " kids " + Array.from(el.children, c => { const k = c.getBoundingClientRect(); return `${r(k.left)},${r(k.top)},${r(k.width)},${r(k.height)}`; }).join(" ");
+  log(line);
+}
+log(`body ${r(document.body.getBoundingClientRect().height)}`);
+</script>

@@ -63,6 +63,12 @@ pub struct Host {
     /// Computed from the page state (the owner's text or linked sheet, the rules in the arena, a
     /// constructed sheet's text), so dropped with the kept style and parsed again when read.
     cssom: HashMap<SheetKey, mrt_style::cssom::CssomSheet>,
+    /// The one sheet in `cssom` that is there only because script read it (its rules or a rule's
+    /// declaration) and did not change it (`read_sheet`): kept until a read parses another sheet,
+    /// so a script that reads one sheet's rules' styles in a loop parses it once, not per read
+    /// (task 1e33a: Yahoo's 20 ms timer read 1,484 declarations of large sheets per run, 2.2 ms
+    /// each), while reads of many sheets hold one extra parsed copy at most.
+    cssom_read: Option<SheetKey>,
     /// For each `<style>` or `<link>` whose sheet bridge.js made an object for, how many times the
     /// element got a new sheet since (`sheet_replaced`): its CSSStyleSheet object is made again then,
     /// as Gecko's `sheet` is a new object.
@@ -301,6 +307,7 @@ impl Host {
             layout_threads: 0,
             link_sheets: HashMap::new(),
             cssom: HashMap::new(),
+            cssom_read: None,
             sheet_generations: HashMap::new(),
             shells,
             root_scroll: (0, 0),
@@ -333,6 +340,7 @@ impl Host {
     /// (`KeepStyle`); the next flush of each document styles everything.
     pub fn drop_kept_style(&mut self) {
         self.cssom.clear();
+        self.cssom_read = None;
         for shell in self.shells.values_mut() {
             if let Some(thread) = &shell.layout_thread {
                 // the boxes of the last flush still answer layout reads until the DOM changes: all of
@@ -359,6 +367,7 @@ impl Host {
     /// sheets (SPEC decision 22), so the wake does not parse them again.
     pub fn hibernate(&mut self) {
         self.cssom.clear();
+        self.cssom_read = None;
         for shell in self.shells.values_mut() {
             // (MRT_KEEP_STYLE=rules keeps the thread, with its rule tables)
             if keep_style() == KeepStyle::Rules {
@@ -496,6 +505,26 @@ impl Host {
     }
 
     /// The CSSOM's parsed rules of `key`'s sheet, parsed now from the page state if they are not kept.
+    /// A read of `key`'s rules (CSSOM op 1, or a declaration read of op 8): its parse stays in
+    /// `cssom` as the read sheet (`cssom_read`) unless script changed it, and the read sheet before,
+    /// if it is another, goes (it was parsed only for reading; its page state is unchanged).
+    fn read_sheet(&mut self, key: SheetKey) {
+        if self.cssom_read == Some(key) || self.cssom.contains_key(&key) {
+            return;
+        }
+        if let Some(old) = self.cssom_read.replace(key) {
+            self.cssom.remove(&old);
+        }
+    }
+
+    /// A change to `key`'s rules through the CSSOM: its parse is kept from then on, as Gecko keeps
+    /// a StyleSheet's rules, so it is no longer only the read sheet.
+    fn edit_sheet(&mut self, key: SheetKey) {
+        if self.cssom_read == Some(key) {
+            self.cssom_read = None;
+        }
+    }
+
     fn cssom_sheet(&mut self, key: SheetKey) -> &mut mrt_style::cssom::CssomSheet {
         let dom = &self.dom;
         let link_sheets = &self.link_sheets;
@@ -2916,16 +2945,13 @@ extern "C" fn mrt_cssom_op(h: *mut c_void, op: i32, owner: i32, id: u32, s: *con
         // its sheets' rules (Amazon reads 24,109 rules' cssText) would otherwise hold a second copy
         // of every sheet beside the style build's)
         1 => {
-            let kept = h.cssom.contains_key(&key);
-            let json = h.cssom_sheet(key).rules_json();
-            if !kept {
-                h.cssom.remove(&key);
-            }
-            json
+            h.read_sheet(key);
+            h.cssom_sheet(key).rules_json()
         }
         2 | 3 => {
             let index = if n.is_finite() && n >= 0.0 && n <= u32::MAX as f64 { n as u32 } else { u32::MAX };
             let op = if op == 2 { mrt_style::mrt_dom::RuleOp::Insert(index, text.to_string()) } else { mrt_style::mrt_dom::RuleOp::Delete(index) };
+            h.edit_sheet(key);
             match h.cssom_sheet(key).apply(&op) {
                 Err(name) => format!("!{name}"),
                 Ok(json) => {
@@ -2976,9 +3002,8 @@ extern "C" fn mrt_cssom_op(h: *mut c_void, op: i32, owner: i32, id: u32, s: *con
         8 => {
             let kind = n as u8 & 15;
             if let Some(edit) = mrt_style::cssom::declaration_request(text, n as u8) {
-                let kept = h.cssom.contains_key(&key);
+                if matches!(kind, 2 | 3 | 7) { h.edit_sheet(key); } else { h.read_sheet(key); }
                 let answer = h.cssom_sheet(key).declaration(&edit);
-                if !kept && !matches!(kind, 2 | 3 | 7) { h.cssom.remove(&key); }
                 match answer {
                     Err(name) => format!("!{name}"),
                     Ok(result) => {

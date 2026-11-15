@@ -200,6 +200,9 @@ from a local server, and the two logs it writes to `window.__log` are diffed. Th
                 the page's runtime)
   window-named  named access on Window (GAPS B66): elements by id and name as window properties, frames
                 first, shadow trees left out, and the WindowProperties object's internal methods
+  webkit-line-clamp  -webkit-line-clamp and the legacy -webkit-box (task 1e33a, B356): clamped blocks and an
+                inline clamp (heights, scroll heights, baselines), fixed and max heights, a nested block, and
+                a -webkit-box's orient, flex, pack, direction, ordinal group and inline children
 
 usage (from a Firefox source tree):
   FIREFOX_BIN=.../firefox xvfb-run -a ./mach python /path/to/bench/compare_bridge.py [CASE ...]

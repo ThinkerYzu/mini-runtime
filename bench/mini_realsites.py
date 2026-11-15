@@ -119,7 +119,7 @@ HEAP_SCAN=1         at the report, the runtime's resident anonymous memory split
 Every request the runtime makes through the bridge is listed in realsites-mini/<site>-requests.jsonl
 (method, URL, status or error), to diff against the proxy's log of a Firefox run.
 """
-import functools, json, os, shlex, shutil, subprocess, sys, threading, time
+import contextlib, functools, json, os, shlex, shutil, subprocess, sys, threading, time
 import firefox_exit
 
 
@@ -1463,22 +1463,35 @@ class ApiProcesses:
         # while fetch is the tab's: Firefox's jar copied back (syncs, rows that differed) and the
         # page's writes made in the tab too
         self.cookie_sync = {"syncs": 0, "changed": 0, "ms": 0.0, "writes_to_tab": 0}
-        # one request at a time per process: an HTTP viewer's media loads (GAPS B172) call from
-        # the service's threads
+        # One request at a time per process, and only per process: the runtimes' threads (the page's,
+        # each frame runtime's) and an HTTP viewer's media loads (GAPS B172, the service's threads)
+        # call at once. `lock` guards the table of processes and the counts, held briefly;
+        # `site_locks` (site -> lock) each process's pipe for a whole request. With one lock for
+        # every process (until task 1e33a), Yahoo's page waited up to 6 s for a document.cookie
+        # behind its ad frames' media loads, and the bridge's waits are not the page's time, so its
+        # clock, timers and animation frames almost stopped and its story stream never loaded more.
+        # Order: a site's lock before `lock`, never the reverse.
         self.lock = threading.RLock()
+        self.site_locks = {}
+
+    def site_lock(self, site):
+        """The lock of `site`'s process: held for each of its requests (made at its first call)."""
+        with self.lock:
+            return self.site_locks.setdefault(site, threading.RLock())
 
     def call(self, site, top, req):
-        with self.lock:
+        with self.site_lock(site):
             return self._call(site, top, req)
 
     def _call(self, site, top, req):
-        proc = self.procs.get(site)
-        if proc is None:
-            self.sites.append(site)
-            log = open(os.path.join(OUT_DIR, f"{self.logs}-api-{self.started}.log"), "w")
-            self.started += 1
-            proc = self.procs[site] = subprocess.Popen([API_BIN], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=log,
-                                                       text=True, bufsize=1, env=dict(os.environ, API_STORE=self.store, API_PROFILE=PROFILE, **self.net_env))
+        with self.lock:
+            proc = self.procs.get(site)
+            if proc is None:
+                self.sites.append(site)
+                log = open(os.path.join(OUT_DIR, f"{self.logs}-api-{self.started}.log"), "w")
+                self.started += 1
+                proc = self.procs[site] = subprocess.Popen([API_BIN], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=log,
+                                                           text=True, bufsize=1, env=dict(os.environ, API_STORE=self.store, API_PROFILE=PROFILE, **self.net_env))
         t = time.perf_counter()
         try:
             proc.stdin.write(json.dumps(dict(req, site=site, top=top)) + "\n")
@@ -1486,8 +1499,9 @@ class ApiProcesses:
         except (BrokenPipeError, OSError):
             line = ""
         kind = req["op"]
-        self.calls[kind] = self.calls.get(kind, 0) + 1
-        self.ms[kind] = self.ms.get(kind, 0.0) + (time.perf_counter() - t) * 1000
+        with self.lock:
+            self.calls[kind] = self.calls.get(kind, 0) + 1
+            self.ms[kind] = self.ms.get(kind, 0.0) + (time.perf_counter() - t) * 1000
         if not line:
             return {"err": f"mrt-api for {site} ended (exit {proc.poll()})"}
         return json.loads(line)
@@ -1507,9 +1521,19 @@ class ApiProcesses:
     def drop(self):
         """The processes ended with the bridge tab (SPEC decision 14: the bridge is dropped before the
         pages it serves). Their stores are on disk; their WebSockets and crypto keys go, as the tab's
-        did, and the next call of a site starts its process again."""
-        with self.lock:
-            self._drop()
+        did, and the next call of a site starts its process again. Each process ends between two of
+        its requests: its site's lock is taken first (the lock order of call())."""
+        while True:
+            with self.lock:
+                locks = dict(self.site_locks)
+            with contextlib.ExitStack() as held:
+                for lock in locks.values():
+                    held.enter_context(lock)
+                with self.lock:
+                    # (a site's first call made its lock meanwhile: take that one too)
+                    if self.site_locks.keys() == locks.keys():
+                        self._drop()
+                        return
 
     def _drop(self):
         if self.procs:
@@ -1531,7 +1555,7 @@ class ApiProcesses:
         for site, proc in procs:
             try:
                 plain = read(proc.pid)
-                with self.lock:
+                with self.site_lock(site):
                     proc.stdin.write(json.dumps({"op": "trim"}) + "\n")
                     proc.stdout.readline()
                 out[site] = {"pid": proc.pid, "plain": plain, "trimmed": read(proc.pid)}
@@ -1766,15 +1790,23 @@ class Runtime:
         Popen.wait() reaps the child but does not close its pipe objects. Frame records can
         outlive their documents, so relying on their garbage collection leaks descriptors.
         Called once serving has ended (or after the child was killed at navigation).
+        Each stream is closed even when one before it fails: closing the stdin of a child that died
+        with a reply unread raises BrokenPipeError (its descriptor is released all the same), and
+        the stdout pipe and request log after it stayed open (task 1e33a: Yahoo's ad frames).
         """
+        streams = []
         if self.proc is not None:
             if self.proc.poll() is None:
                 self.proc.kill()
             self.proc.wait()
-            for stream in (self.proc.stdin, self.proc.stdout):
-                if stream is not None:
+            streams += [self.proc.stdin, self.proc.stdout]
+        streams.append(self.fetches)
+        for stream in streams:
+            if stream is not None:
+                try:
                     stream.close()
-        self.fetches.close()
+                except OSError:
+                    pass
 
 
 class Frames:
@@ -1826,6 +1858,8 @@ class Frames:
         self.firefox_quit = False
         self.setup_tab = None
         self.frame_url = {}         # frame id -> URL of its <iframe>, for a new tab
+        self.frame_sizes = {}       # frame id -> the size a frameResize gave it while its document loaded (start_standalone)
+        self.closing = False        # close() began: a frame whose document is still loading starts no runtime
         # each frame's opening and closing, wall time (the background driver's frame inventory, b720e)
         self.frame_log = []
         self.closed_contexts = set()  # the bridge contexts of root windows closed (close_frame, B254)
@@ -2064,12 +2098,42 @@ class Frames:
         site = self.site(req["url"])
         top_site = self.page.site or (self.site(self.page_url) if self.page_url else None)
         ancestor = (bool(req.get("ancestor")) or parent is not self.page) and top_site is not None and site == top_site
-        doc = self.standalone_doc(parent, req, site, ancestor)
+        # The frame's document loads on the frame's own thread, as Firefox loads a frame beside its
+        # embedder: the embedder goes on at once (task 1e33a: Yahoo's ad-sync frames' servers took
+        # up to 30 s, and the page's thread waited for each document; the bridge's waits are not
+        # page time, so its clock stopped). Its load (or the end of its runtime) unblocks the
+        # embedder's load as before; a document that cannot be shown does with "gone".
+        thread = threading.Thread(target=self.start_standalone, args=(parent, req, fid, site, ancestor, w, h), name=f"frame{fid}", daemon=True)
+        self.threads.append(thread)
+        thread.start()
+        return {"ok": {"id": fid}}
+
+    def start_standalone(self, parent, req, fid, site, ancestor, w, h):
+        """open_standalone's frame `fid` of `parent`, on the frame's thread: its document fetched, its
+        realsite started and served (serve_frame). Without a document to show (the fetch failed, or
+        a type the runtime does not show in a frame) the embedder gets "gone", which unblocks its
+        load; the frame keeps no runtime. A frame closed (frameClose) or a parent ended meanwhile
+        is not started."""
+        def gone():
+            with self.serving:
+                if not parent.done and self.frame_parent.get(fid) is parent:
+                    parent.queue.append({"kind": "gone", "from": fid, "time": 0})
+            if self.viewer:
+                self.viewer.wake()
+        try:
+            doc = self.standalone_doc(parent, req, site, ancestor)
+        except ValueError:
+            # (the embedder's runtime was retired while the document loaded: its request log is
+            # closed, and the frame has no embedder left)
+            if parent.done or self.closing:
+                return
+            raise
         if parent.done:
-            return {"ok": {"loaded": False}}
+            return
         if "err" in doc:
             self.refused.append(req["url"])
-            return {"ok": {"id": fid, "loaded": False}}
+            gone()
+            return
         url = document_url(doc["ok"]["url"], req["url"])
         origin, secure, isolated = document_global(url, doc["ok"].get("headers"))
         fetches = open(os.path.join(OUT_DIR, f"{self.name}-frame{fid}-requests.jsonl"), "w")
@@ -2077,31 +2141,33 @@ class Frames:
         rt.url = url
         rt.site = self.site(url) or origin
         rt.frames.append((fid, url))
-        rt.viewport = [w, h]
         rt.csp = trusted_types_of(csp_policies(doc["ok"].get("headers"), doc["ok"]["body"], url))
         rt.doc = doc_policies(doc["ok"].get("headers"), doc["ok"]["body"], url)
         html_file = os.path.join(OUT_DIR, f"{self.name}-frame{fid}.html")
         doc_args = write_document(html_file, doc["ok"])
-        args = [REALSITE, html_file, url, "--origin", origin, "--secure-context", str(int(bool(secure))),
-                "--cross-origin-isolated", str(int(bool(isolated))), "--viewport", str(w), str(h), "--frame", "0"] + doc_args
-        args += shlex.split(os.environ.get("REALSITE_ARGS", "")) + ["--interactive"]
         log = open(os.path.join(OUT_DIR, f"{self.name}-frame{fid}.log"), "w")
         env = dict(os.environ, MRT_DUMP_CONSOLE=os.path.join(CONSOLE_DIR, f"{self.name}-mini-frame{fid}.json"))
         with self.serving:
-            if parent.done:
+            # (the embedder ended, or closed the frame, while its document loaded)
+            if parent.done or self.frame_parent.get(fid) is not parent or self.stopping or self.closing:
+                self.frame_sizes.pop(fid, None)
                 fetches.close()
                 log.close()
-                return {"ok": {"loaded": False}}
+                return
+            w, h = self.frame_sizes.pop(fid, (w, h))
+            rt.viewport = [w, h]
+            args = [REALSITE, html_file, url, "--origin", origin, "--secure-context", str(int(bool(secure))),
+                    "--cross-origin-isolated", str(int(bool(isolated))), "--viewport", str(w), str(h), "--frame", "0"] + doc_args
+            args += shlex.split(os.environ.get("REALSITE_ARGS", "")) + ["--interactive"]
             self.frame_origin[fid] = origin
             self.frame_url[fid] = url
             self.frame_host[fid] = rt
             self.runtimes.append(rt)
             self.viewer.add_frame(fid)
             rt.proc = start_realsite(args, log, env)
-        thread = threading.Thread(target=self.serve_frame, args=(rt,), name=f"frame{fid}", daemon=True)
-        self.threads.append(thread)
-        thread.start()
-        return {"ok": {"id": fid}}
+        # (the child has its own copy of its stderr; this one would stay open while it is served)
+        log.close()
+        self.serve_frame(rt)
 
     def close_frame(self, rt, req):
         """frameClose: a frame element of `rt` took a new document (bridge.js
@@ -2466,6 +2532,9 @@ class Frames:
                 if self.viewer and target is not None and target.id == req.get("to") and not target.done:
                     target.viewport = [max(1, int(req["width"])), max(1, int(req["height"]))]
                     self.viewer.frame_viewport(target.id, target.viewport)
+                elif self.viewer and target is None and req.get("to") in self.frame_parent:
+                    # (its runtime starts once its document loaded, at this size)
+                    self.frame_sizes[req.get("to")] = [max(1, int(req["width"])), max(1, int(req["height"]))]
             return {"ok": None}
         if req["op"] in ("frameMessage", "frameLoaded"):
             # (a frame runtime's thread and the page's loop share the frame state; a message for a
@@ -2828,6 +2897,8 @@ class Frames:
     def close(self):
         """End the frame runtimes still running when the page's is done: one left alive would share
         the binaries' pages with the next site's runtime and lower its unique memory."""
+        with self.serving:
+            self.closing = True
         for r in self.runtimes[1:]:
             if r.proc and r.proc.poll() is None:
                 r.proc.kill()

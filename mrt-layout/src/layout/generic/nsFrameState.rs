@@ -88,7 +88,7 @@ pub const NS_ROWGROUP_REPEATABLE: nsFrameState = 1 << 31;
 // are this crate's own (Gecko's are 20..25 of the group).
 // NS_STATE_FLEX_NORMAL_FLOW_CHILDREN_IN_CSS_ORDER: set when the in-flow children are not in ascending CSS 'order'.
 pub const NS_STATE_FLEX_NORMAL_FLOW_CHILDREN_IN_CSS_ORDER: nsFrameState = 1 << 51;
-// NS_STATE_FLEX_IS_EMULATING_LEGACY_WEBKIT_BOX: display:-webkit-box emulation (NOT PORTED, never set).
+// NS_STATE_FLEX_IS_EMULATING_LEGACY_WEBKIT_BOX: display:-webkit-box emulation.
 pub const NS_STATE_FLEX_IS_EMULATING_LEGACY_WEBKIT_BOX: nsFrameState = 1 << 52;
 // NS_STATE_FLEX_SYNTHESIZE_BASELINE: no baseline-aligned item; synthesize the container's baseline.
 pub const NS_STATE_FLEX_SYNTHESIZE_BASELINE: nsFrameState = 1 << 53;

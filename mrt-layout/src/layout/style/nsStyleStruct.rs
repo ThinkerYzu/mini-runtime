@@ -232,6 +232,15 @@ impl nsStyleDisplay {
     pub fn mOriginalDisplay(&self) -> StyleDisplay {
         self.mStyle.get_box().original_display
     }
+    // Gecko: nsStyleDisplay::mWebkitLineClamp, the clamp's line count; 0 for `none` (Gecko's
+    // StyleLineClamp is that integer; Stylo's newer `line-clamp` value holds it in max_lines).
+    pub fn mWebkitLineClamp(&self) -> u32 {
+        use mrt_style::style::values::generics::Optional;
+        match self.mStyle.get_box().clone_line_clamp().max_lines.lines {
+            Optional::Some(n) => n.0.max(0) as u32,
+            Optional::None => 0,
+        }
+    }
     pub fn mPosition(&self) -> StylePositionProperty {
         self.mStyle.get_box().position
     }
@@ -1071,6 +1080,46 @@ impl nsStyleVisibility {
     }
 }
 
+// Gecko: layout/style/nsStyleStruct.h nsStyleXUL
+// ADAPTER: wraps the computed style that holds Stylo's `XUL` struct: the legacy -webkit-box
+// properties (-moz-box-*, which -webkit-box-* alias), read by the -webkit-box emulation of
+// nsFlexContainerFrame (task 1e33a).
+#[derive(Clone)]
+pub struct nsStyleXUL {
+    mStyle: ServoArc<ComputedValues>,
+}
+
+impl nsStyleXUL {
+    pub fn new(aStyle: ServoArc<ComputedValues>) -> nsStyleXUL {
+        nsStyleXUL { mStyle: aStyle }
+    }
+
+    // Gecko: nsStyleXUL::mBoxFlex
+    pub fn mBoxFlex(&self) -> f32 {
+        self.mStyle.get_xul().clone__moz_box_flex().0
+    }
+    // Gecko: nsStyleXUL::mBoxOrdinal
+    pub fn mBoxOrdinal(&self) -> i32 {
+        self.mStyle.get_xul().clone__moz_box_ordinal_group()
+    }
+    // Gecko: nsStyleXUL::mBoxAlign
+    pub fn mBoxAlign(&self) -> StyleBoxAlign {
+        self.mStyle.get_xul().clone__moz_box_align()
+    }
+    // Gecko: nsStyleXUL::mBoxDirection
+    pub fn mBoxDirection(&self) -> StyleBoxDirection {
+        self.mStyle.get_xul().clone__moz_box_direction()
+    }
+    // Gecko: nsStyleXUL::mBoxOrient
+    pub fn mBoxOrient(&self) -> StyleBoxOrient {
+        self.mStyle.get_xul().clone__moz_box_orient()
+    }
+    // Gecko: nsStyleXUL::mBoxPack
+    pub fn mBoxPack(&self) -> StyleBoxPack {
+        self.mStyle.get_xul().clone__moz_box_pack()
+    }
+}
+
 impl nsIFrame {
     // Gecko: layout/style/nsStyleStructList.h (the generated Style<Struct>() accessors)
     pub fn StyleTable(&self) -> nsStyleTable {
@@ -1081,6 +1130,9 @@ impl nsIFrame {
     }
     pub fn StyleVisibility(&self) -> nsStyleVisibility {
         nsStyleVisibility::new(self.Style())
+    }
+    pub fn StyleXUL(&self) -> nsStyleXUL {
+        nsStyleXUL::new(self.Style())
     }
 }
 

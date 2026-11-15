@@ -19,7 +19,7 @@
 //    mFlexDirection() mOrder() mJustifyContent() mAlignContent() mAlignItems() mAlignSelf() mRowGap() mColumnGap()
 //    UsedAlignSelf(Some(parent ServoArc<ComputedValues>)).
 //  nsStyleVisibility: IsCollapse(), UseLegacyCollapseBehavior() (false, NOT PORTED).
-//  nsIFrame: IsLegacyWebkitBox() (state bit, never set), GetMarginRect(), GetMarginRectRelativeToSelf(),
+//  nsIFrame: IsLegacyWebkitBox() (state bit, set for display: -webkit-box), GetMarginRect(), GetMarginRectRelativeToSelf(),
 //    ShouldBreakBefore(BreakType) / ShouldBreakAfter(BreakType) (false, NOT PORTED), IsFlexItem(), IsFlexOrGridContainer().
 //  nsContainerFrame (methods on nsIFrame): NoteNewChildren(aListID, &nsFrameList), DrainAndMergeSelfOverflowList() -> bool,
 //    NormalizeChildLists() (no-op when unfragmented, panics when a continuation/overflow list/bit exists),
@@ -42,8 +42,8 @@
 // members that the .cpp specializes (IsForward, begin, end, the comparators) are the trait
 // CSSOrderAwareTraversal. The nested enums are top-level, named CSSOrderAwareFrameIterator_<Name>.
 //
-// NOT PORTED: the legacy "box-ordinal-group" ordering (OrderingProperty::BoxOrdinalGroup needs nsStyleXUL,
-// which is not in this crate; selecting it panics), and the XUL treecols/treecol case of CanUse.
+// NOT PORTED: the XUL treecols/treecol case of CanUse. (The legacy "box-ordinal-group" ordering reads
+// nsStyleXUL::mBoxOrdinal, task 1e33a.)
 use crate::*;
 use std::cmp::Ordering;
 
@@ -153,9 +153,7 @@ fn CanUse(aFrame: nsIFrame) -> bool {
 // ADAPTER: the order of a frame under aOrderProp.
 fn OrderOf(aFrame: nsIFrame, aOrderProp: CSSOrderAwareFrameIterator_OrderingProperty) -> i32 {
     match aOrderProp {
-        CSSOrderAwareFrameIterator_OrderingProperty::BoxOrdinalGroup => {
-            unimplemented!("NOT PORTED: box-ordinal-group (nsStyleXUL::mBoxOrdinal)")
-        }
+        CSSOrderAwareFrameIterator_OrderingProperty::BoxOrdinalGroup => aFrame.StyleXUL().mBoxOrdinal(),
         CSSOrderAwareFrameIterator_OrderingProperty::Order => aFrame.StylePosition().mOrder(),
     }
 }

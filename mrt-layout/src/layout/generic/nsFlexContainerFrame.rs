@@ -26,8 +26,8 @@
 // CreateFlexLineAndFlexItemInfo, ComputeFlexDirections, UpdateFlexLineAndItemInfo: they only serve
 // Element.getAsFlexContainer()), fragmentation and pagination (the code is translated; every path that needs
 // a constrained available block-size is marked where Gecko's helper is not ported), absolutely positioned
-// children (they get no frame in this runtime), the legacy -webkit-box emulation (nsStyleXUL is not in this
-// crate: IsLegacyWebkitBox() is always false) and the nsILineIterator implementation (caret and selection).
+// children (they get no frame in this runtime) and the nsILineIterator implementation (caret and selection).
+// The legacy -webkit-box emulation is ported (task 1e33a).
 // Each is marked where it occurs. Refcount logging (MOZ_COUNT_CTOR) is not ported.
 use crate::*;
 use std::cell::Cell;
@@ -136,22 +136,28 @@ pub(crate) fn OrderingPropertyForIter(aFlexContainer: nsFlexContainerFrame) -> C
 // Returns the "align-items" value that's equivalent to the legacy "box-align"
 // value in the given style struct.
 // Gecko: layout/generic/nsFlexContainerFrame.cpp ConvertLegacyStyleToAlignItems
-// NOT PORTED: legacy -webkit-box (nsStyleXUL::mBoxAlign is not in this crate; IsLegacyWebkitBox() is
-// always false, so nothing calls it). Original (nsFlexContainerFrame.cpp lines 83-105 at GECKO_REV):
-//   switch (aStyleXUL->mBoxAlign) { Stretch => STRETCH, Start => FLEX_START, Center => CENTER,
-//   Baseline => BASELINE, End => FLEX_END }
-fn ConvertLegacyStyleToAlignItems() -> StyleAlignFlags {
-    unimplemented!("NOT PORTED: legacy -webkit-box (ConvertLegacyStyleToAlignItems)")
+fn ConvertLegacyStyleToAlignItems(aStyleXUL: &nsStyleXUL) -> StyleAlignFlags {
+    // -[moz|webkit]-box-align corresponds to modern "align-items"
+    match aStyleXUL.mBoxAlign() {
+        StyleBoxAlign::Stretch => StyleAlignFlags::STRETCH,
+        StyleBoxAlign::Start => StyleAlignFlags::FLEX_START,
+        StyleBoxAlign::Center => StyleAlignFlags::CENTER,
+        StyleBoxAlign::Baseline => StyleAlignFlags::BASELINE,
+        StyleBoxAlign::End => StyleAlignFlags::FLEX_END,
+    }
 }
 
 // Returns the "justify-content" value that's equivalent to the legacy
 // "box-pack" value in the given style struct.
 // Gecko: layout/generic/nsFlexContainerFrame.cpp ConvertLegacyStyleToJustifyContent
-// NOT PORTED: legacy -webkit-box (nsStyleXUL::mBoxPack). Original (lines 109-124 at GECKO_REV):
-//   switch (aStyleXUL->mBoxPack) { Start => FLEX_START, Center => CENTER, End => FLEX_END,
-//   Justify => SPACE_BETWEEN }
-fn ConvertLegacyStyleToJustifyContent() -> StyleContentDistribution {
-    unimplemented!("NOT PORTED: legacy -webkit-box (ConvertLegacyStyleToJustifyContent)")
+fn ConvertLegacyStyleToJustifyContent(aStyleXUL: &nsStyleXUL) -> StyleContentDistribution {
+    // -[moz|webkit]-box-pack corresponds to modern "justify-content"
+    StyleContentDistribution::new(match aStyleXUL.mBoxPack() {
+        StyleBoxPack::Start => StyleAlignFlags::FLEX_START,
+        StyleBoxPack::Center => StyleAlignFlags::CENTER,
+        StyleBoxPack::End => StyleAlignFlags::FLEX_END,
+        StyleBoxPack::Justify => StyleAlignFlags::SPACE_BETWEEN,
+    })
 }
 
 // Check if the size is auto or it is a keyword in the block axis.
@@ -1709,8 +1715,7 @@ impl nsFlexContainerFrame {
             //     cross-axis alignment. (The legacy box model doesn't support this.)
             // So, each FlexItem simply copies the container's converted "align-items"
             // value and disregards their own "align-self" property.
-            // NOT PORTED: legacy -webkit-box (ConvertLegacyStyleToAlignItems(StyleXUL()))
-            let alignSelf = ConvertLegacyStyleToAlignItems();
+            let alignSelf = ConvertLegacyStyleToAlignItems(&self.StyleXUL());
             let flags = StyleAlignFlags::empty();
             return (alignSelf, flags);
         }
@@ -1808,8 +1813,8 @@ impl nsFlexContainerFrame {
         let flexGrow: f32;
         let flexShrink: f32;
         if self.IsLegacyWebkitBox() {
-            // NOT PORTED: legacy -webkit-box (aChildFrame->StyleXUL()->mBoxFlex)
-            unimplemented!("NOT PORTED: legacy -webkit-box (box-flex)");
+            flexGrow = aChildFrame.StyleXUL().mBoxFlex();
+            flexShrink = flexGrow;
         } else {
             flexGrow = stylePos.mFlexGrow();
             flexShrink = stylePos.mFlexShrink();
@@ -3564,10 +3569,12 @@ impl nsFlexContainerFrame {
         //
         // TODO(emilio): Maybe ::-moz-scrolled-content and co should inherit `display`
         // (or a blockified version thereof, to not hit bug 456484).
-        // if (displayInside == StyleDisplayInside::Flow) { ...; displayInside = GetParent()->StyleDisplay()->DisplayInside(); }
-        // if (displayInside == StyleDisplayInside::WebkitBox) { AddStateBits(NS_STATE_FLEX_IS_EMULATING_LEGACY_WEBKIT_BOX); }
-        // NOT PORTED: legacy -webkit-box emulation (there is no `-webkit-box` display in this Stylo build, and a
-        // flex container is never the inner part of a scrollable element here: scroll frames are not ported).
+        // ADAPTER: a flex container is never the inner part of a scrollable element here (scroll
+        // frames are not ported), so its own display is the flex-flavored one.
+        let displayInside = self.StyleDisplay().DisplayInside();
+        if displayInside == StyleDisplayInside::WebkitBox {
+            self.AddStateBits(NS_STATE_FLEX_IS_EMULATING_LEGACY_WEBKIT_BOX);
+        }
     }
 
     // Gecko: layout/generic/nsFlexContainerFrame.cpp nsFlexContainerFrame::GetFrameName
@@ -4297,13 +4304,25 @@ impl FlexboxAxisInfo {
     }
 
     // Gecko: layout/generic/nsFlexContainerFrame.cpp FlexboxAxisInfo::InitAxesFromLegacyProps
-    // NOT PORTED: legacy -webkit-box (nsStyleXUL::mBoxOrient, mBoxDirection are not in this crate;
-    // IsLegacyWebkitBox() is always false). Original (nsFlexContainerFrame.cpp lines 4127-4147 at GECKO_REV):
-    //   mIsRowOriented = (boxOrientIsVertical == wmIsVertical);
-    //   mIsMainAxisReversed = styleXUL->mBoxDirection == StyleBoxDirection::Reverse;
-    //   mIsCrossAxisReversed = false;
     fn InitAxesFromLegacyProps(&mut self, aFlexContainer: nsIFrame) {
-        unimplemented!("NOT PORTED: legacy -webkit-box (FlexboxAxisInfo::InitAxesFromLegacyProps)")
+        let styleXUL = aFlexContainer.StyleXUL();
+
+        let boxOrientIsVertical = styleXUL.mBoxOrient() == StyleBoxOrient::Vertical;
+        let wmIsVertical = aFlexContainer.GetWritingMode().IsVertical();
+
+        // If box-orient agrees with our writing-mode, then we're "row-oriented"
+        // (i.e. the flexbox main axis is the same as our writing mode's inline
+        // direction).  Otherwise, we're column-oriented (i.e. the flexbox's main
+        // axis is perpendicular to the writing-mode's inline direction).
+        self.mIsRowOriented = boxOrientIsVertical == wmIsVertical;
+
+        // Legacy flexbox can use "-webkit-box-direction: reverse" to reverse the
+        // main axis (so it runs in the reverse direction of the inline axis):
+        self.mIsMainAxisReversed = styleXUL.mBoxDirection() == StyleBoxDirection::Reverse;
+
+        // Legacy flexbox does not support reversing the cross axis -- it has no
+        // equivalent of modern flexbox's "flex-wrap: wrap-reverse".
+        self.mIsCrossAxisReversed = false;
     }
 
     // Gecko: layout/generic/nsFlexContainerFrame.cpp FlexboxAxisInfo::InitAxesFromModernProps
@@ -5185,8 +5204,8 @@ impl nsFlexContainerFrame {
             // For legacy boxes, the main axis is determined by "box-orient", and we can
             // just directly check if that's vertical, and compare that to whether the
             // item's WM is also vertical:
-            // NOT PORTED: legacy -webkit-box (flexContainer->StyleXUL()->mBoxOrient); never a legacy box here.
-            unimplemented!("NOT PORTED: legacy -webkit-box (box-orient)");
+            let boxOrientIsVertical = flexContainer.StyleXUL().mBoxOrient() == StyleBoxOrient::Vertical;
+            return flexItemWM.IsVertical() == boxOrientIsVertical;
         }
 
         // For modern CSS flexbox, we get our return value by asking two questions
@@ -5341,8 +5360,7 @@ impl nsFlexContainerFrame {
         }
 
         let justifyContent = if aReflowInput.mFrame.IsLegacyWebkitBox() {
-            // NOT PORTED: legacy -webkit-box (ConvertLegacyStyleToJustifyContent(StyleXUL()))
-            ConvertLegacyStyleToJustifyContent()
+            ConvertLegacyStyleToJustifyContent(&self.StyleXUL())
         } else {
             aReflowInput.mStylePosition.mJustifyContent()
         };

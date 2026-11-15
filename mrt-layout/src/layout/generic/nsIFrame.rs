@@ -2105,7 +2105,7 @@ impl nsIFrame {
     }
 
     // Gecko: layout/generic/nsIFrameInlines.h nsIFrame::IsLegacyWebkitBox
-    // (a state bit; NOT PORTED: the frame constructor never sets it, since -webkit-box needs nsStyleXUL)
+    // (a state bit, set by nsFlexContainerFrame::Init for display: -webkit-box)
     pub fn IsLegacyWebkitBox(&self) -> bool {
         MOZ_ASSERT!(self.IsFlexContainerFrame(), "The state-bit is meaningful when this is a nsFlexContainerFrame!");
         self.HasAnyStateBits(NS_STATE_FLEX_IS_EMULATING_LEGACY_WEBKIT_BOX)

@@ -1164,15 +1164,29 @@ impl FrameConstructionItem {
     // Gecko: layout/base/nsCSSFrameConstructor.cpp FrameConstructionItem::NeedsAnonFlexOrGridItem
     // Note: we implement -webkit-{inline-}box using nsFlexContainerFrame, but we
     // use different rules for what gets wrapped in an anonymous flex item.
-    // NOT PORTED: the aIsLegacyWebKitBox branch (it needs -webkit-box, which is not in this Stylo
-    // configuration): all inline-level content and abspos/fixedpos boxes would be wrapped.
-    pub fn NeedsAnonFlexOrGridItem(&self, aIsLegacyWebKitBox: bool) -> bool {
+    pub fn NeedsAnonFlexOrGridItem(&self, aState: &nsFrameConstructorState, aIsLegacyWebKitBox: bool) -> bool {
         if (self.mFCData.mBits & FCDATA_IS_LINE_PARTICIPANT) != 0 {
             // This will be an inline non-replaced box.
             return true;
         }
 
-        // if (aIsLegacyWebKitBox) { ... }: NOT PORTED, see above.
+        if aIsLegacyWebKitBox {
+            let display = nsStyleDisplay::new(self.mComputedStyle.clone());
+            if display.IsInlineOutsideStyle() {
+                // In an emulated legacy box, all inline-level content gets wrapped in an
+                // anonymous flex item.
+                return true;
+            }
+            if (self.mFCData.mBits & FCDATA_DISALLOW_OUT_OF_FLOW) == 0 && aState.GetGeometricParent(&display, None).is_some() {
+                // We're abspos or fixedpos (or a XUL popup), which means we'll spawn a
+                // placeholder which (because our container is an emulated legacy box)
+                // we'll need to wrap in an anonymous flex item.  So, we just treat
+                // _this_ frame as if _it_ needs to be wrapped in an anonymous flex item,
+                // and then when we spawn the placeholder, it'll end up in the right
+                // spot.
+                return true;
+            }
+        }
 
         false
     }
@@ -2034,7 +2048,7 @@ impl nsCSSFrameConstructor {
 
         // The SVG root, table and ruby cases: NOT PORTED. A table root is laid out as
         // a block. A flex or grid root is below.
-        let (style, display) = if matches!(display.DisplayInside(), StyleDisplayInside::Flow | StyleDisplayInside::FlowRoot | StyleDisplayInside::Flex | StyleDisplayInside::Grid) {
+        let (style, display) = if matches!(display.DisplayInside(), StyleDisplayInside::Flow | StyleDisplayInside::FlowRoot | StyleDisplayInside::Flex | StyleDisplayInside::WebkitBox | StyleDisplayInside::Grid) {
             (computedStyle.clone(), display)
         } else {
             let style = nsCSSFrameConstructor::StyleWithDisplay(&computedStyle, StyleDisplayValue::Block);
@@ -2042,7 +2056,7 @@ impl nsCSSFrameConstructor {
         };
         let mut contentFrame;
         let mut processChildren = false;
-        if display.DisplayInside() == StyleDisplayInside::Flex || display.DisplayInside() == StyleDisplayInside::Grid {
+        if matches!(display.DisplayInside(), StyleDisplayInside::Flex | StyleDisplayInside::WebkitBox | StyleDisplayInside::Grid) {
             let func = if display.DisplayInside() == StyleDisplayInside::Grid { ToCreationFunc_NS_NewGridContainerFrame } else { ToCreationFunc_NS_NewFlexContainerFrame };
             contentFrame = func(self.AllocFrame(style.clone()));
             let geometricParent = state.GetGeometricParent(&display, mDocElementContainingBlock);
@@ -2401,8 +2415,7 @@ impl nsCSSFrameConstructor {
             StyleDisplayInside::TableFooterGroup => Some(&sTableRowGroupData),
             StyleDisplayInside::TableRow => Some(&sTableRowData),
             StyleDisplayInside::TableCell => Some(&sTableCellData),
-            // (StyleDisplayInside::WebkitBox: legacy -webkit-box is not in this Stylo configuration)
-            StyleDisplayInside::Flex => {
+            StyleDisplayInside::Flex | StyleDisplayInside::WebkitBox => {
                 if propagatedScrollToViewport { Some(&sFlexNonScrollableData) } else { Some(&sFlexData) }
             }
             StyleDisplayInside::Grid => {
@@ -2765,13 +2778,12 @@ impl nsCSSFrameConstructor {
             return;
         }
 
-        // NOT PORTED: -webkit-box (IsFlexContainerForLegacyWebKitBox is always false here).
-        let isLegacyWebKitBox = false;
+        let isLegacyWebKitBox = IsFlexContainerForLegacyWebKitBox(aParentFrame);
         let mut iter: FCItemIterator = 0;
         loop {
             'continue_: {
                 // Advance iter past children that don't want to be wrapped
-                if self.SkipItemsThatDontNeedAnonFlexOrGridItem(aItems, &mut iter, isLegacyWebKitBox) {
+                if self.SkipItemsThatDontNeedAnonFlexOrGridItem(aState, aItems, &mut iter, isLegacyWebKitBox) {
                     // Hit the end of the items without finding any remaining children that
                     // need to be wrapped. We're finished!
                     return;
@@ -2791,7 +2803,7 @@ impl nsCSSFrameConstructor {
                 if !aParentFrame.HasAnyStateBits(NS_FRAME_GENERATED_CONTENT) && self.ItemIsWhitespace(&aItems.mItems[iter]) {
                     let mut afterWhitespaceIter = iter;
                     let hitEnd = self.SkipWhitespace(aItems, &mut afterWhitespaceIter);
-                    let nextChildNeedsAnonItem = !hitEnd && aItems.mItems[afterWhitespaceIter].NeedsAnonFlexOrGridItem(isLegacyWebKitBox);
+                    let nextChildNeedsAnonItem = !hitEnd && aItems.mItems[afterWhitespaceIter].NeedsAnonFlexOrGridItem(aState, isLegacyWebKitBox);
 
                     if !nextChildNeedsAnonItem {
                         // There's nothing after the whitespace that we need to wrap, so we
@@ -2804,7 +2816,7 @@ impl nsCSSFrameConstructor {
                         // else, we have a next child and it does not want to be wrapped.  So,
                         // we jump back to the beginning of the loop to skip over that child
                         // (and anything else non-wrappable after it)
-                        MOZ_ASSERT!(!aItems.IsDone(iter) && !aItems.mItems[iter].NeedsAnonFlexOrGridItem(isLegacyWebKitBox), "hitEnd and/or nextChildNeedsAnonItem lied");
+                        MOZ_ASSERT!(!aItems.IsDone(iter) && !aItems.mItems[iter].NeedsAnonFlexOrGridItem(aState, isLegacyWebKitBox), "hitEnd and/or nextChildNeedsAnonItem lied");
                         break 'continue_;
                     }
                 }
@@ -2813,7 +2825,7 @@ impl nsCSSFrameConstructor {
                 // anonymous flex/grid item. Now we see how many children after it also want
                 // to be wrapped in an anonymous flex/grid item.
                 let mut endIter = iter; // iterator to find the end of the group
-                self.SkipItemsThatNeedAnonFlexOrGridItem(aItems, &mut endIter, isLegacyWebKitBox);
+                self.SkipItemsThatNeedAnonFlexOrGridItem(aState, aItems, &mut endIter, isLegacyWebKitBox);
 
                 NS_ASSERTION!(iter != endIter, "Should've had at least one wrappable child to seek past");
 
@@ -2851,11 +2863,10 @@ impl nsCSSFrameConstructor {
     }
 
     // Gecko: layout/base/nsCSSFrameConstructor.cpp FrameConstructionItemList::Iterator::SkipItemsThatNeedAnonFlexOrGridItem
-    // (on the constructor like SkipWhitespace; Gecko passes the nsFrameConstructorState for
-    // NeedsAnonFlexOrGridItem's legacy-box check, which is not ported)
-    fn SkipItemsThatNeedAnonFlexOrGridItem(&self, aItems: &FrameConstructionItemList, aIter: &mut FCItemIterator, aIsLegacyWebKitBox: bool) -> bool {
+    // (on the constructor like SkipWhitespace)
+    fn SkipItemsThatNeedAnonFlexOrGridItem(&self, aState: &nsFrameConstructorState, aItems: &FrameConstructionItemList, aIter: &mut FCItemIterator, aIsLegacyWebKitBox: bool) -> bool {
         MOZ_ASSERT!(!aItems.IsDone(*aIter), "Shouldn't be done yet");
-        while aItems.mItems[*aIter].NeedsAnonFlexOrGridItem(aIsLegacyWebKitBox) {
+        while aItems.mItems[*aIter].NeedsAnonFlexOrGridItem(aState, aIsLegacyWebKitBox) {
             *aIter += 1;
             if aItems.IsDone(*aIter) {
                 return true;
@@ -2865,9 +2876,9 @@ impl nsCSSFrameConstructor {
     }
 
     // Gecko: layout/base/nsCSSFrameConstructor.cpp FrameConstructionItemList::Iterator::SkipItemsThatDontNeedAnonFlexOrGridItem
-    fn SkipItemsThatDontNeedAnonFlexOrGridItem(&self, aItems: &FrameConstructionItemList, aIter: &mut FCItemIterator, aIsLegacyWebKitBox: bool) -> bool {
+    fn SkipItemsThatDontNeedAnonFlexOrGridItem(&self, aState: &nsFrameConstructorState, aItems: &FrameConstructionItemList, aIter: &mut FCItemIterator, aIsLegacyWebKitBox: bool) -> bool {
         MOZ_ASSERT!(!aItems.IsDone(*aIter), "Shouldn't be done yet");
-        while !aItems.mItems[*aIter].NeedsAnonFlexOrGridItem(aIsLegacyWebKitBox) {
+        while !aItems.mItems[*aIter].NeedsAnonFlexOrGridItem(aState, aIsLegacyWebKitBox) {
             *aIter += 1;
             if aItems.IsDone(*aIter) {
                 return true;
@@ -3962,6 +3973,13 @@ impl nsLayoutUtils {
         }
         None
     }
+}
+
+// Returns true IFF the given nsIFrame is a nsFlexContainerFrame and represents
+// a -webkit-{inline-}box container.
+// Gecko: layout/base/nsCSSFrameConstructor.cpp IsFlexContainerForLegacyWebKitBox
+fn IsFlexContainerForLegacyWebKitBox(aFrame: nsIFrame) -> bool {
+    aFrame.IsFlexContainerFrame() && aFrame.IsLegacyWebkitBox()
 }
 
 // Returns true if aFrame is an anonymous flex/grid item.
@@ -5715,8 +5733,8 @@ impl nsCSSFrameConstructor {
         if aFrame.IsFlexOrGridContainer() {
             // Check if we're adding to-be-wrapped content right *after* an existing
             // anonymous flex or grid item (which would need to absorb this content).
-            let isLegacyWebKitBox = false;
-            if aPrevSibling.is_some_and(IsAnonymousItem) && aItems.mItems[0].NeedsAnonFlexOrGridItem(isLegacyWebKitBox) {
+            let isLegacyWebKitBox = IsFlexContainerForLegacyWebKitBox(aFrame);
+            if aPrevSibling.is_some_and(IsAnonymousItem) && aItems.mItems[0].NeedsAnonFlexOrGridItem(aState, isLegacyWebKitBox) {
                 self.mDynamicChangeCounts.mContainerReframes += 1;
                 self.RecreateFramesForContent(self.ContentIdOf(aFrame), InsertionKind::Async);
                 return true;
@@ -5726,7 +5744,7 @@ impl nsCSSFrameConstructor {
             // anonymous flex or grid item (which would need to absorb this content).
             if nextSibling.is_some_and(IsAnonymousItem) {
                 // Jump to the last entry in the list
-                if aItems.mItems.last().unwrap().NeedsAnonFlexOrGridItem(isLegacyWebKitBox) {
+                if aItems.mItems.last().unwrap().NeedsAnonFlexOrGridItem(aState, isLegacyWebKitBox) {
                     self.mDynamicChangeCounts.mContainerReframes += 1;
                     self.RecreateFramesForContent(self.ContentIdOf(aFrame), InsertionKind::Async);
                     return true;
@@ -5750,8 +5768,8 @@ impl nsCSSFrameConstructor {
             // Skip over things that _do_ need an anonymous flex item, because
             // they're perfectly happy to go here -- they won't cause a reframe.
             let containerFrame = aFrame.GetParent().unwrap();
-            let isLegacyWebKitBox = false;
-            let allNeedAnon = self.SkipItemsThatNeedAnonFlexOrGridItem(aItems, &mut iter, isLegacyWebKitBox);
+            let isLegacyWebKitBox = IsFlexContainerForLegacyWebKitBox(containerFrame);
+            let allNeedAnon = self.SkipItemsThatNeedAnonFlexOrGridItem(aState, aItems, &mut iter, isLegacyWebKitBox);
             floatSaveState.Restore(aState); // ~nsFrameConstructorSaveState
             if !allNeedAnon {
                 // We hit something that _doesn't_ need an anonymous flex item!

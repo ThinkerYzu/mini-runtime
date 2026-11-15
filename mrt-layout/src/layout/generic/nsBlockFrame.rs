@@ -675,8 +675,29 @@ impl nsBlockFrame {
         aBaselineGroup: BaselineSharingGroup,
         aExportContext: BaselineExportContext,
     ) -> Option<nscoord> {
+        // (The line-clamp skip below is from a later revision, mozilla-central
+        // 09b86521110cb23b77f5385a0e02aa4013a41f97, task 1e33a: release Firefox 162 takes a clamped
+        // inline-block's baseline from its clamped line, the code at GECKO_REV from its last line.)
+        // If we are happen to contain the line clamp ellipsis, the last baseline
+        // search should skip lineboxes that are clamped away.
+        //
+        // Note the that we don't care about this for GetFirstLineBaseline. While it's
+        // technically viable for the first baseline search to reach the clamped line,
+        // as per spec [1], the clamp point exists between two line boxes that will
+        // have a baseline. Even if the line gets displaced by the ellipsis, it
+        // provides a strut. As a result, the last unclamped line will always have a
+        // baseline.
+        // [1]: https://drafts.csswg.org/css-overflow-4/#line-clamp-containers
+        let isLineClamped = aBaselineGroup == BaselineSharingGroup::Last && (self.HasLineClampEllipsis() || self.HasLineClampEllipsisDescendant());
+        let mut hitLineClampEllipsis = false;
+
         for line in aLines {
+            hitLineClampEllipsis = hitLineClampEllipsis || line.HasLineClampEllipsis();
             if !line.IsBlock() {
+                if isLineClamped && !hitLineClampEllipsis {
+                    // This is clamped away, skip.
+                    continue;
+                }
                 // XXX Is this the right test?  We have some bogus empty lines
                 // floating around, but IsEmpty is perhaps too weak.
                 if line.BSize() != 0 || !line.IsEmpty() {
@@ -694,6 +715,10 @@ impl nsBlockFrame {
             }
             if aExportContext == BaselineExportContext::LineLayout && kid.IsTableWrapperFrame() {
                 // `<table>` in inline-block context does not export any baseline.
+                continue;
+            }
+            if isLineClamped && !hitLineClampEllipsis && !self.HasLineClampEllipsisDescendant() {
+                // This is clamped away, skip.
                 continue;
             }
             let kidBaselineGroup = if aExportContext == BaselineExportContext::LineLayout { kid.GetDefaultBaselineSharingGroup() } else { aBaselineGroup };
@@ -1096,16 +1121,31 @@ fn GetAsLineClampDescendant(aFrame: nsIFrame) -> Option<nsBlockFrame> {
 }
 
 // Gecko: layout/generic/nsBlockFrame.cpp IsLineClampRoot
-// NOT PORTED: -webkit-line-clamp (nsBlockFrame.cpp lines 1097-1131 at GECKO_REV). Nothing is a
-// line-clamp root.
+// ADAPTER: layout.css.webkit-line-clamp.block.enabled is false (Firefox's default) and no document
+// has chrome rules here, so only a block whose original display was -webkit-box (or
+// -webkit-inline-box) is a root: Stylo's adjust_for_webkit_line_clamp made it flow-root (or
+// inline-block) when it had -webkit-line-clamp and -webkit-box-orient: vertical. A scrollable
+// element's anonymous ::-moz-scrolled-content block does not exist here (scroll frames are not
+// ported), so the frame's own original display is the one.
 fn IsLineClampRoot(aFrame: nsBlockFrame) -> bool {
-    false
+    if aFrame.StyleDisplay().mWebkitLineClamp() == 0 {
+        return false;
+    }
+
+    if !aFrame.HasAnyStateBits(NS_BLOCK_BFC) {
+        return false;
+    }
+
+    // For now, -webkit-box is the only thing allowed to be a line-clamp root.
+    // Ideally we'd just make this work everywhere, but for now we're carrying
+    // this forward as a limitation on the legacy -webkit-line-clamp feature,
+    // since relaxing this limitation might create webcompat trouble.
+    let origDisplay = aFrame.StyleDisplay().mOriginalDisplay();
+    origDisplay.inside() == StyleDisplayInside::WebkitBox
 }
 
 impl nsBlockFrame {
     // Gecko: layout/generic/nsBlockFrame.cpp nsBlockFrame::GetLineClampRoot
-    // NOT PORTED: -webkit-line-clamp (the body is the walk up through GetAsLineClampDescendant to an
-    // IsLineClampRoot block, nsBlockFrame.cpp lines 1133-1148 at GECKO_REV; no block is a root).
     pub fn GetLineClampRoot(&self) -> Option<nsBlockFrame> {
         if IsLineClampRoot(*self) {
             return Some(*self);
@@ -1140,11 +1180,104 @@ impl nsBlockFrame {
     }
 }
 
-// Gecko: layout/generic/nsBlockFrame.cpp LineClampLineIterator, ClearLineClampEllipsis (static)
-// NOT PORTED: -webkit-line-clamp (nsBlockFrame.cpp lines 1162-1276 at GECKO_REV). GetLineClampRoot is
-// always null, so these have no callers that do anything.
+// Iterator over all descendant inline line boxes, except for those that are
+// under an independent formatting context.
+// Gecko: layout/generic/nsBlockFrame.cpp LineClampLineIterator
+// ADAPTER: the class's explicit stack of (block, next line) is the recursion here: `aVisit` gets
+// each inline line with its block, in the iterator's order, and returns true to stop (the caller's
+// `break`). The walk also ends after the lines of `aStopAtFrame` (the block past which we can't look
+// at line-clamp). Returns true once it stopped either way.
+fn LineClampLineIterator(aFrame: nsBlockFrame, aStopAtFrame: nsBlockFrame, aVisit: &mut dyn FnMut(nsBlockFrame, nsLineList_iterator) -> bool) -> bool {
+    for line in aFrame.Lines() {
+        if line.IsInline() {
+            if aVisit(aFrame, line) {
+                return true;
+            }
+        } else if let Some(child) = line.mFirstChild.and_then(GetAsLineClampDescendant) {
+            if LineClampLineIterator(child, aStopAtFrame, aVisit) {
+                return true;
+            }
+        }
+        // (else some kind of frame we shouldn't descend into)
+    }
+    aFrame == aStopAtFrame
+}
+
+// Gecko: layout/generic/nsBlockFrame.cpp ClearLineClampEllipsis (static)
 fn ClearLineClampEllipsis_static(aFrame: nsBlockFrame) -> bool {
+    if aFrame.HasLineClampEllipsis() {
+        MOZ_ASSERT!(!aFrame.HasLineClampEllipsisDescendant());
+        aFrame.SetHasLineClampEllipsis(false);
+        for mut line in aFrame.Lines() {
+            if line.HasLineClampEllipsis() {
+                line.ClearHasLineClampEllipsis();
+                break;
+            }
+        }
+        return true;
+    }
+
+    if aFrame.HasLineClampEllipsisDescendant() {
+        aFrame.SetHasLineClampEllipsisDescendant(false);
+        let mut f = aFrame.PrincipalChildList_FirstChild();
+        while let Some(frame) = f {
+            if let Some(child) = GetAsLineClampDescendant(frame) {
+                if ClearLineClampEllipsis_static(child) {
+                    return true;
+                }
+            }
+            f = frame.GetNextSibling();
+        }
+    }
+
     false
+}
+
+// Gecko: layout/generic/nsBlockFrame.cpp FindLineClampTarget
+// The line that -webkit-line-clamp's count reaches (and its block), when another line follows it.
+fn FindLineClampTarget(aRootFrame: nsBlockFrame, aStopAtFrame: nsBlockFrame, aLineNumber: u32) -> Option<(nsBlockFrame, nsLineList_iterator)> {
+    MOZ_ASSERT!(aLineNumber > 0);
+    let mut aLineNumber = aLineNumber;
+
+    let mut target: Option<(nsBlockFrame, nsLineList_iterator)> = None;
+    let mut foundFollowingLine = false;
+
+    LineClampLineIterator(aRootFrame, aStopAtFrame, &mut |frame, line| {
+        // Don't count a line that only has collapsible white space (as might exist
+        // after calling e.g. getBoxQuads).
+        if line.IsEmpty() {
+            return false;
+        }
+
+        if aLineNumber == 0 {
+            // We already previously found our target line, and now we have
+            // confirmed that there is another line after it.
+            foundFollowingLine = true;
+            return true;
+        }
+
+        aLineNumber -= 1;
+        if aLineNumber == 0 {
+            // This is our target line.  Continue looping to confirm that we
+            // have another line after us.
+            target = Some((frame, line));
+        }
+        false
+    });
+
+    if !foundFollowingLine {
+        MOZ_ASSERT!(!aRootFrame.HasLineClampEllipsis(), "should have been removed earlier");
+        return None;
+    }
+
+    MOZ_ASSERT!(target.is_some());
+    let (targetFrame, _) = target.unwrap();
+
+    // If targetFrame is not the same as the line-clamp root, any ellipsis on the
+    // root should have been previously cleared.
+    MOZ_ASSERT!(targetFrame == aRootFrame || !aRootFrame.HasLineClampEllipsis(), "line-clamp target mismatch");
+
+    target
 }
 
 impl nsBlockFrame {
@@ -1872,19 +2005,44 @@ impl nsBlockFrame {
         false
     }
 
-    // Gecko: layout/generic/nsBlockFrame.cpp FindLineClampTarget
-    // NOT PORTED: -webkit-line-clamp (nsBlockFrame.cpp lines 2173-2224 at GECKO_REV).
-
     // Gecko: layout/generic/nsBlockFrame.cpp nsBlockFrame::ApplyLineClamp
-    // NOT PORTED: -webkit-line-clamp (the body, nsBlockFrame.cpp lines 2226-2264 at GECKO_REV, starts
-    // with `auto* root = GetLineClampRoot(); if (!root) return aContentBlockEndEdge;`, and there is
-    // never a root).
     pub fn ApplyLineClamp(&self, aContentBlockEndEdge: nscoord) -> nscoord {
-        let root = self.GetLineClampRoot();
-        if root.is_none() {
+        let Some(root) = self.GetLineClampRoot() else {
             return aContentBlockEndEdge;
+        };
+
+        let lineClamp = root.StyleDisplay().mWebkitLineClamp();
+        let Some((target, mut line)) = FindLineClampTarget(root, *self, lineClamp) else {
+            // The number of lines did not exceed the -webkit-line-clamp value.
+            return aContentBlockEndEdge;
+        };
+
+        // Mark the line as having an ellipsis so that TextOverflow will render it.
+        line.SetHasLineClampEllipsis();
+        target.SetHasLineClampEllipsis(true);
+
+        // Translate the b-end edge of the line up to aFrame's space.
+        let mut edge = line.BEnd();
+        let mut f: Option<nsIFrame> = Some(target.0);
+        while let Some(frame) = f {
+            MOZ_ASSERT!(frame.IsBlockFrameOrSubclass(), "GetAsLineClampDescendant guarantees this");
+            if frame != target.0 {
+                nsBlockFrame::do_QueryFrame(frame).unwrap().SetHasLineClampEllipsisDescendant(true);
+            }
+            if frame == self.0 {
+                break;
+            }
+            if frame == root.0 {
+                // The clamped line is not in our subtree.
+                return aContentBlockEndEdge;
+            }
+            let wm = frame.GetWritingMode();
+            let parentSize = frame.GetParent().unwrap().GetSize();
+            edge = frame.GetLogicalRect__WritingMode_nsSize(wm, parentSize).BEnd(wm);
+            f = frame.GetParent();
         }
-        unimplemented!("NOT PORTED: -webkit-line-clamp (nsBlockFrame::ApplyLineClamp)")
+
+        edge
     }
 
     // Gecko: layout/generic/nsBlockFrame.cpp nsBlockFrame::ComputeFinalSize
