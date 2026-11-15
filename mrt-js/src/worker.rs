@@ -14,6 +14,7 @@
 use std::ffi::{c_char, c_void};
 use std::sync::mpsc::{channel, Receiver, Sender};
 use std::thread::JoinHandle;
+use std::time::{Duration, Instant};
 
 use crate::{GlobalOptions, Host, Page};
 
@@ -36,8 +37,8 @@ enum Command {
 
 /// A worker's answer to each command.
 struct Reply {
-    /// When its next task is due on the virtual clock; None when it has none (it waits for messages).
-    next: Option<f64>,
+    /// Monotonic deadline of its next task; None when it waits only for messages.
+    next: Option<Instant>,
     /// What it handed its parent meanwhile (`__mrtWorkerOut`): JSON texts bridge.js reads.
     out: Vec<String>,
     /// Its console lines meanwhile, for the page's console (Firefox's console shows workers' too).
@@ -53,7 +54,7 @@ struct WorkerThread {
     commands: Sender<Command>,
     replies: Receiver<Reply>,
     thread: Option<JoinHandle<()>>,
-    next: Option<f64>,
+    next: Option<Instant>,
 }
 
 impl WorkerThread {
@@ -143,8 +144,14 @@ fn worker_main(config: String, global: GlobalOptions, shared: bool, at: f64, ech
         let out = std::mem::take(&mut page.host_mut().worker_out);
         let closed = page.eval_number("__mrt.workerClosed() ? 1 : 0", "worker") == 1.0;
         let next = page.eval_number("__mrt.nextTimerTime()", "worker");
+        let now = page.eval_number("__mrt.clockNow()", "worker");
+        // Different globals exclude different bridge waits. Transfer a remaining delay,
+        // not an absolute timestamp from the worker's local clock.
+        let next = if closed || next < 0.0 || !next.is_finite() { None } else {
+            Instant::now().checked_add(Duration::from_secs_f64(((next - now) / 1000.0).max(0.0)))
+        };
         let console = std::mem::take(&mut page.host_mut().console);
-        let _ = replies.send(Reply { next: if closed || next < 0.0 { None } else { Some(next) }, out, console, closed, info });
+        let _ = replies.send(Reply { next, out, console, closed, info });
         closed
     };
     if reply(&mut page, String::new()) {
@@ -156,7 +163,10 @@ fn worker_main(config: String, global: GlobalOptions, shared: bool, at: f64, ech
                 page.eval(&format!("__mrt.workerReceive({}, {at})", crate::js_string(&data)), "worker");
             }
             Command::Run => {
-                page.run_timers_stepwise(u32::MAX, 1);
+                // Dispatch may be obsolete, or its clock may differ from the parent's.
+                // Never sleep for a future timer while the parent waits for this reply.
+                let now = page.eval_number("__mrt.clockNow()", "worker");
+                page.eval_number(&format!("__mrt.runNextTimer({now})"), "worker");
             }
             Command::Gc(idle) => {
                 info = if idle { page.idle_gc().to_string() } else { page.gc(); String::new() };
@@ -252,11 +262,11 @@ extern "C" fn mrt_worker_post(h: *mut c_void, id: f64, data: *const c_char, len:
     }
 }
 
-/// The worker task due first, by virtual time then id; -1 if no worker has one.
+/// The worker task due first, by monotonic deadline then id, translated to the parent clock.
 #[unsafe(no_mangle)]
-extern "C" fn mrt_worker_next(h: *mut c_void, at: *mut f64) -> i32 {
+extern "C" fn mrt_worker_next(h: *mut c_void, now: f64, at: *mut f64) -> i32 {
     let h = unsafe { host(h) };
-    let mut best: Option<(usize, f64)> = None;
+    let mut best: Option<(usize, Instant)> = None;
     for (id, w) in h.workers.list.iter().enumerate() {
         if let Some(next) = w.as_ref().and_then(|w| w.next) {
             if best.is_none_or(|(_, t)| next < t) {
@@ -266,7 +276,11 @@ extern "C" fn mrt_worker_next(h: *mut c_void, at: *mut f64) -> i32 {
     }
     match best {
         Some((id, t)) => {
-            unsafe { *at = t };
+            let wall = Instant::now();
+            let delay = if t >= wall { t.duration_since(wall).as_secs_f64() }
+                        else { -wall.duration_since(t).as_secs_f64() };
+            // Keep overdue work overdue even if querying the parent clock took time.
+            unsafe { *at = (now + delay * 1000.0).max(0.0) };
             id as i32
         }
         None => -1,

@@ -208,6 +208,7 @@ bench/bridge-cases/worker-names-child.js
 bench/bridge-cases/worker-names.html
 bench/bridge-cases/worker-syntax.js
 bench/bridge-cases/worker-toplevel-throw.js
+bench/bridge-cases/worker-timer-dispatch.html
 bench/bridge-cases/worker.html
 bench/bridge-cases/xframes-child.html
 bench/bridge-cases/xframes.html

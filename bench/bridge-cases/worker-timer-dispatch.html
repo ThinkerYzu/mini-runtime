@@ -1,0 +1,25 @@
+<!doctype html><meta charset="utf-8"><script>
+window.__log = [];
+const worker = new Worker(URL.createObjectURL(new Blob([`
+  postMessage("ready");
+  setTimeout(() => postMessage("fired"), 1500);
+`], {type: "text/javascript"})));
+worker.onmessage = e => {
+  if (e.data !== "ready") return;
+  // Parent and worker clocks can exclude different amounts of bridge waiting.
+  __mrt.setClock(__mrt.clockNow() + 2000);
+  const before = Date.now();
+  const parentNow = __mrt.clockNow();
+  const next = __mrtWorker(2, parentNow);
+  __log.push("delay " + (next && next[1] - parentNow > 500 && next[1] - parentNow < 1600));
+  // An obsolete dispatch must return without waiting for a future worker timer.
+  const out = JSON.parse(__mrtWorker(3, next[0]));
+  const elapsed = Date.now() - before;
+  console.log("WORKER_DISPATCH_MS " + elapsed);
+  __log.push("prompt " + (elapsed < 500));
+  __log.push("pending " + (out.length === 0));
+  worker.onmessage = e => {
+    if (e.data === "fired") { __log.push("fired"); worker.terminate(); __log.push("done"); }
+  };
+};
+</script>

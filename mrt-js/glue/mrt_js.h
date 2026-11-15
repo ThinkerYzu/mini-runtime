@@ -261,7 +261,7 @@ MrtJs* mrt_js_new_worker(void* host, const MrtGlobalOptions* worker, int shared)
 int32_t mrt_worker_new(void* host, const char* config, size_t config_len, const char* origin, size_t origin_len,
                        int32_t secure, int32_t isolated, double at, int32_t shared);
 void mrt_worker_post(void* host, double id, const char* data, size_t len, double at);
-int32_t mrt_worker_next(void* host, double* at);
+int32_t mrt_worker_next(void* host, double now, double* at);
 void mrt_worker_run(void* host, double id, const char** out, size_t* out_len);
 void mrt_worker_terminate(void* host, double id);
 void mrt_worker_out(void* host, const char* s, size_t len);

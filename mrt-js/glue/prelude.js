@@ -1239,7 +1239,7 @@
     if (deliver) deliver(out);
   }
   function workerTask() {
-    const w = !isWorker && typeof __mrtWorker === "function" ? __mrtWorker(2) : null;
+    const w = !isWorker && typeof __mrtWorker === "function" ? __mrtWorker(2, clockNow()) : null;
     return w && { callback: runWorkerTask, args: [w[0]], at: w[1], every: 0, nesting: 0, timeout: false };
   }
   // The earliest timer due, as [id, timer, when it runs], a closed window's dropped on the way, and

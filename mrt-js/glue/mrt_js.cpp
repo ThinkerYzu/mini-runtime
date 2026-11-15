@@ -8610,7 +8610,7 @@ NATIVE(Global_mrtCompression) {
 //     the worker's own __mrt.workerStart reads (its URL, name, type, the owner's bridge context);
 //     `shared` makes its global a SharedWorkerGlobalScope.
 //   1 (id, data, at): a message for it (data encoded by clone_codec.js), a task at `at`
-//   2 (): [id, at] of the worker task due first, or null
+//   2 (now): [id, at] of the worker task due first, on the parent clock, or null
 //   3 (id): run that worker's next task; what it handed its parent, a JSON array text
 //   4 (id): terminate it
 NATIVE(Global_mrtWorker) {
@@ -8636,7 +8636,7 @@ NATIVE(Global_mrtWorker) {
     }
     case 2: {
       double at = 0;
-      int32_t id = mrt_worker_next(host, &at);
+      int32_t id = mrt_worker_next(host, args.get(1).isNumber() ? args.get(1).toNumber() : 0, &at);
       if (id < 0) {
         args.rval().setNull();
         return true;
