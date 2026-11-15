@@ -66,9 +66,9 @@ gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px);
 console.log("WEBGL " + JSON.stringify([Array.from(px), gl.getShaderParameter(s, gl.COMPILE_STATUS), gl.getParameter(gl.VERSION), gl.getError()]));
 </script>''')
         # Serve the established storage/crypto cases alongside the network fixture.
-        for name in ("storage", "crypto", "websocket", "images", "images-api", "permissions-storage", "media-types", "idb", "idb-native", "fetch-bytes", "document-input", "frame-transfers", "secondary-sheets", "rule-style", "idle-deadline"):
+        for name in ("storage", "crypto", "websocket", "images", "images-api", "permissions-storage", "media-types", "idb", "idb-native", "fetch-bytes", "document-input", "frame-transfers", "secondary-sheets", "rule-style", "idle-deadline", "link-preload"):
             cls.root.joinpath(name + ".html").write_bytes((HERE / "bridge-cases" / (name + ".html")).read_bytes())
-        for name in ("images-a.png", "images-b.png", "images-bad.png",
+        for name in ("link-preload.css", "link-preload.js", "images-a.png", "images-b.png", "images-bad.png",
                      "images-api.png", "images-api.jpg", "images-api.gif", "images-api.webp",
                      "images-api.bmp", "images-api.ico", "images-api-rotated.jpg"):
             cls.root.joinpath(name).write_bytes((HERE / "bridge-cases" / name).read_bytes())
@@ -204,6 +204,17 @@ console.log("WEBGL " + JSON.stringify([Array.from(px), gl.getShaderParameter(s, 
         self.assertEqual(lines, ["secondary detached true", "secondary sheet true true true true",
                                 "secondary rule 1 true .preview { color: red; }",
                                 "secondary removed true 1", "secondary reinserted true 0"])
+
+    def test_link_preload_events(self):
+        # be4f6: a script-inserted <link rel=preload> fires load or error (Firefox's outcomes), so a
+        # React commit that waits for a stylesheet's preload goes through (yahoo.com's article links)
+        result, data = self.run_page("link-preload")
+        self.assert_standalone(result, data)
+        log = (self.root / "logs" / "link-preload.log").read_text()
+        lines = next(json.loads(line.split("CASELOG ", 1)[1]) for line in log.splitlines() if "CASELOG " in line)
+        self.assertEqual(lines, ["sync 0", "STYLE-case load", "fetch load", "font load", "image load", "image-bad error",
+                                 "script load", "script-404 error", "style load", "style-404 error",
+                                 "committed true", "done"])
 
     def test_idle_deadline_counts_down(self):
         # B225: Google Search's idle diagnostics loop while timeRemaining() > 5

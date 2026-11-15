@@ -1,0 +1,47 @@
+<!doctype html><meta charset="utf-8"><title>Link preload events</title><script>
+// <link rel=preload> inserted by script fires load or error when its fetch ends (task be4f6:
+// yahoo.com's Next.js navigations wait in React for a stylesheet preload's load). Outcomes as in
+// Firefox 162: the five preloaded destinations load, style and script fail on 404, a missing,
+// empty or unknown `as`, a media that does not match, a type the destination refuses and a link
+// that is not in the document (or is removed before the answer) get no event.
+window.__log = [];
+const seen = [];
+const sync = [];
+const add = (name, attrs, inDocument = true) => {
+  const link = document.createElement("link");
+  link.rel = "preload";
+  for (const [k, v] of Object.entries(attrs)) link.setAttribute(k, v);
+  link.onload = () => seen.push(name + " load");
+  link.onerror = () => seen.push(name + " error");
+  if (inDocument) document.head.appendChild(link);
+  return link;
+};
+add("style", {as: "style", href: "link-preload.css"});
+add("script", {as: "script", href: "link-preload.js"});
+add("style-404", {as: "style", href: "link-preload-missing.css"});
+add("script-404", {as: "script", href: "link-preload-missing.js"});
+add("image", {as: "image", href: "images-a.png"});
+add("image-bad", {as: "image", href: "images-bad.png"});
+add("fetch", {as: "fetch", href: "link-preload.css", crossorigin: ""});
+add("font", {as: "font", href: "link-preload.css", crossorigin: ""});
+add("STYLE-case", {as: "STYLE", href: "link-preload.css?case"});
+add("no-as", {href: "link-preload.css?no-as"});
+add("empty-as", {as: "", href: "link-preload.css?empty-as"});
+add("bogus-as", {as: "bogus", href: "link-preload.css?bogus"});
+add("media-miss", {as: "style", href: "link-preload.css?media", media: "print"});
+add("type-miss", {as: "style", href: "link-preload.css?type", type: "text/plain"});
+add("detached", {as: "style", href: "link-preload.css?detached"}, false);
+add("removed", {as: "style", href: "link-preload.css?removed"}).remove();
+sync.push(seen.length);
+// React's suspensey commit: a commit that needs a new stylesheet waits for its preload's event
+let committed = false;
+const sheet = add("held", {as: "style", href: "link-preload.css?held"});
+new Promise(resolve => { sheet.addEventListener("load", resolve); sheet.addEventListener("error", resolve); })
+  .then(() => { committed = true; });
+setTimeout(() => {
+  window.__log.push("sync " + sync.join(","));
+  window.__log.push(...seen.filter(s => !s.startsWith("held")).sort());
+  window.__log.push("committed " + committed);
+  window.__log.push("done");
+}, 1500);
+</script>

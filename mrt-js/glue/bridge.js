@@ -3181,8 +3181,76 @@
     return failed ? "error" : "load";
   };
   const loadLinkSheet = el => applyLinkSheet(el, fetchLinkSheet(el));
+  // A <link rel=preload> fetches its resource and fires load or error at the link when the fetch ends
+  // (HTMLLinkElement::BindToTree, PreloadService::PreloadLinkElement, PreloaderBase::NotifyStop).
+  // Pages wait for that event: React holds back a commit that needs a new stylesheet until the
+  // sheet's preload link fires load or error, so without it a Next.js navigation never commits
+  // (yahoo.com's article links, task be4f6).
+  // Only the destinations Gecko preloads, with matching media and an acceptable type
+  // (net::CheckPreloadAttrs); a missing or unknown `as` is ignored, with no fetch and no event.
+  // Style and script fail on a non-2xx answer (their loaders' checks), an image when the image loader
+  // fails, font and fetch only on a network error (FetchPreloader).
+  // Only links inserted by script: the parser's preload links get no fetch and no event (GAPS).
+  const PRELOAD_TYPES = {
+    style: t => t === "text/css",
+    script: t => /^(?:text|application)\/(?:x-)?(?:java|ecma)script$|^text\/(?:javascript1\.[0-5]|jscript|livescript)$/.test(t),
+    image: t => t.startsWith("image/"),
+    font: t => t.startsWith("font/") || /^application\/(?:x-)?font-/.test(t),
+    fetch: () => true,
+  };
+  const preloadDestination = el => {
+    const rel = (el.getAttribute("rel") || "").toLowerCase().split(/[\t\n\f\r ]+/);
+    if (!rel.includes("preload") || !el.getAttribute("href")) return null;
+    const as = (el.getAttribute("as") || "").toLowerCase();
+    if (!Object.prototype.hasOwnProperty.call(PRELOAD_TYPES, as)) return null;
+    const media = el.getAttribute("media");
+    if (media && media.trim() !== "" && !matchMedia(media).matches) return null;
+    const type = (el.getAttribute("type") || "").trim().toLowerCase();
+    return type === "" || PRELOAD_TYPES[as](type) ? as : null;
+  };
+  // The answer to the preload's request and whether it failed: {r, failed}; r.pending when Firefox
+  // would still be loading it
+  const fetchPreload = (el, as, url) => {
+    const crossOrigin = el.getAttribute("crossorigin");
+    const referrerPolicy = el.getAttribute("referrerpolicy") || "";
+    const credentials = (crossOrigin || "").toLowerCase() === "use-credentials" ? "include" : "same-origin";
+    let r = null;
+    try {
+      if (as === "image") {
+        r = bridge("image", { url, crossOrigin, referrerPolicy });
+        // (a later <img> of the same URL gets it from the cache, as Firefox's preload serves it)
+        if (r && r.ok) imageCache.set(url, { width: r.width | 0, height: r.height | 0 });
+        return { r, failed: !(r && r.ok) };
+      }
+      // a font is always fetched with CORS (FontPreloader); the others only with crossorigin
+      if (as === "font" || crossOrigin !== null) {
+        r = bridge("fetch", { url, method: "GET", headers: [], body: null, mode: "cors", credentials, referrerPolicy });
+      } else if (as === "fetch") {
+        r = bridge("fetch", { url, method: "GET", headers: [], body: null, mode: "no-cors", credentials: "include", referrerPolicy });
+      } else {
+        r = bridge("fetch", { url, method: "GET", headers: [], body: null, script: true, dest: as, referrerPolicy });
+      }
+    } catch (e) { return { r: null, failed: true }; }
+    if (!r) return { r, failed: true };
+    if (as === "style" || as === "script") return { r, failed: r.status < 200 || r.status > 299 };
+    return { r, failed: false };
+  };
+  const startPreload = el => {
+    const as = preloadDestination(el);
+    if (as === null) return;
+    let url;
+    try { url = new URL(el.getAttribute("href"), pageURL.href).href; } catch (e) { return; }
+    const unblock = blockOnload("preload " + url);
+    const { r, failed } = fetchPreload(el, as, url);
+    if (r && r.pending) { unblock(); return; }
+    // (a link removed meanwhile gets no event: UnbindFromTree cancels its preload)
+    afterNetwork(r, () => {
+      try { if (el.isConnected) el.dispatchEvent(trustEvent(new Event(failed ? "error" : "load"))); } finally { unblock(); }
+    });
+  };
   // inserted by script: the load and its event in a task of its own
   global.__mrt.insertedLink = el => {
+    if (nodeTypeOf(el) !== 7) startPreload(el);
     if (!linkLoadsSheet(el)) return;
     const unblock = blockOnload("sheet " + (nodeTypeOf(el) === 7 ? piSheetURL(el) : el.getAttribute("href")));
     // fetched now; the sheet applies and its event fires when the answer arrives (SPEC decision 20)
