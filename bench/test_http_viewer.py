@@ -1214,12 +1214,19 @@ class Runtime(unittest.TestCase):
                         "let count=0;document.getElementById('increment').onclick=()=>{document.getElementById('count').textContent=String(++count)};" +
                         "</script>").encode())
                 elif url.path == "/nav-empty":
-                    script = "document.open();"
+                    # Opened from the load event, once the parser is done: a document.open() from
+                    # the inline script itself is a no-op (an active parser running a script,
+                    # Document::Open step 5), so it would leave the page as parsed. The listener
+                    # is `once`: document.close fires load again, and the runtime does not yet erase
+                    # the window's listeners at document.open as Firefox does (steps 9 and 10, GAPS
+                    # B342), so it would open the recovered document again.
+                    script = "addEventListener('load',()=>{document.open();"
                     if query.get("recover"):
                         document = ('<!doctype html><button id="recovered">Recovered</button><output id="count">0</output>'
                                     '<script>let n=0;document.getElementById("recovered").onclick=()=>'
                                     '{document.getElementById("count").textContent=String(++n)};</script>')
                         script += "setTimeout(()=>{document.write(" + json.dumps(document).replace("</script>", "<\\/script>") + ");document.close();},2500);"
+                    script += "},{once:true});"
                     send(200, ("<!doctype html><script>" + script + "</script>").encode())
                 elif url.path in ("/nav-win-start", "/nav-win-child"):
                     send(200, (HERE / "http-viewer" / (url.path[1:] + ".html")).read_bytes())
