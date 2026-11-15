@@ -1,0 +1,412 @@
+{
+ "task": "52a65 (A27 native bindings 9)",
+ "date": "2026-11-14",
+ "runtime": {
+  "commit": "84678bf",
+  "realsite_sha256": "3396e6eaa24a5bfe63d45bf942a81fde8ab6c739962c407424a16ec0ef689475",
+  "android_realsite_sha256": "b24aa65599527018e292cbb6c49222fd2f5aa189adefb7a0579fba9164dfdc3b",
+  "rustc": "1.100.0"
+ },
+ "baseline": {
+  "commit": "2c09638",
+  "realsite_sha256": "a1c63bdbe605b1f63e720512a188ffb1e122ddf90690f15001c4e673a5ff107d",
+  "rustc": "1.93.0"
+ },
+ "protocol": "run_memory.py, NO_FIREFOX=1, uss_pressure_mb; the two builds alternating one sample per call in one session; replays with the pinned fill.flows restored before every sample",
+ "wpt": {
+  "normal_and_hibernate": "743 files, 726 harness OK, 65277 of 66101 subtests; compare_wpt.py 0 lost, 0 gained, 0 changed against wpt-normal/wpt-hibernate.json.gz and 3ac91's files",
+  "acceptance": "582 files, 65170 of 65170"
+ },
+ "local": {
+  "2c09638": {
+   "per_frame_mb": {
+    "median": 2.463,
+    "min": 2.44,
+    "max": 2.479,
+    "n": 5
+   },
+   "f0": {
+    "uss_pressure_mb": {
+     "median": 33.383,
+     "min": 33.133,
+     "max": 33.5,
+     "n": 5
+    },
+    "js_mb": {
+     "median": 2.395,
+     "min": 2.394,
+     "max": 2.395,
+     "n": 5
+    },
+    "elements": [
+     5
+    ],
+    "js_errors": [
+     0
+    ],
+    "timers_run": [
+     0
+    ]
+   },
+   "f1": {
+    "uss_pressure_mb": {
+     "median": 37.336,
+     "min": 37.191,
+     "max": 37.379,
+     "n": 5
+    },
+    "js_mb": {
+     "median": 2.971,
+     "min": 2.971,
+     "max": 2.972,
+     "n": 5
+    },
+    "elements": [
+     6
+    ],
+    "js_errors": [
+     0
+    ],
+    "timers_run": [
+     0
+    ]
+   },
+   "f4": {
+    "uss_pressure_mb": {
+     "median": 44.352,
+     "min": 44.34,
+     "max": 44.641,
+     "n": 5
+    },
+    "js_mb": {
+     "median": 4.721,
+     "min": 4.721,
+     "max": 4.722,
+     "n": 5
+    },
+    "elements": [
+     9
+    ],
+    "js_errors": [
+     0
+    ],
+    "timers_run": [
+     0
+    ]
+   },
+   "f13": {
+    "uss_pressure_mb": {
+     "median": 65.195,
+     "min": 65.098,
+     "max": 65.52,
+     "n": 5
+    },
+    "js_mb": {
+     "median": 9.741,
+     "min": 9.738,
+     "max": 9.741,
+     "n": 5
+    },
+    "elements": [
+     18
+    ],
+    "js_errors": [
+     0
+    ],
+    "timers_run": [
+     0
+    ]
+   },
+   "use7": {
+    "uss_pressure_mb": {
+     "median": 60.281,
+     "min": 60.035,
+     "max": 60.297,
+     "n": 5
+    },
+    "js_mb": {
+     "median": 6.501,
+     "min": 6.501,
+     "max": 6.501,
+     "n": 5
+    },
+    "elements": [
+     13
+    ],
+    "js_errors": [
+     0
+    ],
+    "timers_run": [
+     2
+    ]
+   },
+   "cycles": {
+    "uss_pressure_mb": {
+     "median": 192.25,
+     "min": 191.703,
+     "max": 192.57,
+     "n": 5
+    },
+    "js_mb": {
+     "median": 40.427,
+     "min": 40.407,
+     "max": 40.436,
+     "n": 5
+    },
+    "elements": [
+     6
+    ],
+    "js_errors": [
+     0
+    ],
+    "timers_run": [
+     5
+    ]
+   }
+  },
+  "84678bf": {
+   "per_frame_mb": {
+    "median": 1.698,
+    "min": 1.688,
+    "max": 1.712,
+    "n": 5
+   },
+   "f0": {
+    "uss_pressure_mb": {
+     "median": 33.051,
+     "min": 33.008,
+     "max": 33.082,
+     "n": 5
+    },
+    "js_mb": {
+     "median": 1.746,
+     "min": 1.746,
+     "max": 1.746,
+     "n": 5
+    },
+    "elements": [
+     5
+    ],
+    "js_errors": [
+     0
+    ],
+    "timers_run": [
+     0
+    ]
+   },
+   "f1": {
+    "uss_pressure_mb": {
+     "median": 34.941,
+     "min": 34.922,
+     "max": 35.043,
+     "n": 5
+    },
+    "js_mb": {
+     "median": 2.145,
+     "min": 2.145,
+     "max": 2.145,
+     "n": 5
+    },
+    "elements": [
+     6
+    ],
+    "js_errors": [
+     0
+    ],
+    "timers_run": [
+     0
+    ]
+   },
+   "f4": {
+    "uss_pressure_mb": {
+     "median": 40.047,
+     "min": 39.414,
+     "max": 40.102,
+     "n": 5
+    },
+    "js_mb": {
+     "median": 3.328,
+     "min": 3.324,
+     "max": 3.328,
+     "n": 5
+    },
+    "elements": [
+     9
+    ],
+    "js_errors": [
+     0
+    ],
+    "timers_run": [
+     0
+    ]
+   },
+   "f13": {
+    "uss_pressure_mb": {
+     "median": 55.129,
+     "min": 55.004,
+     "max": 55.27,
+     "n": 5
+    },
+    "js_mb": {
+     "median": 6.924,
+     "min": 6.924,
+     "max": 6.924,
+     "n": 5
+    },
+    "elements": [
+     18
+    ],
+    "js_errors": [
+     0
+    ],
+    "timers_run": [
+     0
+    ]
+   },
+   "use7": {
+    "uss_pressure_mb": {
+     "median": 52.609,
+     "min": 52.566,
+     "max": 52.66,
+     "n": 5
+    },
+    "js_mb": {
+     "median": 4.62,
+     "min": 4.618,
+     "max": 4.62,
+     "n": 5
+    },
+    "elements": [
+     13
+    ],
+    "js_errors": [
+     0
+    ],
+    "timers_run": [
+     2
+    ]
+   },
+   "cycles": {
+    "uss_pressure_mb": {
+     "median": 140.602,
+     "min": 140.07,
+     "max": 140.973,
+     "n": 5
+    },
+    "js_mb": {
+     "median": 27.559,
+     "min": 27.415,
+     "max": 27.571,
+     "n": 5
+    },
+    "elements": [
+     6
+    ],
+    "js_errors": [
+     0
+    ],
+    "timers_run": [
+     5
+    ]
+   }
+  }
+ },
+ "replay": {
+  "2c09638": {
+   "gdocs": {
+    "uss_pressure_mb": {
+     "median": 256.289,
+     "min": 255.52,
+     "max": 256.605,
+     "n": 3
+    },
+    "js_mb": {
+     "median": 94.803,
+     "min": 94.786,
+     "max": 94.806,
+     "n": 3
+    },
+    "elements": [
+     3310
+    ],
+    "js_errors": [
+     0
+    ],
+    "console_lines": [
+     2
+    ]
+   },
+   "gmail": {
+    "uss_pressure_mb": {
+     "median": 251.727,
+     "min": 250.461,
+     "max": 251.98,
+     "n": 3
+    },
+    "js_mb": {
+     "median": 68.083,
+     "min": 68.082,
+     "max": 68.086,
+     "n": 3
+    },
+    "elements": [
+     1014
+    ],
+    "js_errors": [
+     0
+    ],
+    "console_lines": [
+     0
+    ]
+   }
+  },
+  "84678bf": {
+   "gdocs": {
+    "uss_pressure_mb": {
+     "median": 239.402,
+     "min": 236.375,
+     "max": 239.867,
+     "n": 3
+    },
+    "js_mb": {
+     "median": 87.53,
+     "min": 87.514,
+     "max": 87.89,
+     "n": 3
+    },
+    "elements": [
+     3310
+    ],
+    "js_errors": [
+     0
+    ],
+    "console_lines": [
+     2
+    ]
+   },
+   "gmail": {
+    "uss_pressure_mb": {
+     "median": 239.414,
+     "min": 239.406,
+     "max": 239.516,
+     "n": 3
+    },
+    "js_mb": {
+     "median": 64.872,
+     "min": 64.868,
+     "max": 64.872,
+     "n": 3
+    },
+    "elements": [
+     1014
+    ],
+    "js_errors": [
+     0
+    ],
+    "console_lines": [
+     0
+    ]
+   }
+  }
+ }
+}

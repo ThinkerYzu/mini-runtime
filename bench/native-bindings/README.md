@@ -24,6 +24,7 @@ The Docs and Gmail recordings, their URLs and the runs' own logs stay local.
 | `ledger/key-order.json` | the key-order fixture: global keys before and after everything is made, and every interface's and object's own keys in order. Changed on purpose three times: stage 6a (`bd9f6`) dropped `CSSStyleDeclaration#2`, the second, JS-made CSSStyleDeclaration that CSSStyleProperties' interface object inherited from (GAPS B344, fixed); stage 8a (`c395e`) dropped 26 internal `__mrt…` natives from the window's and a frame window's global (unused since stages 4 to 7, kept only for this fixture) and `__mrtShared` from a frame window's (GAPS B345); stage 8k gave XMLSerializer, DOMParser and ValidityState their `@@toStringTag` and put CSSStyleProperties' `length` before its `name`, as Firefox has them; everything else is stage 1's |
 | `ledger/functions.json` | every JS function a bare frame window instantiates: file, line, name, section, group, whether it ran |
 | `baseline.json` | the pins and the baseline numbers (below) |
+| `stage9.json` | stage 9 (`52a65`): the final runtime `84678bf` against the baseline binary `2c09638` in one session (5 local samples a page, 3 replays a site, alternating), with the WPT result; derived numbers only |
 | `wpt-normal.json.gz`, `wpt-hibernate.json.gz` | full WPT `dom webidl` results on the baseline build, normal and hibernate/wake |
 
 ## The ledger
