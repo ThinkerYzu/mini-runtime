@@ -481,6 +481,9 @@ class Service(unittest.TestCase):
                    MINI_DIR=str(self.root / "logs"), MRT_CONSOLE_DIR=str(self.root / "console"), REALSITE_ARGS="--console")
         if url:
             env.update(ONLY="page", EXTRA_SITES=json.dumps({"page": url}))
+        # a test may start the driver again (Evaluate.open() does on each call): the old one is
+        # stopped first, or it and its interactive realsite outlive the run (task e0299)
+        self.stop()
         self.stderr = open(self.root / "driver.log", "w")
         self.proc = subprocess.Popen([sys.executable, "-S", str(HERE / "mini_realsites.py")], env=env,
                                      stdout=subprocess.PIPE, stderr=self.stderr, text=True)
@@ -521,7 +524,8 @@ class Service(unittest.TestCase):
         return self.control("broker.execute", dict({"operation_id": op_id, "runtime_id": info["runtime_id"], "frame_id": frame,
                                                     "document_id": doc, "source": source}, **kw))
 
-    def tearDown(self):
+    def stop(self):
+        """Stop the driver start() began, if any; SIGINT lets it end its realsite first."""
         if self.proc:
             if self.proc.poll() is None:
                 self.proc.send_signal(signal.SIGINT)
@@ -532,8 +536,41 @@ class Service(unittest.TestCase):
                     self.proc.wait()
             self.proc.stdout.close()
             self.stderr.close()
+            self.proc = None
+
+    def leftovers(self):
+        """The processes still alive that this test started: those whose environment holds its MINI_DIR.
+
+        The environment, not the process tree: a realsite whose driver died is reparented away
+        from it, but keeps the environment the driver gave it.
+        """
+        mark = b"\0MINI_DIR=" + str(self.root / "logs").encode() + b"\0"
+        found = []
+        for entry in Path("/proc").iterdir():
+            if not entry.name.isdigit() or int(entry.name) == os.getpid():
+                continue
+            try:
+                environ = b"\0" + (entry / "environ").read_bytes()
+                if mark in environ:
+                    found.append((int(entry.name), (entry / "cmdline").read_bytes().replace(b"\0", b" ").decode(errors="replace").strip()))
+            except OSError:   # (gone, or another user's)
+                pass
+        return found
+
+    def tearDown(self):
+        self.stop()
         self.server.shutdown()
         self.server.server_close()
+        # every driver and realsite the test started has ended; a leftover is killed, then reported
+        end = time.monotonic() + 10
+        while (left := self.leftovers()) and time.monotonic() < end:
+            time.sleep(0.1)
+        for pid, _ in left:
+            try:
+                os.kill(pid, signal.SIGKILL)
+            except OSError:
+                pass
+        self.assertEqual(left, [], "processes this test started are still running")
 
     def test_live_class_collections(self):
         self.start()
