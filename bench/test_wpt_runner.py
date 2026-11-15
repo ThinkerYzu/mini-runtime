@@ -9,6 +9,7 @@ WebDriver actions (clicks, focus, wheel and touch).
 """
 import os
 from pathlib import Path
+import shutil
 import sys
 import tempfile
 import unittest
@@ -33,6 +34,8 @@ class WptRunner(unittest.TestCase):
     @classmethod
     def tearDownClass(cls):
         wpt_run.stop_server(cls.server)
+        if not wpt_run.KEEP:
+            shutil.rmtree(cls.work, ignore_errors=True)
 
     def run_test(self, url):
         return wpt_run.run_one(url, self.port, self.work)

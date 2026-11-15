@@ -453,6 +453,7 @@ class Service(unittest.TestCase):
 
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory(prefix="mrt-control-")
+        self.addCleanup(self.tmp.cleanup)   # (runs even when tearDown fails)
         self.root = Path(self.tmp.name)
         site = self.root / "site"
         site.mkdir()
@@ -533,7 +534,6 @@ class Service(unittest.TestCase):
             self.stderr.close()
         self.server.shutdown()
         self.server.server_close()
-        self.tmp.cleanup()
 
     def test_live_class_collections(self):
         self.start()

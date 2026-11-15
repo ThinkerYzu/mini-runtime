@@ -22,6 +22,8 @@ usage:
   WPT_HIBERNATE=1   the hibernate/wake pass: each page hibernates and wakes before its first task
                     after load (realsite MRT_HIBERNATE_AT=0 MRT_WAKE_AT=0), so every test's
                     asynchronous part runs on a woken page; compare with a run without it
+  WPT_KEEP=1        keep the work dir in /tmp (logs, per-file results, wptserve's files; about
+                    80 MB a run); without it the dir is removed when the run ends
 The task: 3ac91 (DOM and Web IDL conformance), stage 11 df66f; TESTING-GUIDE "DOM and Web IDL conformance".
 """
 import concurrent.futures
@@ -29,6 +31,7 @@ import json
 import os
 from pathlib import Path
 import re
+import shutil
 import signal
 import socket
 import subprocess
@@ -44,6 +47,7 @@ JOBS = int(os.environ.get("WPT_JOBS", "8"))
 TIMEOUT = int(os.environ.get("WPT_TIMEOUT", "60"))
 FILTER = re.compile(os.environ.get("WPT_FILTER", ""))
 HIBERNATE = os.environ.get("WPT_HIBERNATE") == "1"
+KEEP = os.environ.get("WPT_KEEP") == "1"
 # wptserve's python: any python3 with its site packages (the tree brings its own third-party modules)
 SERVE_PYTHON = os.environ.get("WPT_SERVE_PYTHON", "/usr/bin/python3")
 
@@ -226,10 +230,12 @@ def main():
     tests = [t["url"] for t in listed]
     timeouts = {t["url"]: t["timeout"] for t in listed}
     work = Path(tempfile.mkdtemp(prefix="mrt-wpt-"))
+    # (kept when wptserve does not start: the error names its log in the work dir)
     write_environment(work)
     server, http_port, https_port = start_server(work)
     results = []
-    print(f"{len(tests)} test files, {JOBS} at a time; work dir {work}", flush=True)
+    print(f"{len(tests)} test files, {JOBS} at a time; work dir {work}"
+          f"{' (kept: WPT_KEEP=1)' if KEEP else ' (removed at the end; WPT_KEEP=1 keeps it)'}", flush=True)
     try:
         with concurrent.futures.ThreadPoolExecutor(JOBS) as pool:
             futures = {pool.submit(run_one, t, (http_port, https_port), work, timeouts[t]): t for t in tests}
@@ -240,6 +246,9 @@ def main():
                 print(f"[{i}/{len(tests)}] {r['status']:8} {p}/{len(r['subtests'])} {r['test']}", flush=True)
     finally:
         stop_server(server)
+        # About 80 MB a run; hundreds of them filled the /tmp quota (EDQUOT) in task 5bd41.
+        if not KEEP:
+            shutil.rmtree(work, ignore_errors=True)
     results.sort(key=lambda r: r["test"])
     rev = subprocess.run(["git", "-C", str(HERE.parent), "rev-parse", "--short", "HEAD"], capture_output=True, text=True).stdout.strip()
     OUT.parent.mkdir(parents=True, exist_ok=True)
