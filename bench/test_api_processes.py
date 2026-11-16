@@ -10,6 +10,7 @@ document.cookie behind its ad frames' media loads.
 """
 import ast
 import contextlib
+import errno
 import json
 import os
 from pathlib import Path
@@ -39,7 +40,7 @@ def load_class(name, api_bin, out_dir):
     namespace = {"contextlib": contextlib, "json": json, "os": os, "shutil": __import__("shutil"),
                  "subprocess": subprocess, "threading": threading, "time": time,
                  "API_BIN": api_bin, "OUT_DIR": out_dir, "PROFILE": out_dir, "VIEWER_STORE": None,
-                 "API_ROUTED": set(), "API_ENV_CHECK": False}
+                 "API_ROUTED": set(), "API_ENV_CHECK": False, "API_SLOW_MS": 0}
     exec(compile(ast.Module(body=[node], type_ignores=[]), "mini_realsites.py", "exec"), namespace)
     return namespace[name]
 
@@ -98,6 +99,31 @@ class ApiProcessLocks(unittest.TestCase):
         # the next call starts the site's process again
         self.assertEqual(self.api.call("https://a.test", "https://a.test", {"op": "cookie"}), {"ok": ["https://a.test", "cookie"]})
         self.assertEqual(self.api.started, 2)
+
+    def test_process_start_out_of_descriptors(self):
+        """B365: an API process that cannot start (EMFILE) fails that call, keeps neither its log's
+        descriptor nor a record of the site, and the next call starts the process."""
+        names = type(self.api)._call.__globals__
+        real = names["subprocess"]
+
+        class NoDescriptors:
+            PIPE = real.PIPE
+
+            @staticmethod
+            def Popen(*args, **kwargs):
+                raise OSError(errno.EMFILE, "Too many open files")
+
+        names["subprocess"] = NoDescriptors
+        try:
+            before = len(os.listdir("/proc/self/fd"))
+            with self.assertRaises(OSError):
+                self.api.call("https://a.test", "https://a.test", {"op": "cookie"})
+            self.assertEqual(len(os.listdir("/proc/self/fd")), before)
+        finally:
+            names["subprocess"] = real
+        self.assertEqual((self.api.procs, self.api.sites, self.api.started), ({}, [], 0))
+        self.assertEqual(self.api.call("https://a.test", "https://a.test", {"op": "cookie"}), {"ok": ["https://a.test", "cookie"]})
+        self.assertEqual(self.api.started, 1)
 
 
 class RuntimeClose(unittest.TestCase):
