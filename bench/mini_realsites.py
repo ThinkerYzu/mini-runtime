@@ -1941,8 +1941,10 @@ class Frames:
         # lock keeps the frame state (ids, hosts, queues) consistent between those threads
         self.serving = threading.RLock()
         self.threads = []
-        # the frame closes of the standalone viewer, done in order by one thread (close_later)
+        # the frame closes of the standalone viewer, done in order by one thread (close_later), and
+        # the lock that makes that thread once: not `serving`, which the frame runtimes' threads hold
         self.closes = None
+        self.closes_lock = threading.Lock()
         self.viewer = None         # optional HTTP transport; runtime outlives viewer connections
         # an HTTP viewer navigation (DESIGN "Top-level navigation in the HTTP viewer"): run()'s
         # handler of the op, the destination's runtime once it is ready (until the old page has
@@ -2279,8 +2281,11 @@ class Frames:
         frame's process; here the close waited for the frame state's lock and the viewer's, held by
         the frame runtimes' threads, and Yahoo's homepage waited up to 2.7 s for one ad frame it
         removed while its owner scrolled (B366). The page sees no difference: the reply was always
-        empty, and a message it posts to the frame meanwhile goes to a runtime about to end."""
-        with self.serving:
+        empty, and a message it posts to the frame meanwhile goes to a runtime about to end.
+
+        Its own lock, not `serving`: taking that one to start the thread, at every close, still held
+        the page 175-460 ms for each ad frame Yahoo removed (B367)."""
+        with self.closes_lock:
             if self.closes is None:
                 self.closes = queue.SimpleQueue()
                 closes = self.closes

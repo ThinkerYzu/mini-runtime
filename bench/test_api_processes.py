@@ -182,5 +182,37 @@ class RuntimeClose(unittest.TestCase):
             self.assertTrue(fetches.closed)
 
 
+class FrameCloses(unittest.TestCase):
+    def test_close_does_not_wait_for_the_frame_state(self):
+        # (B367) Frames.close_later took `serving`, which the frame runtimes' threads hold, at every
+        # close: Yahoo's page waited 175-460 ms for each ad frame it removed
+        Frames = load_class("Frames", "", "")
+        frames = object.__new__(Frames)
+        frames.serving = threading.RLock()
+        frames.closes, frames.closes_lock = None, threading.Lock()
+        done = []
+        frames.close_frame = lambda rt, req: done.append(req["to"])
+        held, release = threading.Event(), threading.Event()
+        def hold():
+            with frames.serving:
+                held.set()
+                release.wait(5)
+        holder = threading.Thread(target=hold)
+        holder.start()
+        held.wait(5)
+        try:
+            start = time.monotonic()
+            replies = [frames.close_later(None, {"op": "frameClose", "to": n}) for n in (1, 2, 3)]
+            took = time.monotonic() - start
+        finally:
+            release.set()
+            holder.join()
+        self.assertEqual(replies, [{"ok": None}] * 3)
+        self.assertLess(took, 0.5, "a frame close waited for the frame state's lock")
+        frames.closes.put(None)
+        frames.closes_thread.join(5)
+        self.assertEqual(done, [1, 2, 3])
+
+
 if __name__ == "__main__":
     unittest.main()
