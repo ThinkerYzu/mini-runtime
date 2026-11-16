@@ -653,14 +653,17 @@ pub fn handle(req: &Value, net: &mut Net, stores: &mut impl CookieStores) -> Res
 }
 
 /// Live page requests finish with a response or an error, including deadline expiry. Of the
-/// script sources only a stylesheet (`dest: "style"`) may be a job: a sheet a script inserted loads
-/// beside the page's other work, as css::Loader's does (bridge.js insertedLink, task 79471).
+/// script sources a stylesheet (`dest: "style"`) and a classic script (`dest: "script"`) may be
+/// jobs: a sheet or a script that a script inserted loads beside the page's other work, as
+/// css::Loader's and ScriptLoader's loads do (bridge.js insertedLink, task 79471; insertedScript,
+/// B366). Other script sources (a worker's) are refused.
 pub fn live(req: &Value, net: &mut Net, stores: &mut impl CookieStores, timeout: Duration) -> Result<Value, String> {
-    let style = req["script"] == true && req["dest"] == "style";
-    if req["script"] == true && !style { return Err("mrt-api: script loads cannot use live fetch jobs".into()); }
+    let dest = if req["script"] != true { "empty" } else if req["dest"] == "style" { "style" } else if req["dest"] == "script" { "script" } else {
+        return Err("mrt-api: script loads cannot use live fetch jobs".into());
+    };
     let mut request = req.clone();
     request["_liveJob"] = json!(true);
-    handle_with_destination(&request, net, stores, if style { "style" } else { "empty" }, timeout)
+    handle_with_destination(&request, net, stores, dest, timeout)
 }
 
 /// A media element's resource for the HTTP viewer (GAPS B172): the runtime's {url, crossOrigin,

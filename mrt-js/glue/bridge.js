@@ -1940,18 +1940,36 @@
   const CLASSIC = new Set(["", "text/javascript", "application/javascript", "text/ecmascript", "application/x-javascript", "module"]);
   // A script element's source fetched ahead of running it (an inserted script: SPEC decision 20)
   const prefetched = new WeakMap();
+  // (with the element's referrerpolicy: ScriptLoader takes an invalid one as the document's)
+  const scriptRequest = (el, name) =>
+    ({ url: name, method: "GET", headers: [], body: null, script: true, dest: "script", referrerPolicy: el.getAttribute("referrerpolicy") || "" });
   function fetchScriptSource(el) {
     const src = el.getAttribute("src");
     if (src === null) return null;
     const name = resolve(src, pageURL.href);
     let r = null;
-    // with the element's referrerpolicy (ScriptLoader: an invalid one is the document's)
-    const referrerPolicy = el.getAttribute("referrerpolicy");
-    try { r = bridge("fetch", { url: name, method: "GET", headers: [], body: null, script: true, dest: "script", referrerPolicy: referrerPolicy || "" }); }
+    try { r = bridge("fetch", scriptRequest(el, name)); }
     catch (e) { report("console", "error", ["script fetch:", name, e]); }
     const f = { name, r };
     prefetched.set(el, f);
     return f;
+  }
+  // An inserted script's source as a live fetch job of the API process (the HTTP viewer), settled
+  // with { name, r } in the task that sees its answer (r null for a network error), as
+  // ScriptLoader's load completes beside the page's other work; false when no job could start, and
+  // the source is fetched as before. Fetched synchronously, each of Yahoo's script-inserted chunks
+  // and ad scripts held the page's thread 100-450 ms while the viewer's owner scrolled (B366).
+  function startScriptJob(el, settle) {
+    if (!env.fetchAsync) return false;
+    const src = el.getAttribute("src");
+    if (src === null) return false;
+    const name = resolve(src, pageURL.href);
+    let job = null;
+    try { job = bridge("fetch", { ...scriptRequest(el, name), call: "start" }); } catch (e) { job = null; }
+    if (!(job && job.job)) return false;
+    const done = r => { const f = { name, r }; prefetched.set(el, f); settle(f); };
+    receiveResponse(job).then(done, e => { report("console", "error", ["script fetch:", name, e]); done(null); });
+    return true;
   }
   // a script's source: its child text content (HTML #prepare-the-script-element, step 4: the
   // data of its Text children, CDATA sections included, not of a script element nested in it)
@@ -2045,10 +2063,12 @@
   global.__mrt.scriptAsyncSet = el => nonAsync.add(el);
   // the ordered inserted scripts in insertion order: each runs once it has arrived and those before
   // it have run
+  // (`ready`: when its answer is there; Infinity while its live fetch job is under way, until the
+  // job settles it and runs the list)
   const orderedScripts = [];
   const runOrderedScripts = () => {
     while (orderedScripts.length && orderedScripts[0].ready <= clockNow()) orderedScripts.shift().run();
-    if (orderedScripts.length) global.__mrt.queueAt(runOrderedScripts, orderedScripts[0].ready);
+    if (orderedScripts.length && orderedScripts[0].ready !== Infinity) global.__mrt.queueAt(runOrderedScripts, orderedScripts[0].ready);
   };
   global.__mrt.insertedScript = node => {
     if (ran.has(node)) return;
@@ -2060,9 +2080,20 @@
       // false by script keeps its place among the others like it (Gecko's ordered async list:
       // ScriptLoader::mNonAsyncExternalScriptInsertedRequests)
       const unblock = blockOnload("script " + node.getAttribute("src"));
-      const f = fetchScriptSource(node);
       const run = () => { try { runScriptElement(node, true); } finally { unblock(); } };
-      if (!node.hasAttribute("async") && nonAsync.has(node)) {
+      const ordered = !node.hasAttribute("async") && nonAsync.has(node);
+      // with live jobs: run in the task that sees the answer, an ordered one once those before it ran
+      const entry = ordered ? { node, ready: Infinity, run } : null;
+      if (startScriptJob(node, () => {
+        if (!entry) { run(); return; }
+        entry.ready = clockNow();
+        if (orderedScripts[0] === entry) runOrderedScripts();
+      })) {
+        if (entry) orderedScripts.push(entry);
+        return;
+      }
+      const f = fetchScriptSource(node);
+      if (ordered) {
         const ready = clockNow() + ((f.r && f.r.ms) || 0);
         orderedScripts.push({ node, ready, run });
         if (orderedScripts.length === 1) global.__mrt.queueAt(runOrderedScripts, ready);
