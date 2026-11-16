@@ -1261,11 +1261,22 @@
   // A poll is a cheap round trip, so the next one comes a quarter of the job's age later (8 to 100
   // ms): a short request is seen soon after it ends (B222: Google's preview fetch and the full-size
   // image each waited up to 100 ms on a fixed interval), a long one costs few polls.
-  const nextPoll = started => clockNow() + mathMin(100, mathMax(8, (clockNow() - started) / 4));
+  // The age and the next poll's time count from the last poll's due time, not from when it ran:
+  // when tasks run late (a busy page on a loaded host), the polls keep their place among the
+  // timers by due time, as Firefox runs a response's task before the timers due after it arrived,
+  // and each step also halves the poll's lag, so a lag of 2 s costs a few polls. Counted from
+  // when a poll ran, the next one came after a timeout the page had set with the request: Yahoo
+  // Finance's search suggestions give their fetch 1.5 s, and the answer was dropped though it had
+  // arrived long before (task 79471).
+  const nextPoll = (started, due) => {
+    const step = mathMin(100, mathMax(8, (due - started) / 4));
+    return due + mathMax(step, (clockNow() - due) / 2);
+  };
   function receiveResponse(initial, aborted = () => false, op = "fetch") {
     return new Promise((resolve, reject) => {
       const id = initial?.job;
       const started = clockNow();
+      let due = started;
       const poll = () => {
         try {
           if (aborted()) {
@@ -1273,10 +1284,15 @@
             resolve(null); return;
           }
           const response = id ? bridge(op, {call: "poll", id}) : initial;
-          if (response?.job) { global.__mrt.queueAt(poll, nextPoll(started)); return; }
+          if (response?.job) { due = nextPoll(started, due); global.__mrt.queueDue(poll, due); return; }
           // Legacy measuring/privileged bridge long polls still have no late delivery.
           if (response?.pending) return;
-          afterNetwork(response, () => resolve(response));
+          // A live job's answer settles the request in the task that saw it, as Firefox's response
+          // task does. One more task queued at the clock's now would run after every task overdue
+          // by then, a timeout the page set with the request included (task 79471); a replayed
+          // answer still waits its recorded network time.
+          if (id && !response?.ms) resolve(response);
+          else afterNetwork(response, () => resolve(response));
         } catch (error) { reject(error); }
       };
       if (id) global.__mrt.queueAt(poll, clockNow()); else poll();

@@ -3386,6 +3386,12 @@
     bridgeTime(ms) { clock.blocked += mathMax(0, ms); },
     bridgeWaitMs() { return clock.blocked; },
     queueAt(fn, at) { addTimer(fn, mathMax(0, (Number(at) || 0) - clock.now), [], false); },
+    // as queueAt, but a time already past is kept: the task runs among those due by now in its
+    // place by due time, not after them (bridge.js receiveResponse's polls, task 79471)
+    queueDue(fn, at) {
+      const id = addTimer(fn, mathMax(0, (Number(at) || 0) - clock.now), [], false), t = timers.get(id);
+      if (Number(at) < t.at) t.at = Number(at);
+    },
     // the same, a task of the runtime's own (runtimeTask)
     queueRuntimeAt(fn, at) { runtimeTask(addTimer(fn, mathMax(0, (Number(at) || 0) - clock.now), [], false)); },
     runNextTimer,
