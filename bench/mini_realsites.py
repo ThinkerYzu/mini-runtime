@@ -1649,6 +1649,30 @@ def fetch_reply(reply):
     return reply
 
 
+def api_job(api, site, top, req):
+    """mrt-api's answer to `req`, a request that waits on the network (a `media` load, a frame's
+    document), run as a live job in `site`'s API process: started, then polled every 20 ms with the
+    site's lock free in between. The answer is the one the request gets served inline.
+
+    Served inline such a request held the process for as long as the server took, and every other
+    request of the site waited (B367: Yahoo's page waited 1-6 s for its fetch polls and
+    document.cookie behind its ad frames' sync pixels and sync frames, 0.5-3 s each)."""
+    reply = api.call(site, top, dict(req, call="start"))
+    while isinstance(reply.get("ok"), dict) and reply["ok"].get("pending") and reply["ok"].get("job"):
+        time.sleep(0.02)
+        # (the job's owner: its site and top, which call() adds, its origin and ancestor bit)
+        reply = api.call(site, top, {"op": req["op"], "call": "poll", "id": reply["ok"]["job"],
+                                     **{k: req[k] for k in ("origin", "ancestor") if k in req}})
+    return reply
+
+
+def media_job(api, entry, rng):
+    """The HTTP viewer's load for its copy (`entry`: a media element's resource or an <img> the copy
+    could not load, `rng` its Range or None), as a job (api_job) in the page site's API process."""
+    req = {"op": "media", "range": rng, **{k: v for k, v in entry.items() if k in ("url", "crossOrigin", "kind", "origin", "referrer", "metaReferrer", "referrerPolicy", "doc") and v is not None}}
+    return api_job(api, entry["site"], entry["top"], req)
+
+
 def document_bytes(reply):
     """A document fetched with `bytes` (B282): its response's own bytes kept as ok["raw"], for realsite
     --bytes to decode as Gecko decodes a document, and ok["body"] their UTF-8 reading, which the policy
@@ -3299,8 +3323,7 @@ def run(name, url, app=None):
             if "fetch" in API_ROUTED:
                 # the page's media resources, and the images its copy could not load itself, as its
                 # origin and jar get them (GAPS B172, B229)
-                frames.viewer.media_fetch = lambda entry, rng: fetch_reply(api.call(entry["site"], entry["top"], {
-                    "op": "media", "range": rng, **{k: v for k, v in entry.items() if k in ("url", "crossOrigin", "kind", "origin", "referrer", "metaReferrer", "referrerPolicy", "doc") and v is not None}}))
+                frames.viewer.media_fetch = lambda entry, rng: fetch_reply(media_job(api, entry, rng))
             if app is None:
                 print(f"VIEWER_URL {viewer_service.url}", flush=True)
             if OPENER_LINK is not None:
@@ -3327,7 +3350,9 @@ def run(name, url, app=None):
                          **({"ancestor": True} if ancestor else {})}
             if rt.doc:
                 fetch_req["doc"] = rt.doc
-            reply = document_bytes(fetch_reply(api_of(rt).call(frame_site or api_site(rt), top_of(rt), fetch_req)))
+            # (a job, B367: a sync frame's redirects can take seconds, and the site's other runtimes,
+            # the page among them, must not wait for them)
+            reply = document_bytes(fetch_reply(api_job(api_of(rt), frame_site or api_site(rt), top_of(rt), fetch_req)))
             log_fetch(rt, fetch_req, reply)
             if "err" in reply:
                 return reply

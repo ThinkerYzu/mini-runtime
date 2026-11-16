@@ -677,7 +677,10 @@ pub fn live(req: &Value, net: &mut Net, stores: &mut impl CookieStores, timeout:
 /// kind "image" is an <img> the viewer's copy could not load itself (GAPS B229): the same modes,
 /// as an image load (destination image, the image loader's Accept, its referrerPolicy, no Range),
 /// so CORP, CORS and cookies are the page's and the copy shows what the page's image would.
-pub fn media(req: &Value, net: &mut Net, stores: &mut Stores) -> Result<Value, String> {
+///
+/// The viewer runs it as a live job (fetch_jobs, `call` start/poll, B367): served inline, a pixel
+/// that took its server seconds held the API process, and the page's own requests waited.
+pub fn media(req: &Value, net: &mut Net, stores: &mut impl CookieStores) -> Result<Value, String> {
     let (mode, credentials) = match req.get("crossOrigin") {
         None | Some(Value::Null) => ("no-cors", "include"),
         Some(v) if v.as_str().is_some_and(|c| c.eq_ignore_ascii_case("use-credentials")) => ("cors", "include"),

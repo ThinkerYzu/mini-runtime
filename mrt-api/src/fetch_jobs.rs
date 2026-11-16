@@ -1,5 +1,7 @@
 //! Finite live HTTP fetches whose completion must not block the runtime (B185), and image loads
-//! (op "image", B218), which share their connection limits as Gecko's image loads do.
+//! (op "image", B218), which share their connection limits as Gecko's image loads do; and the
+//! HTTP viewer's loads for its copy (op "media", B367), in a queue of their own. A frame's document
+//! (a fetch with `navigate` and `frame`, B367) is a job too, served as the inline request is.
 use std::collections::{HashMap, VecDeque};
 use std::sync::{Arc, Mutex, OnceLock, mpsc};
 use std::time::{Duration, Instant};
@@ -69,6 +71,9 @@ impl Queue {
 pub struct Jobs {
     jobs: HashMap<String, Job>,
     queue: Arc<Mutex<Queue>>,
+    // The viewer's copy's loads (op "media", B367): counted apart, so that the copy's images, which
+    // only the viewer makes, never hold up the page's own fetches and images.
+    viewer_queue: Arc<Mutex<Queue>>,
     // The workers' connection pools (B222), made at the first start; each worker takes a share.
     net: Option<fetch::Net>,
 }
@@ -85,6 +90,12 @@ fn work(queue: Arc<Mutex<Queue>>, first: Request, stores: Arc<Mutex<Stores>>, mu
         }
         let result = if current.request["op"] == "image" {
             image::live(&current.request, &mut net, &mut shared, Duration::from_secs(120))
+        } else if current.request["op"] == "media" {
+            // (its own deadline and reply, as the op answered inline: a pending reply after 5 s)
+            fetch::media(&current.request, &mut net, &mut shared)
+        } else if current.request["navigate"] == true && current.request["frame"] == true {
+            // (destination iframe, the navigation's deadline and errors, as served inline)
+            fetch::handle(&current.request, &mut net, &mut shared)
         } else {
             fetch::live(&current.request, &mut net, &mut shared, Duration::from_secs(120)).map(|mut value| {
                 // Real time passed while the page was running, not virtual replay time.
@@ -122,11 +133,12 @@ impl Jobs {
                 let (send, answer) = mpsc::channel();
                 let started = Arc::new(OnceLock::new());
                 let request = Request { id: id.clone(), host: host(req), request: req.clone(), started: started.clone(), queued: Instant::now(), send };
-                let mut queue = self.queue.lock().unwrap();
+                let queue_of = if req["op"] == "media" { &self.viewer_queue } else { &self.queue };
+                let mut queue = queue_of.lock().unwrap();
                 if queue.has_room(&request.host) {
                     queue.take(&request);
                     let host = request.host.clone();
-                    let (shared, stores) = (self.queue.clone(), stores.clone());
+                    let (shared, stores) = (queue_of.clone(), stores.clone());
                     let net = self.net.get_or_insert_with(fetch::Net::from_env).share();
                     let worker = std::thread::Builder::new().name(format!("fetch-{id}"))
                         .spawn(move || work(shared, request, stores, net));
@@ -147,7 +159,7 @@ impl Jobs {
                 if job.owner != owner(req) { return Err("mrt-api: wrong fetch owner".into()); }
                 if req["call"] == "cancel" {
                     self.jobs.remove(id);
-                    self.queue.lock().unwrap().waiting.retain(|r| r.id != id);
+                    for queue in [&self.queue, &self.viewer_queue] { queue.lock().unwrap().waiting.retain(|r| r.id != id); }
                     return Ok(Value::Null);
                 }
                 // `wait` (ms, at most 50): how long a poll may block for the answer, for a caller
@@ -391,6 +403,54 @@ mod tests {
             std::thread::sleep(Duration::from_millis(1));
         };
         assert_eq!(r, json!({"ok": true, "width": 3, "height": 2, "ms": 0}));
+    }
+    fn media_start(url: &str) -> Value {
+        let mut start = request("start");
+        start["op"] = json!("media"); start["kind"] = json!("image"); start["url"] = json!(url);
+        start
+    }
+    #[test]
+    fn media_job_delivers_the_bytes() {
+        // (B367) the viewer's load for its copy, started and polled as a fetch, answered as `media`
+        let stores = Arc::new(Mutex::new(Stores::default()));
+        let mut jobs = Jobs::default();
+        let id = jobs.handle(&media_start("data:image/gif;base64,R0lGODlhAQABAAAAACw="), &stores).unwrap()["job"].clone();
+        let r = poll_until_done(&mut jobs, &stores, &id).unwrap();
+        assert_eq!((r["status"].as_u64(), r["bodyBase64"].as_str()), (Some(200), Some("R0lGODlhAQABAAAAACw=")));
+    }
+    #[test]
+    fn viewer_loads_do_not_take_the_pages_workers() {
+        // (B367) Yahoo's copy loaded its ad frames' sync pixels through the page's API process, one
+        // at a time and 1-3 s each, and the page's own fetch polls waited behind them
+        let stores = Arc::new(Mutex::new(Stores::default()));
+        let mut jobs = Jobs::default();
+        let (release, held) = mpsc::channel();
+        let url = held_server(held);
+        for _ in 0..HOST_LIMIT + 2 { jobs.handle(&media_start(&url), &stores).unwrap(); }
+        {
+            let viewer = jobs.viewer_queue.lock().unwrap();
+            assert_eq!((viewer.running, viewer.waiting.len()), (HOST_LIMIT, 2));
+        }
+        let page = jobs.handle(&live_start(&url), &stores).unwrap()["job"].clone();
+        assert_eq!(jobs.queue.lock().unwrap().running, 1);
+        for _ in 0..HOST_LIMIT + 3 { release.send(()).unwrap(); }
+        assert_eq!(poll_until_done(&mut jobs, &stores, &page).unwrap()["type"], "opaque");
+    }
+    #[test]
+    fn frame_document_job_is_a_navigation() {
+        // (B367) a frame's document as a job: the inline request's answer, its document's bytes;
+        // as a plain live fetch the same request would be destination empty
+        let stores = Arc::new(Mutex::new(Stores::default()));
+        let mut jobs = Jobs::default();
+        let mut start = request("start");
+        start["url"] = json!("data:text/html,<p>frame"); start["navigate"] = json!(true); start["frame"] = json!(true); start["bytes"] = json!(true);
+        let id = jobs.handle(&start, &stores).unwrap()["job"].clone();
+        let job = poll_until_done(&mut jobs, &stores, &id).unwrap();
+        let mut inline = start.clone();
+        inline.as_object_mut().unwrap().remove("call");
+        let served = fetch::handle(&inline, &mut fetch::Net::from_env(), &mut Stores::default()).unwrap();
+        assert_eq!(job["bodyBase64"], served["bodyBase64"]);
+        assert_eq!(job["status"], 200);
     }
     #[test]
     fn decoded_response_is_bounded() {

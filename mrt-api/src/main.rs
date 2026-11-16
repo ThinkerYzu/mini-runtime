@@ -104,7 +104,7 @@ fn main() {
                 // the stores, which a fetch worker may hold while it opens a partition's store or
                 // writes the cookies a response set; the page's thread waits on this answer.
                 let op = req.get("op").and_then(Value::as_str);
-                if matches!(op, Some("fetch" | "image")) && matches!(req.get("call").and_then(Value::as_str), Some("poll" | "cancel")) {
+                if matches!(op, Some("fetch" | "image" | "media")) && matches!(req.get("call").and_then(Value::as_str), Some("poll" | "cancel")) {
                     let r = fetch_jobs.handle(&req, &shared_stores).map(|mut value| { value.sort_all_objects(); value });
                     let reply = match r { Ok(v) => json!({ "ok": v }), Err(e) => json!({ "err": e }) };
                     if writeln!(out, "{}", surrogates::write_line(reply.to_string())).and_then(|_| out.flush()).is_err() {
@@ -125,7 +125,10 @@ fn main() {
                     Some("env") => env::handle(&req),
                     Some("image") if req.get("call").is_some() => fetch_jobs.handle(&req, &shared_stores),
                     Some("image") => image::handle(&req, &mut net, &mut stores),
-                    Some("media") => fetch::media(&req, &mut net, &mut stores),
+                    // the HTTP viewer's load for its copy as a job (B367): a slow image server must
+                    // not hold this process, and with it the page's own requests, for seconds
+                    Some("media") if req.get("call").is_some() => fetch_jobs.handle(&req, &shared_stores),
+                    Some("media") => fetch::media(&req, &mut net, &mut *stores),
                     Some("idb") => stores.get(&site, &top, ancestor).and_then(|s| databases.entry((site.clone(),top.clone(),ancestor,field("origin"))).or_default().handle(&req,s)),
                     Some("mediaType") => Ok(media::handle()),
                     Some("webgl") => webgl::handle(&req, &mut gl, &mut net, &mut stores),

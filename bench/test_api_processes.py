@@ -23,25 +23,39 @@ import unittest
 
 HERE = Path(__file__).resolve().parent
 
-# The stand-in mrt-api: one reply line per request line, {"ok": [site, op]}, `sleep` seconds late.
+# The stand-in mrt-api: one reply line per request line, {"ok": [site, op]}, `sleep` seconds late (1 s
+# for a URL with "slow" in it); a job (a request with `call`) is pending that long after its start,
+# then {"ok": {"status": 200, "id": <job>}}.
 FAKE_API = r'''
 import json, sys, time
+jobs = {}
 for line in sys.stdin:
     req = json.loads(line)
-    time.sleep(req.get("sleep", 0))
+    sleep = 1.0 if "slow" in req.get("url", "") else req.get("sleep", 0)
+    if req.get("call") == "start":
+        jobs[str(len(jobs))] = (time.monotonic() + sleep, req.get("origin"), req.get("ancestor"))
+        print(json.dumps({"ok": {"job": str(len(jobs) - 1), "pending": True}}), flush=True)
+        continue
+    if req.get("call") == "poll":
+        due, origin, ancestor = jobs[req["id"]]
+        done = time.monotonic() >= due and (origin, ancestor) == (req.get("origin"), req.get("ancestor"))
+        print(json.dumps({"ok": {"status": 200, "id": req["id"]} if done else {"job": req["id"], "pending": True}}), flush=True)
+        continue
+    time.sleep(sleep)
     print(json.dumps({"ok": [req["site"], req["op"]]}), flush=True)
 '''
 
 
-def load_class(name, api_bin, out_dir):
-    """Class `name` of mini_realsites.py, with the globals ApiProcesses and Runtime read."""
+def load_class(name, api_bin, out_dir, also=()):
+    """Class (or function) `name` of mini_realsites.py, with the globals ApiProcesses, Runtime and
+    media_job read; `also`: the other definitions it calls, in its namespace."""
     tree = ast.parse((HERE / "mini_realsites.py").read_text())
-    node = next(n for n in tree.body if isinstance(n, ast.ClassDef) and n.name == name)
-    namespace = {"contextlib": contextlib, "json": json, "os": os, "shutil": __import__("shutil"),
+    nodes = [n for n in tree.body if isinstance(n, (ast.ClassDef, ast.FunctionDef)) and n.name in (name, *also)]
+    namespace = {"contextlib": contextlib, "json": json, "os": os, "queue": __import__("queue"), "sys": sys, "shutil": __import__("shutil"),
                  "subprocess": subprocess, "threading": threading, "time": time,
                  "API_BIN": api_bin, "OUT_DIR": out_dir, "PROFILE": out_dir, "VIEWER_STORE": None,
                  "API_ROUTED": set(), "API_ENV_CHECK": False, "API_SLOW_MS": 0}
-    exec(compile(ast.Module(body=[node], type_ignores=[]), "mini_realsites.py", "exec"), namespace)
+    exec(compile(ast.Module(body=nodes, type_ignores=[]), "mini_realsites.py", "exec"), namespace)
     return namespace[name]
 
 
@@ -87,6 +101,32 @@ class ApiProcessLocks(unittest.TestCase):
         self.assertEqual(reply, {"ok": ["https://a.test", "cookie"]})
         self.assertGreater(took, 0.5, "two requests shared one process's pipe at once")
         self.assertEqual(self.api.calls, {"slow": 1, "cookie": 1})
+
+    def test_media_job_leaves_the_site_free(self):
+        # (B367) the viewer's load for its copy is a job in the page site's process: while the
+        # server takes its time, the page's own requests to that process are answered at once
+        media_job = load_class("media_job", "", "", also=("api_job",))
+        out = []
+        entry = {"site": "https://a.test", "top": "https://a.test", "url": "https://pixel.test/slow.gif", "kind": "image", "origin": "https://a.test"}
+        t = threading.Thread(target=lambda: out.append(media_job(self.api, entry, None)))
+        t.start()
+        time.sleep(0.3)
+        start = time.monotonic()
+        reply = self.api.call("https://a.test", "https://a.test", {"op": "cookie"})
+        took = time.monotonic() - start
+        t.join()
+        self.assertEqual(reply, {"ok": ["https://a.test", "cookie"]})
+        self.assertLess(took, 0.5, "a request to the site's process waited for the copy's load")
+        # (polled with its origin until its answer)
+        self.assertEqual(out, [{"ok": {"status": 200, "id": "0"}}])
+        self.assertGreater(time.monotonic() - start, 0.5)
+
+    def test_frame_document_job_polls_as_its_owner(self):
+        # (B367) a frame's document is a job too; its polls carry the start's origin and ancestor bit
+        api_job = load_class("api_job", "", "")
+        req = {"op": "fetch", "navigate": True, "frame": True, "url": "https://sync.test/slow", "origin": "https://a.test", "ancestor": True}
+        reply = api_job(self.api, "https://a.test", "https://top.test", req)
+        self.assertEqual(reply, {"ok": {"status": 200, "id": "0"}})
 
     def test_drop_waits_for_requests_in_flight(self):
         out = []
