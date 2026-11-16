@@ -122,7 +122,7 @@ HEAP_SCAN=1         at the report, the runtime's resident anonymous memory split
 Every request the runtime makes through the bridge is listed in realsites-mini/<site>-requests.jsonl
 (method, URL, status or error), to diff against the proxy's log of a Firefox run.
 """
-import contextlib, errno, functools, json, os, resource, shlex, shutil, subprocess, sys, threading, time
+import contextlib, errno, functools, json, os, queue, resource, shlex, shutil, subprocess, sys, threading, time
 import firefox_exit
 
 
@@ -1917,6 +1917,8 @@ class Frames:
         # lock keeps the frame state (ids, hosts, queues) consistent between those threads
         self.serving = threading.RLock()
         self.threads = []
+        # the frame closes of the standalone viewer, done in order by one thread (close_later)
+        self.closes = None
         self.viewer = None         # optional HTTP transport; runtime outlives viewer connections
         # an HTTP viewer navigation (DESIGN "Top-level navigation in the HTTP viewer"): run()'s
         # handler of the op, the destination's runtime once it is ready (until the old page has
@@ -2244,6 +2246,32 @@ class Frames:
         # (the child has its own copy of its stderr; this one would stay open while it is served)
         log.close()
         self.serve_frame(rt)
+
+    def close_later(self, rt, req):
+        """frameClose with the standalone viewer: answered at once, the frame closed (close_frame)
+        by one thread for every runtime's closes, in the order they came.
+
+        Firefox discards a removed frame's browsing context without the embedder waiting for the
+        frame's process; here the close waited for the frame state's lock and the viewer's, held by
+        the frame runtimes' threads, and Yahoo's homepage waited up to 2.7 s for one ad frame it
+        removed while its owner scrolled (B366). The page sees no difference: the reply was always
+        empty, and a message it posts to the frame meanwhile goes to a runtime about to end."""
+        with self.serving:
+            if self.closes is None:
+                self.closes = queue.SimpleQueue()
+                closes = self.closes
+                def drain():
+                    # (until close() puts None)
+                    while (item := closes.get()) is not None:
+                        owner, request = item
+                        try:
+                            self.close_frame(owner, request)
+                        except Exception as e:  # (one close failing must not stop the later ones)
+                            print(f"  frameClose {request.get('to')}: {e!r}"[:300], file=sys.stderr, flush=True)
+                self.closes_thread = threading.Thread(target=drain, name="frame-closes", daemon=True)
+                self.closes_thread.start()
+        self.closes.put((rt, req))
+        return {"ok": None}
 
     def close_frame(self, rt, req):
         """frameClose: a frame element of `rt` took a new document (bridge.js
@@ -2620,6 +2648,8 @@ class Frames:
         if req["op"] == "frameOpen":
             return self.open(rt, req)
         if req["op"] == "frameClose":
+            if NO_FIREFOX and self.viewer:
+                return self.close_later(rt, req)
             return self.close_frame(rt, req)
         if req["op"] == "frameContext":
             return self.open_context(rt, req)
@@ -3007,6 +3037,9 @@ class Frames:
             r.done = True
         for thread in self.threads:
             thread.join(timeout=5)
+        if self.closes is not None:
+            self.closes.put(None)
+            self.closes_thread.join(timeout=5)
         for r in self.runtimes[1:]:
             # its request list: the script ends with os._exit, which would leave it unwritten
             r.close()
