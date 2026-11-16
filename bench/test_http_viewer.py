@@ -666,6 +666,12 @@ class Protocol(unittest.TestCase):
         self.assertEqual(viewer.poll(session, 1, timeout=0)["navigation"], {"state": "loading", "url": "https://b.test/"})
         self.assertEqual(viewer.input(session, 1, [click]), {"ready": False})
         self.assertEqual(viewer.stats["navigation_input_dropped"], 1)
+        # (a toolbar Back is kept, for the document to run if the load fails: task 1a148)
+        back = {"type": "viewer-history", "delta": -1, "task": 7}
+        queued = len(viewer.events)
+        self.assertEqual(viewer.input(session, 1, [click, back]), {"ready": False})
+        self.assertEqual(viewer.stats["navigation_input_dropped"], 2)
+        self.assertEqual(list(viewer.events)[queued:], [back])
         # a failure: the document stays, the notice says why
         viewer.navigation_failed("https://b.test/", "refused")
         reply = viewer.poll(session, 1, timeout=0)
@@ -4591,6 +4597,46 @@ class Runtime(unittest.TestCase):
         self.assertEqual(self.proc.returncode, 0, result)
         self.assertFalse(result["unsupported_ops"], result)
         self.assertEqual(result["viewer"]["navigations"], 4, result)
+
+    @unittest.skipUnless(os.environ.get("VIEWER_BROWSER") == "1", "set VIEWER_BROWSER=1 with the pinned Python environment to drive Firefox")
+    def test_browser_navigation_back_while_resyncing(self):
+        # Task 1a148 (B358): a toolbar Back pressed while an input call is in flight waits in the
+        # viewer's queue; a resynchronization then (a resize here, the page's own scroll in the same
+        # way) dropped it and enabled the button again, so the press did nothing. It must be sent.
+        from marionette_driver.marionette import Marionette
+        import firefox_exit
+        browser = Marionette(bin=os.environ["FIREFOX_BIN"], prefs={"marionette.allowSystemAccess": True,
+            "browser.aboutwelcome.enabled": False, "browser.shell.checkDefaultBrowser": False})
+        browser.start_session()
+        local = f"http://localhost:{self.server.server_port}"
+
+        def shown(suffix, back):
+            browser.switch_to_frame()
+            self.until(lambda: browser.execute_script(
+                "const s = document.getElementById('status').textContent;"
+                "return s.startsWith('Connected') && s.endsWith(arguments[0]) && document.getElementById('back').disabled === !arguments[1]",
+                script_args=(suffix, back)), 20)
+
+        try:
+            browser.set_context("content")
+            browser.navigate(self.viewer_url)
+            shown(local + "/nav-start", False)
+            browser.switch_to_frame(browser.find_element("id", "page"))
+            browser.find_element("id", "frag").click()
+            shown(local + "/nav-start#part", True)
+            # One task: an input call starts (visibilitychange sends), Back is pressed and queued
+            # behind it, and a resize discards the captured input before the call is answered.
+            browser.execute_script("""document.dispatchEvent(new Event("visibilitychange"));
+                document.getElementById("back").click();
+                window.dispatchEvent(new Event("resize"));""")
+            shown(local + "/nav-start", False)
+        finally:
+            firefox_exit.close(browser)
+        self.call("stop", {})
+        self.proc.wait(timeout=20)
+        result = json.loads((self.root / "result.json").read_text())["demo"]
+        self.assertEqual(result["exit"], 0, result)
+        self.assertEqual(result["js_errors"], 0, result)
 
     @unittest.skipUnless(os.environ.get("VIEWER_BROWSER") == "1", "set VIEWER_BROWSER=1 with the pinned Python environment to drive Firefox")
     def test_browser_navigation_controls(self):

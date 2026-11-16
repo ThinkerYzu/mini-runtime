@@ -19,11 +19,15 @@ function historyControls() {
   back.disabled = !enabled || historyState.index <= 0;
   forward.disabled = !enabled || historyState.index + 1 >= historyState.count;
 }
+// Drop the input captured in the old geometry (a resize, the page's scroll, a navigation starting).
+//
+// A toolbar Back or Forward is not such input: it stays queued and goes with the next batch, and the
+// buttons stay disabled until the runtime acknowledges it. Pressed while an input call was in flight,
+// it waits here, and dropping it left the button enabled with nothing done (Yahoo, task 1a148).
 function discardInput() {
-  if (events.some(e => e.type === "viewer-history" && e.task === historyPending)) historyPending = null;
   // (an image's failure is no input captured in the old geometry: it is sent once the copy is ready)
   for (const e of events) if (e.type === "viewer-image") imageFailures.push({target: e.target, url: e.url});
-  events = []; hover = {};
+  events = events.filter(e => e.type === "viewer-history"); hover = {};
 }
 // Images of the copy that its browser could not load (GAPS B229): it loads them as documents of this
 // service's origin, and a Cross-Origin-Resource-Policy of the image's site refuses that where it

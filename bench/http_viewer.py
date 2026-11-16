@@ -564,8 +564,14 @@ class Viewer:
                 self.stats["resync_input"] += len(events)
             if events and self.navigating:
                 # (the old document is frozen and about to go: its input is dropped, not an error
-                # that would disconnect the viewer)
-                self.stats["navigation_input_dropped"] += len(events)
+                # that would disconnect the viewer). A toolbar Back or Forward is kept: if the load
+                # fails, the document stays and the command runs; a commit drops it with the old
+                # document. Dropping it here left the viewer waiting for its answer (task 1a148).
+                history = [ev for ev in events if ev.get("type") == "viewer-history"]
+                self.events.extend(history)
+                self.stats["navigation_input_dropped"] += len(events) - len(history)
+                if history:
+                    self.lock.notify_all()
                 return {"ready": False}
             if len(self.events) + len(events) > 1024:
                 raise ValueError("input queue full")
