@@ -537,6 +537,7 @@ dependencies = [
 name = "mrt-js"
 version = "0.1.0"
 dependencies = [
+ "libc",
  "libz-rs-sys",
  "mrt-layout",
  "mrt-style",

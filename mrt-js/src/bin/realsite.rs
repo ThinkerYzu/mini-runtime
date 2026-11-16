@@ -1069,6 +1069,9 @@ fn is_potentially_trustworthy(url: &str) -> bool {
 }
 
 fn main() {
+    // before SpiderMonkey starts: its wasm signal handlers keep this one as the handler to chain to
+    #[cfg(not(target_os = "android"))]
+    crash_report::install();
     set_arena_max();
     let args: Vec<String> = std::env::args().collect();
     let usage = "usage: realsite <document.html> <url> [--console] [--timer-limit MS] [--max-flushes N] [--render] [--origin O] [--secure-context 0|1] [--cross-origin-isolated 0|1] [--viewport W H] [--frame START_MS] [--interactive] [--content-type T] [--bytes]";
@@ -1125,4 +1128,112 @@ fn main() {
     // a thread with a big stack, as jscount: the page nests deeply, and the JS context belongs to it
     std::thread::Builder::new().stack_size(2 << 30).spawn(move || run(html, encoding, url, content_type, global, echo, timer_limit, max_flushes, render, frame, interactive)).unwrap().join().unwrap();
     mrt_js::shutdown();
+}
+
+/// A native crash's report on stderr (the driver's page.log), as Firefox's crash reporter keeps a
+/// crashed content process's stack (B369, task e3538): a runtime that died of SIGSEGV after a wake
+/// left nothing but its exit code, and its RLIMIT_CORE of 0 kept the system from saving a core.
+/// The report is the signal, the fault address, the thread and the crashing thread's stack as
+/// glibc's backtrace_symbols_fd prints it (`realsite(+0x...)` offsets, resolved with
+/// `addr2line -fCe` or gdb's `info symbol` against the same build). The process then dies of the
+/// same signal, so its exit status and the driver's account of it do not change.
+#[cfg(not(target_os = "android"))]
+mod crash_report {
+    use std::ffi::{c_int, c_void};
+
+    unsafe extern "C" {
+        fn backtrace(buffer: *mut *mut c_void, size: c_int) -> c_int;
+        fn backtrace_symbols_fd(buffer: *const *mut c_void, size: c_int, fd: c_int);
+    }
+
+    const SIGNALS: [c_int; 4] = [libc::SIGSEGV, libc::SIGBUS, libc::SIGILL, libc::SIGFPE];
+
+    /// Install the handler for the fatal signals. Call it before SpiderMonkey starts: its wasm trap
+    /// handler (WasmSignalHandlers.cpp) passes a fault outside wasm code to the handler it found.
+    pub fn install() {
+        unsafe {
+            // the first backtrace loads libgcc_s, which allocates: done here, not in the handler
+            let mut frames = [std::ptr::null_mut::<c_void>(); 4];
+            backtrace(frames.as_mut_ptr(), frames.len() as c_int);
+            for sig in SIGNALS {
+                let mut action: libc::sigaction = std::mem::zeroed();
+                action.sa_sigaction = handler as *const () as usize;
+                // (SA_ONSTACK: Rust's std gives each thread an alternate stack, for a stack overflow)
+                action.sa_flags = libc::SA_SIGINFO | libc::SA_ONSTACK;
+                libc::sigemptyset(&mut action.sa_mask);
+                libc::sigaction(sig, &action, std::ptr::null_mut());
+            }
+        }
+    }
+
+    /// Write the report with write(2) only (no allocation, no locks), then die of `sig`.
+    extern "C" fn handler(sig: c_int, info: *mut libc::siginfo_t, _context: *mut c_void) {
+        unsafe {
+            let mut line = Line::new();
+            line.text(b"realsite: fatal signal ");
+            line.decimal(sig as u64);
+            line.text(b" (code ");
+            let code = (*info).si_code;
+            if code < 0 {
+                line.text(b"-");
+            }
+            line.decimal(code.unsigned_abs() as u64);
+            line.text(b") at address 0x");
+            line.hex((*info).si_addr() as usize as u64);
+            line.text(b" in thread ");
+            line.decimal(libc::syscall(libc::SYS_gettid) as u64);
+            line.text(b", stack:\n");
+            line.write();
+            let mut frames = [std::ptr::null_mut::<c_void>(); 64];
+            let n = backtrace(frames.as_mut_ptr(), frames.len() as c_int);
+            backtrace_symbols_fd(frames.as_ptr(), n, 2);
+            // the default action, now: the fault (or the signal sent) kills the process with `sig`
+            let mut action: libc::sigaction = std::mem::zeroed();
+            action.sa_sigaction = libc::SIG_DFL;
+            libc::sigaction(sig, &action, std::ptr::null_mut());
+            libc::raise(sig);
+        }
+    }
+
+    /// One line of the report, built on the stack.
+    struct Line {
+        bytes: [u8; 192],
+        len: usize,
+    }
+
+    impl Line {
+        fn new() -> Self {
+            Line { bytes: [0; 192], len: 0 }
+        }
+        fn text(&mut self, text: &[u8]) {
+            for &b in text {
+                if self.len < self.bytes.len() {
+                    self.bytes[self.len] = b;
+                    self.len += 1;
+                }
+            }
+        }
+        fn digits(&mut self, mut value: u64, base: u64) {
+            let mut buf = [0u8; 20];
+            let mut i = buf.len();
+            loop {
+                i -= 1;
+                buf[i] = b"0123456789abcdef"[(value % base) as usize];
+                value /= base;
+                if value == 0 {
+                    break;
+                }
+            }
+            self.text(&buf[i..]);
+        }
+        fn decimal(&mut self, value: u64) {
+            self.digits(value, 10);
+        }
+        fn hex(&mut self, value: u64) {
+            self.digits(value, 16);
+        }
+        fn write(&self) {
+            unsafe { libc::write(2, self.bytes.as_ptr() as *const c_void, self.len) };
+        }
+    }
 }
