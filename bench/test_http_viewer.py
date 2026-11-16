@@ -715,12 +715,91 @@ class Protocol(unittest.TestCase):
         v.publish([["c", 0, []]], session)
         v.publish([["d", 1, "one"]])
         v.publish([["d", 1, "two"]])
+        # (the snapshot is not counted: two updates fit)
+        self.assertEqual((len(v.journal), v.stats["resyncs"]), (3, 0))
+        v.publish([["d", 1, "three"]])
         self.assertEqual(len(v.journal), 0)
         self.assertEqual(v.wait({"now": 0, "busy": True})["ok"]["snapshot"], session)
         v.publish([["d", 1, "must wait for snapshot"]])
         self.assertEqual(len(v.journal), 0)
         v.publish([["c", 0, []]], session)
         self.assertTrue(v.poll(session, 0)["batches"][0]["snapshot"])
+
+    def test_frame_snapshots_do_not_fill_the_journal(self):
+        # B368 (task d8d08): after a resynchronization each frame runtime sends its document again
+        # (Yahoo has ~100 ad frames). Those snapshots, like the page's, are outside the update budget:
+        # counted, they filled the 128 batches before the viewer acknowledged them, and the next small
+        # update resynchronized the whole copy again, which asked every frame for its document again.
+        v = Viewer("demo", "http://example.test/", [800, 600], max_batches=2)
+        session = v.attach([800, 600])["session"]
+        v.wait({"now": 0, "busy": True})
+        v.publish([["c", 0, []]], session)
+        for fid in range(5):
+            v.add_frame(fid)
+            self.assertEqual(v.wait_frame(fid, {"now": 0, "busy": True})["ok"]["snapshot"], session)
+            v.publish([["rf", fid, {}]], session, frame=fid)
+        self.assertEqual((len(v.journal), v.journal_updates), (6, 0))
+        v.publish([["d", 1, "one"]])
+        v.publish([["d", 1, "two"]], frame=3)
+        self.assertEqual((v.stats["resyncs"], len(v.journal), v.journal_updates), (0, 8, 2))
+        # the updates are still bounded, and acknowledging them frees the budget
+        v.publish([["d", 1, "three"]], frame=4)
+        self.assertEqual((v.stats["resyncs"], v.stats["last_overflow"]["updates"], v.stats["last_overflow"]["batches"]), (1, 2, 8))
+
+    def test_journal_updates_acknowledged(self):
+        v = Viewer("demo", "http://example.test/", [800, 600], max_batches=2)
+        session = v.attach([800, 600])["session"]
+        v.wait({"now": 0, "busy": True})
+        v.publish([["c", 0, []]], session)
+        v.publish([["d", 1, "one"]])
+        v.publish([["d", 1, "two"]])
+        seq = v.poll(session, 0)["batches"][-1]["seq"]
+        v.input(session, seq, [])
+        self.assertEqual((len(v.journal), v.journal_updates, v.journal_bytes), (0, 0, 0))
+        v.publish([["d", 1, "three"]])
+        v.publish([["d", 1, "four"]])
+        self.assertEqual(v.stats["resyncs"], 0)
+
+    def test_polled_updates_leave_the_journal(self):
+        # B368 (task d8d08): a viewer restoring a snapshot's offset acknowledges nothing (its readiness
+        # waits on it), but it polls only after applying what it got: the updates it polled are
+        # delivered and no longer fill the journal. Updates it has not polled still do.
+        v = Viewer("demo", "http://example.test/", [800, 600], max_batches=2)
+        session = v.attach([800, 600])["session"]
+        v.wait({"now": 0, "busy": True})
+        v.publish([["c", 0, []]], session)
+        after = 0
+        for i in range(5):
+            v.publish([["d", 1, str(i)]])
+            after = v.poll(session, after)["batches"][-1]["seq"]
+        v.poll(session, after, timeout=0)
+        self.assertEqual((v.stats["resyncs"], len(v.journal), v.journal_updates), (0, 0, 0))
+        self.assertTrue(v.input(session, 0, [])["ready"] is False)
+        for i in range(3):
+            v.publish([["d", 1, "unpolled"]])
+        self.assertEqual(v.stats["resyncs"], 1)
+
+    def test_updates_do_not_wake_frame_waits(self):
+        # B368 (task d8d08): each update woke every frame runtime's wait (~100 threads on Yahoo), which
+        # took the lock and the GIL from the page's. Updates wake the viewer's poll; a frame's wait
+        # wakes for what is its own (input for its nodes) and for a snapshot asking for its document.
+        v = Viewer("demo", "http://example.test/", [800, 600])
+        session = v.attach([800, 600])["session"]
+        v.wait({"now": 0, "busy": True})
+        v.publish([["c", 0, []]], session)
+        v.add_frame(1); v.add_frame(2)
+        wakes = {1: 0, 2: 0}
+        for fid in wakes:
+            cond = v.frames[fid]["cond"]
+            def counted(fid=fid, original=cond.notify_all):
+                wakes[fid] += 1
+                original()
+            cond.notify_all = counted
+        v.publish([["d", 1, "page"]])
+        v.publish([["d", 1, "frame"]], frame=1)
+        self.assertEqual(wakes, {1: 0, 2: 0})
+        v.publish([["c", 0, []]], session)
+        self.assertEqual(wakes, {1: 1, 2: 1})
 
     def test_input_in_flight_through_a_resync(self):
         # Input the viewer captured while its copy was ready reaches the service after the journal
@@ -1032,6 +1111,7 @@ setTimeout(() => setTimeout(() => {
         v = Viewer("demo", "http://example.test/", [800, 600], max_batches=1)
         session = v.attach([800, 600])["session"]
         v.publish([["c",0,[]]],session)
+        v.publish([["d",1,"fills the one update"]])
         epoch = v.media_epoch
         v.publish([["m",{"o":"append","b64":"AAAA"}]])
         self.assertGreater(v.media_epoch,epoch)

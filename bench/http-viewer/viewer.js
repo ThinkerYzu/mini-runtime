@@ -332,7 +332,7 @@ async function send() {
   if (!events.length) urgent = false;
   if (changed) { discardInput(); ready = false; historyControls(); frame.style.pointerEvents = "none"; }
   try {
-    const result = await api("input", {session: current, ack: restoring ? restoring.before : after, events: batch,
+    const result = await api("input", {session: current, ack: restoring?.snapshot ? restoring.before : after, events: batch,
       viewport: size, visible: !document.hidden});
     if (session === current) {
       const now = viewport();
@@ -488,9 +488,14 @@ function nextRestoreStep() {
   requestAnimationFrame(step);
   setTimeout(step, 100);
 }
-function holdScroll(x, y) {
+// Hold input until the copy is at the page's offset (x, y). `snapshot`: a new copy is being restored;
+// its snapshot is acknowledged (and the service ready) only when the hold ends. A live scroll of the
+// page's acknowledges the batches applied meanwhile: holding them back while the copy waited for its
+// images let the frames' updates fill the service's journal, a resynchronization of the whole copy
+// (Yahoo, B368, task d8d08).
+function holdScroll(x, y, snapshot = false) {
   const before = restoring ? restoring.before : after;
-  restoring = {x, y, before, stable: 0, last: null};
+  restoring = {x, y, before, snapshot: snapshot || !!restoring?.snapshot, stable: 0, last: null};
   ready = false; discardInput(); historyControls(); frame.style.pointerEvents = "none";
   status.textContent = "Synchronizing…";
   if (!restoreFrame) nextRestoreStep();
@@ -651,7 +656,7 @@ function apply(batch) {
   if (doc.head) resourceBase(doc.head);
   if (batch.snapshot) {
     historyState = null;
-    holdScroll(0, 0);
+    holdScroll(0, 0, true);
     nodes = new Map([[0, doc]]); ids = new WeakMap([[doc, 0]]); rules = new Map();
     elementWanted = new Map();
     frameStates = new WeakMap(); docStates = new Map(); pendingFrames = new Set();

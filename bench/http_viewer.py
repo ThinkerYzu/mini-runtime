@@ -32,6 +32,11 @@ MAX_GL = 8 * 1024 * 1024
 # with an 8 MiB budget such a flush resynchronized on its own, even with nothing else unacknowledged
 # (task d71f3).
 JOURNAL_BYTES = 16 * 1024 * 1024
+# The number of updates it holds. The bytes bound its memory; this bounds a poll's reply. 128 was
+# about a second of a page with ~100 ad frames, each with a runtime of its own sending its changes:
+# any pause of the viewer's poll loop that long resynchronized the whole copy, which took several
+# seconds on such a page, during which the owner's wheel turns were dropped (Yahoo, B368, task d8d08).
+JOURNAL_BATCHES = 4096
 # Media element resources through the API process (GAPS B172): one API request's range, the handles
 # a runtime may hold, the bytes kept in memory (runtime Blobs, and the whole answers of servers that
 # ignore Range), the largest one kept, and the responses streaming at once (VIEWER_MEDIA_CHUNK: another
@@ -85,7 +90,7 @@ def load_media_cache(path):
 
 
 class Viewer:
-    def __init__(self, name, page_url, viewport, *, lease=5, first_attach=60, media_cache=None, max_batches=128,
+    def __init__(self, name, page_url, viewport, *, lease=5, first_attach=60, media_cache=None, max_batches=JOURNAL_BATCHES,
                  max_bytes=JOURNAL_BYTES, gl_max_bytes=32 * 1024 * 1024, gl_max_batches=10000):
         self.name, self.page_url = name, page_url
         self.viewport = list(viewport)
@@ -95,7 +100,11 @@ class Viewer:
         # its work for the visible document (Instagram's post-load scrollTo(0, 0)) until the viewer
         # had shown the feed and taken the owner's first scroll, which it then undid.
         self.started_at, self.first_attach = time.monotonic(), first_attach
-        self.lock = threading.Condition()
+        # The frame runtimes' waits (wait_frame) each have a condition of their own on this lock: a
+        # page's update woke every waiting frame thread, ~100 on Yahoo, which then took the lock and
+        # the GIL from the page's (B368, task d8d08). The page's updates wake the viewer's poll only.
+        self._mutex = threading.RLock()
+        self.lock = threading.Condition(self._mutex)
         self.session = None
         self.last_seen = 0
         self.visible = True
@@ -108,7 +117,12 @@ class Viewer:
         self.snapshot_seq = None
         self.seq = 0
         self.journal = deque()
+        # The update budget: the bytes and the number of the journal's updates. A snapshot (the page's,
+        # or a frame runtime's document, "free") is not counted in either: after a resynchronization
+        # each of Yahoo's ~100 ad frames sends one, and counting them filled the 128 batches before the
+        # viewer acknowledged them, so the next small update resynchronized again (B368, task d8d08).
         self.journal_bytes = 0
+        self.journal_updates = 0
         self.events = []
         self.stop_requested = False
         # the frame runtimes beside the page's (B201): by frame id, what each one's waits get, as the
@@ -200,10 +214,11 @@ class Viewer:
         self.snapshot_seq = None
         self.journal.clear()
         self.journal_bytes = 0
+        self.journal_updates = 0
         for ch in self.frames.values():
             ch.update(needed=False, awaiting=True, asked=False, sent_ask=False)
         # Accepted input remains owned by the runtime across viewer changes.
-        self.lock.notify_all()
+        self._notify_all()
 
     def _expire(self):
         if self.session and time.monotonic() - self.last_seen > self.lease:
@@ -233,6 +248,7 @@ class Viewer:
         # Accepted input remains owned by the runtime across viewer changes.
         self.journal.clear()
         self.journal_bytes = 0
+        self.journal_updates = 0
         # (each frame's document follows the page's new snapshot)
         for ch in self.frames.values():
             ch.update(needed=False, awaiting=True, asked=False, sent_ask=False)
@@ -242,8 +258,8 @@ class Viewer:
         viewer attached and synchronized, it owes its snapshot at once."""
         with self.lock:
             self.frames[fid] = {"events": [], "media": [], "needed": bool(self.session) and not self.awaiting_snapshot,
-                                "awaiting": True}
-            self.lock.notify_all()
+                                "awaiting": True, "cond": threading.Condition(self._mutex)}
+            self._notify_all()
         if self.observer:
             self.observer.frame_added(fid)
 
@@ -253,7 +269,7 @@ class Viewer:
             ch = self.frames.get(fid)
             if ch is not None:
                 ch["viewport"] = list(viewport)
-                self.lock.notify_all()
+                self._notify_all()
 
     def remove_frame(self, fid):
         with self.lock:
@@ -280,7 +296,7 @@ class Viewer:
                 queue = ch["events"]
             self.dispatch_seq += 1
             queue.append(record)
-            self.lock.notify_all()
+            self._notify_all()
             return self.dispatch_seq
 
     def withdraw(self, fid, record):
@@ -301,10 +317,16 @@ class Viewer:
                 if ev.get("type") == "control":
                     self.observer.taken(ev)
 
+    def _notify_all(self):
+        """Wake every waiter: the viewer's poll, the page's wait and each frame runtime's (held lock)."""
+        self.lock.notify_all()
+        for ch in self.frames.values():
+            ch["cond"].notify_all()
+
     def wake(self):
         """Something for a runtime's wait came from elsewhere (a message from another runtime)."""
         with self.lock:
-            self.lock.notify_all()
+            self._notify_all()
 
     @staticmethod
     def size(viewport):
@@ -352,21 +374,22 @@ class Viewer:
             size = len(json.dumps(ops))
             if not snapshot:
                 self.stats["update_peak_bytes"] = max(self.stats["update_peak_bytes"], size)
-            if not snapshot and (len(self.journal) >= self.max_batches or self.journal_bytes + size > self.max_bytes):
+            if not snapshot and (self.journal_updates >= self.max_batches or self.journal_bytes + size > self.max_bytes):
                 self.stats["resyncs"] += 1
                 # (what overflowed: the unacknowledged batches and bytes, and the update that did not fit)
-                self.stats["last_overflow"] = {"batches": len(self.journal), "bytes": self.journal_bytes, "update_bytes": size,
+                self.stats["last_overflow"] = {"batches": len(self.journal), "updates": self.journal_updates, "bytes": self.journal_bytes, "update_bytes": size,
                                                "media_b64": sum(len(o[1].get("b64", "")) for o in ops if o[0] == "m")}
                 # (the launcher's stderr keeps it when the driver is killed before its report is written)
                 print(f"viewer: update journal overflow ({json.dumps(self.stats['last_overflow'])}); resynchronizing",
                       file=sys.stderr, flush=True)
                 self._media_reset()
                 self._resync()
-                self.lock.notify_all()
+                self._notify_all()
                 return
             if snapshot:
                 self.journal.clear()
                 self.journal_bytes = 0
+                self.journal_updates = 0
                 self.awaiting_snapshot = False
                 self.stats["snapshots"] += 1
                 # the copy is new: each frame runtime's document goes in again, after this
@@ -378,11 +401,16 @@ class Viewer:
             # again before the viewer could acknowledge it, without end (task 3450e).
             self.journal.append({"seq": self.seq, "snapshot": bool(snapshot), "ops": ops})
             self.journal_bytes += 0 if snapshot else size
+            self.journal_updates += 0 if snapshot else 1
             self.stats["journal_peak_bytes"] = max(self.stats["journal_peak_bytes"], self.journal_bytes)
             self.stats["journal_peak_batches"] = max(self.stats["journal_peak_batches"], len(self.journal))
             if snapshot:
                 self.snapshot_seq = self.seq
-            self.lock.notify_all()
+            if snapshot:
+                # (a snapshot asks every frame runtime for its document: they wake too)
+                self._notify_all()
+            else:
+                self.lock.notify_all()
 
     def _publish_frame(self, fid, ops, snapshot):
         """A frame runtime's mirror ops (its document as ["rf", fid, spec], then its changes): in
@@ -403,14 +431,14 @@ class Viewer:
             self.stats["media_ops"] += sum(o[0] == "m" for o in ops)
             self.stats["media_bytes"] += sum(len(o[1].get("b64", "")) * 3 // 4 for o in ops if o[0] == "m")
             size = len(json.dumps(ops))
-            if not snapshot and (len(self.journal) >= self.max_batches or self.journal_bytes + size > self.max_bytes):
+            if not snapshot and (self.journal_updates >= self.max_batches or self.journal_bytes + size > self.max_bytes):
                 self.stats["resyncs"] += 1
-                self.stats["last_overflow"] = {"batches": len(self.journal), "bytes": self.journal_bytes, "update_bytes": size, "frame": fid}
+                self.stats["last_overflow"] = {"batches": len(self.journal), "updates": self.journal_updates, "bytes": self.journal_bytes, "update_bytes": size, "frame": fid}
                 print(f"viewer: update journal overflow ({json.dumps(self.stats['last_overflow'])}); resynchronizing",
                       file=sys.stderr, flush=True)
                 self._media_reset()
                 self._resync()
-                self.lock.notify_all()
+                self._notify_all()
                 return
             self.seq += 1
             self.journal.append({"seq": self.seq, "snapshot": False, "free": bool(snapshot), "ops": ops})
@@ -418,11 +446,26 @@ class Viewer:
                 self.stats["frame_snapshots"] = self.stats.get("frame_snapshots", 0) + 1
             else:
                 self.journal_bytes += size
+                self.journal_updates += 1
             self.lock.notify_all()
+
+    def _trim(self, upto):
+        """Drop the journal's batches up to `upto`, which the viewer has applied."""
+        while self.journal and self.journal[0]["seq"] <= upto:
+            batch = self.journal.popleft()
+            if not batch["snapshot"] and not batch.get("free"):
+                self.journal_bytes -= len(json.dumps(batch["ops"]))
+                self.journal_updates -= 1
 
     def poll(self, session, after, timeout=1):
         with self.lock:
             self._check(session)
+            # The viewer polls again only after applying what its last poll returned: those batches
+            # are delivered. Its input acknowledges them too, but not while it restores a snapshot's
+            # offset (its readiness waits on that); the frames' updates meanwhile filled the journal,
+            # a resynchronization, whose snapshot made another such wait, without end (Yahoo, B368).
+            if type(after) is int and 0 <= after <= self.seq:
+                self._trim(after)
             end = time.monotonic() + timeout
             while not self.stop_requested:
                 self._check(session)
@@ -469,7 +512,7 @@ class Viewer:
             self.stats["windows_" + state] = self.stats.get("windows_" + state, 0) + 1
             if state == "failed":
                 self._notice(f"New window for {entry.get('url')} failed: {fields.get('why')}")
-            self.lock.notify_all()
+            self._notify_all()
 
     def close_window(self):
         """This window's page closed it (window.close()), or its opener's driver ended: the runtime
@@ -481,7 +524,7 @@ class Viewer:
     def navigation_started(self, url):
         with self.lock:
             self.navigating = url
-            self.lock.notify_all()
+            self._notify_all()
 
     def navigation_failed(self, url, why):
         with self.lock:
@@ -500,7 +543,7 @@ class Viewer:
 
     def _notice(self, text):
         self.notice, self.notice_seq = text[:2000], self.notice_seq + 1
-        self.lock.notify_all()
+        self._notify_all()
 
     def navigation_committed(self, url, pid):
         """The page is a new runtime's document: the session ends (its viewer attaches again and gets
@@ -528,7 +571,7 @@ class Viewer:
             self.committed_at = time.monotonic()
             self.stats["navigations"] += 1
             self.doc_epoch += 1
-            self.lock.notify_all()
+            self._notify_all()
         if self.observer:
             self.observer.document_replaced(None, pid)
 
@@ -550,10 +593,7 @@ class Viewer:
             if self.snapshot_seq is not None and ack >= self.snapshot_seq:
                 self.ready = self.viewport_applied = True
             # The browser acknowledged applying these batches. Keep no delivered history.
-            while self.journal and self.journal[0]["seq"] <= ack:
-                batch = self.journal.popleft()
-                if not batch["snapshot"] and not batch.get("free"):
-                    self.journal_bytes -= len(json.dumps(batch["ops"]))
+            self._trim(ack)
             if events and not self.viewport_applied:
                 raise ValueError("snapshot and viewport must be applied before input")
             if events and not self.ready:
@@ -571,7 +611,7 @@ class Viewer:
                 self.events.extend(history)
                 self.stats["navigation_input_dropped"] += len(events) - len(history)
                 if history:
-                    self.lock.notify_all()
+                    self._notify_all()
                 return {"ready": False}
             if len(self.events) + len(events) > 1024:
                 raise ValueError("input queue full")
@@ -589,7 +629,7 @@ class Viewer:
             self.stats["events"] += len(events)
             if events:
                 self.dispatch_seq += 1
-            self.lock.notify_all()
+            self._notify_all()
             # Allow for this batch crossing the pause threshold plus the one captured
             # while its reply was in flight (both at most 256 records).
             # Snapshot readiness stays true so that already-captured input is accepted.
@@ -624,7 +664,7 @@ class Viewer:
             query = {"id": self.media_next, "type": kind, "sent": False, "reply": None}
             self.media_query = query
             self.stats["media_queries"] += 1
-            self.lock.notify_all()
+            self._notify_all()
             end = time.monotonic() + timeout
             while self.session == session and self.media_epoch == epoch and not self.stop_requested and query["reply"] is None:
                 self._expire()
@@ -665,7 +705,7 @@ class Viewer:
             if not isinstance(reply, list) or len(reply) != 2 or type(reply[0]) is not bool or reply[1] not in ("", "maybe", "probably"):
                 raise ValueError("Invalid media capability reply")
             query["reply"] = reply
-            self.lock.notify_all()
+            self._notify_all()
             return {}
 
     def media_input(self, session, epoch, events):
@@ -685,7 +725,7 @@ class Viewer:
             if len(self.media_events) + len(events) > 1024 or self.media_bytes + size > MAX_BODY:
                 self._media_reset()
                 self._resync()
-                self.lock.notify_all()
+                self._notify_all()
                 raise ValueError("Media event queue full; backend reset")
             # (a frame runtime's element, source, buffer or play is its own, by id; B201)
             for ev in events:
@@ -693,7 +733,7 @@ class Viewer:
                 (ch["media"] if ch is not None else self.media_events).append(ev)
             self.media_bytes += size
             self.stats["media_events"] += len(events)
-            self.lock.notify_all()
+            self._notify_all()
             return {}
 
     def media_resource(self, req, context):
@@ -921,7 +961,8 @@ class Viewer:
                 return {"ok": {"stop": True}}
             due = 0.1 if req.get("until") is None else max(0, (req["until"] - req["now"]) / 1000)
             if not req.get("busy") and not ch["events"] and not ch["needed"] and not self.stop_requested and not (pending and pending()):
-                self.lock.wait(min(due, 0.1))
+                # (its own condition: what is for it, and `_notify_all`, wake it; not every update, B368)
+                ch["cond"].wait(min(due, 0.1))
                 self._expire()
             events, ch["events"] = ch["events"], []
             reattaching = self.committed_at is not None and time.monotonic() - self.committed_at < self.lease
@@ -950,7 +991,7 @@ class Viewer:
     def stop(self):
         with self.lock:
             self.stop_requested = True
-            self.lock.notify_all()
+            self._notify_all()
 
 
 class NotFound(Exception):

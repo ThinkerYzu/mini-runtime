@@ -124,6 +124,12 @@ Every request the runtime makes through the bridge is listed in realsites-mini/<
 """
 import contextlib, errno, functools, json, os, queue, resource, shlex, shutil, subprocess, sys, threading, time
 import firefox_exit
+# This process serves every runtime's requests, each runtime's on a thread of its own: the page's and,
+# beside a page with ad frames, hundreds of frame runtimes', most of them waking on short timers. A
+# thread that wants the GIL waited for each runnable one's 5 ms switch interval, so the page's
+# bridge calls took 0.2-1 s and its thread stalled while scrolling Yahoo (B368, task d8d08). A 0.5 ms
+# interval gave the page 17 s of CPU in 20 s instead of 10-16 and halved its stalls over a second.
+sys.setswitchinterval(0.0005)
 
 
 def raise_descriptor_limit():
