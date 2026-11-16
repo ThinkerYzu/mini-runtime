@@ -1523,11 +1523,17 @@ class ApiProcesses:
         with self.lock:
             proc = self.procs.get(site)
             if proc is None:
-                self.sites.append(site)
                 log = open(os.path.join(OUT_DIR, f"{self.logs}-api-{self.started}.log"), "w")
+                try:
+                    proc = subprocess.Popen([API_BIN], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=log,
+                                            text=True, bufsize=1, env=dict(os.environ, API_STORE=self.store, API_PROFILE=PROFILE, **self.net_env))
+                except OSError:
+                    # (out of descriptors, B365: no process for the site; the next call tries again)
+                    log.close()
+                    raise
+                self.sites.append(site)
                 self.started += 1
-                proc = self.procs[site] = subprocess.Popen([API_BIN], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=log,
-                                                           text=True, bufsize=1, env=dict(os.environ, API_STORE=self.store, API_PROFILE=PROFILE, **self.net_env))
+                self.procs[site] = proc
         t = time.perf_counter()
         try:
             proc.stdin.write(json.dumps(dict(req, site=site, top=top)) + "\n")
@@ -2145,6 +2151,23 @@ class Frames:
         return {"ok": {"id": fid}}
 
     def start_standalone(self, parent, req, fid, site, ancestor, w, h):
+        """The frame thread of open_standalone's frame `fid` (_start_standalone). One that runs out
+        of descriptors (EMFILE or ENFILE: its request log, the site lookup, an API process) before
+        its runtime is registered ends as "gone", so that its embedder's load is not held (B365)."""
+        try:
+            self._start_standalone(parent, req, fid, site, ancestor, w, h)
+        except OSError as e:
+            if e.errno not in (errno.EMFILE, errno.ENFILE):
+                raise
+            print(f"  frame {fid}: not started: {e!r}"[:300], file=sys.stderr, flush=True)
+            with self.serving:
+                registered = fid in self.frame_host
+                if not registered and not parent.done and self.frame_parent.get(fid) is parent:
+                    parent.queue.append({"kind": "gone", "from": fid, "time": 0})
+            if self.viewer and not registered:
+                self.viewer.wake()
+
+    def _start_standalone(self, parent, req, fid, site, ancestor, w, h):
         """open_standalone's frame `fid` of `parent`, on the frame's thread: its document fetched, its
         realsite started and served (serve_frame). Without a document to show (the fetch failed, or
         a type the runtime does not show in a frame) the embedder gets "gone", which unblocks its
@@ -2172,10 +2195,12 @@ class Frames:
             return
         url = document_url(doc["ok"]["url"], req["url"])
         origin, secure, isolated = document_global(url, doc["ok"].get("headers"))
+        # (the site first: its lookup can fail for want of descriptors before the log is open, B365)
+        frame_site = self.site(url) or origin
         fetches = open(os.path.join(OUT_DIR, f"{self.name}-frame{fid}-requests.jsonl"), "w")
         rt = Runtime(None, fid, origin, fetches, parent)
         rt.url = url
-        rt.site = self.site(url) or origin
+        rt.site = frame_site
         rt.frames.append((fid, url))
         rt.csp = trusted_types_of(csp_policies(doc["ok"].get("headers"), doc["ok"]["body"], url))
         rt.doc = doc_policies(doc["ok"].get("headers"), doc["ok"]["body"], url)
