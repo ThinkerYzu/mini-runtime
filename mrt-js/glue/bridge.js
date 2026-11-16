@@ -1866,6 +1866,36 @@
   // fetched by the bridge tab's page as Firefox fetches a module script (CORS mode, credentials
   // same-origin; the content type must be the module type's). {url, text} or null.
   const fetchDataModule = global.__mrt.fetchModule;
+  const moduleRequest = (url, moduleType) => ({ url, method: "GET",
+    headers: [["accept", moduleType === "json" ? "application/json,*/*;q=0.5" : "*/*"]], body: null, credentials: "same-origin" });
+  // The fetches of the imports one module asked for, started together as live fetch jobs of the API
+  // process (mrt_js.cpp LoadImportGroup, task 79471): "<type> <url>" -> job id. Gecko fetches a
+  // module's imports in parallel; one after another, Yahoo Finance's quote route waited 2-3 s for
+  // about 100 modules. Only with live jobs (env.fetchAsync, the HTTP viewer).
+  const modulePrefetches = new Map();
+  global.__mrt.prefetchModules = list => {
+    if (!env.fetchAsync) return;
+    for (const [url, moduleType] of list) {
+      const key = moduleType + " " + url;
+      if (modulePrefetches.has(key) || url.startsWith("data:") || isBlobURL(url)) continue;
+      let r;
+      try { r = bridge("fetch", { ...moduleRequest(url, moduleType), call: "start" }); } catch (e) { continue; }
+      if (r && r.job) modulePrefetches.set(key, r.job);
+    }
+  };
+  // The prefetched answer for a module, waited for (each poll blocks up to 20 ms in the API process);
+  // undefined when there is none or its job failed, and the module is fetched as before.
+  const takeModulePrefetch = (url, moduleType) => {
+    const key = moduleType + " " + url, id = modulePrefetches.get(key);
+    if (id === undefined) return undefined;
+    modulePrefetches.delete(key);
+    try {
+      for (;;) {
+        const r = bridge("fetch", { call: "poll", id, wait: 20 });
+        if (!(r && r.job)) return r;
+      }
+    } catch (e) { return undefined; }
+  };
   global.__mrt.fetchModule = (url, moduleType) => {
     if (url.startsWith("data:")) return fetchDataModule(url, moduleType);
     if (isBlobURL(url)) {
@@ -1875,8 +1905,8 @@
     }
     let r;
     try {
-      r = bridge("fetch", { url, method: "GET", headers: [["accept", moduleType === "json" ? "application/json,*/*;q=0.5" : "*/*"]],
-        body: null, credentials: "same-origin" });
+      r = takeModulePrefetch(url, moduleType);
+      if (r === undefined) r = bridge("fetch", moduleRequest(url, moduleType));
     } catch (e) { report("console", "error", ["module fetch:", url, e]); return null; }
     if (!(r.status >= 200 && r.status < 300) || r.body == null) return null;
     const type = (r.headers.find(([k]) => k.toLowerCase() === "content-type") || [, ""])[1];
@@ -3239,28 +3269,29 @@
     try { sameOrigin = new URL(url).origin === pageURL.origin; } catch (e) {}
     return !(sameOrigin && document.compatMode === "BackCompat");
   };
-  // The link's sheet: fetched, then kept or removed; the event type its load ends with.
-  const fetchLinkSheet = el => {
-    let url, r = null;
+  // The request for the link's sheet: {url, request}, request null when the URL does not parse.
+  const linkSheetRequest = el => {
+    let url;
     // (a PI's sheet loads without CORS and with the document's referrer policy: CORS_NONE)
     const pi = nodeTypeOf(el) === 7;
     if (pi) url = piSheetURL(el);
     else try { url = new URL(el.getAttribute("href"), pageURL.href).href; } catch (e) { url = null; }
-    if (url !== null && pi) {
-      try { r = bridge("fetch", { url, script: true, dest: "style", referrerPolicy: "" }); } catch (e) { r = null; }
-    } else if (url !== null) {
-      // without CORS, as browsers load stylesheets (Loader::LoadSheet: no-cors unless the link has a
-      // crossorigin attribute): from the chrome side, as script sources (the `script` fetch); with
-      // crossorigin, through the page's fetch in CORS mode
-      const cors = el.hasAttribute("crossorigin");
-      const credentials = cors && (el.getAttribute("crossorigin") || "").toLowerCase() === "use-credentials" ? "include" : "same-origin";
-      try {
-        r = bridge("fetch", cors ? { url, method: "GET", headers: [["accept", "text/css,*/*;q=0.1"]], body: null, mode: "cors", credentials,
-          referrerPolicy: el.getAttribute("referrerpolicy") || "" }
-          : { url, script: true, dest: "style", referrerPolicy: el.getAttribute("referrerpolicy") || "" });
-      }
-      catch (e) { r = null; }
-    }
+    if (url === null) return { url, request: null };
+    if (pi) return { url, request: { url, script: true, dest: "style", referrerPolicy: "" } };
+    // without CORS, as browsers load stylesheets (Loader::LoadSheet: no-cors unless the link has a
+    // crossorigin attribute): from the chrome side, as script sources (the `script` fetch); with
+    // crossorigin, through the page's fetch in CORS mode
+    const cors = el.hasAttribute("crossorigin");
+    const credentials = cors && (el.getAttribute("crossorigin") || "").toLowerCase() === "use-credentials" ? "include" : "same-origin";
+    return { url, request: cors ? { url, method: "GET", headers: [["accept", "text/css,*/*;q=0.1"]], body: null, mode: "cors", credentials,
+      referrerPolicy: el.getAttribute("referrerpolicy") || "" }
+      : { url, script: true, dest: "style", referrerPolicy: el.getAttribute("referrerpolicy") || "" } };
+  };
+  // The link's sheet: fetched, then kept or removed; the event type its load ends with.
+  const fetchLinkSheet = el => {
+    const { url, request } = linkSheetRequest(el);
+    let r = null;
+    if (request !== null) try { r = bridge("fetch", request); } catch (e) { r = null; }
     return { url, r };
   };
   const applyLinkSheet = (el, { url, r }) => {
@@ -3342,9 +3373,23 @@
     if (nodeTypeOf(el) !== 7) startPreload(el);
     if (!linkLoadsSheet(el)) return;
     const unblock = blockOnload("sheet " + (nodeTypeOf(el) === 7 ? piSheetURL(el) : el.getAttribute("href")));
+    const finish = f => { try { el.dispatchEvent(trustEvent(new Event(applyLinkSheet(el, f)))); } finally { unblock(); } };
+    // With live jobs (the HTTP viewer), the fetch starts now and the sheet applies and its event
+    // fires in the task that sees its answer: a script that inserts many links (SvelteKit's route
+    // change on Yahoo Finance inserts about 40) waits for none of them, and they load together, as
+    // css::Loader's loads do (task 79471).
+    if (env.fetchAsync) {
+      const { url, request } = linkSheetRequest(el);
+      let job = null;
+      if (request !== null) try { job = bridge("fetch", { ...request, call: "start" }); } catch (e) { job = null; }
+      if (job && job.job) {
+        receiveResponse(job).then(r => finish({ url, r }), () => finish({ url, r: null }));
+        return;
+      }
+    }
     // fetched now; the sheet applies and its event fires when the answer arrives (SPEC decision 20)
     const f = fetchLinkSheet(el);
-    afterNetwork(f.r, () => { try { el.dispatchEvent(trustEvent(new Event(applyLinkSheet(el, f)))); } finally { unblock(); } });
+    afterNetwork(f.r, () => finish(f));
   };
   // The document's own stylesheet links load in tree order with its scripts: a stylesheet blocks
   // the scripts after it until it loads (ScriptLoader's ReadyToExecuteParserBlockingScripts, the

@@ -150,7 +150,18 @@ impl Jobs {
                     self.queue.lock().unwrap().waiting.retain(|r| r.id != id);
                     return Ok(Value::Null);
                 }
-                match job.answer.try_recv() {
+                // `wait` (ms, at most 50): how long a poll may block for the answer, for a caller
+                // that blocks on it anyway (bridge.js takeModulePrefetch, task 79471); 0 by default
+                let wait = Duration::from_millis(req["wait"].as_u64().unwrap_or(0).min(50));
+                let answer = if wait.is_zero() {
+                    job.answer.try_recv()
+                } else {
+                    job.answer.recv_timeout(wait).map_err(|e| match e {
+                        mpsc::RecvTimeoutError::Timeout => mpsc::TryRecvError::Empty,
+                        mpsc::RecvTimeoutError::Disconnected => mpsc::TryRecvError::Disconnected,
+                    })
+                };
+                match answer {
                     Ok(result) => { self.jobs.remove(id); result }
                     Err(mpsc::TryRecvError::Empty) => Ok(json!({"job": id, "pending": true})),
                     Err(mpsc::TryRecvError::Disconnected) => {
@@ -189,6 +200,21 @@ mod tests {
         send.send(Ok(json!({"status":200,"body":"late bytes"}))).unwrap();
         assert_eq!(jobs.handle(&request("poll"), &stores).unwrap()["body"], "late bytes");
         assert!(jobs.handle(&request("poll"), &stores).is_err());
+    }
+    #[test]
+    fn a_poll_waits_for_the_answer_only_as_asked() {
+        let stores = Arc::new(Mutex::new(Stores::default()));
+        let mut jobs = Jobs::default();
+        let send = pending(&mut jobs);
+        let mut poll = request("poll");
+        poll["wait"] = json!(10_000);
+        let t = Instant::now();
+        assert_eq!(jobs.handle(&poll, &stores).unwrap()["pending"], true);
+        // (capped at 50 ms)
+        assert!(t.elapsed() >= Duration::from_millis(45) && t.elapsed() < Duration::from_secs(2));
+        let late = std::thread::spawn(move || { std::thread::sleep(Duration::from_millis(5)); send.send(Ok(json!({"status":200}))).unwrap(); });
+        assert_eq!(jobs.handle(&poll, &stores).unwrap()["status"], 200);
+        late.join().unwrap();
     }
     #[test]
     fn cancellation_and_dead_worker_settle() {

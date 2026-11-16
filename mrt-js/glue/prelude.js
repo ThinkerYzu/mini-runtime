@@ -3357,6 +3357,9 @@
       const d = url.startsWith("data:") ? readDataURL(url) : null;
       return d && mimeTypeMatches(d.type, moduleType) ? { url, text: d.text } : null;
     },
+    // the imports one module asked for, [[url, type], ...], before they are fetched one by one
+    // (mrt_js.cpp LoadImportGroup): bridge.js starts their fetches together; nothing here
+    prefetchModules() {},
     readDataURL,
     mimeTypeMatches,
     runModuleScript,

@@ -652,12 +652,15 @@ pub fn handle(req: &Value, net: &mut Net, stores: &mut impl CookieStores) -> Res
     handle_with_destination(req, net, stores, dest, timeout)
 }
 
-/// Live page requests finish with a response or an error, including deadline expiry.
+/// Live page requests finish with a response or an error, including deadline expiry. Of the
+/// script sources only a stylesheet (`dest: "style"`) may be a job: a sheet a script inserted loads
+/// beside the page's other work, as css::Loader's does (bridge.js insertedLink, task 79471).
 pub fn live(req: &Value, net: &mut Net, stores: &mut impl CookieStores, timeout: Duration) -> Result<Value, String> {
-    if req["script"] == true { return Err("mrt-api: script loads cannot use live fetch jobs".into()); }
+    let style = req["script"] == true && req["dest"] == "style";
+    if req["script"] == true && !style { return Err("mrt-api: script loads cannot use live fetch jobs".into()); }
     let mut request = req.clone();
     request["_liveJob"] = json!(true);
-    handle_with_destination(&request, net, stores, "empty", timeout)
+    handle_with_destination(&request, net, stores, if style { "style" } else { "empty" }, timeout)
 }
 
 /// A media element's resource for the HTTP viewer (GAPS B172): the runtime's {url, crossOrigin,

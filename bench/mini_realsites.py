@@ -78,6 +78,9 @@ NO_FIREFOX=1       run with mrt-api only: no Firefox, Marionette, display or ./m
                     API_ENV=/path/to/env.json selects an optional comparison environment recording (otherwise the
                     built-in desktop profile is used). Missing explicit context recordings and Firefox-only requests
                     fail explicitly; unsupported_ops lists the latter. REALSITES_PROFILE seeds stores as usual.
+API_SLOW_MS=150     on stderr, each request a runtime made that the driver took that long to serve (handle-slow:
+                    the runtime, op, call, URL) and each API-process call that long (api-slow: the site, and
+                    how much of it waited for the site's process to finish another runtime's call) (task 79471)
 API_PROCESS=crypto,storage,cookie,fetch  the op kinds sent to an API process of our own, bench/../mrt-api
                     (SPEC decision 27, DESIGN "Phase 6"), not to the bridge tab: a comma list, or `all` for every kind it
                     implements (API_KINDS); one process per site, `api_process` in the results counts the calls and
@@ -263,6 +266,7 @@ JS_OFF = "gBrowser.selectedBrowser.browsingContext.allowJavascript = false;"
 PENDING_MS = 5000
 # a tab op slower than this is listed in the result (slow_tab_ops) and printed (task 3ed91)
 SLOW_OP_MS = int(os.environ.get("SLOW_OP_MS", "3000"))
+API_SLOW_MS = float(os.environ.get("API_SLOW_MS", "0"))
 # Marionette's script timeout for the session (seconds), and for a bridge op while the bridge tab is
 # hidden or being hidden (task 3ed91). On Android Gecko suspends an inactive tab's window
 # (dom.suspend_inactive.enabled): its timers stop, so an op bounded by window.setTimeout (a fetch, an
@@ -1480,8 +1484,17 @@ class ApiProcesses:
             return self.site_locks.setdefault(site, threading.RLock())
 
     def call(self, site, top, req):
+        t = time.perf_counter()
         with self.site_lock(site):
-            return self._call(site, top, req)
+            queued = (time.perf_counter() - t) * 1000
+            reply = self._call(site, top, req)
+        # API_SLOW_MS (task 79471): each call that held its caller that long, on stderr, with the
+        # part spent waiting for the site's process to finish another runtime's request
+        ms = (time.perf_counter() - t) * 1000
+        if API_SLOW_MS and ms >= API_SLOW_MS:
+            print(f"api-slow {time.time():.3f} {self.name} {site} {req.get('op')} {req.get('call') or ''} {ms:.0f} ms (queued {queued:.0f}) "
+                  f"ctx={req.get('ctx')} {(req.get('url') or '')[:120]}", file=sys.stderr, flush=True)
+        return reply
 
     def _call(self, site, top, req):
         with self.lock:
@@ -2494,6 +2507,18 @@ class Frames:
             rt.reply(self.handle(rt, req))
 
     def handle(self, rt, req):
+        """A request other than a step (API_SLOW_MS: one served that long is logged, task 79471)."""
+        if not API_SLOW_MS:
+            return self._handle(rt, req)
+        t = time.perf_counter()
+        reply = self._handle(rt, req)
+        ms = (time.perf_counter() - t) * 1000
+        if ms >= API_SLOW_MS:
+            print(f"handle-slow {time.time():.3f} rt={rt.id} {req.get('op')} {req.get('call') or ''} {ms:.0f} ms {(req.get('url') or '')[:120]}",
+                  file=sys.stderr, flush=True)
+        return reply
+
+    def _handle(self, rt, req):
         """A request other than a step."""
         if NO_FIREFOX and req["op"] not in API_ROUTED and req["op"] not in (
                 "site", "report", "bridgeDrop", "frameMessage", "frameLoaded", "frameNavigate", "navigate", "navigateDone",

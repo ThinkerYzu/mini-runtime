@@ -220,9 +220,26 @@ struct ModuleScript {
 // The module map (mFetchedModules), keyed by type and URL as Gecko's ModuleMapKey. A null entry is a
 // fetch that failed. Inline module scripts are not in it; their scripts are kept in `mInline` for
 // as long as the page lives, as their records may be imported from (a cycle) or hold import.meta.
+// A static import the engine asked for while a graph loads (HostLoadImportedModule), kept until
+// LoadImportGroup loads it with the other imports of its module (task 79471).
+struct PendingImport {
+  JS::PersistentRootedScript mReferrer;
+  JS::PersistentRootedObject mModuleRequest;
+  JS::PersistentRootedValue mPayload;
+  std::string mURI;
+  JS::ModuleType mModuleType;
+  PendingImport(JSContext* cx, JSScript* aReferrer, JSObject* aModuleRequest, const JS::Value& aPayload, std::string aURI,
+                JS::ModuleType aType)
+      : mReferrer(cx, aReferrer), mModuleRequest(cx, aModuleRequest), mPayload(cx, aPayload), mURI(std::move(aURI)),
+        mModuleType(aType) {}
+};
+
 struct ModuleLoader {
   std::unordered_map<std::string, std::unique_ptr<ModuleScript>> mFetchedModules;
   std::vector<std::unique_ptr<ModuleScript>> mInline;
+  // while StartFetchingModuleDependencies runs: the static imports asked for and not loaded yet
+  std::vector<std::unique_ptr<PendingImport>> mPendingImports;
+  int mLoadingGraphs = 0;
   // for the report: module fetches made, and those that failed
   size_t mFetches = 0, mFetchFailures = 0;
 };
@@ -6231,9 +6248,11 @@ static const JSFunctionSpec kConsoleFns[] = {
 //
 // Gecko's module loader, reduced to one global and to fetches that complete at once. Gecko fetches
 // each module on the network and resumes the graph's loading when the fetch completes; the mini
-// runtime's fetches go through the bridge, which blocks. So a static import is fetched and compiled
-// inside HostLoadImportedModule and a graph finishes loading inside LoadRequestedModules (its
-// callback form, which Gecko uses for chrome modules and workers). A dynamic import() still
+// runtime's fetches go through the bridge, which blocks. So a graph finishes loading inside
+// StartFetchingModuleDependencies: LoadRequestedModules (its callback form, which Gecko uses for
+// chrome modules and workers) queues the static imports HostLoadImportedModule is asked for, and
+// they are fetched and compiled depth first, the imports of each module fetched together
+// (LoadImportGroup) as Gecko's run in parallel. A dynamic import() still
 // completes in a later task, as Gecko's does from the network: the fetch, the graph and
 // FinishLoadingImportedModule run as a 0 ms task (__mrt.queueTask). The script element's side
 // (when a module script runs, its load and error events) is in prelude.js; fetching and URL parsing
@@ -6412,11 +6431,72 @@ static ModuleScript* CreateModuleScript(JSContext* cx, std::unique_ptr<ModuleScr
 static bool OnLoadRequestedModulesResolved(JSContext* cx, JS::HandleValue aHostDefined);
 static bool OnLoadRequestedModulesRejected(JSContext* cx, JS::HandleValue aHostDefined, JS::HandleValue aError);
 
+static void StartModuleLoad(JSContext* cx, ModuleLoadRequest* aRequest);
+static bool FinishStaticImport(JSContext* cx, ModuleLoadRequest* aRequest, JS::HandleScript aReferrer,
+                               JS::HandleObject aModuleRequest, JS::HandleValue aPayload);
+
+// The fetches of `group` (imports asked for together, by one module) announced to
+// __mrt.prefetchModules, which starts them at once in the HTTP viewer; those of modules already
+// in the map are left out. A failed or missing hook only loses the head start.
+static void PrefetchImportGroup(JSContext* cx, const std::vector<std::unique_ptr<PendingImport>>& aGroup) {
+  ModuleLoader& loader = tJs->modules;
+  JS::RootedObject list(cx, JS::NewArrayObject(cx, 0));
+  uint32_t n = 0;
+  for (auto& p : aGroup) {
+    if (!list) break;
+    if (loader.mFetchedModules.count(ModuleMapKey(p->mURI, p->mModuleType))) continue;
+    JS::RootedValue url(cx), type(cx);
+    if (!NewString(cx, p->mURI.data(), p->mURI.size(), &url)) break;
+    JSString* t = JS_NewStringCopyZ(cx, p->mModuleType == JS::ModuleType::JSON ? "json" : "javascript");
+    if (!t) break;
+    type.setString(t);
+    JS::RootedObject pair(cx, JS::NewArrayObject(cx, 0));
+    if (!pair || !JS_SetElement(cx, pair, 0, url) || !JS_SetElement(cx, pair, 1, type) ||
+        !JS_SetElement(cx, list, n++, pair)) {
+      break;
+    }
+  }
+  JS::RootedValue rval(cx);
+  if (list && n > 1) {
+    JS::RootedValueArray<1> args(cx);
+    args[0].setObject(*list);
+    CallMrtHook(cx, "prefetchModules", args, &rval);
+  }
+  JS_ClearPendingException(cx);
+}
+
+// Loads the static imports one module asked for (queued by HostLoadImportedModule) and, depth
+// first, everything below each before the next: the order the imports completed in when each was
+// fetched inside HostLoadImportedModule, so the graph's first error is the same one (WPT
+// choice-of-error-1: the parse error each root reports). The group's fetches are started together
+// first (PrefetchImportGroup), as Gecko fetches a module's imports in parallel; each used to wait
+// for the one before it, and Yahoo Finance's quote route imports about 100 modules, 15-25 ms each
+// from the network (task 79471).
+static void LoadImportGroup(JSContext* cx, std::vector<std::unique_ptr<PendingImport>> aGroup) {
+  ModuleLoader& loader = tJs->modules;
+  PrefetchImportGroup(cx, aGroup);
+  for (auto& p : aGroup) {
+    ModuleLoadRequest request{ModuleLoadRequest::Kind::StaticImport, p->mURI, p->mModuleType};
+    StartModuleLoad(cx, &request);
+    JS::RootedScript referrer(cx, p->mReferrer);
+    JS::RootedObject moduleRequest(cx, p->mModuleRequest);
+    JS::RootedValue payload(cx, p->mPayload);
+    if (!FinishStaticImport(cx, &request, referrer, moduleRequest, payload) && JS_IsExceptionPending(cx)) {
+      JS::FinishLoadingImportedModuleFailedWithPendingException(cx, payload);
+    }
+    // (the imports of the module just handed to the engine)
+    std::vector<std::unique_ptr<PendingImport>> children = std::move(loader.mPendingImports);
+    loader.mPendingImports.clear();
+    if (!children.empty()) LoadImportGroup(cx, std::move(children));
+  }
+}
+
 // StartFetchingModuleDependencies: loads the graph below a top-level module or a dynamic import's
-// module. Every fetch completes at once, so the graph is loaded (or failed) when this returns.
+// module. Every fetch completes before this returns, so the graph is loaded (or failed) by then.
 static void StartFetchingModuleDependencies(JSContext* cx, ModuleLoadRequest* aRequest) {
   JS::RootedObject module(cx, aRequest->mModuleScript->mModuleRecord);
   JS::RootedValue hostDefined(cx, JS::PrivateValue(aRequest));
+  tJs->modules.mLoadingGraphs++;
   if (!JS::LoadRequestedModules(cx, module, hostDefined, OnLoadRequestedModulesResolved,
                                 OnLoadRequestedModulesRejected)) {
     JS::RootedValue error(cx);
@@ -6424,6 +6504,11 @@ static void StartFetchingModuleDependencies(JSContext* cx, ModuleLoadRequest* aR
     JS_ClearPendingException(cx);
     OnLoadRequestedModulesRejected(cx, hostDefined, error);
   }
+  // (after a failure the engine ignores the rest of the graph's loads: ContinueModuleLoading)
+  std::vector<std::unique_ptr<PendingImport>> imports = std::move(tJs->modules.mPendingImports);
+  tJs->modules.mPendingImports.clear();
+  if (!imports.empty()) LoadImportGroup(cx, std::move(imports));
+  tJs->modules.mLoadingGraphs--;
   // the dynamic import's error, if any, stays pending for DynamicImportTask; a top-level one is in
   // the module script
 }
@@ -6554,6 +6639,12 @@ static bool HostLoadImportedModule(JSContext* cx, JS::HandleScript aReferrer, JS
     return true;
   }
 
+  // inside a graph's load: loaded with the other imports of its module (LoadImportGroup)
+  if (tJs->modules.mLoadingGraphs > 0) {
+    tJs->modules.mPendingImports.push_back(
+        std::make_unique<PendingImport>(cx, aReferrer, aModuleRequest, aPayload, url, moduleType));
+    return true;
+  }
   ModuleLoadRequest request{ModuleLoadRequest::Kind::StaticImport, url, moduleType};
   StartModuleLoad(cx, &request);
   return FinishStaticImport(cx, &request, aReferrer, aModuleRequest, aPayload);
