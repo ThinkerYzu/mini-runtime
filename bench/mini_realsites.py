@@ -122,8 +122,31 @@ HEAP_SCAN=1         at the report, the runtime's resident anonymous memory split
 Every request the runtime makes through the bridge is listed in realsites-mini/<site>-requests.jsonl
 (method, URL, status or error), to diff against the proxy's log of a Firefox run.
 """
-import contextlib, functools, json, os, shlex, shutil, subprocess, sys, threading, time
+import contextlib, errno, functools, json, os, resource, shlex, shutil, subprocess, sys, threading, time
 import firefox_exit
+
+
+def raise_descriptor_limit():
+    """Raise this process's open-files soft limit as Firefox does at startup
+    (toolkit/xre/nsAppRunner.cpp IncreaseDescriptorLimits): to 65536, or to the hard limit if
+    that is lower; never lowered. Called once at import, before any child is made (they inherit it).
+
+    Each live frame runtime holds two or three descriptors here (its pipes), so an ad-heavy page
+    reaches the common default soft limit of 1024 at a few hundred live frames (Yahoo, B365).
+    MRT_NOFILE_RAISE=0 keeps the inherited limit, to test the EMFILE paths."""
+    if os.environ.get("MRT_NOFILE_RAISE") == "0":
+        return
+    want = 65536
+    soft, hard = resource.getrlimit(resource.RLIMIT_NOFILE)
+    if soft == resource.RLIM_INFINITY or soft >= want or soft >= hard:
+        return
+    try:
+        resource.setrlimit(resource.RLIMIT_NOFILE, (want if hard == resource.RLIM_INFINITY else min(want, hard), hard))
+    except (ValueError, OSError) as e:
+        print(f"setrlimit(RLIMIT_NOFILE): {e!r}", file=sys.stderr, flush=True)
+
+
+raise_descriptor_limit()
 
 
 def viewport_override(name):
@@ -2157,8 +2180,17 @@ class Frames:
         rt.csp = trusted_types_of(csp_policies(doc["ok"].get("headers"), doc["ok"]["body"], url))
         rt.doc = doc_policies(doc["ok"].get("headers"), doc["ok"]["body"], url)
         html_file = os.path.join(OUT_DIR, f"{self.name}-frame{fid}.html")
-        doc_args = write_document(html_file, doc["ok"])
-        log = open(os.path.join(OUT_DIR, f"{self.name}-frame{fid}.log"), "w")
+        try:
+            doc_args = write_document(html_file, doc["ok"])
+            log = open(os.path.join(OUT_DIR, f"{self.name}-frame{fid}.log"), "w")
+        except OSError as e:
+            # Out of descriptors (EMFILE, B365) or disk: this frame fails, not the service.
+            #
+            # The frame has no runtime yet, so it ends as a document that cannot be shown does.
+            print(f"  frame {fid}: not started: {e!r}"[:300], file=sys.stderr, flush=True)
+            fetches.close()
+            gone()
+            return
         env = dict(os.environ, MRT_DUMP_CONSOLE=os.path.join(CONSOLE_DIR, f"{self.name}-mini-frame{fid}.json"))
         with self.serving:
             # (the embedder ended, or closed the frame, while its document loaded)
@@ -2177,7 +2209,13 @@ class Frames:
             self.frame_host[fid] = rt
             self.runtimes.append(rt)
             self.viewer.add_frame(fid)
-            rt.proc = start_realsite(args, log, env)
+            try:
+                rt.proc = start_realsite(args, log, env)
+            except OSError as e:
+                # (no pipes or process for it, e.g. EMFILE, B365: serve_frame ends it at once,
+                # as a runtime that exited, so its embedder's load is unblocked with "gone")
+                rt.error = repr(e)[:300]
+                print(f"  frame {fid}: realsite not started: {e!r}"[:300], file=sys.stderr, flush=True)
         # (the child has its own copy of its stderr; this one would stay open while it is served)
         log.close()
         self.serve_frame(rt)
@@ -2257,9 +2295,10 @@ class Frames:
         """A frame runtime on the real clock (open_standalone, or open with REAL_FRAMES): its requests
         served until it exits. Its waits go to its own channel of the viewer, with the messages
         queued for it; beside a bridge tab, to wait_frame_bridge, and its other requests are served
-        in the tab one at a time with the page's (mlock)."""
+        in the tab one at a time with the page's (mlock). A runtime whose realsite could not be
+        started (rt.proc None) ends at once."""
         try:
-            while True:
+            while rt.proc is not None:
                 line = rt.proc.stdout.readline()
                 if not line:
                     break
@@ -2507,16 +2546,28 @@ class Frames:
             rt.reply(self.handle(rt, req))
 
     def handle(self, rt, req):
-        """A request other than a step (API_SLOW_MS: one served that long is logged, task 79471)."""
+        """A request other than a step (API_SLOW_MS: one served that long is logged, task 79471).
+        One that fails for want of descriptors (EMFILE or ENFILE: a pipe, file or subprocess it
+        needed) gets an error, as a page's request would, instead of ending the page's loop and
+        with it the service (B365)."""
         if not API_SLOW_MS:
-            return self._handle(rt, req)
+            return self._handle_or_fail(rt, req)
         t = time.perf_counter()
-        reply = self._handle(rt, req)
+        reply = self._handle_or_fail(rt, req)
         ms = (time.perf_counter() - t) * 1000
         if ms >= API_SLOW_MS:
             print(f"handle-slow {time.time():.3f} rt={rt.id} {req.get('op')} {req.get('call') or ''} {ms:.0f} ms {(req.get('url') or '')[:120]}",
                   file=sys.stderr, flush=True)
         return reply
+
+    def _handle_or_fail(self, rt, req):
+        try:
+            return self._handle(rt, req)
+        except OSError as e:
+            if e.errno not in (errno.EMFILE, errno.ENFILE):
+                raise
+            print(f"  runtime {rt.id}: {req.get('op')} failed: {e!r}"[:300], file=sys.stderr, flush=True)
+            return {"err": f"{req.get('op')}: {e!r}"[:300]}
 
     def _handle(self, rt, req):
         """A request other than a step."""

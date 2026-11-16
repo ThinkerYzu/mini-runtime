@@ -114,12 +114,23 @@ class Windows:
                    "metaReferrer": req.get("metaReferrer") or "", "initiatorSite": initiator_site, "user": bool(req.get("user")),
                    "name": name, "opener": bool(req.get("opener")), "doc": rt.doc,
                    "sessionStorage": ss if req.get("opener") else {}, "number": n}
-        mine, theirs = socket.socketpair()
-        env, session = child_env(self.out_dir, n, self.runtime, req["url"], request, theirs.fileno(), self.store)
-        os.makedirs(session, exist_ok=True)
-        log = open(os.path.join(self.out_dir, f"window-{n}.log"), "w")
-        args = [sys.executable] + (["-S"] if sys.flags.no_site else []) + [self.script]
-        proc = subprocess.Popen(args, env=env, stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT, pass_fds=(theirs.fileno(),))
+        opened = []
+        try:
+            mine, theirs = socket.socketpair()
+            opened += [mine, theirs]
+            env, session = child_env(self.out_dir, n, self.runtime, req["url"], request, theirs.fileno(), self.store)
+            os.makedirs(session, exist_ok=True)
+            log = open(os.path.join(self.out_dir, f"window-{n}.log"), "w")
+            opened.append(log)
+            args = [sys.executable] + (["-S"] if sys.flags.no_site else []) + [self.script]
+            proc = subprocess.Popen(args, env=env, stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT, pass_fds=(theirs.fileno(),))
+        except OSError as e:
+            # Out of descriptors (EMFILE, B365) or processes: this window.open fails, as a blocked
+            # popup does (null in the page), and the service and its other windows go on.
+            for f in opened:
+                f.close()
+            print(f"window {n}: not opened: {e!r}"[:300], file=sys.stderr, flush=True)
+            return {"err": f"window.open: {e!r}"[:300]}
         theirs.close()
         log.close()
         link = Link(mine)

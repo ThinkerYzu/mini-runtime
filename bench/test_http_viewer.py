@@ -13,6 +13,7 @@ import http.server
 import json
 import os
 from pathlib import Path
+import resource
 import hashlib
 import selectors
 import shutil
@@ -1157,6 +1158,26 @@ class MediaResources(unittest.TestCase):
         self.assertEqual(self.get(res["url"], "bytes=0-")[0], 503)
 
 
+class WindowOpenFailure(unittest.TestCase):
+    def test_open_out_of_descriptors(self):
+        """B365: a window.open whose process cannot be made (EMFILE) gets an error, as a blocked
+        popup does, keeps no descriptor and no window record, and raises nothing in the driver."""
+        import errno, types
+        from unittest import mock
+        import viewer_windows
+        out = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, out, True)
+        windows = viewer_windows.Windows(out, "/nonexistent.py", "demo", os.path.join(out, "store"), lambda *a: None, lambda: None)
+        rt = types.SimpleNamespace(origin="http://localhost:1", doc=None)
+        emfile = OSError(errno.EMFILE, "Too many open files")
+        with mock.patch.dict(os.environ, VIEWER_HTTP="127.0.0.1:0"), mock.patch.object(viewer_windows.subprocess, "Popen", side_effect=emfile):
+            before = len(os.listdir("/proc/self/fd"))
+            reply = windows.open(rt, {"url": "http://localhost:1/x", "user": True}, "http://localhost")
+            self.assertEqual(len(os.listdir("/proc/self/fd")), before)
+        self.assertIn("Too many open files", reply.get("err", ""))
+        self.assertEqual(windows.children, {})
+
+
 class Runtime(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory(prefix="mrt-http-viewer-")
@@ -1448,6 +1469,8 @@ class Runtime(unittest.TestCase):
             page = "frames.html"
         if self._testMethodName == "test_frame_churn_releases_descriptors":
             page = "frame-churn.html"
+        if self._testMethodName.startswith("test_frame_flood_"):
+            page = "frame-flood.html"
         # (B201) a second server: another origin of the page's site (localhost on its own port)
         self.server2 = None
         if self._testMethodName == "test_browser_cross_origin_media":
@@ -1495,12 +1518,17 @@ class Runtime(unittest.TestCase):
         # (the ASGI frontend's packages are in this interpreter's site packages)
         asgi = os.environ.get("VIEWER_FRONTEND") == "asgi"
         command = [sys.executable] + ([] if asgi else ["-S"]) + [str(HERE / "mini_realsites.py")]
-        if self._testMethodName == "test_frame_churn_releases_descriptors":
+        nofile = {"test_frame_churn_releases_descriptors": 96, "test_frame_flood_raises_descriptor_limit": 64,
+                  "test_frame_flood_at_descriptor_limit": 64}.get(self._testMethodName)
+        if nofile:
             # Limit only this isolated driver and its children, not the test runner/server.
             command = [sys.executable, "-S", "-c",
                        "import os,resource,runpy,sys; sys.path.insert(0,os.path.dirname(sys.argv[1])); "
-                       "resource.setrlimit(resource.RLIMIT_NOFILE,(96,resource.getrlimit(resource.RLIMIT_NOFILE)[1])); "
+                       f"resource.setrlimit(resource.RLIMIT_NOFILE,({nofile},resource.getrlimit(resource.RLIMIT_NOFILE)[1])); "
                        "runpy.run_path(sys.argv[1],run_name='__main__')", str(HERE / "mini_realsites.py")]
+            if self._testMethodName != "test_frame_flood_raises_descriptor_limit":
+                # (keep the low limit: the driver would raise it as Firefox does, B365)
+                env["MRT_NOFILE_RAISE"] = "0"
         self.proc = subprocess.Popen(command, env=env,
                                      stdout=subprocess.PIPE, stderr=self.stderr, text=True)
         selector = selectors.DefaultSelector()
@@ -1715,6 +1743,78 @@ class Runtime(unittest.TestCase):
         session, seq, elements = self.navigated(session)
         self.send_input(session, seq, elements["increment"], task=3)
         self.until(lambda: self.text(self.document()[2]["count"]) == "1")
+
+    def fds(self):
+        """How many descriptors the driver (the viewer service's process) holds"""
+        return len(list(Path(f"/proc/{self.proc.pid}/fd").iterdir()))
+
+    def nofile_soft(self):
+        """The driver's open-files soft limit, from /proc"""
+        for line in Path(f"/proc/{self.proc.pid}/limits").read_text().splitlines():
+            if line.startswith("Max open files"):
+                return int(line.split()[3])
+
+    def flood_open_window(self, session, seq, element, task):
+        """Click frame-flood.html's window.open; the new window's state once it is ready or failed"""
+        self.send_input(session, seq, element, task=task)
+        done = lambda ws: any(w["state"] in ("ready", "failed") for w in ws.values())
+        states = self.window_states(session, seq, done)
+        self.until(lambda: self.text(self.document()[2]["opened"]) == "object")
+        return [w for w in states.values() if w["state"] in ("ready", "failed")][0]
+
+    def test_frame_flood_raises_descriptor_limit(self):
+        """B365: started at a soft open-files limit of 64, the driver raises it as Firefox does
+        (to 65536 or the hard limit), so 40 live frame runtimes, which hold more descriptors than
+        64, and a window.open after them work."""
+        hard = resource.getrlimit(resource.RLIMIT_NOFILE)[1]
+        self.assertEqual(self.nofile_soft(), min(65536, hard) if hard != resource.RLIM_INFINITY else 65536)
+        session, batches = self.snapshot()
+        elements = self.elements(batches)
+        self.call("input", {"session": session, "ack": batches[-1]["seq"], "events": []})
+        self.send_input(session, batches[-1]["seq"], elements["start"])
+        batches, elements = self.collect(session, lambda e: e.get("loaded", {}).get("text") == "40", batches, limit=60)
+        self.assertEqual(elements["loaded"]["text"], "40", self.stderr.name)
+        # (the live frames' descriptors are past the limit the driver was started with)
+        self.assertGreater(self.fds(), 64)
+        self.assertEqual(self.flood_open_window(session, batches[-1]["seq"], elements["open"], task=2)["state"], "ready")
+        self.assertIsNone(self.proc.poll())
+
+    def test_frame_flood_at_descriptor_limit(self):
+        """B365: with the limit kept at 64 (MRT_NOFILE_RAISE=0), the frames past it fail one by one
+        (EMFILE) and the service goes on: once they are removed, input and window.open work."""
+        session, batches = self.snapshot()
+        elements = self.elements(batches)
+        self.call("input", {"session": session, "ack": batches[-1]["seq"], "events": []})
+        baseline = self.fds()
+        self.send_input(session, batches[-1]["seq"], elements["start"])
+        log = Path(self.stderr.name)
+        end = time.monotonic() + 60
+        while "not started" not in log.read_text() and time.monotonic() < end:
+            time.sleep(0.5)
+        self.assertIn("Too many open files", log.read_text())
+        time.sleep(3)
+        self.assertIsNone(self.proc.poll(), log.read_text()[-3000:])
+        # The service answers again once the frames are gone (its own requests need descriptors too).
+        session, seq, el = self.retry(self.document)
+        self.retry(lambda: self.send_input(session, seq, el["clear"], task=2))
+        self.until(lambda: self.fds() <= baseline + 8, timeout=60)
+        session, seq, el = self.document()
+        self.send_input(session, seq, el["increment"], task=3)
+        self.until(lambda: self.text(self.document()[2]["count"]) == "1")
+        session, seq, el = self.document()
+        self.assertEqual(self.flood_open_window(session, seq, el["open"], task=4)["state"], "ready")
+        self.assertIsNone(self.proc.poll())
+
+    def retry(self, call, timeout=30):
+        """`call()`, retried while the service cannot take the request (out of descriptors)"""
+        end = time.monotonic() + timeout
+        while True:
+            try:
+                return call()
+            except (OSError, HTTPError):
+                if time.monotonic() > end:
+                    raise
+                time.sleep(1)
 
     def test_cross_origin_frames(self):
         """B201 (task d0ea9): standalone, a cross-site frame runs in a runtime of its own and its

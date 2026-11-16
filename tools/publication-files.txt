@@ -261,6 +261,7 @@ bench/http-viewer/editable.html
 bench/http-viewer/fragment-scroll.html
 bench/http-viewer/frame-churn-child.html
 bench/http-viewer/frame-churn.html
+bench/http-viewer/frame-flood.html
 bench/http-viewer/frames-child.css
 bench/http-viewer/frames-child.html
 bench/http-viewer/frames.html
