@@ -47,6 +47,22 @@ Closing the client's stdin shuts down the runtime and browser viewer and release
 
 The pinned SDK supports the 2026-07-28 per-request protocol and the 2025-11-25 initialization handshake over stdio.
 
+## Subscribe to new tabs
+
+The resource `mini-runtime://viewer/windows` lists the current page's open child tabs. Each entry has an `id`, the destination `url` from opening the tab, and `state` (`opening` or `ready`). A ready tab includes a tokenized `viewer_url` you can open in a browser. Closed and failed tabs disappear from the snapshot.
+
+With MCP 2026-07-28, subscribe using `subscriptions/listen` over stdio or Streamable HTTP. The server sends `notifications/resources/updated` as tabs open, become ready or disappear. Read the resource once after subscribing and again after each update. Updates may be coalesced. After a disconnect, subscribe again and read the current snapshot.
+
+```python
+uri = "mini-runtime://viewer/windows"
+async with client.listen(resource_subscriptions=[uri]) as changes:
+    print((await client.read_resource(uri)).contents[0].text)
+    async for change in changes:
+        print((await client.read_resource(uri)).contents[0].text)
+```
+
+Clients using the 2025-11-25 handshake can read the resource. Push requires the modern subscription protocol. The MCP host decides when to surface a notification to its agent.
+
 ## Connect a client
 
 The endpoint speaks MCP's Streamable HTTP transport. Authenticate every request with `Authorization: Bearer TOKEN`, where `TOKEN` is the contents of the printed token file (mode 600). This token is separate from the viewer URL's token: page evaluation is a stronger capability than viewing, and the viewer token is refused at `/mcp` (as a bearer token, and in any query string).
@@ -181,7 +197,7 @@ A lost reply is not evidence that nothing happened. Ask `operation.status` with 
 | Legacy HTTP protocol sessions | 16 at once, ended after 10 idle minutes |
 | Page diagnostics | 1000 records / 1 MiB kept per runtime, 100 per call; 500 records / 512 KiB per document between calls |
 
-The HTTP endpoint listens on IPv4 loopback with the viewer. Before the SDK reads the request, the endpoint requires the listener's own `Host`, an `Origin` (when sent) equal to the viewer's origin, an empty query string and the bearer token. Each service controls one top-level page. New windows run in separate viewer services outside the original session's MCP control. Not supported: remote hosting, OAuth, screenshots, isolated script worlds and scripts that run on every new document.
+The HTTP endpoint listens on IPv4 loopback with the viewer. Before the SDK reads the request, the endpoint requires the listener's own `Host`, an `Origin` (when sent) equal to the viewer's origin, an empty query string and the bearer token. Each service controls one top-level page. Use the open-tabs resource to discover child viewer URLs. Not supported: remote hosting, OAuth, screenshots, isolated script worlds and scripts that run on every new document.
 
 The service writes one line per call to `mcp.log` in the session directory: time, tool, operation id, outcome code, duration and sizes. Tokens, scripts, arguments, results and page content are not logged. Values an authenticated client asks for can contain page data; keep client transcripts as private as the profile.
 

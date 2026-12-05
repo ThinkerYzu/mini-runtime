@@ -34,9 +34,11 @@ import httpx2
 from mcp import Client, StdioServerParameters
 from mcp.client.stdio import stdio_client
 from mcp.client.streamable_http import streamable_http_client
+from mcp.shared.subscriptions import ResourceUpdated
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
+WINDOWS_URI = "mini-runtime://viewer/windows"
 MODERN = {"Accept": "application/json, text/event-stream", "Content-Type": "application/json", "MCP-Protocol-Version": "2026-07-28"}
 
 # localhost:PORT is the page's origin, 127.0.0.1:PORT a second one (its child frames run in runtimes of their own)
@@ -60,6 +62,18 @@ fetch('/missing.json').catch(() => {});
 console.error('kid error');</script>""",
     "kid2.html": "<!doctype html><title>kid2</title><p>replaced</p><script>window.kidMark = 'kid2';</script>",
     "next.html": "<!doctype html><title>next</title><p id=p>next page</p>",
+    "windows.html": """<!doctype html><title>New tabs</title><button id=open>Open</button>
+<script>
+let released = false;
+let child;
+document.getElementById('open').addEventListener('click', () => {
+  const openWhenReleased = () => {
+    if (released) child = window.open('next.html');
+    else setTimeout(openWhenReleased, 25);
+  };
+  setTimeout(openWhenReleased, 25);
+});
+</script>""",
 }
 
 
@@ -200,6 +214,70 @@ class Service(unittest.TestCase):
             with e:
                 return e.code, e.read()
 
+    async def window_subscription_flow(self, client):
+        resources = await client.list_resources()
+        self.assertIn(WINDOWS_URI, {str(resource.uri) for resource in resources.resources})
+
+        async def windows():
+            result = await client.read_resource(WINDOWS_URI)
+            return json.loads(result.contents[0].text)["windows"]
+
+        async def on_change(subscription):
+            event = await asyncio.wait_for(anext(subscription), 10)
+            self.assertEqual(event, ResourceUpdated(WINDOWS_URI))
+            return await windows()
+
+        opened = await self.ok(client, "runtime.open", url=self.base + "windows.html", operation_id=self.op())
+        rid = opened["runtime_id"]
+        doc = (await self.frames(client, rid, count=1))["main"]["document_id"]
+        origin, token = opened["viewer_url"].split("/?token=")
+
+        def viewer_request(path, data=None):
+            request = Request(origin + "/api/" + path, data=None if data is None else json.dumps(data).encode(),
+                              headers={"X-Viewer-Token": token, "Content-Type": "application/json"})
+            with urlopen(request, timeout=5) as response:
+                return json.load(response)
+
+        def nodes(spec):
+            if isinstance(spec, dict):
+                yield spec
+                for child in spec.get("c", []):
+                    yield from nodes(child)
+
+        # The renderer input path grants the page transient user activation.
+        session = viewer_request("attach", {"runtime": "page", "viewport": [800, 600]})["session"]
+        snapshot = viewer_request(f"poll?session={session}&after=0")["batches"]
+        button = next(node["i"] for batch in snapshot for op in batch["ops"] if op[0] == "c"
+                      for spec in op[2] for node in nodes(spec) if dict(node.get("a", [])).get("id") == "open")
+        seq = snapshot[-1]["seq"]
+        viewer_request("input", {"session": session, "ack": seq, "events": []})
+        async with client.listen(resource_subscriptions=[WINDOWS_URI]) as subscription:
+            self.assertEqual(subscription.honored.resource_subscriptions, [WINDOWS_URI])
+            self.assertEqual(await windows(), [])
+            viewer_request("input", {"session": session, "ack": seq, "events": [
+                {"type": "click", "iface": "MouseEvent", "target": button, "active": button, "task": 1,
+                 "bubbles": True, "cancelable": True, "composed": True, "fields": {"button": 0}},
+            ]})
+            self.assertEqual(await windows(), [])
+            await self.value_of(client, rid, doc, "() => { released = true; }")
+            while True:
+                tabs = await on_change(subscription)
+                self.assertEqual(len(tabs), 1)
+                self.assertEqual(tabs[0]["url"], self.base + "next.html")
+                if tabs[0]["state"] == "ready":
+                    break
+                self.assertEqual(tabs[0]["state"], "opening")
+            tab = tabs[0]
+            self.assertIsInstance(tab["id"], int)
+            self.assertNotEqual(tab["viewer_url"], opened["viewer_url"])
+            with urlopen(tab["viewer_url"], timeout=5) as response:
+                self.assertEqual(response.status, 200)
+            runtimes = (await self.ok(client, "runtime.list"))["runtimes"]
+            self.assertEqual([runtime["runtime_id"] for runtime in runtimes], [rid])
+            await self.value_of(client, rid, doc, "() => { child.close(); }")
+            while await on_change(subscription):
+                pass
+
 
 class Stdio(Service):
     """Launch stdio the way an MCP host does, and verify cleanup without a browser."""
@@ -220,6 +298,8 @@ class Stdio(Service):
         with (self.root / "stderr.log").open("w+") as stderr:
             async with Client(stdio_client(self.parameters(), errlog=stderr), mode=mode, raise_exceptions=True) as client:
                 self.assertIn("page.evaluate", {tool.name for tool in (await client.list_tools()).tools})
+                resource = await client.read_resource(WINDOWS_URI)
+                self.assertEqual(json.loads(resource.contents[0].text), {"windows": []})
                 self.assertEqual((await self.ok(client, "runtime.list"))["runtimes"], [])
                 opened = await self.ok(client, "runtime.open", url=self.base + "app.html", operation_id=self.op())
                 rid, pid, viewer_url = opened["runtime_id"], opened["pid"], opened["viewer_url"]
@@ -249,6 +329,14 @@ class Stdio(Service):
 
     def test_legacy(self):
         self.run_async(self.flow("legacy"), timeout=60)
+
+    def test_window_subscription(self):
+        async def flow():
+            with (self.root / "stderr.log").open("w") as stderr:
+                async with Client(stdio_client(self.parameters(), errlog=stderr), mode="2026-07-28") as client:
+                    await self.window_subscription_flow(client)
+
+        self.run_async(flow(), timeout=40)
 
     @contextmanager
     def launch(self, *args):
@@ -285,6 +373,15 @@ class Stdio(Service):
 
 class Headless(Service):
     """The whole flow with no renderer at all"""
+
+    def test_window_subscription(self):
+        self.start()
+
+        async def flow():
+            async with self.client(mode="2026-07-28") as client:
+                await self.window_subscription_flow(client)
+
+        self.run_async(flow(), timeout=40)
 
     def test_access_policy(self):
         self.start()

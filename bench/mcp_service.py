@@ -4,9 +4,9 @@
 viewer's own routes, in the driver's process. The official Python MCP SDK (pinned in
 tools/requirements-mcp.txt) speaks the protocol: MCP 2026-07-28's single-exchange requests and the
 2025-11-25 initialize handshake with its sessions, JSON or SSE responses, version checks and
-cancellation. This module only maps tools onto runtime control (runtime_control.Application and
-its Broker), which owns the runtime slot, identities, ordering, deadlines and outcomes; nothing here
-runs in the page, and nothing of MCP reaches the runtime.
+cancellation. This module maps tools onto runtime control (runtime_control.Application and its
+Broker) and exposes the viewer's child-window state as a resource. Neither transport runs in the
+page runtime.
 
 Stdio uses the same tool handlers through the SDK's pipe transport. The launching client owns the
 session; stdin EOF stops the viewer and runtime.
@@ -21,6 +21,7 @@ session; stdin EOF stops the viewer and runtime.
 - Default logs (`log_file`) hold the tool, operation id, timing, sizes and outcome code; never the
   token, scripts, arguments, results or page content.
 """
+import asyncio
 from collections import OrderedDict
 from contextlib import asynccontextmanager
 import json
@@ -35,6 +36,7 @@ import mcp_types as types
 from mcp.server.lowlevel import Server
 from mcp.server.stdio import stdio_server
 from mcp.server.streamable_http_manager import StreamableHTTPSessionManager
+from mcp.server.subscriptions import InMemorySubscriptionBus, ListenHandler, ResourceUpdated
 from mcp.server.transport_security import TransportSecuritySettings
 from mcp.shared.exceptions import MCPError
 
@@ -48,6 +50,7 @@ MAX_SESSIONS = 16                   # legacy (2025-11-25) protocol sessions at o
 SESSION_IDLE_S = 600                # a legacy session idle this long is ended
 RETAIN_COUNT = runtime_control.RETAIN_COUNT
 RETAIN_S = runtime_control.RETAIN_S
+WINDOWS_URI = "mini-runtime://viewer/windows"
 
 # ---- tool schemas ----
 
@@ -179,7 +182,9 @@ TOOLS = {
 INSTRUCTIONS = ("Controls one mini-runtime page. Open one with runtime.open (or find it with runtime.list), read frame and "
                 "document ids with page.info, then use page.evaluate for custom inspection, waiting and scripted "
                 "interaction, page.click/type/key/scroll/navigate for basic input, and page.diagnostics for the page's "
-                "errors and failed requests. Every page tool needs the current document_id; mutating tools need a fresh operation_id. A person can watch the same page at the viewer URL.")
+                "errors and failed requests. Every page tool needs the current document_id; mutating tools need a fresh "
+                "operation_id. A person can watch the same page at the viewer URL. Discover child tabs by reading "
+                "mini-runtime://viewer/windows or subscribing to its changes.")
 
 
 class Lifecycle:
@@ -207,8 +212,12 @@ class ToolServer:
 
     def __init__(self, app, log_file=None):
         self.app, self.broker = app, app.broker
+        self.subscriptions = InMemorySubscriptionBus()
         self.server = Server("mini-runtime-viewer", version=VERSION, instructions=INSTRUCTIONS,
-                             on_list_tools=self.list_tools, on_call_tool=self.call_tool)
+                             on_list_tools=self.list_tools, on_call_tool=self.call_tool,
+                             on_list_resources=self.list_resources, on_read_resource=self.read_resource,
+                             on_subscriptions_listen=ListenHandler(self.subscriptions, max_subscriptions=16,
+                                                                   max_buffered_events=32))
         self.tools = [types.Tool(name=name, description=description, input_schema=params, output_schema=output, annotations=hints)
                       for name, (description, params, output, hints) in TOOLS.items()]
         self.validators = {name: jsonschema.Draft202012Validator(spec[1]) for name, spec in TOOLS.items()}
@@ -228,6 +237,73 @@ class ToolServer:
         # (the SDK's own request logging stays at warnings)
         for name in ("mcp", "httpx2", "uvicorn"):
             logging.getLogger(name).setLevel(logging.WARNING)
+
+    # ---- resources ----
+
+    def windows(self):
+        windows = self.app.service.viewer.open_windows()
+        return [
+            {"id": window["id"], "state": window["state"], "url": window["url"],
+             **({"viewer_url": window["viewer"]} if window.get("viewer") else {})}
+            for window in windows
+        ]
+
+    async def list_resources(self, ctx, params):
+        return types.ListResourcesResult(resources=[
+            types.Resource(uri=WINDOWS_URI, name="viewer-windows", title="Open viewer tabs",
+                           description="Child tabs opened by the current runtime, with their viewer URLs when ready.",
+                           mime_type="application/json"),
+        ])
+
+    async def read_resource(self, ctx, params):
+        if str(params.uri) != WINDOWS_URI:
+            raise MCPError(-32002, "Unknown resource")
+        return types.ReadResourceResult(contents=[
+            types.TextResourceContents(uri=WINDOWS_URI, mime_type="application/json",
+                                       text=json.dumps({"windows": self.windows()})),
+        ])
+
+    @asynccontextmanager
+    async def window_updates(self):
+        """Coalesce driver-thread window changes into an SDK resource invalidation."""
+        service = self.app.service
+        loop = asyncio.get_running_loop()
+        changed = asyncio.Event()
+        lock = threading.Lock()
+        watching, pending = True, False
+
+        def notify():
+            nonlocal pending
+            with lock:
+                if watching and not pending:
+                    pending = True
+                    loop.call_soon_threadsafe(changed.set)
+
+        async def publish():
+            nonlocal pending
+            previous = self.windows()
+            while True:
+                await changed.wait()
+                with lock:
+                    pending = False
+                    changed.clear()
+                windows = self.windows()
+                if windows != previous:
+                    previous = windows
+                    await self.subscriptions.publish(ResourceUpdated(WINDOWS_URI))
+
+        service.on_windows_changed = notify
+        try:
+            async with anyio.create_task_group() as tasks:
+                tasks.start_soon(publish)
+                try:
+                    yield
+                finally:
+                    tasks.cancel_scope.cancel()
+        finally:
+            with lock:
+                watching = False
+            service.on_windows_changed = None
 
     # ---- tools ----
 
@@ -400,7 +476,7 @@ class Endpoint(ToolServer):
 
     @asynccontextmanager
     async def lifespan(self):
-        async with self.manager.run():
+        async with self.window_updates(), self.manager.run():
             yield
 
     # ---- HTTP: access policy, then the SDK ----
@@ -458,7 +534,7 @@ async def serve_stdio(app, stdin, stdout, log_file=None):
         app.stop()
 
     try:
-        async with stdio_server(stdin=request_lines(), stdout=anyio.wrap_file(stdout)) as (read, write):
+        async with tools.window_updates(), stdio_server(stdin=request_lines(), stdout=anyio.wrap_file(stdout)) as (read, write):
             await tools.server.run(read, write, tools.server.create_initialization_options())
     except* BrokenPipeError:
         pass  # The client closed its read end.

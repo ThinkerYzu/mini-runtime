@@ -190,6 +190,7 @@ class Viewer:
         # commit starts a new one, so a control record never reaches the next document), and the
         # one dispatch sequence that orders accepted input batches and control records
         self.observer = None
+        self.on_windows_changed = None
         self.doc_epoch = 0
         self.dispatch_seq = 0
         self.stats = {"media_resources": 0, "media_resource_requests": 0, "media_resource_bytes": 0, "media_resource_chunks": 0, "media_resource_cancels": 0, "image_resource_fetches": 0, "image_resource_errors": 0, "media_ops": 0, "media_replays": 0, "media_bytes": 0, "media_events": 0, "media_queries": 0, "media_attach_waits": 0, "media_cache_answers": 0, "media_resets": 0, "media_stale_events": 0, "webgl_jobs": 0, "webgl_timeouts": 0, "webgl_dummy": 0, "webgl_native": 0, "webgl_replays": 0, "webgl_overflows": 0, "attachments": 0, "snapshots": 0, "resyncs": 0, "events": 0,
@@ -513,6 +514,13 @@ class Viewer:
             if state == "failed":
                 self._notice(f"New window for {entry.get('url')} failed: {fields.get('why')}")
             self._notify_all()
+        if self.on_windows_changed:
+            self.on_windows_changed()
+
+    def open_windows(self):
+        """Snapshot child windows independently of the renderer's poll cursor."""
+        with self.lock:
+            return [dict(window) for window in self.windows.values() if window["state"] in ("opening", "ready")]
 
     def close_window(self):
         """This window's page closed it (window.close()), or its opener's driver ended: the runtime
@@ -1062,6 +1070,7 @@ class BaseService:
         # bearer token its /control/<op> requests carry; separate from the renderer's token
         self.control = None
         self.control_token = None
+        self.on_windows_changed = None
         # (a check's switch) answer /api/ws with 404, as a server without WebSockets would
         self.websocket_refused = False
         self.idle_viewer = viewer if viewer.name is None else None
@@ -1084,7 +1093,14 @@ class BaseService:
     def set_viewer(self, viewer):
         """Serve another runtime's viewer (runtime control): renderer sessions of the old one end."""
         viewer.resource_base = self.origin
+        viewer.on_windows_changed = self.notify_windows_changed
         self.viewer = viewer
+        self.notify_windows_changed()
+
+    def notify_windows_changed(self):
+        callback = self.on_windows_changed
+        if callback is not None:
+            callback()
 
     def call(self, op, req):
         """One API op for either transport: its result. Raises NotFound for an unknown op or
