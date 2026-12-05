@@ -39,6 +39,8 @@ VIEWER_BROWSER=1 FIREFOX_BIN=/path/to/firefox PYTHONPATH=~/.local/share/mini-run
   xvfb-run -a <browser python> bench/test_mcp.py Viewer
 ```
 
+`bench/test_mcp.py Stdio` runs the stdio cases without a browser. It checks both protocol versions, page control, the loopback viewer, and cleanup on stdin EOF.
+
 The launcher suite covers URL validation, launch from another working directory, inherited benchmark-setting isolation, native profile persistence/isolation, profile locking and clean termination. It uses local HTTP and Python `-S` without a browser or recording.
 
 The standalone suite has 21 checks, covering built-in desktop/isolated environments, consistent network identity, strict explicit recording overrides and page-facing bridge cases such as `requestIdleCallback`'s counting-down deadline (`bridge-cases/idle-deadline.html`). The viewer suite has 88 cases: 50 run without a browser and 38 require `VIEWER_BROWSER=1`. Browser cases load the viewer with its default transport (WebSocket, falling back to long polling); `VIEWER_TRANSPORT=poll` or `ws` runs them on one transport only. Run the browser cases on both `poll` and the default. The local fixtures use the built-in environment and their own HTTP servers. To run all viewer cases, use the pinned ordinary-Python virtual environment from [build setup](build.md#recording-the-browser-environment):

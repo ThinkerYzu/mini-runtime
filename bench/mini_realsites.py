@@ -66,6 +66,8 @@ VIEWER_CONTROL=FILE  with VIEWER_HTTP: runtime control (bench/runtime_control.py
 VIEWER_MCP=FILE     with VIEWER_HTTP: runtime control served as MCP at /mcp (bench/mcp_service.py) on
                     the ASGI frontend, as VIEWER_CONTROL but with MCP's bearer token written to FILE and
                     no /control/<op>. Needs tools/requirements-mcp.txt (tools/view.py --mcp).
+VIEWER_MCP_STDIO=1  with VIEWER_HTTP: serve MCP over the client's pipes (tools/view.py --mcp-stdio).
+                    The viewer stays on loopback; closing stdin ends the driver and the page.
 VIEWER_FRONTEND=asgi  serve the viewer on the ASGI frontend (bench/viewer_asgi.py) without MCP, for
                     checks; the standard library's serves it otherwise.
 VIEWER_MEDIA_REPLAY_UNLIMITED=1  disable HTTP MSE replay byte/command retention quotas.
@@ -123,6 +125,16 @@ Every request the runtime makes through the bridge is listed in realsites-mini/<
 (method, URL, status or error), to diff against the proxy's log of a Firefox run.
 """
 import contextlib, errno, functools, json, os, queue, resource, shlex, shutil, subprocess, sys, threading, time
+
+VIEWER_MCP_STDIO = bool(os.environ.get("VIEWER_HTTP")) and os.environ.get("VIEWER_MCP_STDIO") == "1"
+if VIEWER_MCP_STDIO:
+    # Reserve the original pipes before driver startup or any child can write to stdout.
+    mcp_stdin = os.fdopen(os.dup(0), "rb")
+    mcp_stdout = os.fdopen(os.dup(1), "w", encoding="utf-8", newline="\n")
+    with open(os.devnull, "rb") as devnull:
+        os.dup2(devnull.fileno(), 0)
+    os.dup2(2, 1)
+
 import firefox_exit
 # This process serves every runtime's requests, each runtime's on a thread of its own: the page's and,
 # beside a page with ad frames, hundreds of frame runtimes', most of them waking on short timers. A
@@ -274,9 +286,10 @@ if WINDOW is not None and os.environ.get("MRT_WINDOW_FD"):
     import viewer_windows
     OPENER_LINK = viewer_windows.ChildLink(WINDOW, int(os.environ["MRT_WINDOW_FD"]))
 VIEWER_CONTROL = (os.environ.get("VIEWER_CONTROL") or VIEWER_MCP) if VIEWER_HTTP else None
-if VIEWER_CONTROL and not os.environ.get("ONLY"):
+CONTROL_ENABLED = VIEWER_CONTROL or VIEWER_MCP_STDIO
+if CONTROL_ENABLED and not os.environ.get("ONLY"):
     NAMES = []
-if VIEWER_HTTP and len(NAMES) != (0 if VIEWER_CONTROL and not NAMES else 1):
+if VIEWER_HTTP and len(NAMES) != (0 if CONTROL_ENABLED and not NAMES else 1):
     sys.exit("VIEWER_HTTP serves one runtime per process; select it with ONLY=name")
 
 PREFS = {
@@ -1481,6 +1494,7 @@ class ApiProcesses:
         # User-Agent and Accept-Language
         self.net_env = net_env or {}
         self.procs = {}             # site -> its mrt-api
+        self.interrupted = False
         self.started = 0            # processes started, the dropped ones included
         self.sites = []             # the sites they were started for
         self.dropped = 0            # times the processes were dropped with the bridge tab (bridgeDrop)
@@ -1527,6 +1541,8 @@ class ApiProcesses:
 
     def _call(self, site, top, req):
         with self.lock:
+            if self.interrupted:
+                return {"err": "mrt-api interrupted during shutdown"}
             proc = self.procs.get(site)
             if proc is None:
                 log = open(os.path.join(OUT_DIR, f"{self.logs}-api-{self.started}.log"), "w")
@@ -1553,6 +1569,13 @@ class ApiProcesses:
         if not line:
             return {"err": f"mrt-api for {site} ended (exit {proc.poll()})"}
         return json.loads(line)
+
+    def interrupt(self):
+        """Unblock an initial fetch and refuse retries while the driver shuts down."""
+        with self.lock:
+            self.interrupted = True
+            for proc in self.procs.values():
+                proc.kill()
 
     def close(self):
         for proc in self.procs.values():
@@ -3240,12 +3263,14 @@ def run(name, url, app=None):
             if why:
                 return {"url": url, "error": "document: " + why}
         else:
-            doc = document_bytes(doc_fetch(doc_req))
-        if "err" in doc:
-            # Docs' recording first answers its document with a redirect to the login page and back, which
-            # a fetch of the page's origin cannot follow across origins (task 6da8; a profile without the
-            # login cookies, as Fenix's fresh one, gets it): fetched as a script source is, from the chrome side
-            doc = doc_fetch({"op": "fetch", "url": final, "method": "GET", "headers": [], "body": None, "script": True})
+            opening = app.opening_document(api.interrupt) if VIEWER_MCP_STDIO else contextlib.nullcontext()
+            with opening:
+                doc = document_bytes(doc_fetch(doc_req))
+                if "err" in doc:
+                    # Docs' recording first answers its document with a redirect to the login page and back, which
+                    # a fetch of the page's origin cannot follow across origins (task 6da8; a profile without the
+                    # login cookies, as Fenix's fresh one, gets it): fetched as a script source is, from the chrome side
+                    doc = doc_fetch({"op": "fetch", "url": final, "method": "GET", "headers": [], "body": None, "script": True})
         if "err" in doc:
             return {"url": url, "error": "document: " + doc["err"]}
         html_file = os.path.join(OUT_DIR, name + ".html")
@@ -4031,7 +4056,7 @@ def run(name, url, app=None):
 
 out_file = os.path.join(HERE, os.environ.get("MINI_OUT", "mini_realsites_replay.json" if replay.MODE else "mini_realsites.json"))
 results = json.load(open(out_file)) if os.path.exists(out_file) else {}
-if VIEWER_CONTROL:
+if CONTROL_ENABLED:
     # runtime control: the listener first, then each runtime opened into its slot, run here
     import http_viewer, runtime_control
     # page.evaluate's helper (runtime_control.js) runs before the page's scripts in every runtime of
@@ -4053,12 +4078,12 @@ if VIEWER_CONTROL:
         service.mcp = mcp_service.Endpoint(app, service, log_file=os.path.join(OUT_DIR, "mcp.log"))
     else:
         service = http_viewer.Service(VIEWER_HTTP, http_viewer.Viewer.idle())
-        app = runtime_control.Application(service, VIEWER_CONTROL)
+        app = runtime_control.Application(service, None if VIEWER_MCP_STDIO else VIEWER_CONTROL)
     service.start(on_signal=app.stop)
     print(f"VIEWER_URL {service.url}", flush=True)
     if VIEWER_MCP:
         print(f"MCP {service.origin}/mcp token file {VIEWER_MCP}", flush=True)
-    else:
+    elif VIEWER_CONTROL:
         print(f"CONTROL {service.origin}/control/ token file {VIEWER_CONTROL}", flush=True)
     if NAMES:
         app.request_open(SITES[NAMES[0]])
@@ -4069,8 +4094,22 @@ if VIEWER_CONTROL:
         results[name] = result
         json.dump(results, open(out_file, "w"), indent=1)
         return result
+    stdio_failed = threading.Event()
+    if VIEWER_MCP_STDIO:
+        import anyio, mcp_service
+
+        def run_mcp_stdio():
+            try:
+                anyio.run(mcp_service.serve_stdio, app, mcp_stdin, mcp_stdout, os.path.join(OUT_DIR, "mcp.log"))
+            except Exception:
+                stdio_failed.set()
+                raise
+            finally:
+                app.stop()
+
+        threading.Thread(target=run_mcp_stdio, name="mcp-stdio", daemon=True).start()
     app.serve(run_slot)
-    os._exit(0)
+    os._exit(1 if stdio_failed.is_set() else 0)
 for name in NAMES:
     # RESUME=1: a site already in the results without an error is kept, not run again (a collection
     # of many sites taken up where it stopped)

@@ -39,18 +39,21 @@ def xdg_home(name, fallback):
     return path if path.is_absolute() else fallback
 
 
-def mcp_missing():
-    """Why this interpreter cannot serve --mcp, with what to do about it; None when it can."""
+def mcp_missing(option):
+    """Return setup instructions if this interpreter cannot serve the requested MCP transport."""
     install = (f'Install the pinned MCP packages into a virtual environment and run the launcher with its Python:\n'
                f'  python3 -m venv ~/.local/share/mini-runtime/mcp-venv\n'
                f'  ~/.local/share/mini-runtime/mcp-venv/bin/pip install -r {ROOT / "tools/requirements-mcp.txt"}\n'
-               f'  ~/.local/share/mini-runtime/mcp-venv/bin/python {ROOT / "tools/view.py"} --mcp [URL]\n')
+               f'  ~/.local/share/mini-runtime/mcp-venv/bin/python {ROOT / "tools/view.py"} {option} [URL]\n')
     if sys.version_info < (3, 11):
-        return f'--mcp needs Python 3.11 or later (this is {sys.version.split()[0]}).\n' + install
+        return f'{option} needs Python 3.11 or later (this is {sys.version.split()[0]}).\n' + install
     import importlib.util
-    absent = [name for name in ('mcp', 'uvicorn', 'websockets', 'anyio', 'jsonschema') if importlib.util.find_spec(name) is None]
+    packages = ('mcp', 'anyio', 'jsonschema')
+    if option == '--mcp':
+        packages += ('uvicorn', 'websockets')
+    absent = [name for name in packages if importlib.util.find_spec(name) is None]
     if absent:
-        return f'--mcp needs packages this Python does not have: {", ".join(absent)}.\n' + install
+        return f'{option} needs packages this Python does not have: {", ".join(absent)}.\n' + install
     return None
 
 
@@ -62,15 +65,19 @@ def main():
                         help='native profile directory (default: %(default)s)')
     parser.add_argument('--port', type=port_number, default=0, help='loopback viewer port; 0 chooses a free port (default)')
     parser.add_argument('--environment', type=Path, help='optional comparison environment recording instead of built-in defaults')
-    parser.add_argument('--mcp', action='store_true',
+    mcp = parser.add_mutually_exclusive_group()
+    mcp.add_argument('--mcp', dest='mcp', action='store_const', const='--mcp',
                         help='serve MCP at /mcp on the viewer origin (docs/mcp.md): the service starts first and stays when '
                              'the page is closed; the URL is optional; the bearer token is written to the session directory. '
                              'Needs Python 3.11+ and the packages in tools/requirements-mcp.txt')
+    mcp.add_argument('--mcp-stdio', dest='mcp', action='store_const', const='--mcp-stdio',
+                     help='serve MCP on stdin/stdout until the client disconnects; the URL is optional. '
+                          'Needs Python 3.11+ and the packages in tools/requirements-mcp.txt')
     args = parser.parse_args()
     if args.url is None and not args.mcp:
-        parser.error('a site URL is required (or --mcp to start with no page)')
+        parser.error('a site URL is required (or --mcp / --mcp-stdio to start with no page)')
     if args.mcp:
-        missing = mcp_missing()
+        missing = mcp_missing(args.mcp)
         if missing:
             parser.exit(1, missing)
     for binary in (ROOT / 'mrt-js/target/release/realsite', ROOT / 'mrt-api/target/release/mrt-api'):
@@ -105,12 +112,15 @@ def main():
                        MINI_DIR=str(session), MINI_OUT=str(session / 'report.json'))
             if args.url is not None:
                 env.update(ONLY='page', EXTRA_SITES=json.dumps({'page': args.url}))
-            if args.mcp:
+            if args.mcp == '--mcp':
                 env['VIEWER_MCP'] = str(session / 'mcp-token')
+            elif args.mcp == '--mcp-stdio':
+                env['VIEWER_MCP_STDIO'] = '1'
             if environment is not None:
                 env['API_ENV'] = str(environment)
-            print(f'Profile: {profile}', flush=True)
-            print(f'Session files: {session}', flush=True)
+            output = sys.stderr if args.mcp == '--mcp-stdio' else sys.stdout
+            print(f'Profile: {profile}', file=output, flush=True)
+            print(f'Session files: {session}', file=output, flush=True)
             # The driver owns service signals/cleanup. Retain the profile lock until it exits,
             # including if its launching terminal dies. API/runtime children close this descriptor.
             os.set_inheritable(lock.fileno(), True)

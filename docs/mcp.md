@@ -1,17 +1,17 @@
 # MCP service
 
-`python3 tools/view.py --mcp [URL]` serves the [Model Context Protocol](https://modelcontextprotocol.io/) at `/mcp` on the viewer's loopback origin. An MCP client (an AI agent, or a script) can open a page in the runtime, inspect it with injected JavaScript, click, type, scroll and navigate, while a person watches and uses the same page through the ordinary viewer URL. Commands below run from the repository root.
+`tools/view.py` supports the [Model Context Protocol](https://modelcontextprotocol.io/) over stdio and Streamable HTTP. Clients can open a page, inspect it with JavaScript, click, type, scroll and navigate while a person uses the same page in the browser viewer. Commands below run from the repository root.
 
 ## Install and launch
 
-The endpoint uses the official MCP Python SDK and an ASGI server. They are optional: ordinary `tools/view.py URL` runs need neither. Install the exact tested releases into a virtual environment (Python 3.11 or later; tested with 3.14.4):
+Both modes use the official MCP Python SDK. Streamable HTTP also uses an ASGI server. Install the optional packages into a virtual environment (Python 3.11 or later, tested with 3.14.4).
 
 ```sh
 python3 -m venv ~/.local/share/mini-runtime/mcp-venv
 ~/.local/share/mini-runtime/mcp-venv/bin/pip install -r tools/requirements-mcp.txt
 ```
 
-Then start the launcher with that environment's Python:
+For Streamable HTTP, start the launcher with that environment's Python.
 
 ```sh
 ~/.local/share/mini-runtime/mcp-venv/bin/python tools/view.py --mcp
@@ -25,6 +25,27 @@ MCP http://127.0.0.1:41235/mcp token file /home/me/.cache/mini-runtime/sessions/
 ```
 
 The service runs until Ctrl+C; closing a page keeps the endpoint, the viewer URL and the profile lock. Pick a fixed port with `--port 8765` when a client configuration should keep working across restarts (the token changes on every launch). Run with a Python that lacks the packages, and `--mcp` stops with the install commands above.
+
+## Connect over stdio
+
+Configure your client to launch `tools/view.py --mcp-stdio` using the Python from the MCP environment. Use absolute paths so the client can launch it from any working directory.
+
+```json
+{
+  "mcpServers": {
+    "mini-runtime": {
+      "command": "/absolute/path/to/mcp-venv/bin/python",
+      "args": ["/absolute/path/to/mini-runtime/tools/view.py", "--mcp-stdio"]
+    }
+  }
+}
+```
+
+Use `runtime.open` to open a page or append an initial URL to the arguments and use `runtime.list` to find it. The launcher writes `VIEWER_URL` to stderr, and `runtime.open` also returns it as `viewer_url`. The client pipes carry MCP directly and require no bearer token. The browser viewer keeps its own URL token.
+
+Closing the client's stdin shuts down the runtime and browser viewer and releases the profile lock. Use `--profile DIRECTORY` to run concurrent launches with distinct profiles. The stdio and HTTP MCP options are mutually exclusive.
+
+The pinned SDK supports the 2026-07-28 per-request protocol and the 2025-11-25 initialization handshake over stdio.
 
 ## Connect a client
 
@@ -152,23 +173,24 @@ A lost reply is not evidence that nothing happened. Ask `operation.status` with 
 
 | Bound | Value |
 |---|---|
-| Request body | 1 MiB (413 above it) |
+| Request body | 1 MiB (HTTP 413, or connection close on stdio, above the limit) |
 | Script source | 128 KiB; arguments 256 KiB encoded |
 | Result value | 1 MiB, depth 64; a whole result over 3 MiB keeps the value in `structuredContent` only |
 | Pending operations | 64 (4 MiB of sources), 8 awaiting Promises |
 | Deadline | 1 to 60,000 ms from admission, default 10,000 |
-| Legacy protocol sessions | 16 at once, ended after 10 idle minutes |
+| Legacy HTTP protocol sessions | 16 at once, ended after 10 idle minutes |
 | Page diagnostics | 1000 records / 1 MiB kept per runtime, 100 per call; 500 records / 512 KiB per document between calls |
 
-The endpoint listens on IPv4 loopback with the viewer. It requires the listener's own `Host`, an `Origin` (when sent) equal to the viewer's origin, no query string, and the bearer token; these are checked before the SDK reads the request. Not supported: remote hosting, OAuth, stdio transport, more than one top-level page per service (a window the page opens runs in a separate viewer service that control does not list), screenshots, isolated script worlds and scripts that run on every new document.
+The HTTP endpoint listens on IPv4 loopback with the viewer. Before the SDK reads the request, the endpoint requires the listener's own `Host`, an `Origin` (when sent) equal to the viewer's origin, an empty query string and the bearer token. Each service controls one top-level page. New windows run in separate viewer services outside the original session's MCP control. Not supported: remote hosting, OAuth, screenshots, isolated script worlds and scripts that run on every new document.
 
 The service writes one line per call to `mcp.log` in the session directory: time, tool, operation id, outcome code, duration and sizes. Tokens, scripts, arguments, results and page content are not logged. Values an authenticated client asks for can contain page data; keep client transcripts as private as the profile.
 
 ## How it is hosted
 
-`--mcp` serves the viewer on its ASGI frontend (`bench/viewer_asgi.py`, uvicorn on a thread of the driver process) instead of the standard-library one. Both frontends answer the same routes through the same code in `bench/http_viewer.py`, so pages, `/api/*`, the WebSocket, `/media` streams and the access policy behave the same. The MCP adapter (`bench/mcp_service.py`) maps tools onto runtime control (`bench/runtime_control.py`); no MCP code runs in the runtime. Run the checks with the environment's Python:
+`--mcp` serves the viewer on its ASGI frontend (`bench/viewer_asgi.py`, uvicorn on a thread of the driver process). `--mcp-stdio` serves the viewer on the standard-library frontend and runs the SDK's stdio server on a driver thread. Both MCP transports share the tool handlers in `bench/mcp_service.py` and the broker in `bench/runtime_control.py`. Run the checks with the environment's Python.
 
 ```sh
 ~/.local/share/mini-runtime/mcp-venv/bin/python bench/test_mcp_service.py
+~/.local/share/mini-runtime/mcp-venv/bin/python bench/test_mcp.py Stdio
 VIEWER_FRONTEND=asgi ~/.local/share/mini-runtime/mcp-venv/bin/python bench/test_http_viewer.py
 ```

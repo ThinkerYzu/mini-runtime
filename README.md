@@ -66,7 +66,7 @@ Use the viewer toolbar's **Back** and **Forward** buttons for runtime history. T
 
 ## Control a page over MCP
 
-`tools/view.py --mcp` also serves the [Model Context Protocol](https://modelcontextprotocol.io/) at `/mcp` on the viewer's origin, so an agent can open a page, run JavaScript in it and click, type, scroll and navigate while you watch the same page in the viewer. It needs a few optional Python packages; see [MCP service](docs/mcp.md).
+Use `tools/view.py --mcp-stdio` as the command your [MCP](https://modelcontextprotocol.io/) client launches, or start `tools/view.py --mcp` for Streamable HTTP at `/mcp`. Both modes let the client control a page while you use the same page in the browser viewer. [Install the optional dependencies and configure a client](docs/mcp.md).
 
 ## Media replay quota
 

@@ -1,4 +1,4 @@
-"""The standalone viewer's MCP endpoint (DESIGN "Standalone viewer HTTP MCP service").
+"""MCP tool handlers for the standalone viewer and their HTTP and stdio hosts.
 
 /mcp on the viewer's loopback origin, hosted by the ASGI frontend (viewer_asgi.py) beside the
 viewer's own routes, in the driver's process. The official Python MCP SDK (pinned in
@@ -7,6 +7,9 @@ tools/requirements-mcp.txt) speaks the protocol: MCP 2026-07-28's single-exchang
 cancellation. This module only maps tools onto runtime control (runtime_control.Application and
 its Broker), which owns the runtime slot, identities, ordering, deadlines and outcomes; nothing here
 runs in the page, and nothing of MCP reaches the runtime.
+
+Stdio uses the same tool handlers through the SDK's pipe transport. The launching client owns the
+session; stdin EOF stops the viewer and runtime.
 
 - Access: every request needs the MCP bearer token (its own mode-600 file, not the renderer's URL
   token), the listener's Host and, when sent, its Origin; a query string is refused, so a renderer
@@ -30,6 +33,7 @@ import anyio
 import jsonschema
 import mcp_types as types
 from mcp.server.lowlevel import Server
+from mcp.server.stdio import stdio_server
 from mcp.server.streamable_http_manager import StreamableHTTPSessionManager
 from mcp.server.transport_security import TransportSecuritySettings
 from mcp.shared.exceptions import MCPError
@@ -198,21 +202,13 @@ class Lifecycle:
         return out
 
 
-class Endpoint:
-    """The /mcp ASGI endpoint over a runtime_control.Application. Mount it on viewer_asgi.Service
-    (`service.mcp = Endpoint(...)`) before the service starts; its lifespan is the service's."""
+class ToolServer:
+    """Share tool schemas, dispatch and operation tracking across MCP transports."""
 
-    def __init__(self, app, service, log_file=None):
-        self.app, self.broker, self.service = app, app.broker, service
-        self.token = app.token
-        self.netloc = urlsplit(service.origin).netloc
+    def __init__(self, app, log_file=None):
+        self.app, self.broker = app, app.broker
         self.server = Server("mini-runtime-viewer", version=VERSION, instructions=INSTRUCTIONS,
                              on_list_tools=self.list_tools, on_call_tool=self.call_tool)
-        self.manager = StreamableHTTPSessionManager(
-            app=self.server, json_response=False, stateless=False, max_request_body_size=MAX_REQUEST,
-            session_idle_timeout=SESSION_IDLE_S, max_sessions=MAX_SESSIONS,
-            security_settings=TransportSecuritySettings(enable_dns_rebinding_protection=True, allowed_hosts=[self.netloc],
-                                                        allowed_origins=[service.origin]))
         self.tools = [types.Tool(name=name, description=description, input_schema=params, output_schema=output, annotations=hints)
                       for name, (description, params, output, hints) in TOOLS.items()]
         self.validators = {name: jsonschema.Draft202012Validator(spec[1]) for name, spec in TOOLS.items()}
@@ -232,51 +228,6 @@ class Endpoint:
         # (the SDK's own request logging stays at warnings)
         for name in ("mcp", "httpx2", "uvicorn"):
             logging.getLogger(name).setLevel(logging.WARNING)
-
-    @asynccontextmanager
-    async def lifespan(self):
-        async with self.manager.run():
-            yield
-
-    # ---- HTTP: access policy, then the SDK ----
-
-    async def __call__(self, scope, receive, send):
-        if scope["type"] != "http":
-            if scope["type"] == "websocket":
-                await send({"type": "websocket.close"})
-            return
-        headers = {k.decode("latin-1").lower(): v.decode("latin-1") for k, v in scope["headers"]}
-        path = scope.get("raw_path", b"").decode("latin-1").split("?", 1)[0]
-        refused = None
-        if path != "/mcp":
-            refused = 404, "Not found"
-        elif headers.get("host") != self.netloc:
-            refused = 403, "Unexpected Host"
-        elif headers.get("origin", self.service.origin) != self.service.origin:
-            refused = 403, "Unexpected Origin"
-        elif scope.get("query_string"):
-            # (the renderer's URL token is never a credential here; nor is any query)
-            refused = 400, "No query parameters: send the MCP token in Authorization"
-        else:
-            auth = headers.get("authorization", "")
-            if not runtime_control.Application.authorized(auth, self.token):
-                refused = 401, "Invalid or missing MCP bearer token"
-            else:
-                try:
-                    if int(headers.get("content-length", "0")) > MAX_REQUEST:
-                        refused = 413, "Request too large"
-                except ValueError:
-                    refused = 400, "Invalid Content-Length"
-        if refused:
-            body = json.dumps({"error": refused[1]}).encode()
-            extra = [(b"www-authenticate", b'Bearer realm="mini-runtime-viewer"')] if refused[0] == 401 else []
-            await send({"type": "http.response.start", "status": refused[0],
-                        "headers": [(b"content-type", b"application/json"), (b"content-length", str(len(body)).encode()),
-                                    (b"cache-control", b"no-store")] + extra})
-            await send({"type": "http.response.body", "body": body})
-            self.log.info("http %s %s %d", scope["method"], path[:64], refused[0])
-            return
-        await self.manager.handle_request(scope, receive, send)
 
     # ---- tools ----
 
@@ -431,6 +382,86 @@ class Endpoint:
         if "error" in outcome:
             raise OperationFailed(outcome)
         return outcome
+
+
+class Endpoint(ToolServer):
+    """Mount on viewer_asgi.Service before it starts to serve /mcp on the viewer origin."""
+
+    def __init__(self, app, service, log_file=None):
+        super().__init__(app, log_file)
+        self.service = service
+        self.token = app.token
+        self.netloc = urlsplit(service.origin).netloc
+        self.manager = StreamableHTTPSessionManager(
+            app=self.server, json_response=False, stateless=False, max_request_body_size=MAX_REQUEST,
+            session_idle_timeout=SESSION_IDLE_S, max_sessions=MAX_SESSIONS,
+            security_settings=TransportSecuritySettings(enable_dns_rebinding_protection=True, allowed_hosts=[self.netloc],
+                                                        allowed_origins=[service.origin]))
+
+    @asynccontextmanager
+    async def lifespan(self):
+        async with self.manager.run():
+            yield
+
+    # ---- HTTP: access policy, then the SDK ----
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] != "http":
+            if scope["type"] == "websocket":
+                await send({"type": "websocket.close"})
+            return
+        headers = {k.decode("latin-1").lower(): v.decode("latin-1") for k, v in scope["headers"]}
+        path = scope.get("raw_path", b"").decode("latin-1").split("?", 1)[0]
+        refused = None
+        if path != "/mcp":
+            refused = 404, "Not found"
+        elif headers.get("host") != self.netloc:
+            refused = 403, "Unexpected Host"
+        elif headers.get("origin", self.service.origin) != self.service.origin:
+            refused = 403, "Unexpected Origin"
+        elif scope.get("query_string"):
+            # (the renderer's URL token is never a credential here; nor is any query)
+            refused = 400, "No query parameters: send the MCP token in Authorization"
+        else:
+            auth = headers.get("authorization", "")
+            if not runtime_control.Application.authorized(auth, self.token):
+                refused = 401, "Invalid or missing MCP bearer token"
+            else:
+                try:
+                    if int(headers.get("content-length", "0")) > MAX_REQUEST:
+                        refused = 413, "Request too large"
+                except ValueError:
+                    refused = 400, "Invalid Content-Length"
+        if refused:
+            body = json.dumps({"error": refused[1]}).encode()
+            extra = [(b"www-authenticate", b'Bearer realm="mini-runtime-viewer"')] if refused[0] == 401 else []
+            await send({"type": "http.response.start", "status": refused[0],
+                        "headers": [(b"content-type", b"application/json"), (b"content-length", str(len(body)).encode()),
+                                    (b"cache-control", b"no-store")] + extra})
+            await send({"type": "http.response.body", "body": body})
+            self.log.info("http %s %s %d", scope["method"], path[:64], refused[0])
+            return
+        await self.manager.handle_request(scope, receive, send)
+
+async def serve_stdio(app, stdin, stdout, log_file=None):
+    tools = ToolServer(app, log_file)
+
+    async def request_lines():
+        while line := await anyio.to_thread.run_sync(stdin.readline, MAX_REQUEST + 2, abandon_on_cancel=True):
+            if len(line.removesuffix(b"\n")) > MAX_REQUEST:
+                tools.log.info("stdio request too large; closing connection")
+                break
+            if not line.endswith(b"\n"):  # EOF in the middle of a message
+                break
+            yield line.decode("utf-8", errors="replace")
+        # Start viewer cleanup on EOF even if the client stopped reading responses.
+        app.stop()
+
+    try:
+        async with stdio_server(stdin=request_lines(), stdout=anyio.wrap_file(stdout)) as (read, write):
+            await tools.server.run(read, write, tools.server.create_initialization_options())
+    except* BrokenPipeError:
+        pass  # The client closed its read end.
 
 
 assert set(ACTIONS) <= set(TOOLS)

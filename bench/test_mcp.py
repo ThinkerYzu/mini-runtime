@@ -11,6 +11,8 @@ Firefox tab driven by Marionette. Nothing here imports the service's modules: ev
 an MCP client or a person at the viewer would see.
 """
 import asyncio
+from contextlib import contextmanager
+import fcntl
 import functools
 import http.server
 import json
@@ -25,11 +27,12 @@ import textwrap
 import threading
 import time
 import unittest
-from urllib.error import HTTPError
+from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 
 import httpx2
-from mcp import Client
+from mcp import Client, StdioServerParameters
+from mcp.client.stdio import stdio_client
 from mcp.client.streamable_http import streamable_http_client
 
 HERE = Path(__file__).resolve().parent
@@ -196,6 +199,88 @@ class Service(unittest.TestCase):
         except HTTPError as e:
             with e:
                 return e.code, e.read()
+
+
+class Stdio(Service):
+    """Launch stdio the way an MCP host does, and verify cleanup without a browser."""
+
+    def parameters(self, *args):
+        return StdioServerParameters(
+            command=sys.executable,
+            args=[str(ROOT / "tools/view.py"), "--mcp-stdio", "--profile", str(self.root / "profile"), *args],
+            cwd=self.root,
+            env={"XDG_CACHE_HOME": str(self.root / "cache"), "XDG_DATA_HOME": str(self.root / "data")},
+        )
+
+    def assert_profile_released(self):
+        with (self.root / "profile/.viewer.lock").open("a") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+
+    async def flow(self, mode):
+        with (self.root / "stderr.log").open("w+") as stderr:
+            async with Client(stdio_client(self.parameters(), errlog=stderr), mode=mode, raise_exceptions=True) as client:
+                self.assertIn("page.evaluate", {tool.name for tool in (await client.list_tools()).tools})
+                self.assertEqual((await self.ok(client, "runtime.list"))["runtimes"], [])
+                opened = await self.ok(client, "runtime.open", url=self.base + "app.html", operation_id=self.op())
+                rid, pid, viewer_url = opened["runtime_id"], opened["pid"], opened["viewer_url"]
+                doc = (await self.frames(client, rid, count=1))["main"]["document_id"]
+                await self.ok(client, "page.click", runtime_id=rid, document_id=doc, target={"selector": "#go"},
+                              operation_id=self.op())
+                self.assertEqual(await self.value_of(client, rid, doc, "() => appState.clicks"), 1)
+                with urlopen(viewer_url, timeout=5) as response:
+                    self.assertEqual(response.status, 200)
+                self.origin, self.viewer_token = viewer_url.split("/?token=")
+                self.token = self.viewer_token
+                headers = {"X-Viewer-Token": self.viewer_token}
+                with urlopen(Request(self.origin + "/api/runtimes", headers=headers), timeout=5) as response:
+                    self.assertEqual(json.load(response)[0]["pid"], pid)
+                for path in ("/mcp", "/control/runtime.list"):
+                    self.assertEqual(self.raw({}, headers, path=path)[0], 404)
+            stderr.seek(0)
+            self.assertIn(f"VIEWER_URL {viewer_url}", stderr.read())
+        self.assertFalse(self.pid_alive(pid))
+        self.assert_profile_released()
+        with self.assertRaises(URLError) as closed:
+            urlopen(viewer_url, timeout=2)
+        self.assertIsInstance(closed.exception.reason, ConnectionRefusedError)
+
+    def test_modern(self):
+        self.run_async(self.flow("2026-07-28"), timeout=60)
+
+    def test_legacy(self):
+        self.run_async(self.flow("legacy"), timeout=60)
+
+    @contextmanager
+    def launch(self, *args):
+        params = self.parameters(*args)
+        with subprocess.Popen([params.command, *params.args], env=dict(os.environ, **params.env),
+                              cwd=params.cwd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE) as process:
+            try:
+                yield process
+            finally:
+                if process.poll() is None:
+                    process.kill()
+
+    def assert_clean_exit(self, process):
+        self.assertEqual(process.wait(timeout=5), 0)
+        self.assertEqual(process.stdout.read(), b"")
+        self.assertIn(b"VIEWER_URL ", process.stderr.read())
+        self.assert_profile_released()
+
+    def test_eof_during_initial_fetch(self):
+        with socket.create_server(("127.0.0.1", 0)) as server:
+            server.settimeout(10)
+            with self.launch(f"http://127.0.0.1:{server.getsockname()[1]}/pending") as process:
+                connection, _ = server.accept()
+                with connection:
+                    process.stdin.close()
+                    self.assert_clean_exit(process)
+
+    def test_request_limit(self):
+        with self.launch() as process:
+            process.stdin.write(b" " * (1024 * 1024 + 2))
+            process.stdin.flush()
+            self.assert_clean_exit(process)
 
 
 class Headless(Service):

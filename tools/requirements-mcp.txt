@@ -1,4 +1,4 @@
-# Optional packages for the viewer's MCP endpoint (tools/view.py --mcp, docs/mcp.md); ordinary runs need none.
+# Optional packages for viewer MCP (tools/view.py --mcp or --mcp-stdio, docs/mcp.md).
 # Exact releases tested with Python 3.14.4: the official MCP Python SDK (protocol 2026-07-28, and 2025-11-25
 # through its initialize handshake), the ASGI server and WebSocket library the viewer's ASGI frontend uses,
 # and everything they install.

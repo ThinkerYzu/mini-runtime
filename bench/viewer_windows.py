@@ -68,10 +68,9 @@ def child_env(out_dir, n, runtime, url, request, link_fd, store):
     same loopback host), session directory and first page, no runtime control, and this driver's
     profile store `store` (a launcher's, or a direct run's own)."""
     env = dict(os.environ, MRT_VIEWER_STORE=store)
-    if env.pop("VIEWER_CONTROL", None) or env.pop("VIEWER_MCP", None):
+    if any([env.pop(key, None) for key in ("VIEWER_CONTROL", "VIEWER_MCP", "VIEWER_MCP_STDIO")]):
         # (the control helper the service injected; the child has no control endpoint)
         env.pop("MRT_EVAL_BEFORE", None)
-    env.pop("VIEWER_MCP", None)
     host = env["VIEWER_HTTP"].rsplit(":", 1)[0]
     session = os.path.join(out_dir, f"window-{n}")
     env.update(VIEWER_HTTP=f"{host}:0", MINI_DIR=session, MINI_OUT=os.path.join(session, "report.json"),

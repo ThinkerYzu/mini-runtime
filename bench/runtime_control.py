@@ -37,6 +37,7 @@ Locks: `Broker.lock` may be held while taking `Viewer.lock`, never the reverse; 
 its observer (this module) only outside its own lock.
 """
 from collections import OrderedDict
+from contextlib import contextmanager
 import hashlib
 import hmac
 import json
@@ -1079,22 +1080,27 @@ class Application:
         self.broker = Broker()
         self.pending = None          # (runtime_id, url, viewport) to start
         self.shutdown = False
+        self.interrupt_open = None
         self.open_viewport = None
-        self.token = secrets.token_urlsafe(32)
-        fd = os.open(token_file, os.O_CREAT | os.O_WRONLY | os.O_TRUNC, 0o600)
-        os.fchmod(fd, 0o600)
-        with os.fdopen(fd, "w") as f:
-            f.write(self.token + "\n")
+        self.token = None
         self.token_file = token_file
-        service.control = self.call
-        service.control_token = self.token
+        if token_file is not None:
+            self.token = secrets.token_urlsafe(32)
+            fd = os.open(token_file, os.O_CREAT | os.O_WRONLY | os.O_TRUNC, 0o600)
+            os.fchmod(fd, 0o600)
+            with os.fdopen(fd, "w") as f:
+                f.write(self.token + "\n")
+            service.control = self.call
+            service.control_token = self.token
 
     # ---- the slot's lifetime, in the main thread ----
 
     def request_open(self, url, viewport=None):
         broker = self.broker
-        runtime_id = broker.runtime_opening(url)
         with broker.lock:
+            if self.shutdown:
+                raise ControlError("runtime_exited", "the service is shutting down")
+            runtime_id = broker.runtime_opening(url)
             self.pending = (runtime_id, url, viewport)
             broker.lock.notify_all()
         return runtime_id
@@ -1128,18 +1134,34 @@ class Application:
         self.service.set_viewer(viewer)
         self.broker.runtime_started(viewer, frames)
 
+    @contextmanager
+    def opening_document(self, interrupt):
+        """Let shutdown interrupt the first document fetch before a viewer exists."""
+        with self.broker.lock:
+            if self.shutdown:
+                raise ControlError("runtime_exited", "the service is shutting down")
+            self.interrupt_open = interrupt
+        try:
+            yield
+        finally:
+            with self.broker.lock:
+                self.interrupt_open = None
+
     def stop(self):
-        """SIGINT/SIGTERM: stop the runtime, then the service."""
+        """Stop the runtime and service on a signal or stdio disconnect."""
         broker = self.broker
         with broker.lock:
             self.shutdown = True
             self.pending = None
+            interrupt, self.interrupt_open = self.interrupt_open, None
             viewer = broker.slot["viewer"] if broker.slot else None
             if broker.slot:
                 broker.slot["close"] = True
             broker.lock.notify_all()
         if viewer is not None:
             viewer.stop()
+        if interrupt is not None:
+            interrupt()
 
     # ---- the control interface (Service /control/<op>) ----
 
@@ -1150,9 +1172,6 @@ class Application:
                                      any(type(n) is not int or not 1 <= n <= 8192 for n in viewport)):
             raise ControlError("invalid_request", "viewport must be [width, height], 1..8192 CSS pixels")
         broker = self.broker
-        with broker.lock:
-            if self.shutdown:
-                raise ControlError("runtime_exited", "the service is shutting down")
         runtime_id = self.request_open(url, viewport)
         end = time.monotonic() + OPEN_TIMEOUT_S
         with broker.lock:
