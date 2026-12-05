@@ -1064,6 +1064,7 @@ parser/vendor/nsHtml5UTF16Buffer.cpp
 parser/vendor/nsHtml5UTF16Buffer.h
 parser/vendor/nsHtml5UTF16BufferCppSupplement.h
 parser/vendor/nsHtml5UTF16BufferHSupplement.h
+tools/build-wheel.py
 tools/build.py
 tools/check-publication.py
 tools/discovery_run.py

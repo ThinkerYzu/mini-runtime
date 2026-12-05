@@ -47,6 +47,8 @@ Closing the client's stdin shuts down the runtime and browser viewer and release
 
 The pinned SDK supports the 2026-07-28 per-request protocol and the 2025-11-25 initialization handshake over stdio.
 
+For a built viewer wheel, use `uvx` as the command and `["--from", "/absolute/path/to/wheel.whl", "mini-runtime", "--mcp-stdio"]` as the arguments. [Build the viewer wheel](build.md#build-a-viewer-wheel-for-uvx)
+
 ## Subscribe to new tabs
 
 The resource `mini-runtime://viewer/windows` lists the current page's open child tabs. Each entry has an `id`, the destination `url` from opening the tab, and `state` (`opening` or `ready`). A ready tab includes a tokenized `viewer_url` you can open in a browser. Closed and failed tabs disappear from the snapshot.

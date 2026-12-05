@@ -85,3 +85,6 @@ venv/
 
 # Local Mozilla checkout or symlink, acquired by tools/build.py.
 /firefox-source
+
+# Locally built viewer wheels.
+/dist/

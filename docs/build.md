@@ -78,6 +78,19 @@ Both modes produce `mrt-js/target/release/realsite` and `mrt-api/target/release/
 
 Parser and HarfBuzz objects are built automatically. Parser compiler failures stop the build; its objects live in Cargo's output directory. The build script uses Clang by default for source builds; `CC`/`CXX` can override the compilers. SDK builds use `CXX` or `c++`. A rebuilt executable does not replace a running service; restart a service when you want it to use new code.
 
+## Build a viewer wheel for uvx
+
+On Linux x86_64, build the release binaries with the source or SDK instructions above. Then use `uv`, GNU `strip`, and `patchelf` to assemble a local wheel.
+
+```sh
+python3 tools/build-wheel.py --version 0.1.0
+uvx --from "$PWD/dist/mini_runtime-0.1.0-py3-none-linux_x86_64.whl" mini-runtime --mcp-stdio
+```
+
+If you built against an SDK, pass `--sdk /path/to/sdk` to pick up its Mozilla license files. A source build uses `firefox-source/` for those files, with `--mozilla-source` available for an external checkout. `--out-dir` selects the wheel destination. The builder copies the compiled executables and the SpiderMonkey they link against. It stages the engine beside `realsite` and verifies that the copied binary loads it by a relative path.
+
+Install the wheel on a Linux x86_64 host with a compatible glibc and C++ runtime and the system libraries used by the native build, including Brotli, EGL and GLESv2. The wheel uses the `linux_x86_64` tag. Its compatibility depends on the native build host. The local wheel works independently of the source checkout. The first `uvx` launch may download the pinned Python dependencies. [MCP stdio configuration](mcp.md#connect-over-stdio)
+
 ## Run the standalone viewer
 
 After building, open a site with the URL launcher:

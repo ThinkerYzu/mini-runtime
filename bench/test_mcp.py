@@ -283,9 +283,17 @@ class Stdio(Service):
     """Launch stdio the way an MCP host does, and verify cleanup without a browser."""
 
     def parameters(self, *args):
+        args = ["--mcp-stdio", "--profile", str(self.root / "profile"), *args]
+        wheel = os.environ.get("MRT_TEST_WHEEL")
+        if wheel:
+            command = "uvx"
+            args = ["--from", str(Path(wheel).resolve(strict=True)), "mini-runtime", *args]
+        else:
+            command = sys.executable
+            args = [str(ROOT / "tools/view.py"), *args]
         return StdioServerParameters(
-            command=sys.executable,
-            args=[str(ROOT / "tools/view.py"), "--mcp-stdio", "--profile", str(self.root / "profile"), *args],
+            command=command,
+            args=args,
             cwd=self.root,
             env={"XDG_CACHE_HOME": str(self.root / "cache"), "XDG_DATA_HOME": str(self.root / "data")},
         )
@@ -303,6 +311,13 @@ class Stdio(Service):
                 self.assertEqual((await self.ok(client, "runtime.list"))["runtimes"], [])
                 opened = await self.ok(client, "runtime.open", url=self.base + "app.html", operation_id=self.op())
                 rid, pid, viewer_url = opened["runtime_id"], opened["pid"], opened["viewer_url"]
+                if os.environ.get("MRT_TEST_WHEEL"):
+                    binary = Path(f"/proc/{pid}/exe").resolve(strict=True)
+                    self.assertIn("mini_runtime", binary.parts)
+                    maps = Path(f"/proc/{pid}/maps").read_text().splitlines()
+                    engine = [mapping for mapping in maps if "/libmozjs-" in mapping]
+                    self.assertTrue(engine)
+                    self.assertTrue(all(str(binary.parent / "lib") in mapping for mapping in engine), engine)
                 doc = (await self.frames(client, rid, count=1))["main"]["document_id"]
                 await self.ok(client, "page.click", runtime_id=rid, document_id=doc, target={"selector": "#go"},
                               operation_id=self.op())
@@ -310,6 +325,8 @@ class Stdio(Service):
                 with urlopen(viewer_url, timeout=5) as response:
                     self.assertEqual(response.status, 200)
                 self.origin, self.viewer_token = viewer_url.split("/?token=")
+                with urlopen(self.origin + "/viewer.js", timeout=5) as response:
+                    self.assertEqual(response.status, 200)
                 self.token = self.viewer_token
                 headers = {"X-Viewer-Token": self.viewer_token}
                 with urlopen(Request(self.origin + "/api/runtimes", headers=headers), timeout=5) as response:

@@ -41,6 +41,8 @@ VIEWER_BROWSER=1 FIREFOX_BIN=/path/to/firefox PYTHONPATH=~/.local/share/mini-run
 
 `bench/test_mcp.py Stdio` runs the stdio cases without a browser. It checks both protocol versions, page control, the loopback viewer, and cleanup on stdin EOF. The two tab subscription tests drive a delayed `window.open()` through the renderer input path, read the ready child's viewer URL over MCP and verify an update when the child closes.
 
+Set `MRT_TEST_WHEEL=/absolute/path/to/viewer.whl` when running `bench/test_mcp.py Stdio` to launch the installed command through `uvx` from a temporary directory. [Create a wheel](build.md#build-a-viewer-wheel-for-uvx)
+
 ```sh
 ~/.local/share/mini-runtime/mcp-venv/bin/python bench/test_mcp.py Stdio.test_window_subscription Headless.test_window_subscription
 ```
