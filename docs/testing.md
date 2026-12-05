@@ -39,7 +39,11 @@ VIEWER_BROWSER=1 FIREFOX_BIN=/path/to/firefox PYTHONPATH=~/.local/share/mini-run
   xvfb-run -a <browser python> bench/test_mcp.py Viewer
 ```
 
-`bench/test_mcp.py Stdio` runs the stdio cases without a browser. It checks both protocol versions, page control, the loopback viewer, and cleanup on stdin EOF.
+`bench/test_mcp.py Stdio` runs the stdio cases without a browser. It checks both protocol versions, page control, the loopback viewer, and cleanup on stdin EOF. The two tab subscription tests drive a delayed `window.open()` through the renderer input path, read the ready child's viewer URL over MCP and verify an update when the child closes.
+
+```sh
+~/.local/share/mini-runtime/mcp-venv/bin/python bench/test_mcp.py Stdio.test_window_subscription Headless.test_window_subscription
+```
 
 The launcher suite covers URL validation, launch from another working directory, inherited benchmark-setting isolation, native profile persistence/isolation, profile locking and clean termination. It uses local HTTP and Python `-S` without a browser or recording.
 

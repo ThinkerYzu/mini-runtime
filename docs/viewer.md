@@ -20,7 +20,10 @@ For an explicit comparison environment, use `--environment /path/to/recording.js
 
 ### Runtime control
 
-`python3 tools/view.py --mcp [URL]` starts the viewer service before any page and keeps it, and the profile lock, until Ctrl+C, and serves the operations below as MCP tools at `/mcp` on the viewer's loopback origin. See [MCP service](mcp.md) for installing its optional packages, connecting a client, results, errors and protocol versions. With a URL it opens that page as usual; without one the runtime slot starts empty.
+Both MCP modes start the viewer service before any page. An optional initial URL opens a page at launch. Omit it to start with an empty slot and use `runtime.open` to open a page. [MCP client setup](mcp.md)
+
+- `tools/view.py --mcp [URL]` serves Streamable HTTP at `/mcp` on the viewer's loopback origin. Ctrl+C stops the service and releases the profile lock.
+- `tools/view.py --mcp-stdio [URL]` lets the client launch the service and send MCP messages on its pipes. The launcher prints the browser viewer URL to stderr. Closing stdin stops the service and releases the profile lock.
 
 The same operations are the driver's internal interface (`bench/runtime_control.py`). For the driver's own checks, `VIEWER_CONTROL=FILE` with `VIEWER_HTTP` (no launcher option) serves them on the standard-library frontend as `POST /control/<op>` with `Authorization: Bearer TOKEN` from the mode-600 FILE, where a tool failure is `{"error": ...}` with HTTP 200. The renderer's URL token is accepted at neither endpoint. `broker.execute` is only on `/control`; MCP's `runtime.open` and `runtime.close` also take an `operation_id`.
 

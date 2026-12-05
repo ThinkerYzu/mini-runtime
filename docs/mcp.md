@@ -51,7 +51,7 @@ The pinned SDK supports the 2026-07-28 per-request protocol and the 2025-11-25 i
 
 The resource `mini-runtime://viewer/windows` lists the current page's open child tabs. Each entry has an `id`, the destination `url` from opening the tab, and `state` (`opening` or `ready`). A ready tab includes a tokenized `viewer_url` you can open in a browser. Closed and failed tabs disappear from the snapshot.
 
-With MCP 2026-07-28, subscribe using `subscriptions/listen` over stdio or Streamable HTTP. The server sends `notifications/resources/updated` as tabs open, become ready or disappear. Read the resource once after subscribing and again after each update. Updates may be coalesced. After a disconnect, subscribe again and read the current snapshot.
+With MCP 2026-07-28, subscribe using `subscriptions/listen` over stdio or Streamable HTTP. The server sends `notifications/resources/updated` as tabs open, become ready or disappear. Read the resource once after subscribing and again after each update. Updates may be coalesced. After a disconnect, subscribe again and read the current snapshot. To try the flow, click a link with `target="_blank"` in the browser viewer while the subscription is open.
 
 ```python
 uri = "mini-runtime://viewer/windows"

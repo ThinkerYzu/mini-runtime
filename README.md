@@ -66,7 +66,7 @@ Use the viewer toolbar's **Back** and **Forward** buttons for runtime history. T
 
 ## Control a page over MCP
 
-Use `tools/view.py --mcp-stdio` as the command your [MCP](https://modelcontextprotocol.io/) client launches, or start `tools/view.py --mcp` for Streamable HTTP at `/mcp`. Both modes let the client control a page while you use the same page in the browser viewer. [Install the optional dependencies and configure a client](docs/mcp.md).
+Use `tools/view.py --mcp-stdio` as the command your [MCP](https://modelcontextprotocol.io/) client launches, or start `tools/view.py --mcp` for Streamable HTTP at `/mcp`. Both modes let the client control a page while you use it in the browser viewer. Clients using MCP 2026-07-28 can subscribe to child-tab changes and read each ready tab's viewer URL. [Client setup](docs/mcp.md) · [Tab subscriptions](docs/mcp.md#subscribe-to-new-tabs)
 
 ## Media replay quota
 
