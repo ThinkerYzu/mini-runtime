@@ -66,7 +66,28 @@ Use the viewer toolbar's **Back** and **Forward** buttons for runtime history. T
 
 ## Control a page over MCP
 
-Use `tools/view.py --mcp-stdio` as the command your [MCP](https://modelcontextprotocol.io/) client launches, or start `tools/view.py --mcp` for Streamable HTTP at `/mcp`. Both modes let the client control a page while you use it in the browser viewer. Clients using MCP 2026-07-28 can subscribe to child-tab changes and read each ready tab's viewer URL. [Client setup](docs/mcp.md) · [Tab subscriptions](docs/mcp.md#subscribe-to-new-tabs)
+[MCP](https://modelcontextprotocol.io/) clients can control a page while you use it in the browser viewer. Clients using MCP 2026-07-28 can also subscribe to child-tab changes. [Tab subscriptions](docs/mcp.md#subscribe-to-new-tabs)
+
+### MCP over stdio
+
+Install the optional MCP dependencies, then configure your client to launch `tools/view.py --mcp-stdio`. Replace both paths below with absolute paths on your machine. [Install the MCP dependencies](docs/mcp.md#install-and-launch)
+
+```json
+{
+  "mcpServers": {
+    "mini-runtime": {
+      "command": "/path/to/mcp-venv/bin/python",
+      "args": ["/path/to/mini-runtime/tools/view.py", "--mcp-stdio"]
+    }
+  }
+}
+```
+
+Call `runtime.open` to load a page. Its result includes the `viewer_url` you can open in your browser. Closing the client's stdin ends the session and releases the profile lock.
+
+### Streamable HTTP
+
+Run `tools/view.py --mcp` with the MCP environment's Python to serve `/mcp` on the viewer's loopback origin. [HTTP client setup](docs/mcp.md#connect-a-client)
 
 ## Media replay quota
 
