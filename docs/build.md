@@ -84,12 +84,12 @@ On Linux x86_64, build the release binaries with the source or SDK instructions 
 
 ```sh
 python3 tools/build-wheel.py --version 0.1.0
-uvx --from "$PWD/dist/mini_runtime-0.1.0-py3-none-linux_x86_64.whl" mini-runtime --mcp-stdio
+uvx --from "$PWD/dist/mini_runtime_viewer-0.1.0-py3-none-linux_x86_64.whl" mini-runtime-viewer --mcp-stdio
 ```
 
 If you built against an SDK, pass `--sdk /path/to/sdk` to pick up its Mozilla license files. A source build uses `firefox-source/` for those files, with `--mozilla-source` available for an external checkout. `--out-dir` selects the wheel destination. The builder copies the compiled executables and the SpiderMonkey they link against. It stages the engine beside `realsite` and verifies that the copied binary loads it by a relative path.
 
-Install the wheel on a Linux x86_64 host with a compatible glibc and C++ runtime and the system libraries used by the native build, including Brotli, EGL and GLESv2. The wheel uses the `linux_x86_64` tag. Its compatibility depends on the native build host. The local wheel works independently of the source checkout. The first `uvx` launch may download the pinned Python dependencies. [MCP stdio configuration](mcp.md#connect-over-stdio)
+Install the wheel on a Linux x86_64 host with a compatible glibc and C++ runtime and the system libraries used by the native build, including Brotli, EGL and GLESv2. The wheel uses the `linux_x86_64` tag. Its compatibility depends on the native build host. The local wheel works independently of the source checkout. The first `uvx` launch may download the pinned Python dependencies. The package also installs `mini-runtime` as a launcher alias. [MCP stdio configuration](mcp.md#connect-over-stdio)
 
 ## Run the standalone viewer
 

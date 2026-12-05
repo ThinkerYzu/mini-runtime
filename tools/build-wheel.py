@@ -88,13 +88,14 @@ requires = ["hatchling==1.27.0"]
 build-backend = "hatchling.build"
 
 [project]
-name = "mini-runtime"
+name = "mini-runtime-viewer"
 version = {json.dumps(version)}
 description = "Standalone mini-runtime viewer and MCP server"
 requires-python = ">=3.11"
 dependencies = {json.dumps(dependencies)}
 
 [project.scripts]
+mini-runtime-viewer = "mini_runtime.tools.view:main"
 mini-runtime = "mini_runtime.tools.view:main"
 
 [tool.hatch.build.targets.wheel]

@@ -287,7 +287,7 @@ class Stdio(Service):
         wheel = os.environ.get("MRT_TEST_WHEEL")
         if wheel:
             command = "uvx"
-            args = ["--from", str(Path(wheel).resolve(strict=True)), "mini-runtime", *args]
+            args = ["--from", str(Path(wheel).resolve(strict=True)), "mini-runtime-viewer", *args]
         else:
             command = sys.executable
             args = [str(ROOT / "tools/view.py"), *args]
