@@ -95,7 +95,19 @@ On Linux x86_64 with glibc 2.39 or newer, Python 3.11 or newer, Fontconfig, and 
 uvx tabbraid --mcp-stdio
 ```
 
-For an MCP client, set the command to `uvx` and the arguments to `["tabbraid", "--mcp-stdio"]`. [PyPI package](https://pypi.org/project/tabbraid/) · [Host requirements](docs/build.md#build-a-linux-release-candidate)
+**Codex**
+
+```sh
+codex mcp add tabbraid -- uvx tabbraid --mcp-stdio
+```
+
+**Claude Code**
+
+```sh
+claude mcp add --transport stdio tabbraid -- uvx tabbraid --mcp-stdio
+```
+
+Run the command for your client, then start a new session to use TabBraid. [PyPI package](https://pypi.org/project/tabbraid/) · [Host requirements](docs/build.md#build-a-linux-release-candidate)
 
 For a locally built wheel, pass its absolute path with `--from`.
 
