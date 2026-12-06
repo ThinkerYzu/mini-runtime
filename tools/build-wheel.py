@@ -150,6 +150,17 @@ def stage_metadata(stage, version):
         for path in (stage / "licenses").rglob("*")
         if path.is_file()
     )]
+    (stage / "README.md").write_text("""# TabBraid
+
+TabBraid is a standalone web viewer with a Model Context Protocol (MCP) server.
+
+Run the stdio server with `uvx tabbraid --mcp-stdio`. The wheel supports
+Linux x86_64 with glibc 2.39 or newer and Python 3.11 or newer. Install
+Fontconfig and system fonts for text layout.
+
+See the [source repository](https://github.com/ThinkerYzu/tabbraid) for
+MCP client configuration, viewer usage and build instructions.
+""")
     # JSON strings and these arrays have the same syntax in TOML.
     (stage / "pyproject.toml").write_text(f"""\
 [build-system]
@@ -160,6 +171,7 @@ build-backend = "hatchling.build"
 name = "tabbraid"
 version = {json.dumps(version)}
 description = "TabBraid, the standalone mini-runtime viewer and MCP server"
+readme = "README.md"
 requires-python = ">=3.11"
 dependencies = {json.dumps(dependencies)}
 license-files = {json.dumps(license_files)}

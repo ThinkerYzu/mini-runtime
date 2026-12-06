@@ -1,4 +1,4 @@
-name: Linux wheel candidate
+name: Linux wheels
 on:
   workflow_dispatch:
     inputs:
@@ -6,6 +6,10 @@ on:
         description: PEP 440 version for the candidate wheel
         required: true
         default: "0.1.0rc1"
+      publish:
+        description: Publish the tested wheel from a matching release tag to PyPI
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -13,10 +17,26 @@ permissions:
 jobs:
   candidate:
     runs-on: ubuntu-24.04
+    outputs:
+      artifact-id: ${{ steps.upload.outputs.artifact-id }}
+      wheel-sha256: ${{ steps.check.outputs.sha256 }}
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
           persist-credentials: false
+          fetch-depth: 0
+      - name: Verify the release tag and public source
+        if: inputs.publish
+        env:
+          VERSION: ${{ inputs.version }}
+        run: |
+          if [[ "$GITHUB_REPOSITORY" != ThinkerYzu/tabbraid ||
+                ! "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ||
+                "$GITHUB_REF" != "refs/tags/v$VERSION" ]]; then
+            echo "Publish from the matching vMAJOR.MINOR.PATCH tag in ThinkerYzu/tabbraid." >&2
+            exit 1
+          fi
+          git merge-base --is-ancestor "$GITHUB_SHA" refs/remotes/origin/master
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           version: "0.12.15"
@@ -33,28 +53,77 @@ jobs:
         env:
           VERSION: ${{ inputs.version }}
         run: bash tools/release-wheel.sh "$VERSION" "$RUNNER_TEMP/wheel"
-      - name: Test the installed wheel in a clean Ubuntu runtime
+      - name: Check distribution metadata and test the installed wheel
+        id: check
         run: |
-          fixture="$RUNNER_TEMP/wheel-test"
-          mkdir -p "$fixture"
-          cp bench/test_mcp.py tools/requirements-mcp.txt "$fixture/"
-          cp "$(command -v uv)" "$(command -v uvx)" "$fixture/"
-          docker run --rm \
-            --volume "$RUNNER_TEMP/wheel:/wheel:ro" --volume "$fixture:/fixture:ro" \
-            ubuntu:24.04 bash -euc '
-              apt-get update
-              apt-get install -y --no-install-recommends ca-certificates python3 python3-venv \
-                libstdc++6 zlib1g fontconfig fonts-dejavu-core
-              export PATH="/fixture:$PATH" UV_PYTHON=3.12 UV_NO_CONFIG=1
-              uv venv /tmp/mcp
-              uv pip install --python /tmp/mcp/bin/python -r /fixture/requirements-mcp.txt
-              wheels=(/wheel/*.whl)
-              export MRT_TEST_WHEEL="${wheels[0]}"
-              /tmp/mcp/bin/python /fixture/test_mcp.py Stdio -v
-            '
+          wheels=("$RUNNER_TEMP/wheel/"*.whl)
+          test "${#wheels[@]}" -eq 1
+          wheel="${wheels[0]}"
+          uvx --from twine==6.2.0 twine check --strict "$wheel"
+          bash tools/smoke-wheel.sh --wheel "$wheel"
+          digest=$(sha256sum "$wheel")
+          echo "sha256=${digest%% *}" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        id: upload
         with:
           name: tabbraid-linux-wheel
           path: ${{ runner.temp }}/wheel/*.whl
           if-no-files-found: error
           compression-level: 0
+
+  publish:
+    if: inputs.publish
+    needs: candidate
+    runs-on: ubuntu-24.04
+    environment:
+      name: pypi
+      url: https://pypi.org/project/tabbraid/
+    permissions:
+      id-token: write
+    concurrency:
+      group: pypi-tabbraid-${{ inputs.version }}
+      cancel-in-progress: false
+    steps:
+      - uses: actions/download-artifact@70fc10c6e5e1ce46ad2ea6f2b72d43f7d47b13c3 # v8.0.0
+        with:
+          artifact-ids: ${{ needs.candidate.outputs.artifact-id }}
+          path: dist
+      - name: Verify the tested wheel digest
+        env:
+          SHA256: ${{ needs.candidate.outputs.wheel-sha256 }}
+        run: |
+          wheels=(dist/*.whl)
+          test "${#wheels[@]}" -eq 1
+          printf '%s  %s\n' "$SHA256" "${wheels[0]}" | sha256sum --check
+      - uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
+
+  verify-pypi:
+    needs: [candidate, publish]
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: "0.12.15"
+          enable-cache: false
+      - name: Verify the uploaded wheel on PyPI
+        env:
+          VERSION: ${{ inputs.version }}
+          SHA256: ${{ needs.candidate.outputs.wheel-sha256 }}
+        run: |
+          for attempt in {1..12}; do
+            if curl --fail --silent --show-error --max-time 10 \
+              "https://pypi.org/pypi/tabbraid/$VERSION/json" |
+              jq -e --arg sha "$SHA256" '.urls | any(.digests.sha256 == $sha)'; then
+              exit 0
+            fi
+            sleep 10
+          done
+          echo "The tested wheel digest did not appear on PyPI." >&2
+          exit 1
+      - name: Test the installed wheel from PyPI
+        env:
+          VERSION: ${{ inputs.version }}
+        run: bash tools/smoke-wheel.sh --pypi "$VERSION"

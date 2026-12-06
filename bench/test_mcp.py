@@ -285,9 +285,15 @@ class Stdio(Service):
     def parameters(self, *args):
         args = ["--mcp-stdio", "--profile", str(self.root / "profile"), *args]
         wheel = os.environ.get("MRT_TEST_WHEEL")
+        release = os.environ.get("MRT_TEST_PYPI_VERSION")
+        if wheel and release:
+            raise ValueError("select either a local wheel or a PyPI release")
         if wheel:
             command = "uvx"
             args = ["--from", str(Path(wheel).resolve(strict=True)), "tabbraid", *args]
+        elif release:
+            command = "uvx"
+            args = ["--no-config", "--default-index", "https://pypi.org/simple", f"tabbraid=={release}", *args]
         else:
             command = sys.executable
             args = [str(ROOT / "tools/view.py"), *args]
@@ -311,7 +317,7 @@ class Stdio(Service):
                 self.assertEqual((await self.ok(client, "runtime.list"))["runtimes"], [])
                 opened = await self.ok(client, "runtime.open", url=self.base + "app.html", operation_id=self.op())
                 rid, pid, viewer_url = opened["runtime_id"], opened["pid"], opened["viewer_url"]
-                if os.environ.get("MRT_TEST_WHEEL"):
+                if os.environ.get("MRT_TEST_WHEEL") or os.environ.get("MRT_TEST_PYPI_VERSION"):
                     binary = Path(f"/proc/{pid}/exe").resolve(strict=True)
                     self.assertIn("mini_runtime", binary.parts)
                     maps = Path(f"/proc/{pid}/maps").read_text().splitlines()
