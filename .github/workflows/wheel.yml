@@ -131,13 +131,13 @@ jobs:
           enable-cache: false
       - name: Verify the uploaded wheel on PyPI
         env:
-          VERSION: ${{ inputs.version }}
           SHA256: ${{ needs.candidate.outputs.wheel-sha256 }}
         run: |
           for attempt in {1..12}; do
             if curl --fail --silent --show-error --max-time 10 \
-              "https://pypi.org/pypi/tabbraid/$VERSION/json" |
-              jq -e --arg sha "$SHA256" '.urls | any(.digests.sha256 == $sha)'; then
+              -H 'Accept: application/vnd.pypi.simple.v1+json' \
+              'https://pypi.org/simple/tabbraid/' |
+              jq -e --arg sha "$SHA256" '.files | any(.hashes.sha256 == $sha)'; then
               exit 0
             fi
             sleep 10
