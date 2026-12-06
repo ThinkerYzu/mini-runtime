@@ -47,8 +47,9 @@ jobs:
         run: |
           mkdir -p "$RUNNER_TEMP/wheel" "$RUNNER_TEMP/launchers"
           cp "$(command -v uv)" "$(command -v uvx)" "$RUNNER_TEMP/launchers/"
+          git bundle create "$RUNNER_TEMP/source.bundle" HEAD
           docker run --rm --workdir /build \
-            --volume "$GITHUB_WORKSPACE:/checkout:ro" \
+            --volume "$RUNNER_TEMP/source.bundle:/source.bundle:ro" \
             --volume "$RUNNER_TEMP/wheel:/output" \
             --volume "$RUNNER_TEMP/launchers:/launchers:ro" \
             --env "VERSION=$VERSION" --env "SOURCE_REVISION=$GITHUB_SHA" \
@@ -65,8 +66,7 @@ jobs:
                 --output /tmp/rustup-init
               chmod +x /tmp/rustup-init
               /tmp/rustup-init -y --profile minimal --default-toolchain 1.95.0 --no-modify-path
-              git config --global --add safe.directory /checkout
-              git clone --quiet --no-local --no-checkout /checkout tabbraid
+              git clone --quiet --no-checkout /source.bundle tabbraid
               cd tabbraid
               git checkout --quiet --detach "$SOURCE_REVISION"
               python3 tools/build.py --fetch-only
