@@ -49,5 +49,8 @@ ttf-parser = { version = "0.25", default-features = false, features = ["std"] }
 # AVIF's container: the parser Gecko's nsAVIFDecoder uses, at the revision of Firefox's Cargo.lock
 mp4parse = { git = "https://github.com/mozilla/mp4parse-rust", rev = "f0c80783227a1fb46f34cb04e10607045eac4297" }
 
+[target.'cfg(target_os = "linux")'.dependencies]
+libloading = "0.8.9"
+
 [profile.release]
 debug = false

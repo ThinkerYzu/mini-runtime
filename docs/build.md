@@ -168,3 +168,15 @@ See [SDK production and release checks](sdk-build-plan.md) and [testing](testing
 | Profile already in use | Reconnect to the existing viewer URL, stop that service, or choose another --profile directory. |
 | Marionette import or port failure | Use the pinned virtual environment; select an unused `--port`. |
 | Port busy or stale viewer code | Choose another VIEWER_HTTP port, or restart the intended service with the new executable. |
+
+## Build a Linux release candidate
+
+Run the [Linux wheel candidate workflow](../.github/workflows/wheel.yml) with a PEP 440 version. It builds from the public SpiderMonkey pin on Ubuntu 24.04 x86_64, runs the stdio acceptance tests in a separate Ubuntu 24.04 container, and saves the candidate wheel as a GitHub Actions artifact.
+
+The equivalent local build uses a clean Ubuntu 24.04 x86_64 environment with the workflow's compiler, Rust and other packages.
+
+```sh
+bash tools/release-wheel.sh 0.1.0rc1 /path/to/candidate-wheel
+```
+
+The release script remaps build paths, includes the Cargo and Rust toolchain notices, and uses `auditwheel` to bundle Brotli and verify the `manylinux_2_39_x86_64` tag. The first supported baseline is Ubuntu 24.04 x86_64 with Python 3.11 or newer, Fontconfig and installed fonts. WebGL uses the host's EGL and GLES libraries and a compatible driver. Core viewer and MCP features work without a graphics driver. On Ubuntu, install `libegl1`, `libgles2` and `libegl-mesa0` for the Mesa backend.

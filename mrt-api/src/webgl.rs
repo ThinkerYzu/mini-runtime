@@ -1043,6 +1043,11 @@ impl Gl {
         if let Some(r) = self.ready {
             return r;
         }
+        if let Err(error) = init_driver() {
+            eprintln!("mrt-api: webgl: {error}");
+            self.ready = Some(false);
+            return false;
+        }
         let ok = unsafe {
             self.dpy = eglGetPlatformDisplay(EGL_PLATFORM_SURFACELESS_MESA, ptr::null_mut(), ptr::null());
             let (mut major, mut minor) = (0, 0);

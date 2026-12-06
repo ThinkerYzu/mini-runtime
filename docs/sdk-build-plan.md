@@ -87,7 +87,7 @@ The reproducible clean-build runner is [accept.py](../tools/sdk/accept.py); malf
 
 ## Release checks
 
-Before publishing SDK binaries, produce the controlled path-remapped engine, review/update the SDK pin, inspect all artifact contents and logs, and resolve redistribution/source-availability and attribution obligations. The local development SDK is not a release. The project-wide license for original code is still an owner decision; this work does not select one.
+Before publishing SDK binaries, produce the controlled path-remapped engine, review/update the SDK pin, inspect all artifact contents and logs, and resolve redistribution/source-availability and attribution obligations. The local development SDK is not a release. TabBraid's original code is licensed under MPL 2.0. See the [publication checklist](publication.md#licensing) for corresponding source and notice requirements.
 
 Publish an immutable reviewed archive and its SHA-256, then provide its URL in the source build instructions. Run the manual SDK acceptance workflow against that exact artifact. Its registry/Git fetch preparation is separate from its filesystem/network-isolated build. Run browser acceptance separately with an installed compatible Firefox. A later prebuilt application archive needs its own system dependency, relocation, license and privacy review.
 

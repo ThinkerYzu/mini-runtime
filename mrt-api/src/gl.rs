@@ -1,8 +1,61 @@
 //! EGL and OpenGL ES 3.0 entry points for the native WebGL backend (webgl.rs, GAPS B169), linked
-//! from glvnd's libEGL and libGLESv2. Only what webgl.rs calls is declared.
+//! with libEGL and libGLESv2. Linux loads the host driver on the first WebGL request.
 #![allow(non_snake_case, dead_code, clippy::too_many_arguments)]
 
 use std::ffi::c_void;
+
+#[cfg(target_os = "linux")]
+use {libloading::Library, std::sync::LazyLock};
+
+macro_rules! driver_functions {
+    ($table:ident, $driver:ident, $link:literal, $soname:literal; $(pub fn $fn:ident($($arg:ident: $ty:ty),*) $(-> $ret:ty)?;)*) => {
+        #[cfg(not(target_os = "linux"))]
+        #[link(name = $link)]
+        unsafe extern "C" {
+            $(pub fn $fn($($arg: $ty),*) $(-> $ret)?;)*
+        }
+
+        #[cfg(target_os = "linux")]
+        struct $table {
+            _library: Library,
+            $($fn: unsafe extern "C" fn($($ty),*) $(-> $ret)?,)*
+        }
+
+        #[cfg(target_os = "linux")]
+        impl $table {
+            fn load() -> Result<Self, libloading::Error> {
+                // These declarations use the ABI of the named system library.
+                unsafe {
+                    let library = Library::new($soname)?;
+                    Ok(Self {
+                        $($fn: *library.get(concat!(stringify!($fn), "\0").as_bytes())?,)*
+                        _library: library,
+                    })
+                }
+            }
+        }
+
+        $(
+            #[cfg(target_os = "linux")]
+            pub unsafe fn $fn($($arg: $ty),*) $(-> $ret)? {
+                // WebGL initializes both libraries before creating any context.
+                unsafe { ($driver.as_ref().expect("WebGL driver initialized").$fn)($($arg),*) }
+            }
+        )*
+
+        #[cfg(target_os = "linux")]
+        static $driver: LazyLock<Result<$table, libloading::Error>> = LazyLock::new($table::load);
+    };
+}
+
+pub fn init_driver() -> Result<(), String> {
+    #[cfg(target_os = "linux")]
+    {
+        EGL.as_ref().map_err(|error| format!("libEGL.so.1: {error}"))?;
+        GLES.as_ref().map_err(|error| format!("libGLESv2.so.2: {error}"))?;
+    }
+    Ok(())
+}
 
 pub type GLenum = u32;
 pub type GLuint = u32;
@@ -33,8 +86,7 @@ pub const EGL_CONTEXT_MAJOR_VERSION: EGLint = 0x3098;
 pub const EGL_CONTEXT_MINOR_VERSION: EGLint = 0x30FB;
 pub const EGL_CONTEXT_OPENGL_ROBUST_ACCESS: EGLint = 0x31B2;
 
-#[link(name = "EGL")]
-unsafe extern "C" {
+driver_functions! { Egl, EGL, "EGL", "libEGL.so.1";
     pub fn eglGetPlatformDisplay(platform: EGLenum, native: *mut c_void, attribs: *const isize) -> EGLDisplay;
     pub fn eglInitialize(dpy: EGLDisplay, major: *mut EGLint, minor: *mut EGLint) -> u32;
     pub fn eglBindAPI(api: EGLenum) -> u32;
@@ -45,8 +97,7 @@ unsafe extern "C" {
     pub fn eglMakeCurrent(dpy: EGLDisplay, draw: EGLSurface, read: EGLSurface, ctx: EGLContext) -> u32;
 }
 
-#[link(name = "GLESv2")]
-unsafe extern "C" {
+driver_functions! { Gles, GLES, "GLESv2", "libGLESv2.so.2";
     pub fn glActiveTexture(texture: GLenum);
     pub fn glAttachShader(program: GLuint, shader: GLuint);
     pub fn glBindAttribLocation(program: GLuint, index: GLuint, name: *const i8);

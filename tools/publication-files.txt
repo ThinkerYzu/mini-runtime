@@ -1,4 +1,5 @@
 .github/workflows/sdk.yml
+.github/workflows/wheel.yml
 .gitignore
 LICENSE
 README.md
@@ -1066,6 +1067,12 @@ parser/vendor/nsHtml5UTF16Buffer.h
 parser/vendor/nsHtml5UTF16BufferCppSupplement.h
 parser/vendor/nsHtml5UTF16BufferHSupplement.h
 tools/build-wheel.py
+tools/release-wheel.sh
+tools/wheel-notices.py
+tools/wheel-licenses/alloc-stdlib-0.2.4
+tools/wheel-licenses/void-1.0.2
+tools/wheel-licenses/core_maths-0.1.0
+tools/wheel-licenses/wasm-tools-d4e317f2
 tools/build.py
 tools/check-publication.py
 tools/discovery_run.py

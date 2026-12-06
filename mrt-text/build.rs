@@ -26,9 +26,10 @@ fn main() {
     println!("cargo:rerun-if-changed=shim");
     println!("cargo:rerun-if-changed=vendor/harfbuzz");
     println!("cargo:rerun-if-env-changed=CXX");
+    println!("cargo:rerun-if-env-changed=CXXFLAGS");
 
     let cxx = compiler();
-    let flags: Vec<String> = [
+    let mut flags: Vec<String> = [
         "-std=c++17", "-O2", "-fPIC", "-fno-exceptions", "-fno-rtti", "-fno-threadsafe-statics",
         "-fvisibility=hidden", "-w", "-pthread",
         "-DPACKAGE_VERSION=\"moz\"", "-DPACKAGE_BUGREPORT=\"http://bugzilla.mozilla.org/\"",
@@ -37,6 +38,8 @@ fn main() {
         "-DHAVE_MMAP=1", "-DHAVE_SYS_MMAN_H=1", "-DHAVE_UNISTD_H=1",
     ]
     .iter().map(|s| s.to_string()).collect();
+    let cxxflags = std::env::var("CXXFLAGS").unwrap_or_default();
+    flags.extend(cxxflags.split_ascii_whitespace().map(str::to_owned));
     let includes = [format!("-I{}", hb.display()), format!("-I{}", dir.join("shim").display())];
 
     // Compile in parallel: a worker pool pulling from a shared list.

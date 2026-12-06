@@ -123,6 +123,13 @@ def stage_notices(stage, args, engine, pin):
     copy_file(mozilla_license, notices / "Firefox-LICENSE")
     copy_file(mozilla_notices, notices / "license.html")
     copy_file(ROOT / "mrt-text/vendor/harfbuzz/COPYING", notices / "HarfBuzz-COPYING")
+    if args.additional_licenses:
+        for file in sorted(args.additional_licenses.rglob("*")):
+            if file.is_file():
+                target = notices / file.relative_to(args.additional_licenses)
+                if target.exists():
+                    raise ValueError(f"duplicate wheel license file: {target.relative_to(notices)}")
+                copy_file(file, target)
     source = SOURCE_URL
     if (ROOT / ".git").exists():
         checkout = subprocess.check_output(["git", "-C", ROOT, "rev-parse", "HEAD"], text=True).strip()
@@ -138,6 +145,11 @@ def stage_notices(stage, args, engine, pin):
 def stage_metadata(stage, version):
     requirements = (ROOT / "tools/requirements-mcp.txt").read_text().splitlines()
     dependencies = [line for line in requirements if line and not line.startswith("#")]
+    license_files = ["LICENSE", *sorted(
+        path.relative_to(stage).as_posix()
+        for path in (stage / "licenses").rglob("*")
+        if path.is_file()
+    )]
     # JSON strings and these arrays have the same syntax in TOML.
     (stage / "pyproject.toml").write_text(f"""\
 [build-system]
@@ -150,7 +162,7 @@ version = {json.dumps(version)}
 description = "TabBraid, the standalone mini-runtime viewer and MCP server"
 requires-python = ">=3.11"
 dependencies = {json.dumps(dependencies)}
-license-files = ["LICENSE", "licenses/*"]
+license-files = {json.dumps(license_files)}
 
 [project.urls]
 Source = "{SOURCE_URL}"
@@ -200,12 +212,15 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--version", required=True, help="PEP 440 version for this wheel")
     parser.add_argument("--out-dir", type=Path, default=ROOT / "dist", help="wheel output directory")
+    parser.add_argument("--additional-licenses", type=Path, help="reviewed third-party notice directory to include in the wheel")
     notices = parser.add_mutually_exclusive_group()
     notices.add_argument("--mozilla-source", type=Path, help="verify this checkout against the linked engine's configured source")
     notices.add_argument("--sdk", type=Path, help="the pinned SDK used to build realsite")
     args = parser.parse_args()
     if platform.system() != "Linux" or platform.machine() != "x86_64":
         parser.error("wheel assembly supports native Linux x86_64")
+    if args.additional_licenses and not args.additional_licenses.is_dir():
+        parser.error("--additional-licenses must point to a directory")
     try:
         build(args)
     except (OSError, ValueError, subprocess.CalledProcessError) as error:
