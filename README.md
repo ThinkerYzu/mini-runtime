@@ -1,16 +1,76 @@
 # TabBraid
 
-TabBraid runs a web page in a small standalone runtime. Open the viewer URL in your browser to see and use the page, or control the same page from an MCP client. The runtime keeps the page's JavaScript and DOM alive when you disconnect the viewer, so you can reconnect and pick up where you left off.
+TabBraid lets you and an AI agent work on the same live web page. The agent can navigate, inspect, click, and type through MCP while you watch or interact in your browser. TabBraid runs the page in a small standalone runtime on your machine, so closing the viewer tab leaves the current page alive.
+
+The TabBraid 0.1.1 Linux x86_64 wheel is about **32 MiB** to download, including the native runtime and SpiderMonkey. [PyPI release files](https://pypi.org/project/tabbraid/0.1.1/#files)
+
+## Work together on a page
+
+1. Connect Codex, Claude Code, or another MCP client. [Set up your client](#run-from-pypi-with-uvx)
+2. Ask the agent to open a page. The `runtime.open` tool returns a `viewer_url`.
+3. Open the complete viewer URL in a browser on the same machine. You can inspect the result, scroll, or edit a form before asking the agent to continue from the current page.
+4. Close the viewer tab when you’re done watching. Open the same URL to reconnect while the service is running. Ending the stdio MCP session stops the service.
+
+You can try this prompt with your agent.
+
+> Open Wikipedia, look up Quicksort, and give me the viewer URL. Wait while I review the page.
 
 ![Wikipedia demo: browse, search for Quicksort, close the viewer tab, reopen it, and continue an unfinished search.](docs/assets/wikipedia-session-v2.gif)
 
-Browse and search Wikipedia, close the viewer tab, then reopen the same link and finish an unsent search. The viewer service keeps running. [Demo details and credits](docs/assets/README.md#wikipedia-session-demo).
+The demo shows the same page surviving a viewer disconnect, including the unfinished search. [Demo details and credits](docs/assets/README.md#wikipedia-session-demo)
 
-The project explores how much state and memory a page needs when its execution is separated from the browser that displays it. The runtime uses Firefox's SpiderMonkey JavaScript engine and HTML parser, Stylo for CSS, and its own DOM and layout integration. A native API process supplies network access, cookies, storage, cryptography and WebGL. A Python driver connects these components and serves the viewer.
+## Control a page over MCP
 
-The browser displays a sandboxed copy of the page; the page's scripts execute in the runtime. The standalone service starts no Firefox process and needs no browser automation connection. An installed Firefox is optional for compatibility comparisons and automated browser tests.
+Connect a [Model Context Protocol (MCP)](https://modelcontextprotocol.io/) client to TabBraid to give your agent tools to open, inspect, and interact with pages. Clients using MCP 2026-07-28 can also subscribe to child-tab changes. [Tab subscriptions](docs/mcp.md#subscribe-to-new-tabs)
 
-This is an experimental implementation, with partial web compatibility. It supports selected live-site flows and local demos, rather than every website or browser feature.
+### Run from PyPI with uvx
+
+The PyPI wheel supports Linux x86_64 with glibc 2.39 or newer. It requires Python 3.11 or newer, Fontconfig, and system fonts.
+
+```sh
+uvx tabbraid --mcp-stdio
+```
+
+**Codex**
+
+```sh
+codex mcp add tabbraid -- uvx tabbraid --mcp-stdio
+```
+
+**Claude Code**
+
+```sh
+claude mcp add --transport stdio tabbraid -- uvx tabbraid --mcp-stdio
+```
+
+Run the command for your client, then start a new session to use TabBraid. [PyPI package](https://pypi.org/project/tabbraid/) · [Host requirements](docs/build.md#build-a-linux-release-candidate)
+
+For a locally built wheel, pass its absolute path with `--from`.
+
+```json
+["--from", "/path/to/tabbraid-0.1.0-py3-none-linux_x86_64.whl", "tabbraid", "--mcp-stdio"]
+```
+
+`uvx` installs the wheel and its Python dependencies into an isolated environment. [Build the wheel and check host requirements](docs/build.md#build-a-viewer-wheel-for-uvx)
+
+### MCP over stdio
+
+For a source checkout, install the MCP dependencies, then configure your client to launch `tools/view.py --mcp-stdio`. Replace both paths below with absolute paths on your machine. [Install the MCP dependencies](docs/mcp.md#install-and-launch)
+
+```json
+{
+  "mcpServers": {
+    "tabbraid": {
+      "command": "/path/to/mcp-venv/bin/python",
+      "args": ["/path/to/tabbraid/tools/view.py", "--mcp-stdio"]
+    }
+  }
+}
+```
+
+### Streamable HTTP
+
+Run `tools/view.py --mcp` with the MCP environment's Python to serve `/mcp` on the viewer's loopback origin. [HTTP client setup](docs/mcp.md#connect-a-client)
 
 ## What you can try
 
@@ -66,60 +126,13 @@ python3 tools/view.py https://example.com/
 
 Use the viewer toolbar's **Back** and **Forward** buttons for runtime history. The browser's own history buttons operate the viewer service page. See [viewer options](docs/viewer.md#launcher-and-profiles) for profiles, ports and comparison environments, or the [local demo](docs/viewer.md#local-demo-service) for a synthetic page.
 
-## Control a page over MCP
+## How it works
 
-[MCP](https://modelcontextprotocol.io/) clients can control a page while you use it in the browser viewer. Clients using MCP 2026-07-28 can also subscribe to child-tab changes. [Tab subscriptions](docs/mcp.md#subscribe-to-new-tabs)
+The project explores how much state and memory a page needs when its execution is separated from the browser that displays it. The runtime uses Firefox's SpiderMonkey JavaScript engine and HTML parser, Stylo for CSS, and its own DOM and layout integration. A native API process supplies network access, cookies, storage, cryptography and WebGL. A Python driver connects these components and serves the viewer.
 
-### MCP over stdio
+The viewer displays a sandboxed copy of the page. The standalone runtime executes the page's scripts and keeps its DOM and JavaScript state alive while the viewer is detached. The service runs independently of Firefox. An installed Firefox is optional for compatibility comparisons and automated browser tests. [Architecture](docs/architecture.md)
 
-Install the optional MCP dependencies, then configure your client to launch `tools/view.py --mcp-stdio`. Replace both paths below with absolute paths on your machine. [Install the MCP dependencies](docs/mcp.md#install-and-launch)
-
-```json
-{
-  "mcpServers": {
-    "tabbraid": {
-      "command": "/path/to/mcp-venv/bin/python",
-      "args": ["/path/to/tabbraid/tools/view.py", "--mcp-stdio"]
-    }
-  }
-}
-```
-
-Call `runtime.open` to load a page. Its result includes the `viewer_url` you can open in your browser. Closing the client's stdin ends the session and releases the profile lock.
-
-### Run from PyPI with uvx
-
-On Linux x86_64 with glibc 2.39 or newer, Python 3.11 or newer, Fontconfig, and system fonts:
-
-```sh
-uvx tabbraid --mcp-stdio
-```
-
-**Codex**
-
-```sh
-codex mcp add tabbraid -- uvx tabbraid --mcp-stdio
-```
-
-**Claude Code**
-
-```sh
-claude mcp add --transport stdio tabbraid -- uvx tabbraid --mcp-stdio
-```
-
-Run the command for your client, then start a new session to use TabBraid. [PyPI package](https://pypi.org/project/tabbraid/) · [Host requirements](docs/build.md#build-a-linux-release-candidate)
-
-For a locally built wheel, pass its absolute path with `--from`.
-
-```json
-["--from", "/path/to/tabbraid-0.1.0-py3-none-linux_x86_64.whl", "tabbraid", "--mcp-stdio"]
-```
-
-The wheel contains the native viewer binaries and SpiderMonkey. `uvx` installs the wheel and its Python dependencies into an isolated environment. [Build the wheel and check host requirements](docs/build.md#build-a-viewer-wheel-for-uvx)
-
-### Streamable HTTP
-
-Run `tools/view.py --mcp` with the MCP environment's Python to serve `/mcp` on the viewer's loopback origin. [HTTP client setup](docs/mcp.md#connect-a-client)
+TabBraid is experimental and supports selected live-site flows and local demos. [Current limits](#current-limits)
 
 ## Media replay quota
 
