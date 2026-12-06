@@ -41,18 +41,39 @@ jobs:
         with:
           version: "0.12.15"
           enable-cache: false
-      - name: Install build dependencies
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends build-essential clang-18 lld-18 llvm-18 \
-            python3-venv pkg-config libbrotli-dev zlib1g-dev patchelf m4 nasm autoconf2.13
-          rustup toolchain install 1.95.0 --profile minimal
-          echo "RUSTUP_TOOLCHAIN=1.95.0" >> "$GITHUB_ENV"
-          echo /usr/lib/llvm-18/bin >> "$GITHUB_PATH"
-      - name: Build and audit the wheel
+      - name: Build and audit the wheel in Ubuntu 24.04
         env:
           VERSION: ${{ inputs.version }}
-        run: bash tools/release-wheel.sh "$VERSION" "$RUNNER_TEMP/wheel"
+        run: |
+          mkdir -p "$RUNNER_TEMP/wheel" "$RUNNER_TEMP/launchers"
+          cp "$(command -v uv)" "$(command -v uvx)" "$RUNNER_TEMP/launchers/"
+          docker run --rm --workdir /build \
+            --volume "$GITHUB_WORKSPACE:/checkout:ro" \
+            --volume "$RUNNER_TEMP/wheel:/output" \
+            --volume "$RUNNER_TEMP/launchers:/launchers:ro" \
+            --env "VERSION=$VERSION" --env "SOURCE_REVISION=$GITHUB_SHA" \
+            ubuntu:24.04 bash -euc '
+              export DEBIAN_FRONTEND=noninteractive
+              apt-get update
+              apt-get install -y --no-install-recommends ca-certificates curl git build-essential \
+                clang-18 lld-18 llvm-18 python3 python3-venv pkg-config libbrotli-dev zlib1g-dev \
+                patchelf xz-utils zstd m4 nasm autoconf2.13
+              export PATH="/toolchain/cargo/bin:/launchers:/usr/lib/llvm-18/bin:$PATH"
+              export CARGO_HOME=/toolchain/cargo RUSTUP_HOME=/toolchain/rustup
+              curl --fail --silent --show-error --location --proto "=https" \
+                https://static.rust-lang.org/rustup/dist/x86_64-unknown-linux-gnu/rustup-init \
+                --output /tmp/rustup-init
+              chmod +x /tmp/rustup-init
+              /tmp/rustup-init -y --profile minimal --default-toolchain 1.95.0 --no-modify-path
+              git config --global --add safe.directory /checkout
+              git clone --quiet --no-local --no-checkout /checkout tabbraid
+              cd tabbraid
+              git checkout --quiet --detach "$SOURCE_REVISION"
+              python3 tools/build.py --fetch-only
+              mv firefox-source /build/mozilla
+              export TABBRAID_MOZILLA_SOURCE=/build/mozilla TABBRAID_BUILD_CACHE=/build/cache
+              bash tools/release-wheel.sh "$VERSION" /output
+            '
       - name: Check distribution metadata and test the installed wheel
         id: check
         run: |

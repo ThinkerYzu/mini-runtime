@@ -171,7 +171,7 @@ See [SDK production and release checks](sdk-build-plan.md) and [testing](testing
 
 ## Build a Linux release candidate
 
-Run the [Linux wheels workflow](../.github/workflows/wheel.yml) with a PEP 440 version. It builds from the public SpiderMonkey pin on Ubuntu 24.04 x86_64, runs the stdio acceptance tests in a separate Ubuntu 24.04 container, and saves the candidate wheel as a GitHub Actions artifact.
+Run the [Linux wheels workflow](../.github/workflows/wheel.yml) with a PEP 440 version. It builds from the public SpiderMonkey pin in a clean Ubuntu 24.04 x86_64 container, runs the stdio acceptance tests in a separate Ubuntu 24.04 container, and saves the candidate wheel as a GitHub Actions artifact.
 
 The equivalent local build uses a clean Ubuntu 24.04 x86_64 environment with the workflow's compiler, Rust and other packages.
 
@@ -185,7 +185,7 @@ The release script remaps build paths, includes the Cargo and Rust toolchain not
 
 In [PyPI account publishing](https://pypi.org/manage/account/publishing/), add a pending GitHub Trusted Publisher with project `tabbraid`, owner `ThinkerYzu`, repository `tabbraid`, workflow `wheel.yml`, and environment `pypi`. Use an existing project publisher after the first release. [PyPI setup](https://docs.pypi.org/trusted-publishers/creating-a-project-through-oidc/)
 
-Choose a version and push a matching tag on a reviewed commit from public `master`. Dispatch the wheel workflow using that tag and set `publish` to true. For example, for version `0.1.0`:
+Choose a stable version and push a matching tag on a reviewed commit from public `master`. Dispatch the wheel workflow using that tag and set `publish` to true. For example, for version `0.1.0`:
 
 ```sh
 gh workflow run wheel.yml --ref v0.1.0 -f version=0.1.0 -f publish=true

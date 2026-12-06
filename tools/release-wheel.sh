@@ -79,10 +79,15 @@ with ZipFile(sys.argv[1]) as wheel:
                 if Path(name).name in {"realsite", "mrt-api"} or ".so" in Path(name).name]
     for name in binaries:
         payload = wheel.read(name)
-        for path in sys.argv[3:]:
+        classes = ("Mozilla source", "engine objects", "TabBraid checkout", "Cargo home",
+                   "Rustup home", "user home", "wheel staging directory")
+        matches = []
+        for label, path in zip(classes, sys.argv[3:], strict=True):
             prefix = path.rstrip("/").encode()
             if prefix + b"/" in payload or prefix + b"\0" in payload:
-                raise SystemExit(f"{name}: contains an unremapped build path")
+                matches.append(label)
+        if matches:
+            raise SystemExit(f"{name}: contains an unremapped build path ({', '.join(matches)})")
 PY
 uvx --from auditwheel==6.8.2 auditwheel show "${wheels[0]}"
 mkdir -p "$output"
