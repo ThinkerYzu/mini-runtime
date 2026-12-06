@@ -9,18 +9,18 @@ Build the required binaries as described in [build setup](build.md). Static-page
 From a Firefox source tree, record the baseline you need (replace executable and checkout paths):
 
 ```sh
-HEADLESS=1 FIREFOX_BIN=/path/to/firefox ./mach python /path/to/mini-runtime/bench/firefox_static.py
-HEIGHT_ONLY=1 HEADLESS=1 FIREFOX_BIN=/path/to/firefox ./mach python /path/to/mini-runtime/bench/firefox_static.py
-FIREFOX_BIN=/path/to/firefox xvfb-run -a ./mach python /path/to/mini-runtime/bench/firefox_js.py
-FIREFOX_BIN=/path/to/firefox xvfb-run -a ./mach python /path/to/mini-runtime/bench/firefox_hibernate.py
-FIREFOX_BIN=/path/to/firefox xvfb-run -a ./mach python /path/to/mini-runtime/bench/firefox_boxes.py
+HEADLESS=1 FIREFOX_BIN=/path/to/firefox ./mach python /path/to/tabbraid/bench/firefox_static.py
+HEIGHT_ONLY=1 HEADLESS=1 FIREFOX_BIN=/path/to/firefox ./mach python /path/to/tabbraid/bench/firefox_static.py
+FIREFOX_BIN=/path/to/firefox xvfb-run -a ./mach python /path/to/tabbraid/bench/firefox_js.py
+FIREFOX_BIN=/path/to/firefox xvfb-run -a ./mach python /path/to/tabbraid/bench/firefox_hibernate.py
+FIREFOX_BIN=/path/to/firefox xvfb-run -a ./mach python /path/to/tabbraid/bench/firefox_boxes.py
 ```
 
 These write `bench/firefox_static.json`, `firefox_height.json`, `firefox_js.json`, `firefox_hibernate.json` and `firefox_boxes/*.json`, respectively. Some memory/hibernation cases require a Firefox build exposing the relevant measurement hooks. Choose matching builds and settings for each comparison.
 
 Opt-in applies to `compare_memory.py`, `compare_height.py`, `compare_js.py`, `compare_hibernate.py`, `compare_boxes.py`, `compare_realsites.py`, `compare_frames.py`, `compare_workers.py`, `compare_console.py`, `textrun_profile.py` and `oracle/cmp.py`. The recording tools themselves remain explicit commands; this setting never starts recording automatically.
 
-For live-site comparisons, record matching Firefox and runtime runs yourself using `bench/firefox_realsites.py` and `bench/mini_realsites.py`. Console comparisons use their `realsites-console/` outputs; frame comparisons need Firefox and runtime replay reports; worker comparisons additionally need saved Firefox memory reports (`KEEP_REPORTS=1 NO_USE=1` and the matching `REPORTS_DIR`). Oracle comparisons use `OPAGES=/path/to/mini-runtime/bench/oracle/opages OOUT=/path/to/mini-runtime/bench/oracle/oout ONLY=PAGE FIREFOX_BIN=... ./mach python /path/to/mini-runtime/bench/oracle/oracle.py` from the Firefox tree to record the matching `oout/` baseline. Consult each script's usage header for its recording options. These are optional experiments, not prerequisites for the local viewer demo or regression tests.
+For live-site comparisons, record matching Firefox and runtime runs yourself using `bench/firefox_realsites.py` and `bench/mini_realsites.py`. Console comparisons use their `realsites-console/` outputs; frame comparisons need Firefox and runtime replay reports; worker comparisons additionally need saved Firefox memory reports (`KEEP_REPORTS=1 NO_USE=1` and the matching `REPORTS_DIR`). Oracle comparisons use `OPAGES=/path/to/tabbraid/bench/oracle/opages OOUT=/path/to/tabbraid/bench/oracle/oout ONLY=PAGE FIREFOX_BIN=... ./mach python /path/to/tabbraid/bench/oracle/oracle.py` from the Firefox tree to record the matching `oout/` baseline. Consult each script's usage header for its recording options. These are optional experiments, not prerequisites for the local viewer demo or regression tests.
 
 ## Run the comparisons
 
@@ -35,9 +35,9 @@ cd mrt-js && cargo build --release --offline --bins && cd .. && MRT_RECORDED_TES
 MRT_RECORDED_TESTS=1 python3 bench/compare_hibernate.py                                          # stage 4: hibernate, wake, save against Gecko's hide/show
 
 # Firefox side (from a Firefox source tree, release build of Firefox):
-FIREFOX_BIN=/path/to/firefox ./mach python /path/to/mini-runtime/bench/firefox_static.py
-FIREFOX_BIN=/path/to/firefox ./mach python /path/to/mini-runtime/bench/firefox_js.py          # JS on
-FIREFOX_BIN=/path/to/firefox ./mach python /path/to/mini-runtime/bench/firefox_hibernate.py   # Gecko hide and show
+FIREFOX_BIN=/path/to/firefox ./mach python /path/to/tabbraid/bench/firefox_static.py
+FIREFOX_BIN=/path/to/firefox ./mach python /path/to/tabbraid/bench/firefox_js.py          # JS on
+FIREFOX_BIN=/path/to/firefox ./mach python /path/to/tabbraid/bench/firefox_hibernate.py   # Gecko hide and show
 ```
 
 `layoutcount` and `stylecount` count live bytes with a wrapper around the system allocator. The viewport is 1489 by 844 to match the Firefox runs.

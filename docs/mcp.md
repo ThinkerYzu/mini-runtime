@@ -1,6 +1,6 @@
 # MCP service
 
-`tools/view.py` supports the [Model Context Protocol](https://modelcontextprotocol.io/) over stdio and Streamable HTTP. Clients can open a page, inspect it with JavaScript, click, type, scroll and navigate while a person uses the same page in the browser viewer. Commands below run from the repository root.
+TabBraid supports the [Model Context Protocol](https://modelcontextprotocol.io/) over stdio and Streamable HTTP. Clients can open a page, inspect it with JavaScript, click, type, scroll and navigate while a person uses the same page in the browser viewer. Commands below run from the repository root.
 
 ## Install and launch
 
@@ -33,9 +33,9 @@ Configure your client to launch `tools/view.py --mcp-stdio` using the Python fro
 ```json
 {
   "mcpServers": {
-    "mini-runtime": {
+    "tabbraid": {
       "command": "/absolute/path/to/mcp-venv/bin/python",
-      "args": ["/absolute/path/to/mini-runtime/tools/view.py", "--mcp-stdio"]
+      "args": ["/absolute/path/to/tabbraid/tools/view.py", "--mcp-stdio"]
     }
   }
 }
@@ -74,7 +74,7 @@ A client configuration that takes a URL and headers looks like:
 ```json
 {
   "mcpServers": {
-    "mini-runtime": {
+    "tabbraid": {
       "type": "http",
       "url": "http://127.0.0.1:8765/mcp",
       "headers": {"Authorization": "Bearer PASTE-THE-TOKEN-FILE-CONTENTS"}
@@ -83,7 +83,7 @@ A client configuration that takes a URL and headers looks like:
 }
 ```
 
-With Claude Code, for example: `claude mcp add --transport http mini-runtime http://127.0.0.1:8765/mcp --header "Authorization: Bearer $(cat TOKEN-FILE)"`.
+With Claude Code, for example: `claude mcp add --transport http tabbraid http://127.0.0.1:8765/mcp --header "Authorization: Bearer $(cat TOKEN-FILE)"`.
 
 From Python, with the pinned SDK:
 
