@@ -28,7 +28,7 @@ gitleaks dir --redact=100 .
 gitleaks git --redact=100 .
 ```
 
-Do not commit scanner reports containing matched content. The initial commit uses a neutral contributor identity instead of importing private development commit metadata. The public source remote is [ThinkerYzu/mini-runtime](https://github.com/ThinkerYzu/mini-runtime); the private development history was not imported.
+Do not commit scanner reports containing matched content. The initial commit uses a neutral contributor identity instead of importing private development commit metadata. The public source remote is [ThinkerYzu/tabbraid](https://github.com/ThinkerYzu/tabbraid); the private development history was not imported.
 
 ## Licensing
 
