@@ -87,9 +87,17 @@ Install the optional MCP dependencies, then configure your client to launch `too
 
 Call `runtime.open` to load a page. Its result includes the `viewer_url` you can open in your browser. Closing the client's stdin ends the session and releases the profile lock.
 
-### Launch a wheel with uvx
+### Run from PyPI with uvx
 
-If you have the Linux x86_64 TabBraid wheel, set the MCP client's command to `uvx` and use these arguments. Replace the example path with the absolute path to your wheel.
+On Linux x86_64 with glibc 2.39 or newer, Python 3.11 or newer, Fontconfig, and system fonts:
+
+```sh
+uvx tabbraid --mcp-stdio
+```
+
+For an MCP client, set the command to `uvx` and the arguments to `["tabbraid", "--mcp-stdio"]`. [PyPI package](https://pypi.org/project/tabbraid/) · [Host requirements](docs/build.md#build-a-linux-release-candidate)
+
+For a locally built wheel, pass its absolute path with `--from`.
 
 ```json
 ["--from", "/path/to/tabbraid-0.1.0-py3-none-linux_x86_64.whl", "tabbraid", "--mcp-stdio"]
