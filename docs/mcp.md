@@ -1,10 +1,10 @@
 # MCP service
 
-TabBraid supports the [Model Context Protocol](https://modelcontextprotocol.io/) over stdio and Streamable HTTP. Clients can open a page, inspect it with JavaScript, click, type, scroll and navigate while a person uses the same page in the browser viewer. Commands below run from the repository root.
+TabBraid supports the [Model Context Protocol](https://modelcontextprotocol.io/) over stdio and Streamable HTTP. Clients can open a page, inspect it with JavaScript, click, type, scroll and navigate while a person uses the same page in the browser viewer. Run commands that use `tools/` from the source checkout root.
 
 ## Install and launch
 
-Both modes use the official MCP Python SDK. Streamable HTTP also uses an ASGI server. Install the optional packages into a virtual environment (Python 3.11 or later, tested with 3.14.4).
+For a source checkout, install the official MCP Python SDK and the ASGI server used by Streamable HTTP into a virtual environment (Python 3.11 or later, tested with 3.14.4). For a PyPI install, see [Run from PyPI with uvx](#run-from-pypi-with-uvx).
 
 ```sh
 python3 -m venv ~/.local/share/mini-runtime/mcp-venv
@@ -28,6 +28,26 @@ The service runs until Ctrl+C; closing a page keeps the endpoint, the viewer URL
 
 ## Connect over stdio
 
+### Run from PyPI with uvx
+
+The Linux x86_64 wheel requires glibc 2.39 or newer and Python 3.11 or newer. Install Fontconfig and system fonts. [PyPI package](https://pypi.org/project/tabbraid/) · [Host requirements](build.md#build-a-linux-release-candidate)
+
+**Codex**
+
+```sh
+codex mcp add tabbraid -- uvx tabbraid --mcp-stdio
+```
+
+**Claude Code**
+
+```sh
+claude mcp add --transport stdio tabbraid -- uvx tabbraid --mcp-stdio
+```
+
+Run the command for your client, then start a new session. For other MCP clients, use `uvx` as the command and `["tabbraid", "--mcp-stdio"]` as the arguments.
+
+### Run from a source checkout
+
 Configure your client to launch `tools/view.py --mcp-stdio` using the Python from the MCP environment. Use absolute paths so the client can launch it from any working directory.
 
 ```json
@@ -40,6 +60,8 @@ Configure your client to launch `tools/view.py --mcp-stdio` using the Python fro
   }
 }
 ```
+
+### Open a page and stop the server
 
 Use `runtime.open` to open a page or append an initial URL to the arguments and use `runtime.list` to find it. The launcher writes `VIEWER_URL` to stderr, and `runtime.open` also returns it as `viewer_url`. The client pipes carry MCP directly and require no bearer token. The browser viewer keeps its own URL token.
 

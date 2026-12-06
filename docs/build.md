@@ -80,6 +80,8 @@ Parser and HarfBuzz objects are built automatically. Parser compiler failures st
 
 ## Build a viewer wheel for uvx
 
+For the published wheel, see [Run from PyPI with uvx](mcp.md#run-from-pypi-with-uvx).
+
 On Linux x86_64, build the release binaries with the source or SDK instructions above. Then use Python 3.11 or newer, `uv`, GNU `strip`, and `patchelf` to assemble a local wheel.
 
 ```sh
