@@ -1,17 +1,24 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: MPL-2.0
 """Build a Linux x86_64 wheel from the compiled standalone viewer."""
 import argparse
+import ast
+import hashlib
 import json
 import os
 from pathlib import Path
 import platform
 import shutil
 import subprocess
+import sys
 import tempfile
+
+from build import validate_source
 
 ROOT = Path(__file__).resolve().parents[1]
 REALSITE = Path("mrt-js/target/release/realsite")
 API = Path("mrt-api/target/release/mrt-api")
+SOURCE_URL = "https://github.com/ThinkerYzu/tabbraid"
 FILES = (
     "tools/view.py",
     "tools/requirements-mcp.txt",
@@ -60,14 +67,11 @@ def copy_file(source, target):
     shutil.copy2(source, target)
 
 
-def stage_binaries(package, soname):
+def stage_binaries(package, engine, soname):
     for relative in (REALSITE, API):
         if not os.access(ROOT / relative, os.X_OK):
             raise ValueError(f"missing executable {relative}; run python3 tools/build.py first")
         copy_file(ROOT / relative, package / relative)
-    engine = linked_libraries(ROOT / REALSITE).get(soname)
-    if engine is None:
-        raise ValueError(f"{REALSITE} does not link the pinned engine {soname}")
     bundled_engine = package / REALSITE.parent / "lib" / soname
     copy_file(engine, bundled_engine)
     subprocess.run(["strip", "--strip-debug", package / REALSITE, package / API, bundled_engine], check=True)
@@ -76,6 +80,59 @@ def stage_binaries(package, soname):
     if selected is None or selected.resolve() != bundled_engine.resolve():
         raise ValueError("staged realsite did not resolve the bundled SpiderMonkey")
     linked_libraries(package / API)
+
+
+def file_digest(path):
+    with path.open("rb") as stream:
+        return hashlib.file_digest(stream, "sha256").hexdigest()
+
+
+def engine_notices(args, engine, pin):
+    if args.sdk:
+        subprocess.run([sys.executable, ROOT / "tools/sdk/sdk.py", "validate", args.sdk], check=True)
+        manifest = json.loads((args.sdk / "sdk.json").read_text())
+        if file_digest(engine) != manifest["files"][f"lib/{pin['soname']}"]:
+            raise ValueError("realsite does not link the engine from the supplied SDK")
+        notices = args.sdk / "share/licenses"
+        source = f"Mozilla SDK engine revision: {manifest['engine_revision']} (see the SDK producer for source)"
+        return source, notices / "Firefox-LICENSE", notices / "license.html"
+
+    # Read the build's configured source path as data, without executing config.status.
+    config = engine.parent.parent.parent / "config.status"
+    if not config.is_file():
+        raise ValueError("linked engine has no Mozilla config.status; build from pinned source or supply --sdk")
+    for statement in ast.parse(config.read_text()).body:
+        if isinstance(statement, ast.Assign) and any(
+            isinstance(target, ast.Name) and target.id == "topsrcdir" for target in statement.targets
+        ):
+            source = Path(ast.literal_eval(statement.value)).resolve(strict=True)
+            break
+    else:
+        raise ValueError("Mozilla config.status has no topsrcdir")
+    if args.mozilla_source and args.mozilla_source.resolve(strict=True) != source:
+        raise ValueError("--mozilla-source does not match the linked build's configured source")
+    validate_source(source, pin)
+    engine_url = pin["repository"].removesuffix(".git") + "/tree/" + pin["revision"]
+    return f"Mozilla engine source: {engine_url}", source / "LICENSE", source / "toolkit/content/license.html"
+
+
+def stage_notices(stage, args, engine, pin):
+    engine_source, mozilla_license, mozilla_notices = engine_notices(args, engine, pin)
+    copy_file(ROOT / "LICENSE", stage / "LICENSE")
+    notices = stage / "licenses"
+    copy_file(mozilla_license, notices / "Firefox-LICENSE")
+    copy_file(mozilla_notices, notices / "license.html")
+    copy_file(ROOT / "mrt-text/vendor/harfbuzz/COPYING", notices / "HarfBuzz-COPYING")
+    source = SOURCE_URL
+    if (ROOT / ".git").exists():
+        checkout = subprocess.check_output(["git", "-C", ROOT, "rev-parse", "HEAD"], text=True).strip()
+        source += "/tree/" + checkout
+    (notices / "source-locations.txt").write_text(
+        f"TabBraid wheel assembly checkout: {source}\n"
+        f"{engine_source}\n"
+        "TabBraid's original source code is licensed under MPL 2.0.\n"
+        "Third-party components retain their applicable license terms.\n"
+    )
 
 
 def stage_metadata(stage, version):
@@ -93,6 +150,10 @@ version = {json.dumps(version)}
 description = "TabBraid, the standalone mini-runtime viewer and MCP server"
 requires-python = ">=3.11"
 dependencies = {json.dumps(dependencies)}
+license-files = ["LICENSE", "licenses/*"]
+
+[project.urls]
+Source = "{SOURCE_URL}"
 
 [project.scripts]
 tabbraid = "mini_runtime.tools.view:main"
@@ -117,6 +178,9 @@ class CustomBuildHook(BuildHookInterface):
 
 def build(args):
     pin = json.loads((ROOT / "tools/engine/source.json").read_text())
+    engine = linked_libraries(ROOT / REALSITE).get(pin["soname"])
+    if engine is None:
+        raise ValueError(f"{REALSITE} does not link the pinned engine {pin['soname']}")
     with tempfile.TemporaryDirectory(prefix="mini-runtime-wheel-") as temp:
         stage = Path(temp)
         package = stage / "mini_runtime"
@@ -125,17 +189,8 @@ def build(args):
         (package / "__init__.py").touch()
         (package / "tools/__init__.py").touch()
 
-        if args.sdk:
-            notices = args.sdk / "share/licenses"
-            license_text, license_html = notices / "Firefox-LICENSE", notices / "license.html"
-        else:
-            source = args.mozilla_source or ROOT / "firefox-source"
-            license_text, license_html = source / "LICENSE", source / "toolkit/content/license.html"
-        copy_file(license_text, package / "licenses/Firefox-LICENSE")
-        copy_file(license_html, package / "licenses/license.html")
-        (package / "licenses/spidermonkey-source.txt").write_text(f"{pin['repository']}\n{pin['revision']}\n")
-
-        stage_binaries(package, pin["soname"])
+        stage_notices(stage, args, engine, pin)
+        stage_binaries(package, engine, pin["soname"])
         stage_metadata(stage, args.version)
         subprocess.run(["uv", "build", "--no-config", "--wheel", "--no-create-gitignore",
                         "--out-dir", args.out_dir.resolve(), stage], check=True)
@@ -146,8 +201,8 @@ def main():
     parser.add_argument("--version", required=True, help="PEP 440 version for this wheel")
     parser.add_argument("--out-dir", type=Path, default=ROOT / "dist", help="wheel output directory")
     notices = parser.add_mutually_exclusive_group()
-    notices.add_argument("--mozilla-source", type=Path, help="Mozilla source used for licenses (default: firefox-source)")
-    notices.add_argument("--sdk", type=Path, help="SDK used for licenses instead of a source checkout")
+    notices.add_argument("--mozilla-source", type=Path, help="verify this checkout against the linked engine's configured source")
+    notices.add_argument("--sdk", type=Path, help="the pinned SDK used to build realsite")
     args = parser.parse_args()
     if platform.system() != "Linux" or platform.machine() != "x86_64":
         parser.error("wheel assembly supports native Linux x86_64")

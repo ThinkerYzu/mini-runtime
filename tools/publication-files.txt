@@ -1,5 +1,6 @@
 .github/workflows/sdk.yml
 .gitignore
+LICENSE
 README.md
 bench/api_summary.py
 bench/background-fixtures/child.html

@@ -138,3 +138,7 @@ The viewer command skips its optional real-browser tests by default. [Testing](d
 - [Measurement tools](docs/measurements.md): memory comparisons, layout experiments and parser maintenance.
 
 For handling recordings and preparing future releases, see [publication hygiene](docs/publication.md).
+
+## License
+
+TabBraid's original source code is licensed under the Mozilla Public License, version 2.0. Third-party components and files with their own notices retain their applicable terms. [MPL 2.0](LICENSE) · [Third-party and wheel notices](docs/publication.md#licensing)

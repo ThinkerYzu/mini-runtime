@@ -32,7 +32,9 @@ Do not commit scanner reports containing matched content. The initial commit use
 
 ## Licensing
 
-Existing third-party license and copyright notices are retained, including Firefox/Stylo notices, HarfBuzz's `COPYING` and the deterministic helper's license. This snapshot does not select or grant a new project-wide license for original code. The project owner must settle that choice and review the applicable third-party terms before release. Do not remove attribution as part of a privacy cleanup.
+TabBraid's original source code is subject to the Mozilla Public License, version 2.0. Files with their own notices carry the terms identified in those notices. Existing third-party license and copyright notices are retained, including Firefox and Stylo notices, HarfBuzz's `COPYING`, and the deterministic helper's license. [MPL 2.0](../LICENSE)
+
+The viewer wheel declares license files for TabBraid, Mozilla and HarfBuzz, and includes a source-locations notice. For a public release, build the binaries from the source revision identified with the release, review the complete inventory of bundled components and retain their applicable notices. Tell recipients how to obtain the MPL-covered source used to build the wheel, including any modifications. [MPL 2.0 responsibilities](https://www.mozilla.org/en-US/MPL/2.0/#responsibilities)
 
 ## Initial snapshot validation
 
