@@ -1,6 +1,6 @@
-# mini-runtime
+# TabBraid
 
-mini-runtime runs a web page outside a full browser and lets you interact with it through a **standalone HTTP viewer**. The page's JavaScript and DOM live in a small runtime process. Open the viewer URL in an ordinary browser to see the page, click, type, scroll and navigate. You can close the viewer and reconnect to the same running page later.
+TabBraid runs a web page in a small standalone runtime. Open the viewer URL in your browser to see and use the page, or control the same page from an MCP client. The runtime keeps the page's JavaScript and DOM alive when you disconnect the viewer, so you can reconnect and pick up where you left off.
 
 ![Wikipedia demo: browse, search for Quicksort, close the viewer tab, reopen it, and continue an unfinished search.](docs/assets/wikipedia-session-v2.gif)
 
@@ -30,9 +30,11 @@ An ordinary browser displays the viewer. No Firefox installation or browser envi
 
 ### 1. Build the two binaries
 
-From this repository's root, run the build script. No environment variables need to be set:
+Clone the source repository and run the build script from its root.
 
 ```sh
+git clone https://github.com/ThinkerYzu/tabbraid.git
+cd tabbraid
 python3 tools/build.py
 ```
 
@@ -52,7 +54,7 @@ Open the complete printed **`VIEWER_URL`**, including its access token, in your 
 
 Try searching for **Quicksort**, opening its animated sorting image, and closing it with the top-right **X** to return to the article. See [Wikipedia interactions](docs/viewer.md#wikipedia-interactions) for the remaining focus limitation.
 
-The launcher uses the built-in desktop environment and a dedicated default mini-runtime profile. Native cookies and persistent storage survive service restarts. It prints the profile and session-file locations, followed by a **`VIEWER_URL`** with an automatically selected loopback port. Press Ctrl+C in the service terminal to stop it.
+The launcher uses the built-in desktop environment and a dedicated native profile. Native cookies and persistent storage survive service restarts. It prints the profile and session-file locations, followed by a **`VIEWER_URL`** with an automatically selected loopback port. Press Ctrl+C in the service terminal to stop it.
 
 ## Open another page
 
@@ -75,9 +77,9 @@ Install the optional MCP dependencies, then configure your client to launch `too
 ```json
 {
   "mcpServers": {
-    "mini-runtime": {
+    "tabbraid": {
       "command": "/path/to/mcp-venv/bin/python",
-      "args": ["/path/to/mini-runtime/tools/view.py", "--mcp-stdio"]
+      "args": ["/path/to/tabbraid/tools/view.py", "--mcp-stdio"]
     }
   }
 }
@@ -87,7 +89,7 @@ Call `runtime.open` to load a page. Its result includes the `viewer_url` you can
 
 ### Launch a wheel with uvx
 
-TabBraid is the packaged standalone viewer and MCP server. If you have the Linux x86_64 wheel, set the MCP client's command to `uvx` and use these arguments. Replace the example path with the absolute path to your wheel.
+If you have the Linux x86_64 TabBraid wheel, set the MCP client's command to `uvx` and use these arguments. Replace the example path with the absolute path to your wheel.
 
 ```json
 ["--from", "/path/to/tabbraid-0.1.0-py3-none-linux_x86_64.whl", "tabbraid", "--mcp-stdio"]
