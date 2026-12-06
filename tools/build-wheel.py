@@ -88,13 +88,14 @@ requires = ["hatchling==1.27.0"]
 build-backend = "hatchling.build"
 
 [project]
-name = "mini-runtime-viewer"
+name = "tabbraid"
 version = {json.dumps(version)}
-description = "Standalone mini-runtime viewer and MCP server"
+description = "TabBraid, the standalone mini-runtime viewer and MCP server"
 requires-python = ">=3.11"
 dependencies = {json.dumps(dependencies)}
 
 [project.scripts]
+tabbraid = "mini_runtime.tools.view:main"
 mini-runtime-viewer = "mini_runtime.tools.view:main"
 mini-runtime = "mini_runtime.tools.view:main"
 

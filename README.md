@@ -87,10 +87,10 @@ Call `runtime.open` to load a page. Its result includes the `viewer_url` you can
 
 ### Launch a wheel with uvx
 
-If you have the Linux x86_64 `mini-runtime-viewer` wheel, set the MCP client's command to `uvx` and use these arguments. Replace the example path with the absolute path to your wheel.
+TabBraid is the packaged standalone viewer and MCP server. If you have the Linux x86_64 wheel, set the MCP client's command to `uvx` and use these arguments. Replace the example path with the absolute path to your wheel.
 
 ```json
-["--from", "/path/to/mini_runtime_viewer-0.1.0-py3-none-linux_x86_64.whl", "mini-runtime-viewer", "--mcp-stdio"]
+["--from", "/path/to/tabbraid-0.1.0-py3-none-linux_x86_64.whl", "tabbraid", "--mcp-stdio"]
 ```
 
 The wheel contains the native viewer binaries and SpiderMonkey. `uvx` installs the wheel and its Python dependencies into an isolated environment. [Build the wheel and check host requirements](docs/build.md#build-a-viewer-wheel-for-uvx)

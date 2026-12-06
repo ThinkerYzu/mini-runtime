@@ -47,7 +47,7 @@ Closing the client's stdin shuts down the runtime and browser viewer and release
 
 The pinned SDK supports the 2026-07-28 per-request protocol and the 2025-11-25 initialization handshake over stdio.
 
-For a built `mini-runtime-viewer` wheel, use `uvx` as the command and `["--from", "/absolute/path/to/wheel.whl", "mini-runtime-viewer", "--mcp-stdio"]` as the arguments. [Build the viewer wheel](build.md#build-a-viewer-wheel-for-uvx)
+For a built TabBraid wheel, use `uvx` as the command and `["--from", "/absolute/path/to/wheel.whl", "tabbraid", "--mcp-stdio"]` as the arguments. [Build the viewer wheel](build.md#build-a-viewer-wheel-for-uvx)
 
 ## Subscribe to new tabs
 
